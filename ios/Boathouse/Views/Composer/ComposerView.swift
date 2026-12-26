@@ -22,8 +22,6 @@ struct ComposerView: View {
     @State private var models: [Slash.Model]?
 
     private var agent: Agent? { state.agent(agentId) }
-    /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
-    private var mate: Color { isCrew ? Theme.accent : Color(mateOf: agent) }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
@@ -33,46 +31,20 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 6) {
             if state.halted {
-                Text("Boathouse is stopped. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
+                Label("Boathouse is stopped. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).", systemImage: "stop.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.bad)
                     .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(Theme.statusTint))
             }
-            if let reply {
-                HStack {
-                    Text(reply.quote).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
-                    Spacer()
-                    Button { self.reply = nil } label: { BHIcon(name: "x", size: 16) }.accessibilityLabel("Clear reply")
-                }
-                .padding(.horizontal, 16)
-            }
+            if let reply { replyPill(reply) }
             DeviceButton().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
             if voice.recording {
-                HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
+                HStack(spacing: 6) { Image(systemName: "mic.fill"); Text(UIDevice.current.userInterfaceIdiom == .pad ? "Listening · ⌘D to insert · Esc to cancel" : "Listening"); Spacer() }
+                    .font(.caption)
                     .foregroundStyle(Theme.bad).padding(.horizontal, 16).accessibilityElement(children: .ignore).accessibilityLabel("Recording")
             }
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
-            // One full-width box, + and Send inside its border like the desktop composer. Bottom-aligned, so both stay on the
-            // last line while the text grows to six lines.
-            HStack(alignment: .bottom, spacing: 0) {
-                attachMenu.padding(Self.inset)
-                TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
-                    .lineLimit(1...6).focused($focused).font(.system(size: 17))
-                    .padding(.horizontal, 4).padding(.vertical, 11)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .disabled(state.halted)
-                    // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
-                        submit(busy ? .steer : .send); return .handled
-                    }
-                micButton
-                actionButton.padding(Self.inset)
-            }
-            .frame(maxWidth: .infinity, minHeight: Self.button + 2 * Self.inset)
-            .glassSurface(RoundedRectangle(cornerRadius: Self.radius, style: .continuous), interactive: true)
-            .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(mate.opacity(0.45), lineWidth: 1))
-            .padding(.horizontal, 16)
+            inputBar
         }
         .padding(.vertical, 6)
         .background { dictateKeys }
@@ -101,14 +73,58 @@ struct ComposerView: View {
 
     private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .image, .data].compactMap { $0 } + ["md", "docx", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
+    private func replyPill(_ draft: ReplyDraft) -> some View {
+        HStack(spacing: 0) {
+            Text(draft.quote).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            Spacer(minLength: 0)
+            Button { reply = nil } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)).tapTarget() }
+                .foregroundStyle(Theme.text2).accessibilityLabel("Clear reply")
+        }
+        .padding(.leading, Metrics.gutter)
+        .background(Theme.bg, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 0.5))
+        .padding(.horizontal, Metrics.gutter)
+    }
+
+    /// The + circle, then one rounded pill with the text, mic and action. Bottom-aligned, so the buttons stay on the
+    /// last line while the text grows to six lines.
+    private var inputBar: some View {
+        GlassGroup(spacing: Metrics.gap) {
+            HStack(alignment: .bottom, spacing: Metrics.gap) {
+                attachMenu
+                HStack(alignment: .bottom, spacing: 0) {
+                    field
+                    micButton
+                    actionButton
+                }
+                .padding(.leading, Metrics.inner)
+                .frame(maxWidth: .infinity, minHeight: Metrics.tap)
+                .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+            }
+        }
+        .padding(.horizontal, Metrics.gutter)
+    }
+
+    private var field: some View {
+        TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
+            .lineLimit(1...6).focused($focused).font(.body)
+            .padding(.horizontal, 4).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(state.halted)
+            // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
+            .onKeyPress(.return, phases: .down) { press in
+                guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
+                submit(busy ? .steer : .send); return .handled
+            }
+    }
+
     @ViewBuilder private var attachMenu: some View {
         Menu {
             Button { pickImages { showPhotos = true } } label: { Label("Photo library", systemImage: "photo") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { pickImages { showCamera = true } } label: { Label("Camera", systemImage: "camera") } }
             Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
         } label: {
-            // Plain inside the box: a glass circle in a glass box would read as a second control floating on top.
-            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text2).frame(width: Self.button, height: Self.button).contentShape(Circle())
+            Image(systemName: "plus").font(.title3).foregroundStyle(Theme.text2).glassCircle().contentShape(Circle())
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
@@ -132,42 +148,47 @@ struct ComposerView: View {
     /// under it as the first character is typed. During a busy turn it steers; a stop-intent text aborts instead.
     @ViewBuilder private var actionButton: some View {
         if hasContent {
-            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
+            Button { submit(busy ? .steer : .send) } label: { circle("arrow.up") }
                 .disabled(state.halted)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send")
         } else if !isCrew {
-            // Hands-free talk: no desktop icon for it, so the waveform stays an SF Symbol.
-            Button { state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId) } label: {
-                Image(systemName: "waveform").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.bg)
-                    .frame(width: Self.button, height: Self.button).background(Theme.text, in: Circle())
-            }
+            Button { state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId) } label: { circle("waveform") }
             .accessibilityLabel("Hands-free")
             .disabled(state.halted)
         } else {
-            Button { submit(.send) } label: { circle(icon: "send", mate) }.disabled(true).opacity(0.35).accessibilityLabel("Send")
+            Button { submit(.send) } label: { circle("arrow.up") }.disabled(true).opacity(0.35).accessibilityLabel("Send")
         }
     }
 
     /// Hidden hardware-keyboard shortcuts: ⌘D toggles dictation, Esc cancels it.
     private var dictateKeys: some View {
         ZStack {
-            Button("Dictate") {
-                if voice.recording { Task { await finishTalk() } }
-                else { voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }
-            }.keyboardShortcut("d", modifiers: .command).disabled(state.halted)
+            Button("Dictate") { toggleDictation() }
+                .keyboardShortcut("d", modifiers: .command).disabled(state.halted)
             if voice.recording { Button("Cancel dictation") { _ = voice.endHold() }.keyboardShortcut(.escape, modifiers: []) }
         }
         .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
 
+    private func toggleDictation() {
+        if voice.recording { Task { await finishTalk() } } else { startDictation() }
+    }
+
+    private func startDictation() {
+        voice.beginHold()
+        if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false }
+    }
+
     private var micButton: some View {
-        BHIcon(name: "mic", size: 20)
-            .foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
-            .frame(width: 36, height: 44)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }.onEnded { _ in Task { await finishTalk() } })
+        Image(systemName: "mic")
+            .font(.body).foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
+            .tapTarget()
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in startDictation() }.onEnded { _ in Task { await finishTalk() } })
             .accessibilityLabel("Hold to talk")
+            .accessibilityAddTraits(.isButton)
+            // VoiceOver cannot hold: a double tap starts, the next one stops.
+            .accessibilityAction { if !state.halted { toggleDictation() } }
             .disabled(state.halted)
     }
 
@@ -180,11 +201,6 @@ struct ComposerView: View {
         guard let heard, !heard.isEmpty else { state.show("Could not transcribe that."); return }
         text = text.isEmpty ? heard : text + " " + heard
     }
-
-    /// Box geometry: 36 pt controls with a 4 pt inset make the one-line box 44 pt, the same as a one-line TextField with 11 pt padding.
-    private static let button: CGFloat = 36
-    private static let inset: CGFloat = 4
-    private static let radius: CGFloat = 22
 
     /// The images picker would let the owner choose zero; say why instead.
     private func pickImages(_ open: () -> Void) {
@@ -200,8 +216,11 @@ struct ComposerView: View {
         Self.stopIntentPatterns.contains(text.lowercased().trimmingCharacters(in: .whitespaces))
     }
 
-    private func circle(icon: String, _ c: Color) -> some View {
-        BHIcon(name: icon, size: 18).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: Self.button, height: Self.button).background(c, in: Circle())
+    /// A filled 32 pt circle inside a 44 pt target.
+    private func circle(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.subheadline.weight(.bold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(Theme.accentFg).frame(width: 32, height: 32).background(Theme.accent, in: Circle())
+            .tapTarget()
     }
 
     private var chips: some View {
@@ -215,12 +234,16 @@ struct ComposerView: View {
                     AttachmentPreview(name: f.name, size: (try? f.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, cacheKey: f.id.uuidString, side: 52, fileURL: f.url)
                         .overlay(alignment: .topTrailing) { removeX { files.removeAll { $0.id == f.id } } }
                 }
-            }.padding(.horizontal, 12)
+            }.padding(.horizontal, 12).padding(.vertical, 4)
         }
     }
 
     private func removeX(_ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2, Theme.bg) }.offset(x: 4, y: -4).accessibilityLabel("Remove attachment")
+        Button(action: f) {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2, Theme.bg)
+                .frame(width: Metrics.tap, height: Metrics.tap, alignment: .topTrailing).contentShape(Rectangle())
+        }
+        .offset(x: 4, y: -4).accessibilityLabel("Remove attachment")
     }
 
     private func submit(_ mode: SendPromptRequest.Mode) {
@@ -289,7 +312,7 @@ struct ComposerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let typedModel {
                     ForEach(Slash.modelChoices(models ?? [], typed: typedModel).prefix(8), id: \.id) { m in
-                        Button { text = "/model " + m.id } label: { Text(m.label).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 9) }
+                        Button { text = "/model " + m.id } label: { Text(m.label).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1).frame(maxWidth: .infinity, minHeight: Metrics.tap, alignment: .leading).padding(.horizontal, 14).contentShape(Rectangle()) }
                     }
                 } else {
                     ForEach(cmds) { c in
@@ -298,9 +321,9 @@ struct ComposerView: View {
                             focused = true
                         } label: {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(c.usage).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
-                                Text(c.description).font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7).contentShape(Rectangle())
+                                Text(c.usage).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                                Text(c.description).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+                            }.frame(maxWidth: .infinity, minHeight: Metrics.tap, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 4).contentShape(Rectangle())
                         }
                     }
                 }
@@ -308,9 +331,9 @@ struct ComposerView: View {
             }
             .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
             .buttonStyle(.plain)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
-            .padding(.horizontal, 16)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+            .padding(.horizontal, Metrics.gutter)
             .accessibilityIdentifier("slashMenu")
         }
     }

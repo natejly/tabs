@@ -84,6 +84,64 @@ final class ApprovalIntentTests: XCTestCase {
     }
 }
 
+final class LockScreenAnswerTests: XCTestCase {
+    private func row(inline: Bool = true, title: String = "Run ls", hash: String? = "h", expiresAt: Double? = nil, command: String? = "ls -la", cut: Bool? = nil, surface: String? = "box_shell") -> PendingApproval {
+        PendingApproval(approvalId: "p", botId: "b", title: title, summary: "", inline: inline, actionHash: hash, expiresAt: expiresAt, command: command, detailCut: cut, surface: surface)
+    }
+    private func card(_ p: PendingApproval) -> ApprovalBody { ApprovalBody(p) }
+
+    func testApproveFollowsTheServersInlineRule() {
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(), nowMs: 0), .send)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(surface: nil), nowMs: 0), .send) // an older server sends no surface
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(inline: false), nowMs: 0), .needsApp)
+    }
+    func testSensitiveCutOrUnhashedNeedsTheApp() {
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(title: "Send the invoice"), nowMs: 0), .needsApp)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(surface: "host_shell"), nowMs: 0), .needsApp)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(cut: true), nowMs: 0), .needsApp)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(command: String(repeating: "x", count: ApprovalDetail.phoneLimit + 1)), nowMs: 0), .needsApp)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(hash: nil), nowMs: 0), .needsApp)
+    }
+    func testWiderGrantsNeverRunFromTheLockScreen() {
+        XCTAssertEqual(LockScreenAnswer.decide(.always, for: row(), nowMs: 0), .needsApp)
+        XCTAssertEqual(LockScreenAnswer.decide(.alwaysChat, for: row(), nowMs: 0), .needsApp)
+    }
+    func testDenyWorksOnAnyListedCard() {
+        XCTAssertEqual(LockScreenAnswer.decide(.deny, for: row(inline: false, title: "Send it", cut: true), nowMs: 0), .send)
+        XCTAssertEqual(LockScreenAnswer.decide(.deny, for: row(hash: nil), nowMs: 0), .needsApp)
+    }
+    func testUnlistedOrExpiredIsGone() {
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: nil, nowMs: 0), .gone)
+        XCTAssertEqual(LockScreenAnswer.decide(.deny, for: nil, nowMs: 0), .gone)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(expiresAt: 500), nowMs: 600), .gone)
+        XCTAssertEqual(LockScreenAnswer.decide(.allowOnce, for: row(expiresAt: 500), nowMs: 400), .send)
+    }
+    func testNoticeOffersApproveOnlyWithTheCommandInIt() {
+        let ok = LockScreenAnswer.notice(card(row()), pending: row(), detailsHidden: false, nowMs: 0)
+        XCTAssertTrue(ok.approveHere)
+        XCTAssertEqual(ok.body, "Run ls\nls -la")
+        for (p, hidden) in [(row(), true), (row(inline: false), false), (row(cut: true), false), (nil, false)] as [(PendingApproval?, Bool)] {
+            let n = LockScreenAnswer.notice(card(p ?? row()), pending: p, detailsHidden: hidden, nowMs: 0)
+            XCTAssertFalse(n.approveHere)
+            XCTAssertEqual(n.body, "Run ls")
+        }
+        // The card itself says sensitive though the row does not.
+        var strict = card(row()); strict.surface = "outbound"
+        XCTAssertFalse(LockScreenAnswer.notice(strict, pending: row(), detailsHidden: false, nowMs: 0).approveHere)
+    }
+    func testARowAsACardKeepsTheCut() {
+        let long = row(command: String(repeating: "x", count: ApprovalDetail.phoneLimit + 1))
+        XCTAssertFalse(ApprovalDetail.canApprove(card(long)))
+        XCTAssertEqual(card(row()).actionHash, "h")
+        XCTAssertEqual(ApprovalDetail.shown(card(row()))?.text, "ls -la")
+        XCTAssertEqual(ApprovalRules.ui(card(row()), nowMs: 0).buttons, [.approve, .deny])
+    }
+    func testRowDecodesTheSurface() throws {
+        let p = try JSONDecoder().decode(PendingApproval.self, from: Data(#"{"approvalId":"a","botId":"b","title":"t","summary":"s","inline":true,"surface":"writes"}"#.utf8))
+        XCTAssertEqual(p.surface, "writes")
+    }
+}
+
 final class ApprovalSensitivityTests: XCTestCase {
     func testFloorsAndWords() {
         XCTAssertTrue(ApprovalSensitivity.isSensitive(surface: "host_shell", title: "Run", summary: "ls"))

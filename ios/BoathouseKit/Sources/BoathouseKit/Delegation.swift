@@ -118,13 +118,33 @@ public struct CodeSessionRow: Codable, Equatable, Identifiable, Sendable {
     public var model: String?
     /// Set on a session another linked Tabs server owns: this server relays to it (`id` = that server's id).
     public var peer: CodePeerRef?
+    public var phase: String?
+    public var unreadAt: Double?
+    public var pinnedAt: Double?
+    public var pinOrder: Double?
+    public var settledAt: Double?
+    public var snoozedUntil: Double?
+    public var startedAt: Double?
+    public var turnAt: Double?
+    public var endedAt: Double?
+    public var sleepingAt: Double?
+    /// The server's phase decides when it sends one: a session waiting for its offline computer is `waiting` but asks nothing.
+    public var needsYou: Bool { phase.map { $0 == "needs_you" } ?? (state == "waiting") }
+    public var isUnread: Bool { unreadAt != nil && settledAt == nil }
+    /// No single field on the server: the newest of the times it does send.
+    public var lastActivity: Double { [turnAt, endedAt, startedAt, createdAt, sleepingAt, unreadAt].compactMap { $0 }.max() ?? 0 }
+    public func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return q.isEmpty || [title, step, branch, machineLabel, peer?.label].compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(q) }
+    }
     /// Something to stop or answer: it has a process or is queued.
     public var isActive: Bool { live || state == "queued" || state == "running" || state == "waiting" }
     public var stateLabel: String {
+        if needsYou { return "Needs you" }
         switch state {
         case "queued": return "Queued"
         case "running": return "Working"
-        case "waiting": return "Needs you"
+        case "waiting": return "Waiting"
         case "idle": return "Ready"
         case "stopped": return "Stopped"
         case "failed": return "Failed"
@@ -133,6 +153,85 @@ public struct CodeSessionRow: Codable, Equatable, Identifiable, Sendable {
     }
     public var canSend: Bool { live }
 }
+/// The list's groups, top to bottom. A session is in exactly one, and none is ever cut off.
+public enum SessionGroup: String, CaseIterable, Sendable {
+    case needsYou, working, finished, pinned, earlier, snoozed, settled
+    public var title: String {
+        switch self {
+        case .needsYou: return "Needs you"
+        case .working: return "Working"
+        case .finished: return "Finished, unread"
+        case .pinned: return "Pinned"
+        case .earlier: return "Earlier"
+        case .snoozed: return "Snoozed"
+        case .settled: return "Settled"
+        }
+    }
+}
+
+public struct SessionSection: Equatable, Identifiable, Sendable {
+    public var group: SessionGroup
+    public var rows: [CodeSessionRow]
+    public var id: String { group.rawValue }
+}
+
+public enum SessionOrder {
+    /// Asking the owner beats everything; a snooze hides the rest until it ends.
+    public static func group(of s: CodeSessionRow, nowMs: Double) -> SessionGroup {
+        if s.needsYou { return .needsYou }
+        if let until = s.snoozedUntil, until > nowMs { return .snoozed }
+        if ["queued", "running", "waiting"].contains(s.state) { return .working }
+        if s.settledAt != nil { return .settled }
+        if s.isUnread { return .finished }
+        return s.pinnedAt != nil ? .pinned : .earlier
+    }
+
+    /// Newest activity first inside a group; pinned keep the owner's own order. Empty groups are left out.
+    public static func sections(_ rows: [CodeSessionRow], query: String = "", nowMs: Double) -> [SessionSection] {
+        let by = Dictionary(grouping: rows.filter { $0.matches(query) }) { group(of: $0, nowMs: nowMs) }
+        return SessionGroup.allCases.compactMap { g in
+            guard let list = by[g] else { return nil }
+            return SessionSection(group: g, rows: list.sorted { a, b in
+                if g == .pinned {
+                    let (x, y) = (a.pinOrder ?? -1, b.pinOrder ?? -1)
+                    if x != y { return x < y }
+                    return (a.pinnedAt ?? 0) > (b.pinnedAt ?? 0)
+                }
+                if a.lastActivity != b.lastActivity { return a.lastActivity > b.lastActivity }
+                return a.id < b.id
+            })
+        }
+    }
+}
+
+/// The desktop's default snooze choices (protocol codeSnooze.ts `DEFAULT_SNOOZE_PRESETS`).
+public enum SnoozePreset: String, CaseIterable, Identifiable, Sendable {
+    case hour, threeHours, tonight, tomorrow, monday
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .hour: return "1 hour"
+        case .threeHours: return "3 hours"
+        case .tonight: return "Today 18:00"
+        case .tomorrow: return "Tomorrow 09:00"
+        case .monday: return "Monday 09:00"
+        }
+    }
+    /// When it ends, in epoch milliseconds; nil when the time has passed (Today in the evening).
+    public func until(now: Date, calendar: Calendar = .current) -> Double? {
+        let date: Date?
+        switch self {
+        case .hour: date = now.addingTimeInterval(3600)
+        case .threeHours: date = now.addingTimeInterval(3 * 3600)
+        case .tonight: date = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: now)
+        case .tomorrow: date = calendar.date(byAdding: .day, value: 1, to: now).flatMap { calendar.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+        case .monday: date = calendar.nextDate(after: now, matching: DateComponents(hour: 9, minute: 0, weekday: 2), matchingPolicy: .nextTime)
+        }
+        guard let date, date > now else { return nil }
+        return (date.timeIntervalSince1970 * 1000).rounded()
+    }
+}
+
 public struct CodePeerRef: Codable, Equatable, Sendable { public var id: String; public var label: String?; public var online: Bool? }
 public struct CodeSendBody: Codable, Equatable, Sendable { public var text: String; public init(text: String) { self.text = text } }
 
@@ -222,6 +321,14 @@ public extension BoathouseAPI {
     func codeSend(_ id: String, text: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/send", body: CodeSendBody(text: text)) }
     func codeStop(_ id: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/stop") }
     func codeInterrupt(_ id: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/interrupt") }
+
+    // The owner's list state: the server takes these from an owner code only.
+    func codeSetPinned(_ id: String, _ on: Bool) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/pin", body: ["on": on]) }
+    func codeSetSettled(_ id: String, _ on: Bool) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/settle", body: ["on": on]) }
+    func codeSetUnread(_ id: String, _ on: Bool) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/unread", body: ["on": on]) }
+    /// `until` nil wakes it.
+    func codeSnooze(_ id: String, until: Double?) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/snooze", body: ["until": until.map(JSONValue.number) ?? .null]) }
+    func codeRename(_ id: String, title: String) async throws { let _: JSONValue = try await call("PATCH", "/api/claude-code/sessions/\(id)", body: ["title": title]) }
 
     func missions() async throws -> [MissionRow] { try await call("GET", "/api/missions") }
     func createMission(_ m: MissionCreate) async throws -> MissionRow { try await call("POST", "/api/missions", body: m) }

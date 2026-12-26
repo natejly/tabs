@@ -216,7 +216,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         let _: Empty = try await call("POST", "\(base)/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
-    public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
+    public func pendingApprovals(timeout: TimeInterval = 30) async throws -> [PendingApproval] { try await call("GET", "/api/approvals", timeout: timeout) }
     /// GET /api/agents/:id/chat-rules: standing approvals for the chat the owner is looking at.
     public func chatRules(agentId: String) async throws -> [ChatRule] { try await call("GET", "/api/agents/\(agentId)/chat-rules") }
     public func revokeChatRule(agentId: String, id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(agentId)/chat-rules/\(id)") }

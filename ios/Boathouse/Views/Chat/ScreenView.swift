@@ -13,7 +13,6 @@ struct ScreenView: View {
     @State private var err: String?
     @State private var password = false
     @State private var misses = 0
-    @State private var full = false
     #if DEBUG
     @State private var previewControl = false
     private var preview: Bool { agentId == "preview" }
@@ -30,67 +29,74 @@ struct ScreenView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                ZStack {
-                    Theme.bg
-                    if let image {
-                        ZoomablePicture(image: image, onGesture: gesture)
-                    } else {
-                        VStack(spacing: 8) {
-                            ProgressView()
-                            Text(info?.display == "asleep" ? "Asleep" : "Connecting…").font(.footnote).foregroundStyle(Theme.text3)
-                            if let hint = info?.imageHint { Text(hint).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
-                            if info?.display == "asleep" { Button("Wake") { Task { await wake() } }.buttonStyle(AccentButtonStyle()) }
+            picture
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea()) // the viewer's surround, in every theme
+                .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+                .navigationTitle("Bot's computer")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.black, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { state.screen = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                    }
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: Metrics.gap) {
+                            BotCrewmate(agent: state.agent(agentId), size: Metrics.headerAvatar, still: true).accessibilityHidden(true)
+                            Text(state.name(of: agentId)).font(.headline).lineLimit(1)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-                if controlling {
-                    Text("You're in control. The Bot is paused.").font(.footnote).foregroundStyle(Theme.accent)
-                    TextField("Note for the Bot (optional)", text: $note).textFieldStyle(.roundedBorder)
-                    Button("Hand back") { Task { await setControl(false) } }.buttonStyle(AccentButtonStyle())
-                    if password {
-                        Text(PasswordType.refusal).font(.caption).foregroundStyle(Theme.warn)
-                    }
-                    HStack {
-                        TextField("Type", text: $typed).textFieldStyle(.roundedBorder)
-                            .accessibilityLabel("Type")
-                            .disabled(password)
-                        Button("Send") { Task { await sendKeys() } }.buttonStyle(AccentButtonStyle(filled: false))
-                            .disabled(password)
-                    }
-                } else {
-                    Button("Take control") { Task { await setControl(true) } }.buttonStyle(AccentButtonStyle())
-                }
-                if let err, !PasswordType.blocked(err) { Text(err).font(.caption).foregroundStyle(Theme.bad) }
-            }
-            .padding(16)
-            .background(Theme.bg)
-            .navigationTitle("Bot's computer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { state.screen = nil } }
-                if image != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { full = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                            .accessibilityLabel("Full screen")
-                    }
-                }
-            }
-        }
-        .fullScreenCover(isPresented: $full) {
-            ZStack(alignment: .topTrailing) {
-                Color.black.ignoresSafeArea()
-                if let image { ZoomablePicture(image: image, onGesture: gesture) }
-                Button { full = false } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).glassSurface(Circle(), interactive: true) }
-                    .accessibilityLabel("Exit full screen").padding(16)
-            }
         }
         .task(id: "\(scene)-\(state.cellular)") { await frames() }
         .task {
             if state.takeScreen { state.takeScreen = false; await setControl(true) }
         }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let image {
+            ZoomablePicture(image: image, onGesture: gesture)
+        } else {
+            VStack(spacing: Metrics.gap) {
+                ProgressView().tint(.white)
+                Text(info?.display == "asleep" ? "Asleep" : "Connecting…").font(.footnote).foregroundStyle(Color.white.opacity(0.7))
+                if let hint = info?.imageHint { Text(hint).font(.caption).foregroundStyle(Color.white.opacity(0.7)).multilineTextAlignment(.center) }
+                // White on the black surround: a light theme's accent would vanish into it.
+                if info?.display == "asleep" { Button("Wake") { Task { await wake() } }.buttonStyle(AccentButtonStyle(tone: .white, fg: .black)) }
+            }
+            .padding(Metrics.gutter)
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: Metrics.inner) {
+            if controlling {
+                Text("You're in control. The Bot is paused.").font(.footnote).foregroundStyle(Theme.text)
+                TextField("Note for the Bot (optional)", text: $note).modifier(ScreenField())
+                Button { Task { await setControl(false) } } label: { Text("Hand back").frame(maxWidth: .infinity) }
+                    .buttonStyle(AccentButtonStyle())
+                if password {
+                    Text(PasswordType.refusal).font(.caption).foregroundStyle(Theme.warn)
+                }
+                HStack(spacing: Metrics.gap) {
+                    TextField("Type", text: $typed).modifier(ScreenField())
+                        .accessibilityLabel("Type")
+                        .disabled(password)
+                    Button("Send") { Task { await sendKeys() } }.buttonStyle(AccentButtonStyle(filled: false))
+                        .disabled(password)
+                }
+            } else {
+                Button { Task { await setControl(true) } } label: { Text("Take control").frame(maxWidth: .infinity) }
+                    .buttonStyle(AccentButtonStyle())
+            }
+            if let err, !PasswordType.blocked(err) { Text(err).font(.caption).foregroundStyle(Theme.bad) }
+        }
+        .padding(Metrics.gutter)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
     }
 
     /// A drag on the picture, already mapped back to unzoomed view space: scroll if it travelled, else click.
@@ -153,6 +159,12 @@ struct ScreenView: View {
             if PasswordType.blocked(message) { password = true; typed = text }
             err = Visibility.errorText(message)
         }
+    }
+}
+
+private struct ScreenField: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, Metrics.inner).frame(minHeight: Metrics.tap).card(Theme.surface, radius: Metrics.inner)
     }
 }
 

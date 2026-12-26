@@ -306,6 +306,8 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var actionHash: String?; public var expiresAt: Double?
     /// The card text and the server's "this list cut something" flag (`detailCut`). A cut card is Deny-only everywhere on the phone.
     public var detail: String?; public var command: String?; public var detailCut: Bool?
+    /// Nil on older servers.
+    public var surface: String?
     public var id: String { approvalId }
     /// Approve is offered only when the whole action is on screen: the server did not cut it and the phone's own limit does not either.
     public var canApprove: Bool { ApprovalDetail.canApprove(detail: detail, command: command, serverCut: detailCut == true) }

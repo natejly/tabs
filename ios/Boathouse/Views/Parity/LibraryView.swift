@@ -58,7 +58,7 @@ struct LibraryView: View {
             }
             .padding(.bottom, 40)
         }
-        .background(Theme.page)
+        .background(Theme.bg)
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -97,7 +97,7 @@ struct LibraryView: View {
 
     private var botChips: [AnyView] {
         [AnyView(chip(selected: agentId.isEmpty, tint: Theme.text3, a11y: "All Bots") { agentId = "" } label: {
-            HStack(spacing: 8) { BHIcon(name: "usersGroup", size: 16).foregroundStyle(Theme.text3); Text("All Bots") }
+            HStack(spacing: 8) { Image(systemName: "person.2").foregroundStyle(Theme.text3); Text("All Bots") }
         })] + bots.map { b in
             AnyView(chip(selected: agentId == b.id, tint: Color(mateOf: b), a11y: b.name) { agentId = b.id } label: {
                 HStack(spacing: 6) { BotCrewmate(agent: b, size: 26, still: true); Text(b.name) }
@@ -117,7 +117,7 @@ struct LibraryView: View {
 
     private func chip<L: View>(selected: Bool, tint: Color, a11y: String, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
         Button(action: action) {
-            label().font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
+            label().font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(selected ? Theme.card : Color.clear, in: Capsule())
                 .overlay(Capsule().strokeBorder(selected ? tint : Theme.border, lineWidth: 1))
@@ -129,10 +129,11 @@ struct LibraryView: View {
         let on = cat == id
         return Button { cat = id } label: {
             HStack(spacing: 6) { Text(label); Text("\(n)").foregroundStyle(on ? Theme.card.opacity(0.7) : Theme.text3) }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(on ? Theme.page : Theme.text)
+                .font(.footnote.weight(.medium)).foregroundStyle(on ? Theme.bg : Theme.text)
                 .padding(.horizontal, 12).frame(minHeight: 36)
                 .background(on ? Theme.text : Theme.card, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? Theme.text : Theme.border, lineWidth: 1))
+                .tapTarget()
         }
         .buttonStyle(.plain).accessibilityLabel("\(label), \(n)").accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -161,10 +162,10 @@ struct LibraryView: View {
                     .frame(height: c.height).frame(maxWidth: .infinity).background(Theme.surface2).clipped()
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(i.title).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(i.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     (Text(bot?.name ?? (i.author == "bot" ? "Bot" : "You")).foregroundColor(bot.map { Color(mateOf: $0) } ?? Theme.text2).fontWeight(.medium)
                      + Text(" · \(c.singular)\(i.updatedAt.map { " · " + Fmt.relative(ms: $0) } ?? "")").foregroundColor(Theme.text3))
-                        .font(.system(size: 12)).lineLimit(1)
+                        .font(.caption).lineLimit(1)
                 }
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -257,7 +258,7 @@ private struct LibraryArt: View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
             else if loading, item.open != nil { ProgressView().controlSize(.small) }
-            else { Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(Theme.text3) }
+            else { Image(systemName: symbol).font(.title).foregroundStyle(Theme.text3) }
         }
         .task(id: "\(item.id)|\(item.open?.version ?? 0)") {
             guard let o = item.open, ["file", "canvas", "doc"].contains(o.type) else { loading = false; return }
