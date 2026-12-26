@@ -43,6 +43,8 @@ import { watchPeers } from './peers.js'
 import { cleanupTick } from './wtcleanup.js'
 import { sweepLifecycle } from './lifesweep.js'
 import { sweepSecretFiles } from './secrettool.js'
+import { sweepTools } from './toolsweep.js'
+import { keepStarting } from './unsent.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -99,7 +101,7 @@ const plugin: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   optIn: true,
-  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders'],
+  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders', 'claude_code_unsent', 'claude_code_prwatch'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   ambient: true, // so a Bot with coding off can be told it is one step away; the hook stays a config read
@@ -148,7 +150,7 @@ const plugin: PluginManifest = {
     const t = setInterval(() => {
       tick(ctx)
       if (!recovering) void cleanupTick(ctx).catch(() => {}) // worktree and file cleanup, off until a rule is on; at most hourly
-      try { sweepLifecycle(ctx) } catch { /* the sweep never stops the tick */ }
+      try { sweepLifecycle(ctx); if (!recovering) sweepTools(ctx) } catch { /* the sweep never stops the tick */ }
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
       if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
@@ -191,6 +193,7 @@ const plugin: PluginManifest = {
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
       dropJobFiles(ctx, s.id)
+      keepStarting(ctx, s.id, undefined)
       ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id) // its transcript goes too, as when the owner deletes one session
       dropFromIndex(ctx, s.id)
     }

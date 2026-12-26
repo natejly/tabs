@@ -68,7 +68,7 @@ export type Row =
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
 /** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
-export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** T3's worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Cut off by a restart and not continued: Resume while the session is closed. */ resume?: true; /** T3's worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
 /** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
 export function dividerOf(text: string): Divider | undefined {
   let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
@@ -79,6 +79,8 @@ export function dividerOf(text: string): Divider | undefined {
   if ((m = /^Compacting the context (before its cache expires|after .+ idle)$/.exec(text))) return { text: 'Compacting\u2026', detail: m[1]!, pending: true }
   if ((m = /^Compaction failed(?:: ([\s\S]*))?$/.exec(text))) return { text: 'Compaction failed', ...(m[1] ? { detail: short(m[1], 120) } : {}) }
   if ((m = /^Usage limit reached\. (Retry after|Snoozed until) (.+)$/.exec(text))) return { text: 'Usage limit reached', detail: `${m[1]} ${m[2]}`, limit: true }
+  if ((m = /^Interrupted by a restart: ([\s\S]+)$/.exec(text))) return { text: 'Interrupted by a restart', ...(m[1] === 'Resume continues it' ? {} : { detail: m[1]! }) /* the button says it */, ...(/Resume/.test(m[1]!) ? { resume: true } : {}) }
+  if ((m = /^Background work stopped by a restart: (.+)$/.exec(text))) return { text: 'Background work stopped by a restart', detail: m[1]! }
   if ((m = /^Forked from "([\s\S]*)" \(session (\S+)\)/.exec(text))) return { text: 'Forked from conversation', detail: m[1]!, open: m[2]! }
   if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
   if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
@@ -118,7 +120,7 @@ export function boundaries(events: CodeEvent[]): { turnEnd: number; dead: number
   let turnEnd = -1, dead = -1
   for (const e of events) {
     if (e.kind === 'result') turnEnd = e.seq
-    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^Server restarted/.test(e.text))) dead = e.seq
+    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^(?:Server restarted|Interrupted by a restart|Background work stopped by a restart)/.test(e.text))) dead = e.seq
   }
   return { turnEnd, dead }
 }

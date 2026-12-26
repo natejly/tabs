@@ -52,6 +52,7 @@ import { dropImages } from './toolimages.js'
 import { dropMedia } from './sendmedia.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 import { diffTarget } from './diffrepo.js'
+import { keepStarting } from './unsent.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
 export function safeDir(p: string): string | undefined {
@@ -267,9 +268,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/resume-now', (c) => {
+  app.post('/api/claude-code/sessions/:id/resume-now', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    resumeNow(ctx, get(c.req.param('id')).id)
+    await resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
   // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut). Also Resume for a paused queue.
@@ -372,6 +373,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     dropJobFiles(ctx, s.id)
     dropImages(ctx, s.id)
     dropMedia(ctx, s.id)
+    keepStarting(ctx, s.id, undefined)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     if (c.req.query('purge') === '1' && s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.del(s.sdkSessionId, { dir: sdkCwd(s) }).catch(() => {}) // the owner asked to delete Claude Code's own transcript too; an adopted original is never touched
     dropFromIndex(ctx, s.id)

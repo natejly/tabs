@@ -62,7 +62,8 @@ export async function reconcile(ctx: Ctx, j: Journal): Promise<void> {
   for (const e of running) {
     let verdict: 'running' | 'finished' | 'interrupted' = 'interrupted'
     if (e.kind === 'claude-code') {
-      verdict = (await ccAlive(ctx, e, agents)) ? 'running' : sessions(ctx).get(String(e.data.recId)) ? 'interrupted' : 'finished'
+      const rec = sessions(ctx).get(String(e.data.recId))
+      verdict = (await ccAlive(ctx, e, agents)) ? 'running' : rec && !rec.limitWait ? 'interrupted' : 'finished' // one waiting for its usage limit goes on by itself
     } else if (e.kind === 'turn') {
       const id = e.agentId ?? ''
       verdict = ctx.loop.hasActiveRun(id) ? 'running' : unanswered(ctx, id) ? 'interrupted' : 'finished'

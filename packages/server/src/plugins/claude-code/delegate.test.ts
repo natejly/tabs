@@ -92,12 +92,12 @@ const wakes = (x: X, i = 0): number => pushed(x, i).filter((m) => m.includes('De
 const audits = (x: X, kind: string) => x.ctx.audit.list({ limit: 500 }).filter((e) => e.kind === kind)
 
 t('rule 7: the host serves orchestration with the browser off, and the browser plus the five tools when it is on; the five names are exact', async (x) => {
-  assert.deepEqual(await x.tools(0), ['list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
+  assert.deepEqual(await x.tools(0), ['list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
   assert.ok(orchTools().every((d) => d.description.length < 600), 'each description stays short: it is the only guidance every engine reads')
 }, { browserOff: true })
 
 t('rules 2 and 7: with the browser on a session gets both sets; a child gets the browser only; an outside agent\'s session gets no host', async (x) => {
-  assert.deepEqual(await x.tools(0), ['boathouse_browser', 'list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
+  assert.deepEqual(await x.tools(0), ['boathouse_browser', 'list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
   await x.delegate()
   assert.deepEqual(await x.tools(1), ['boathouse_browser', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'], 'a child has no orchestration tools listed')
   const o = (await create(x.ctx, { agentId: x.bot.id, source: 'agent', origin: 'agent', repoId: 'r1', prompt: 'outside', tainted: true, taintSources: ['outside-agent'], parent: { agentId: 'outside:abc', name: 'Term (outside agent)' } })) as Rec
@@ -514,3 +514,44 @@ t('task_status wait ends as soon as the owner has a message held for the parent,
   assert.match(r.text, /owner sent you a message/)
   assert.ok(Date.now() - t0 < 6000, `ended in ${Date.now() - t0} ms`)
 })
+
+t('a parent that read a finished helper\'s result is not told again: the wake held behind its turn is taken back', async (x) => {
+  const c = await x.delegate()
+  await waitFor(() => !!liveRec(x.ctx, x.parent.id)?.held?.some((m) => m.wakeOf === c.id)) // the parent is mid-turn: held
+  assert.match((await x.call('task_status', { task: c.id })).text, /child is done/)
+  assert.equal(liveRec(x.ctx, x.parent.id)!.held, undefined)
+  assert.equal(c.rec().taskWoke, true)
+}, { scripts: [hold(1)[0]!, quick('child is done'), ...hold()] })
+
+t('reading the result before the wake went out settles it; listing helpers does not', async (x) => {
+  WAKE.graceMs = 80
+  const c = await x.delegate()
+  await waitFor(() => c.rec().live === false && c.rec().phase !== 'running')
+  await x.call('task_status', {})
+  assert.equal(c.rec().taskWoke, undefined)
+  await x.call('task_status', { task: c.id })
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(liveRec(x.ctx, x.parent.id)!.held, undefined)
+  assert.equal(audits(x, 'code_task_wake').length, 0)
+}, { scripts: [hold(1)[0]!, quick('child is done'), ...hold()] })
+
+t('task_cancel sends no wake for the stop the parent asked for', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  assert.match((await x.call('task_cancel', { task: c.id })).text, /^Stopped/)
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(wakes(x), 0)
+  assert.equal(audits(x, 'code_task_wake').length, 0)
+}, { scripts: [quick('parent idle'), ...hold()] })
+
+t('a helper that asks the owner something tells its parent once, as data, and the parent is not asked to answer', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  const l = liveRec(x.ctx, c.id)!
+  l.waiting = { kind: 'question', entryId: 'q1', title: 'Which database?' } as Rec['waiting']
+  save(x.ctx, l); save(x.ctx, l)
+  await waitFor(() => wakes(x) === 1)
+  assert.match(pushed(x, 0).find((m) => m.includes('Delegated task'))!, /only the owner can answer[\s\S]*<worker_output[^>]*>\nWhich database\?/)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(wakes(x), 1)
+}, { scripts: [quick('parent idle'), ...hold()] })
