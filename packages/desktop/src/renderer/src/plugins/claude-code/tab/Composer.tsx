@@ -39,6 +39,9 @@ import { ReviewChips } from './ReviewChips'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
+import { parseThreadLink } from '../../../lib/mdActions'
+import { pasteThreadLink } from '../sessions/threadLink'
+import { takeHeld } from '../sessions/droppedFiles'
 import { chatLinkId, keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
@@ -338,7 +341,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const takeRef = useRef(take); takeRef.current = take
-  useEffect(() => on('code-add-files', (d) => { const r = d as { sessionId: string; files: File[] }; if (r.sessionId === s.id) takeRef.current(r.files) }), [s.id])
+  useEffect(() => { const held = () => takeRef.current(takeHeld(s.id)); held(); return on('code-add-files', (d) => { const r = d as { sessionId: string; files: File[] }; if (r.sessionId === s.id) { takeRef.current(r.files); held() } }) }, [s.id])
   const tooLong = promptLengthError(text)
   const [dismissed, setDismissed] = useState<string>()
   const ghost = showSuggestion(s, text, running) && s.suggestion !== dismissed ? s.suggestion! : undefined // the predicted next message, shown where the placeholder is
@@ -392,7 +395,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
         placeholder={ghost ? `${visible(ghost)}  ⇥` : s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : running ? followUpHint(engineLabel(s), followUp(settings.followUpDefault, false), mac, !enterSends(settings.sendShortcut, false, text)) : t('Ask anything. @ files, $ skills, / commands')}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}
-        onPaste={(e) => { const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f); return } if (pasted.paste(e, pasteInline.current) || !s.live) return; const long = pastedTextFile(e.clipboardData.getData('text/plain'), text, pasteInline.current, settings.largePasteAttach !== false); if (long) { e.preventDefault(); take([long]) } }}
+        onPaste={(e) => { const link = parseThreadLink(e.clipboardData.getData('text/plain')); if (link) { e.preventDefault(); pasteThreadLink(s, link.sessionId, e.clipboardData.getData('text/plain').trim(), mentionSession, (x) => setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${x}`)); return } const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f); return } if (pasted.paste(e, pasteInline.current) || !s.live) return; const long = pastedTextFile(e.clipboardData.getData('text/plain'), text, pasteInline.current, settings.largePasteAttach !== false); if (long) { e.preventDefault(); take([long]) } }}
         onKeyDown={(e) => {
           const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === dictId) : null
           if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', dictId); return }

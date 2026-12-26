@@ -6,6 +6,7 @@ import { dropPending, refreshPending, usePendingApprovals } from '../../lib/botA
 import { showError } from '../../lib/toast'
 import { Button, Dialog, useNow } from '../../ui'
 import { waitingItems } from './waiting'
+import { addBotNeeds } from './needs'
 import { t } from '../../../../shared/i18n'
 import './waiting.css'
 
@@ -58,7 +59,10 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
 function WaitingHost() {
   const [open, setOpen] = useState(false)
   const pending = usePendingApprovals()
-  const { agents, select } = useApp()
+  const { agents, select, unread, openHref } = useApp()
+  const needs = useRef({ agents, unread, select, openHref })
+  needs.current = { agents, unread, select, openHref }
+  useEffect(() => addBotNeeds(() => needs.current), [])
   const now = useNow(30_000)
   useEffect(() => on('open-waiting', () => setOpen(true)), [])
   if (!open) return null

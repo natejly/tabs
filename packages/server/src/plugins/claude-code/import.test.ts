@@ -173,6 +173,11 @@ test('search: title beats file name beats transcript, prefixes match, FTS syntax
     assert.deepEqual(ids('invoice.ts'), ['f'])
     for (const q of ['"', 'NEAR(', 'a OR b', 'title:billing', '*', '(', 'billing)', "'; DROP TABLE x;--", '', '   ']) assert.doesNotThrow(() => searchSessions(ctx, q), q)
     assert.equal(matchOf('"; DROP'), '"DROP"*')
+    assert.equal(matchOf('"billing retry" now'), '"billing retry" "now"*')
+    assert.deepEqual(ids('"billing retry"'), ['y']); assert.deepEqual(ids('"retry billing"'), [], 'a quoted span is a phrase')
+    put('pr', 'Ship it', { branch: 'fix/login-loop', linkedPrs: [{ url: 'https://github.com/o/r/pull/4711' }] })
+    for (const q of ['#4711', 'https://github.com/o/r/pull/4711', 'login-loop']) assert.deepEqual(ids(q), ['pr'], q)
+    sessions(ctx).del('pr')
     const hit = searchSessions(ctx, 'retry')[0]!
     assert.match(hit.snippet, /\u0001retry\u0002/)
     addEvent(ctx, 'y', { kind: 'text', text: 'and later a quokka appeared' })

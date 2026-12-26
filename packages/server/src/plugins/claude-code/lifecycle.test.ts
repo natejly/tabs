@@ -16,6 +16,8 @@ test('auto-settle: idle days, merged PR, and what blocks it', () => {
   assert.equal(autoSettleDue({ ...idle, endedAt: now - DAY, result: { pr: { state: 'merged' } } as never }, rules, now), true)
   assert.equal(autoSettleDue({ ...idle, result: { pr: { state: 'open' } } as never }, { ...rules, keepPrs: true }, now), false)
   assert.equal(autoSettleDue({ ...idle, autoSettle: 'never' }, rules, now), false)
+  assert.equal(autoSettleDue({ ...idle, linkedPrs: [{ url: 'u', watch: true }] }, rules, now), false, 'a watched pull request holds it')
+  assert.equal(autoSettleDue({ ...idle, linkedPrs: [{ url: 'u' }] }, rules, now), true)
   assert.equal(autoSettleDue({ ...idle, phase: 'needs_you' }, rules, now), false)
   assert.equal(autoSettleDue({ ...idle, live: true }, rules, now), false)
   assert.equal(autoSettleDue({ ...idle, snoozedUntil: SNOOZE_FOREVER }, rules, now), false)
