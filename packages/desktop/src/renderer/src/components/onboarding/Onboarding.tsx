@@ -1,87 +1,137 @@
-import { ONBOARDING_STEPS } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { emit, on } from '../../lib/bus'
-import { hasOpenLayer } from '../../ui/hooks'
-import { BringBrowser } from './BringBrowser'
-import { Connect } from './Connect'
-import { ConnectApps } from './ConnectApps'
-import { MeetBot } from './MeetBot'
-import { nextStep, stepNumber, stepText, withSkipped, type Step } from './steps'
-import { Welcome } from './Welcome'
+import { Button } from '../../ui'
+import { useDismiss, useFocusTrap } from '../../ui/hooks'
+import { Crewmate } from '../crewmate'
+import { Icon } from '../icons'
+import { useSetupSections } from '../PluginSurfaces'
+import { isAgentId, type AgentId } from './agentSetupLogic'
+import { AgentsSection } from './AgentsSection'
+import { FACES } from './faces'
+import { SECTIONS } from './sections'
+import type { SetupSection } from './sections/types'
+import { mergeSections } from './setupRows'
+import { isStep, type Step } from './steps'
 import { t } from '../../../../shared/i18n'
 import './firstrun.css'
+import './sections/sections.css'
+
+/** What `open-onboarding` may carry: the section to open, and an agent whose setup starts. */
+interface OpenAt { step?: Step; agent?: string }
+interface Opened { at: Step; agent?: AgentId; firstRun: boolean; n: number }
+
+/** Plugin rows, plus an e2e's own (the flag and the list exist only in a test page). */
+function useRows(): SetupSection[] {
+  const plugins = useSetupSections()
+  let test: SetupSection[] = []
+  try { if (localStorage.getItem('__e2e_test')) test = (window as unknown as { __setupRows?: SetupSection[] }).__setupRows ?? [] } catch { /* no storage */ }
+  return mergeSections(SECTIONS, [...plugins, ...test])
+}
 
 /**
- * First run: five skippable screens (Welcome, Connect a model, Bring your browser, Connect your apps, Meet your first Bot). The server keeps the position, so quitting resumes at the same step;
- * it shows on a fresh data root and after Settings, "Run setup again", never for an existing install (plugins/onboarding/state.ts).
+ * The setup page: agents, then one quiet row per section, on one page. The server keeps which section is open, so quitting resumes there;
+ * it shows on a fresh data root and from Settings, never on its own for an existing install (plugins/onboarding/state.ts).
  */
 export function Onboarding() {
-  const { agents, refreshAgents, navigate } = useApp()
-  const main = agents.find((a) => a.isMain) ?? agents[0]
-  const [shown, setShown] = useState(false)
-  const [step, setStep] = useState<Step>('welcome')
-  const skipped = useRef<Step[]>([])
-  const body = useRef<HTMLDivElement>(null)
-
-  const load = useCallback(async (at?: Step) => {
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const count = useRef(0)
+  const load = useCallback(async (d?: OpenAt) => {
     const st = await api.onboarding()
-    skipped.current = st.wizardSkipped; setStep(at ?? st.wizardStep); setShown(true)
+    const agent = isAgentId(d?.agent) ? d.agent : undefined
+    setOpened({ at: d?.step ?? (agent ? 'model' : st.wizardStep), agent, firstRun: st.show, n: ++count.current })
   }, [])
   useEffect(() => {
     let dead = false
     api.onboarding().then((s) => { if (!dead && s.show) void load().catch(() => {}) }).catch(() => {})
     return () => { dead = true }
   }, [load])
-  useEffect(() => on('open-onboarding', (d) => { void load((d as { step?: Step } | undefined)?.step).catch(notifyError) }), [load])
+  useEffect(() => on('open-onboarding', (d) => { void load(d as OpenAt | undefined).catch(notifyError) }), [load])
   useEffect(() => on('resume-setup', () => { void load().catch(notifyError) }), [load])
+  return opened ? <SetupPage key={opened.n} opened={opened} close={() => setOpened(null)} /> : null
+}
 
-  const finish = useCallback(async (text?: string) => {
-    await api.completeOnboarding()
-    setShown(false); emit('setup-closed')
-    await refreshAgents().catch(() => {})
-    if (main) navigate(`chat:${main.id}`)
-    if (text && main) await api.sendPrompt(main.id, text).catch(notifyError)
-  }, [main, navigate, refreshAgents])
-  const go = (to: Step | 'done', skip = false) => {
-    if (to === 'done') return void finish().catch(notifyError)
-    const sk = skip ? withSkipped(skipped.current, step) : skipped.current
-    skipped.current = sk; setStep(to)
-    void api.onboardingProgress({ step: to, skipped: sk }).catch(() => {})
-  }
-  const next = (skip = false) => go(nextStep(step), skip)
-  // A step's first control takes focus when the step changes.
-  useEffect(() => { if (shown) body.current?.querySelector<HTMLElement>('input,select,textarea,button:not(:disabled)')?.focus() }, [shown, step])
+function SetupPage({ opened, close }: { opened: Opened; close(): void }) {
+  const { agents, refreshAgents, navigate } = useApp()
+  const main = agents.find((a) => a.isMain) ?? agents[0]
+  const rows = useRows()
+  const [open, setOpen] = useState<string>(() => (opened.at === 'welcome' || opened.at === 'model' ? '' : opened.at))
+  const [ready, setReady] = useState(0)
+  const shell = useRef<HTMLDivElement>(null)
+  const leaving = useRef(false)
+  useFocusTrap(shell, { active: true, initialFocus: shell })
 
-  // Esc closes Setup like any dialog: the same as "Skip setup" (a menu or dialog above it takes the key first).
-  useEffect(() => {
-    if (!shown) return
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || hasOpenLayer()) return
-      e.preventDefault(); void finish().catch(notifyError)
-    }
-    document.addEventListener('keydown', key)
-    return () => document.removeEventListener('keydown', key)
-  }, [shown, finish])
+  // Only the named sections are saved: the server refuses a plugin's own id.
+  const save = (id: string) => { const step = id || 'welcome'; if (isStep(step)) void api.onboardingProgress({ step }).catch(() => {}) }
+  const toggle = (id: string) => { setOpen(id); save(id) }
 
-  if (!shown || !main) return null
+  const leave = useCallback(async (start: boolean) => {
+    if (leaving.current) return
+    leaving.current = true
+    try {
+      await api.completeOnboarding()
+      close(); emit('setup-closed')
+      await refreshAgents().catch(() => {})
+      if ((start || opened.firstRun) && main) navigate(`chat:${main.id}`)
+      if (start) for (const s of rows) { if (ready) await s.onStart?.(); else s.onStartUnready?.() }
+    } catch (e) { notifyError(e) } finally { leaving.current = false }
+  }, [close, main, navigate, opened.firstRun, ready, refreshAgents, rows])
+
+  // Esc leaves like any dialog. Its own layer: it sits above Settings when reopened from there, and a menu or dialog above it takes the key first.
+  useDismiss({ active: true, onDismiss: () => void leave(false), inside: [shell], outside: false, escape: 'not-in-fields' })
+
+  /** Out of the way without finishing: another page holds the next thing to do. */
+  const away = useCallback((to?: string) => { close(); emit('setup-closed'); if (to) navigate(to) }, [close, navigate])
+
   return (
-    <div className="setup-shell" role="dialog" aria-modal="true" aria-label={t('Setup')}>
-      <header className="setup-top">
-        <div className="setup-steps">
-          <div role="img" aria-label={stepText(step)} className="setup-dots">{ONBOARDING_STEPS.map((s) => <span key={s} className={stepNumber(s) <= stepNumber(step) ? 'on' : undefined} />)}</div>
-          <span className="setup-note">{stepText(step)}</span>
+    <div ref={shell} className="setup-shell" role="dialog" aria-modal="true" aria-label={t('Setup')} tabIndex={-1}>
+      <header className="setup-top" />
+      <main className="setup-main">
+        <div className="setup-page">
+          <div className="setup-head">
+            <div className="setup-trio" aria-hidden="true">{FACES.slice(0, 3).map((f) => <Crewmate key={f.k} shape={f.shape} color={f.color} mood="idle" size={40} seed={f.seed} />)}</div>
+            <h1>{ready ? t('You’re ready to start') : t('Welcome to Tabs')}</h1>
+            <p>{ready ? t('Set up more now, or later from Settings.') : t('Set up one agent to start. The rest can wait.')}</p>
+          </div>
+          <AgentsSection agent={opened.agent} onReady={setReady} onSettings={() => away('settings:models')} />
+          <ul className="setup-list" aria-label={t('More to set up')}>
+            {rows.map((s) => <SectionRow key={s.id} section={s} open={open === s.id} ready={ready > 0} onOpen={(on) => toggle(on ? s.id : '')} onLeave={() => away()} />)}
+          </ul>
         </div>
-        <button type="button" className="setup-quiet" onClick={() => void finish().catch(notifyError)}>{t('Skip setup')}</button>
-      </header>
-      <main className="setup-main" ref={body}>
-        {step === 'welcome' && <Welcome onNext={() => next()} />}
-        {step === 'model' && <Connect onNext={() => next()} onLater={() => next(true)} onOpenSettings={() => { setShown(false); navigate('settings:models') }} />}
-        {step === 'browser' && <BringBrowser onNext={() => next()} />}
-        {step === 'apps' && <ConnectApps onNext={() => next()} onLater={() => next(true)} onOpenApp={(id) => { setShown(false); navigate(`connect:${id}`) }} />}
-        {step === 'bot' && <MeetBot bot={main} onDone={finish} />}
       </main>
+      <footer className="setup-foot">
+        {!ready && <Button variant="ghost" size="sm" onClick={() => void leave(true)}>{t('Start without an agent')}</Button>}
+        <Button variant="primary" disabled={!ready} onClick={() => void leave(true)}>{t('Start')}</Button>
+      </footer>
     </div>
+  )
+}
+
+function SectionRow({ section, open, ready, onOpen, onLeave }: { section: SetupSection; open: boolean; ready: boolean; onOpen(on: boolean): void; onLeave(): void }) {
+  const status = section.useStatus()
+  const el = useRef<HTMLLIElement>(null)
+  const toggle = useRef<HTMLDivElement>(null)
+  const locked = !!section.needsAgent && !ready
+  const shown = open && !locked && !status.hidden
+  useEffect(() => { if (shown) el.current?.scrollIntoView({ block: 'nearest' }) }, [shown])
+  if (status.hidden) return null
+  const { Body } = section
+  return (
+    <li ref={el} className={`setup-item${locked ? ' locked' : ''}`} data-section={section.id}>
+      <div className="setup-line" ref={toggle}>
+        <div className="setup-line-text">
+          <strong>{section.title()}</strong>
+          <span>{locked ? t('Set up an agent first.') : status.text || section.desc()}</span>
+        </div>
+        {status.done && !locked && <span className="setup-check" role="img" aria-label={t('Done')}><Icon name="check" size={16} /></span>}
+        <Button size="sm" variant={shown ? 'ghost' : 'secondary'} disabled={locked} aria-expanded={shown} aria-label={`${shown ? t('Close') : section.action()}: ${section.title()}`} onClick={() => onOpen(!open)}>{shown ? t('Close') : section.action()}</Button>
+      </div>
+      {shown && (
+        <div className="setup-body" role="region" aria-label={section.title()}>
+          <Body onDone={() => { onOpen(false); toggle.current?.querySelector('button')?.focus() }} onLeave={onLeave} />
+        </div>
+      )}
+    </li>
   )
 }

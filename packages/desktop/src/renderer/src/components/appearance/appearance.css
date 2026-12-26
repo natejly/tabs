@@ -1,0 +1,92 @@
+/* Theme cards, mode tiles, the picker and the samples. A card's colours are its theme's own (--w-*, set inline); everything else is app tokens. */
+.theme-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: var(--s-3); width: 100%; }
+.theme-cards.compact { grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: var(--s-2); }
+.theme-card { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: var(--s-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.theme-card.on { border-color: var(--accent); }
+.theme-halves { display: flex; gap: var(--s-2); }
+/* Picture buttons: the Button primitive without its bar shape. */
+.ui-btn.theme-half, .ui-btn.theme-name, .ui-btn.mode-tile, .ui-btn.panel-preview { min-width: 0; padding: 0; border: 0; font-weight: 400; line-height: normal; }
+:is(.theme-half, .theme-name, .mode-tile, .panel-preview) .ui-btn-label { display: contents; }
+.ui-btn.theme-half { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); border-radius: var(--radius-sm); }
+/* The label span is transparent, so its children are the button's own flex items. */
+.theme-half .wire { flex: none; height: 64px; }
+.compact .theme-half .wire { height: 44px; }
+.theme-half .wire { border: 2px solid var(--w-line); }
+.theme-half[aria-pressed='true'] .wire { border-color: var(--accent); }
+.theme-mode { display: inline-flex; align-items: center; justify-content: center; gap: 2px; font-size: var(--t-11); color: var(--text-3); }
+.theme-half[aria-pressed='true'] .theme-mode { color: var(--text); font-weight: 500; }
+.theme-foot { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-2); min-width: 0; }
+.theme-name, .ui-btn.theme-name { flex: 1; justify-content: flex-start; min-width: 0; text-align: left; font-size: var(--t-13); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-btn.theme-name { font-weight: 500; }
+.theme-note { flex-basis: 100%; order: 1; font-size: var(--t-11); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-actions { display: flex; }
+
+.wire { position: relative; display: block; width: 100%; overflow: hidden; border-radius: var(--radius-sm); background: var(--w-frame); border: var(--hairline) solid var(--w-line); }
+.wire span, .wire i { position: absolute; display: block; }
+.wire-rail { left: 0; top: 0; bottom: 0; width: 16%; }
+.wire-rail i { left: 28%; width: 44%; max-width: 8px; aspect-ratio: 1; border-radius: var(--radius-full); background: color-mix(in srgb, var(--w-dim) 60%, transparent); }
+.wire-rail i:nth-child(1) { top: 10%; background: var(--w-accent); }
+.wire-rail i:nth-child(2) { top: 32%; }
+.wire-rail i:nth-child(3) { top: 54%; }
+.wire-tab { left: 19%; top: 6%; width: 30%; height: 13%; border-radius: var(--r-mini) var(--r-mini) 0 0; background: var(--w-bg); }
+.wire-chat { left: 19%; right: 3%; top: 19%; bottom: 5%; border-radius: var(--r-mini); background: var(--w-bg); }
+.wire-mine { right: 6%; top: 10%; width: 40%; height: 16%; border-radius: var(--r-mini); background: var(--w-surface); }
+.wire-line { left: 6%; top: 36%; width: 60%; height: 6%; border-radius: var(--radius-full); background: color-mix(in srgb, var(--w-text) 75%, transparent); }
+.wire-line.short { top: 49%; width: 42%; background: var(--w-dim); }
+.wire-box { left: 6%; right: 6%; bottom: 8%; height: 24%; border-radius: var(--r-mini); background: var(--w-surface); border: var(--hairline) solid var(--w-line); }
+.wire-box i { right: 4%; top: 18%; height: 64%; aspect-ratio: 1; border-radius: var(--radius-full); background: var(--w-accent); }
+
+.mode-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); width: 100%; max-width: 520px; }
+.ui-btn.mode-tile { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); padding: var(--s-2); border: 2px solid var(--border); border-radius: var(--radius-md); font-size: var(--t-12); }
+.ui-btn.mode-tile[aria-checked='true'] { border-color: var(--accent); font-weight: 500; }
+.mode-wire { position: relative; display: block; height: 72px; }
+.compact .mode-wire { height: 48px; }
+.mode-wire .wire { position: absolute; inset: 0; height: 100%; }
+.mode-wire.split .wire:first-child { clip-path: inset(0 50% 0 0); }
+.mode-wire.split .wire:last-child { clip-path: inset(0 0 0 50%); }
+
+.theme-toolbar { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.theme-block { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; }
+
+/* The picker previews on the whole app, so nothing dims it and it sits out of the way at the bottom. */
+.ui-scrim.theme-picker-scrim { background: transparent; align-items: flex-end; }
+.theme-picker-scrim .ui-dialog-body { max-height: 46vh; overflow-y: auto; }
+
+.look-section { display: flex; flex-direction: column; gap: var(--s-3); }
+.look-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.look-section .theme-scroll { max-height: 232px; overflow-y: auto; padding: 2px; }
+
+.font-sample { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; padding: var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.sample-prompt { margin: 0; font: var(--prompt-fs, var(--t-15))/1.5 var(--prompt-font, var(--font)); }
+.sample-code, .sample-term { margin: 0; font: var(--code-fs, 13px)/1.55 var(--mono); overflow-x: auto; }
+.sample-code { padding: var(--s-2); border-radius: var(--radius-sm); background: var(--code-bg); }
+.sample-term { font: var(--code-fs, 13px)/1.55 var(--term-mono, var(--mono)); }
+.sample-code .kw { color: var(--syn-keyword); }
+.sample-code .str { color: var(--syn-string); }
+.sample-code .num { color: var(--syn-number); }
+.sample-code .note { color: var(--syn-comment); }
+
+.ui-btn.panel-preview { display: flex; align-items: stretch; width: 200px; padding: var(--s-1); gap: var(--s-1); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--bg); text-align: left; }
+.pp-side, .pp-tabs { flex: none; width: 0; border-radius: var(--r-mini); background: var(--surface-hover); transition: width var(--dur-panel) var(--ease-out); }
+.panel-preview.open .pp-side { width: 24px; }
+.panel-preview.open .pp-tabs { width: 56px; }
+.pp-chat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--s-1); padding: 0 var(--s-1); }
+.pp-chat i { height: 3px; border-radius: var(--radius-full); background: var(--border-strong); }
+.pp-chat i:nth-child(2) { width: 80%; }
+.pp-chat i:nth-child(3) { width: 55%; }
+@media (prefers-reduced-motion: reduce) { .pp-side, .pp-tabs { transition: none; } }
+
+.swatches .ui-btn.swatch, .swatches .ui-btn.swatch:hover:not(:disabled), .swatches .ui-btn.swatch:active:not(:disabled) { width: 22px; height: 22px; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--sw); }
+.settings .swatches .ui-btn.swatch { width: 24px; height: 24px; }
+
+/* Settings gives every button and field one bar height, with a selector too heavy to out-rank: pictures and swatches keep their own. */
+button.theme-half, button.theme-name, button.mode-tile { height: auto !important; min-height: 0 !important; }
+button.panel-preview { height: 56px !important; min-height: 0 !important; }
+.swatches .ui-btn.swatch { min-height: 0 !important; height: 22px; }
+.settings .swatches .ui-btn.swatch { height: 24px; }
+/* A narrow window caps row controls at a field's width; grids and lists need the row. */
+.settings .set-row.block .set-row-control:has(> .theme-cards, > .mode-tiles, > .te-list, > .g-opacity) { max-width: none; }
+.settings .set-row.block .g-opacity span { white-space: nowrap; }
+.settings .set-row.block .set-row-control:has(> .panel-preview) { flex-wrap: wrap; gap: var(--s-3); }
+.settings .set-row.block .set-row-control:has(> .panel-preview) > .g-opacity { flex: none; }
+.settings .te-search > .ui-select { flex: none; width: var(--set-select-w); }

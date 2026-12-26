@@ -498,9 +498,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
-      // ⌘⌥A opens the theme picker (the palette drilled to "Theme: "), ⌘⌥⇧A cycles System / Light / Dark: theme.select and mode cycle, rebindable.
+      // ⌘⌥A opens the theme picker, ⌘⌥⇧A cycles System / Light / Dark: theme.select and mode cycle, rebindable.
       const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
-      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
+      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('theme-picker'); return }
       if (tc && tc === tb.themeeditor?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) { const s = settingsRef.current; emit('navigate', 'settings:appearance'); openThemeEditor(isCustomThemeId(s.theme) ? s.theme : 'new') } return }
       if (tc && tc === tb.themerescue?.key) { e.preventDefault(); if (!e.repeat) void patchRef.current(rescuePatch(settingsRef.current)).catch(() => {}); return }
       if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }

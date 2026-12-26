@@ -35,6 +35,7 @@ import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
 import { titleWithStatus, useThreadStatus } from './lib/screenReader'
 import { EnvBadge } from './components/EnvBadge'
+import { ThemePickerHost } from './components/appearance/ThemePicker'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 import { t } from '../../shared/i18n'
 import { inactiveLook } from './lib/windowState'
@@ -174,6 +175,7 @@ export function App() {
     <AppProvider>
       <PluginSyncGate><Shell /></PluginSyncGate>
       <ConfirmHost />
+      <ThemePickerHost />
     </AppProvider>
   )
 }

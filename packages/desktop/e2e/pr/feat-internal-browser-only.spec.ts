@@ -8,11 +8,11 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { showChat } from '../stage'
+import { shotPath } from '../shot'
 
 // Bots browse only in the app (their own webview tab in the Stage); the Chrome extension is gone. 127.0.0.1 fixtures and the FIXTURE Chrome root
 // (BOATHOUSE_CHROME_ROOT, never the real Chrome or Keychain). Before any import a Bot's tab is simply signed out; a site's sign-in reaches one Bot only
 // through the per-Bot, per-site share (Hand to <Bot>), never by copying the owner's cookies wholesale.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-internal-browser-only'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')
 const KEY = pbkdf2Sync('fixture-keychain-password', 'saltysalt', 1003, 16, 'sha1')
@@ -41,7 +41,6 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 test('no extension or Chrome-control UI in Settings or onboarding, and no extension routes', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const api = async (m: string, p: string, body?: unknown) => fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) })
   expect((await api('GET', '/api/chromectl/status')).status).toBe(404)
@@ -60,8 +59,8 @@ test('no extension or Chrome-control UI in Settings or onboarding, and no extens
     expect(t, `Settings > ${p}`).not.toMatch(GONE)
   }
   await openSettingsPage(page, 'Connections')
-  await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-connections-${theme}.png` })
-  // Setup's browser step is the Chrome import (no extension step): reset to it and read it.
+  await page.screenshot({ path: shotPath('feat-internal-browser-only', `${vp.width > 1000 ? 'large' : 'small'}-connections-${theme}.png`) })
+  // Setup's Browser row is the Chrome import (no extension step): open the page there and read it.
   await api('POST', '/api/onboarding/reset')
   await api('POST', '/api/onboarding/progress', { step: 'browser' })
   await page.reload(); await page.locator('.rail').waitFor()
@@ -74,8 +73,7 @@ test('no extension or Chrome-control UI in Settings or onboarding, and no extens
 test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it was handed to', async ({ page, env, theme, size: vp }) => {
   test.skip(process.platform !== 'darwin', 'the Chrome reader runs /usr/bin/sqlite3 on macOS')
   test.setTimeout(300_000)
-  mkdirSync(SHOTS, { recursive: true })
-  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${name}-${theme}.png` })
+  const shot = (name: string) => page.screenshot({ path: shotPath('feat-internal-browser-only', `${vp.width > 1000 ? 'large' : 'small'}-${name}-${theme}.png`) })
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
   const bots = (await call('GET', '/api/agents')) as { id: string; name: string }[]
