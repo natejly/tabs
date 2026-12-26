@@ -37,26 +37,26 @@ function useRows(): SetupSection[] {
 export function Onboarding() {
   const [opened, setOpened] = useState<Opened | null>(null)
   const count = useRef(0)
+  // Opened from Settings: that is a dialog over the app, and setup is a page of the app, so Settings steps aside and comes back after.
+  const { view, setView } = useApp()
+  const at = useRef(view), back = useRef(false)
+  at.current = view
   const load = useCallback(async (d?: OpenAt) => {
     const st = await api.onboarding()
     const agent = isAgentId(d?.agent) ? d.agent : undefined
-    setOpened({ at: d?.step ?? (agent ? 'model' : st.wizardStep), agent, firstRun: st.show, n: ++count.current })
+    setOpened({ at: d?.step ?? (agent ? 'model' : st.wizardStep), agent, firstRun: st.show && at.current !== 'settings', n: ++count.current })
   }, [])
   useEffect(() => {
     let dead = false
     api.onboarding().then((s) => { if (!dead && s.show) void load().catch(() => {}) }).catch(() => {})
     return () => { dead = true }
   }, [load])
-  // Opened from Settings: that is a dialog over the app, and setup is a page of the app, so Settings steps aside and comes back after.
-  const { view, setView } = useApp()
-  const at = useRef(view), back = useRef(false)
-  at.current = view
   useEffect(() => on('open-onboarding', (d) => { void load(d as OpenAt | undefined).then(() => { if (at.current === 'settings') { back.current = true; setView('chat') } }).catch(notifyError) }), [load, setView])
   useEffect(() => on('resume-setup', () => { void load().catch(notifyError) }), [load])
-  return opened ? <SetupPage key={opened.n} opened={opened} close={() => { setOpened(null); if (back.current) { back.current = false; setView('settings') } }} /> : null
+  return opened ? <SetupPage key={opened.n} opened={opened} close={(stay) => { setOpened(null); if (back.current && !stay) setView('settings'); back.current = false }} /> : null
 }
 
-function SetupPage({ opened, close }: { opened: Opened; close(): void }) {
+function SetupPage({ opened, close }: { opened: Opened; close(/** Something else takes the view: do not go back to Settings. */ stay: boolean): void }) {
   const { agents, refreshAgents, navigate } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
   const rows = useRows()
@@ -75,7 +75,7 @@ function SetupPage({ opened, close }: { opened: Opened; close(): void }) {
     leaving.current = true
     try {
       await api.completeOnboarding()
-      close(); emit('setup-closed')
+      close(start); emit('setup-closed')
       await refreshAgents().catch(() => {})
       if ((start || opened.firstRun) && main) navigate(`chat:${main.id}`)
       if (start) for (const s of rows) { if (ready) await s.onStart?.(); else s.onStartUnready?.() }
@@ -86,7 +86,7 @@ function SetupPage({ opened, close }: { opened: Opened; close(): void }) {
   useDismiss({ active: true, onDismiss: () => void leave(false), inside: [shell], outside: false, escape: 'not-in-fields' })
 
   /** Out of the way without finishing: another page holds the next thing to do. */
-  const away = useCallback((to?: string) => { close(); emit('setup-closed'); if (to) navigate(to) }, [close, navigate])
+  const away = useCallback((to?: string) => { close(!!to); emit('setup-closed'); if (to) navigate(to) }, [close, navigate])
 
   return (
     <div ref={shell} className="setup-shell" role="dialog" aria-modal="true" aria-label={t('Setup')} tabIndex={-1}>
