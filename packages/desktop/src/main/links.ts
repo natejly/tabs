@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { isWebUrl } from '../shared/webUrl'
 
 /** Longest prompt a draft link may carry (T3's limit). */
@@ -37,6 +38,15 @@ export function osLinkTarget(link: string): string | null {
   const s = parseSigninLink(link)
   if (s) return s.provider ? `signin:${s.provider}` : 'signin:done'
   return null
+}
+
+/** What a launch off macOS was handed on its command line (the Linux desktop entry's %U): Tabs links and local .html files. open-url and open-file are macOS only. */
+export function argvTargets(argv: readonly string[]): { links: string[]; files: string[] } {
+  const links = argv.filter((a) => /^(boathouse|grokbot-clone):\/\//i.test(a))
+  const files = argv.flatMap((a) => {
+    try { return osHtmlFile(a.startsWith('file://') ? fileURLToPath(a) : a) ?? [] } catch { return [] } // a file: address with another host
+  })
+  return { links: links.slice(0, 4), files: files.slice(0, 4) }
 }
 
 /** A local .html file macOS asked us to open (open-file): its absolute path, else null. */

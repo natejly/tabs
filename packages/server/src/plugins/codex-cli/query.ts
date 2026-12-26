@@ -26,6 +26,7 @@ import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+import { codexSandboxNote } from '../claude-code/sandboxfix.js'
 import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
 
@@ -100,6 +101,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let closed = false
   let turnAt = Date.now()
   let lastText = ''
+  let told = false // the sandbox fix, said once per run
   let interrupting = false
   let starting = false // a turn/start is in flight: its turn id is not known yet
   let stopRequested = false // a Stop that landed in that window
@@ -227,7 +229,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       assistant({ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan: it.text } })
       toolResult(id, 'Plan proposed. Waiting for the owner.', false)
     }
-    else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
+    else if (it.type === 'commandExecution') {
+      const out = String(it.aggregatedOutput ?? ''), failed = it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0)
+      const fix = failed ? codexSandboxNote(out) : undefined
+      toolResult(it.id, fix ? `${out}\n\n${fix}` : out, failed)
+      if (fix && !told) { told = true; assistant({ type: 'text', text: fix }) } // once, in the open: a tool row stays folded
+    }
     else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
     else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
   }
