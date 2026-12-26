@@ -60,8 +60,8 @@ test('Notifications off means no phone push, on sends it', async ({ page, env })
   try {
     const port = (sink.address() as AddressInfo).port
     await call(env, 'PUT', '/api/apps/notify', { topic: 'e2e-topic-1234', server: `http://localhost:${port}` })
-    await openSettingsPage(page, 'connections')
-    const sw = page.getByRole('switch', { name: 'Notifications', exact: true })
+    await openSettingsPage(page, 'general')
+    const sw = page.getByRole('switch', { name: 'Phone alerts', exact: true })
     await expect(sw).toBeChecked()
     await sw.click()
     await expect(sw).not.toBeChecked()
