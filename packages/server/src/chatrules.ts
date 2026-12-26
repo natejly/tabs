@@ -3,7 +3,7 @@ import type { ChatRule, Surface } from '@boathouse/protocol'
 import { isDestructive, parse } from './destructive.js'
 import { uid } from './util.js'
 
-export interface Scope { pattern?: string; label: string }
+export interface Scope { pattern?: string; label: string; /** The folder (and computer) the rule is for: `make build` approved in one folder says nothing about another. */ folder?: string }
 
 const RISKY_NAME = /send|pay|purchase|delete|remove|trash|charge|transfer|spend|push|publish|deploy|post|email|reply|forward|share|upload|login|password|secret|token|credential|vault/i
 const RISKY_PROG = new Set('rm rmdir mv dd chmod chown sudo su doas curl wget ssh scp sftp rsync nc ncat telnet security osascript kill killall pkill launchctl defaults crontab sh bash zsh dash ksh eval exec xargs env open shutdown reboot vercel fly flyctl netlify wrangler firebase heroku eas aws gcloud az doctl railway supabase pulumi twine gh time timeout nice nohup command builtin ionice busybox xcrun caffeinate stdbuf watch'.split(' '))
@@ -24,8 +24,17 @@ const SHELLY = /[;|&\n`<>]|\$\(/ // compound, substitution, redirect, process su
 
 const display = (toolName: string): string => (toolName.startsWith('claude_code.') ? `Claude Code ${toolName.slice(12)}` : toolName)
 
-/** What "always approve in this chat" would remember for this call; undefined = never rememberable (risky). Pure. */
-export function scopeFor(toolName: string, input: Record<string, unknown>, surface: Surface): Scope | undefined {
+/** What "always approve in this chat" would remember for this call; undefined = never rememberable (risky). `cwd`: where the caller runs it, when the input does not say. Pure. */
+export function scopeFor(toolName: string, input: Record<string, unknown>, surface: Surface, cwd?: string): Scope | undefined {
+  const s = programScope(toolName, input, surface)
+  if (!s) return undefined
+  const given = typeof input.cwd === 'string' && input.cwd ? input.cwd : ''
+  const at = given ? path.resolve(cwd ?? '/', given) : cwd
+  const folder = [typeof input.machine === 'string' ? input.machine : '', at].filter(Boolean).join(':')
+  return folder ? { ...s, folder, label: `${s.label} in ${folder}` } : s
+}
+
+function programScope(toolName: string, input: Record<string, unknown>, surface: Surface): Scope | undefined {
   if (surface === 'outbound' || RISKY_NAME.test(toolName) || /ExitPlanMode|AskUserQuestion/.test(toolName)) return undefined // no blanket rule for plans or questions
   const cmd = input.command
   if (typeof cmd !== 'string') return { label: display(toolName) }
@@ -60,11 +69,11 @@ export function scopeFor(toolName: string, input: Record<string, unknown>, surfa
 export class ChatRules {
   private rules = new Map<string, ChatRule[]>()
   list = (chat: string): ChatRule[] => this.rules.get(chat) ?? []
-  match = (chat: string, botId: string, toolName: string, s: Scope): ChatRule | undefined => this.list(chat).find((r) => r.botId === botId && r.toolName === toolName && r.pattern === s.pattern)
+  match = (chat: string, botId: string, toolName: string, s: Scope): ChatRule | undefined => this.list(chat).find((r) => r.botId === botId && r.toolName === toolName && r.pattern === s.pattern && r.folder === s.folder)
   add(chat: string, botId: string, toolName: string, s: Scope): ChatRule {
     const had = this.match(chat, botId, toolName, s)
     if (had) return had
-    const r: ChatRule = { id: uid(), botId, toolName, ...(s.pattern ? { pattern: s.pattern } : {}), label: s.label, createdAt: Date.now() }
+    const r: ChatRule = { id: uid(), botId, toolName, ...(s.pattern ? { pattern: s.pattern } : {}), ...(s.folder ? { folder: s.folder } : {}), label: s.label, createdAt: Date.now() }
     this.rules.set(chat, [...this.list(chat), r])
     return r
   }

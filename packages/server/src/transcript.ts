@@ -198,20 +198,50 @@ export class Transcript {
       .map((x) => x.e)
   }
 
+  /** entries_fts hits, those with every word first, then any word. Throws when the query has no words FTS can use. */
+  private ranked(query: string, limit: number, agentId?: string, sinceMs = 0): Entry[] {
+    const toks = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])].slice(0, 8)
+    if (!toks.length) throw new Error('no tokens')
+    const q = (sep: string) => toks.map((t, i) => `"${t}"${i === toks.length - 1 ? '*' : ''}`).join(sep)
+    const run = (match: string): Entry[] => this.db
+      .prepare(`SELECT e.data FROM entries_fts f JOIN entries e ON e.rowid = f.rowid WHERE entries_fts MATCH ?${agentId ? " AND e.agent_id=? AND json_extract(e.data,'$.createdAt')>=?" : ''} ORDER BY bm25(entries_fts) LIMIT ?`)
+      .all(match, ...(agentId ? [agentId, sinceMs] : []), limit).map(row)
+    const seen = new Set<string>()
+    return [...run(q(' AND ')), ...(toks.length > 1 ? run(q(' OR ')) : [])].filter((e) => !seen.has(e.entryId) && seen.add(e.entryId))
+  }
+
+  /** What a model may be shown of a chat: nothing above its latest Start fresh divider, no unfinished or silent reply. */
+  private readable(agentId: string): (e: Entry) => boolean {
+    const cut = new Map((this.db.prepare("SELECT session_id AS s, MAX(seq) AS q FROM entries WHERE agent_id=? AND kind='notice' AND json_extract(data,'$.body.fresh')=1 GROUP BY session_id").all(agentId) as { s: string; q: number }[]).map((r) => [r.s, r.q] as const))
+    return (e) => e.seq > (cut.get(e.sessionId) ?? 0) && (e.body.kind === 'user_message' || (e.body.kind === 'assistant_text' && !e.body.streaming && !isNoReply(e.body.text)))
+  }
+
+  /** The model's history search: the full-text index over every chat of this Bot, with a substring scan for what the index cannot split into words. */
+  searchChats(agentId: string, query: string, sinceMs = 0, limit = 20): Entry[] {
+    const ok = this.readable(agentId)
+    let hits: Entry[] = []
+    try { hits = this.ranked(query, 500, agentId, sinceMs).filter(ok).slice(0, limit) } catch { /* no words */ }
+    return hits.length ? hits : this.search(agentId, query, sinceMs, limit, true)
+  }
+
+  /** The messages either side of one (by its `seq`), in its own chat. */
+  around(agentId: string, seq: number, side = 4): Entry[] {
+    const at = this.db.prepare('SELECT session_id AS s FROM entries WHERE agent_id=? AND seq=?').get(agentId, seq) as { s: string } | undefined
+    if (!at) return []
+    const ok = this.readable(agentId)
+    const take = (op: string, dir: string, n: number): Entry[] => this.db
+      .prepare(`SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text') AND seq${op}? ORDER BY seq ${dir} LIMIT ?`)
+      .all(agentId, at.s, seq, n).map(row).filter(ok)
+    return [...take('<', 'DESC', side).reverse(), ...take('>=', 'ASC', side + 1)]
+  }
+
   /** Palette search: BM25 over entries_fts (porter stems, last word a prefix), entries with every word first, then any word. Falls back to a substring scan if FTS errors. */
   searchText(query: string, limit = 8): Entry[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const ok = (e: Entry) => !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text)))
     try {
-      const toks = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])].slice(0, 8)
-      if (!toks.length) throw new Error('no tokens')
-      const q = (sep: string) => toks.map((t, i) => `"${t}"${i === toks.length - 1 ? '*' : ''}`).join(sep)
-      const run = (match: string): Entry[] => this.db
-        .prepare('SELECT e.data FROM entries_fts f JOIN entries e ON e.rowid = f.rowid WHERE entries_fts MATCH ? ORDER BY bm25(entries_fts) LIMIT ?')
-        .all(match, limit * 4).map(row)
-      const seen = new Set<string>()
-      return [...run(q(' AND ')), ...(toks.length > 1 ? run(q(' OR ')) : [])].filter((e) => ok(e) && !seen.has(e.entryId) && seen.add(e.entryId)).slice(0, limit)
+      return this.ranked(query, limit * 4).filter(ok).slice(0, limit)
     } catch {
       const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
       return this.db

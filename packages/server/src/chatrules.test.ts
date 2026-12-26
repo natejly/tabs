@@ -57,3 +57,16 @@ test('forget drops a deleted Bot rules in its own chats and in shared chats', ()
 test('scopeFor: wrapper programs and script runners are never rememberable', () => {
   for (const c of ['time python3 x.py', 'timeout 5 curl x', 'nohup ls', 'caffeinate ls', 'stdbuf -o0 ls', 'watch ls', 'php x.php', 'lua x.lua', 'Rscript x.R']) assert.equal(sh(c), undefined, c)
 })
+
+test('a chat rule holds only in the folder it was approved in', () => {
+  const rules = new ChatRules()
+  const make = (input: Record<string, unknown>, cwd?: string) => scopeFor('host_shell', { command: 'make build', ...input }, 'host_shell', cwd)!
+  rules.add('c', 'bot', 'host_shell', make({ cwd: '/a' }))
+  const hit = (s: ReturnType<typeof make>) => !!rules.match('c', 'bot', 'host_shell', s)
+  assert.equal(hit(make({ cwd: '/a/' })), true)
+  assert.equal(hit(make({}, '/a')), true)
+  assert.equal(hit(make({ cwd: '/b' })), false)
+  assert.equal(hit(make({})), false)
+  assert.equal(hit(make({ cwd: '/a', machine: 'laptop' })), false)
+  assert.equal(make({ cwd: '/a' }).label, 'host_shell: make build* in /a')
+})

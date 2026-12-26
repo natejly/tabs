@@ -43,10 +43,10 @@ import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
-import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
+import { checkable, turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { stopNotices } from './stopNotice.js'
-import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, exitOf, VERIFY_NUDGE, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 /** Skip permissions for this chat: the Bot's own switch, or a plugin's per-chat grant (a workflow or mission step with Full access). */
 const skipOf = (ctx: Ctx, t: Target, source: unknown): boolean => skipSource(source as string) && (!!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions || ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } }))
@@ -222,6 +222,8 @@ class Guard {
   recovered = new Set<string>()
   promises = 0
   planNudges = 0
+  /** The one "check your work" note of a turn. */
+  verifyNudged = false
   cutoffs = 0
   /** A mid-stream connection failure is continued once per turn. */
   resumed = false
@@ -1571,7 +1573,7 @@ export class Loop {
 
     // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
     // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
-    const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
+    const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'verify' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       this.put(signal, t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
@@ -1770,6 +1772,12 @@ export class Loop {
             nudge('plan', planNudge(open.map((s) => s.content)), round)
             continue
           }
+          // Ending on an unchecked change: ask once to check it. A question to the owner is left alone.
+          if (!guard.verifyNudged && checkable(guard.calls) && !/\?\s*$/.test(finalText.trim()) && this.outcomeOf(o, turn, end, finalText)?.outcome === 'unverified') {
+            guard.verifyNudged = true
+            nudge('verify', VERIFY_NUDGE, round)
+            continue
+          }
         }
         return carry + finalText
       }
@@ -1959,7 +1967,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      guard.calls.push({ name: u.name, input, output: output.slice(0, 4000), isError, status: s, wrote: s === 'done' && wroteBy(u.name, surface, input, def?.readOnly), ...(output === EXPIRED_REASON ? { expired: true } : {}) }) // ponytail: output cut at 4 kB, so a verifier that greps past it misses
+      guard.calls.push({ name: u.name, input, output: output.slice(0, 4000), ...(typeof input.command === 'string' ? { exit: exitOf(output) } : {}), isError, status: s, wrote: s === 'done' && wroteBy(u.name, surface, input, def?.readOnly), ...(output === EXPIRED_REASON ? { expired: true } : {}) }) // ponytail: output cut at 4 kB, so a verifier that greps past it misses
       if (s === 'done') {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
       }
