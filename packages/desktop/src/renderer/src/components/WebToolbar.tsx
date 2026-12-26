@@ -22,7 +22,7 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, pickFor, onPick, onAsk, onHand, onTakeBack }: {
   /** The page's title (what a new bookmark is named). */
   title?: string
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
@@ -57,6 +57,8 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void; hardReload(): void; clearCache(): void; home(): void }
   /** Point-at mode is on. */
   picking?: boolean
+  /** The coding session the pick goes to, when the tab sits beside one. */
+  pickFor?: string
   onPick(): void
   onAsk(): void
   onHand(): void
@@ -135,7 +137,7 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
       {file && chipEls}
       {file?.net && <Tip label={t('Off: the page cannot send or load anything from the internet. On: it can, and it then runs on its own, with no access to the other files beside it.')}><span className="wtb-net"><Switch checked={file.net.on} onChange={file.net.set} label={t('Allow internet for this page')} showLabel /></span></Tip>}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}</Button>}
-      {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label={t('Point at an element')} aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
+      {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label={pickFor ? `Point at an element for ${pickFor}` : t('Point at an element')} aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : pickFor ? `Point at an element for ${pickFor}` : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
       {!slim && <FloatButton id={tabId} />}
       {!slim && <DownloadsButton botId={botId} />}
       {slim && <Button variant="ghost" icon="search" aria-label={t('Find in page')} tip="Find in page" disabled={!url} onClick={onFind} />}

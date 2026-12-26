@@ -406,6 +406,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       const partial = (sid: string, text: string | null) => { if (sid === s.id) send('partial', { text }) } // token streaming: the turn's text so far, never stored
       codeBus.on('partial', partial)
       stream.onAbort(() => void codeBus.off('partial', partial))
+      const output = (sid: string, o: { id: string; text: string }) => { if (sid === s.id) send('output', o) } // a running command's tail (liveoutput.ts), never stored
+      codeBus.on('output', output)
+      stream.onAbort(() => void codeBus.off('output', output))
       stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)

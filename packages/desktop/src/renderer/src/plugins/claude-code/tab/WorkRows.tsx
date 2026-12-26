@@ -10,8 +10,9 @@ import { useApp } from '../../../context'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { DiffOpen } from './diffNav'
+import { LiveOutput } from './liveOutputCtx'
 import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
-import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
+import { buildGroups, duration, mid, stripAnsi, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 import { clock } from '../../../lib/timeFormat'
@@ -53,6 +54,10 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 /** The expanded body of one entry. */
 function Body({ w }: { w: Work }) {
   const openDiff = useContext(DiffOpen)
+  const streamed = useContext(LiveOutput)[w.id]
+  const running = w.status === 'running' && streamed ? stripAnsi(streamed).trimEnd() : ''
+  const tail = useRef<HTMLPreElement>(null)
+  useEffect(() => { const el = tail.current; if (el) el.scrollTop = el.scrollHeight }, [running])
   const out = w.output?.trim()
   const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString(localeTag())} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
@@ -60,7 +65,7 @@ function Body({ w }: { w: Work }) {
     return (
       <div className="tl-body">
         <pre className="tl-mono tl-cmd" tabIndex={0}><span className="tl-prompt">$ </span>{visible(w.command ?? '')}</pre>
-        {output}
+        {running ? <pre ref={tail} className="tl-out" data-testid="tl-live-out" tabIndex={0}>{visible(running)}</pre> : output}
         {w.status === 'error' && <div className="tl-exit">{w.exit !== undefined ? `Exit code ${w.exit}` : t('Failed')}</div>}
       </div>
     )

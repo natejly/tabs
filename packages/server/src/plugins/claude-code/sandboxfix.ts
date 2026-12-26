@@ -16,6 +16,7 @@ export function sandboxFix(engine: 'Cursor' | 'Codex', program: string): string 
   return `This system is blocking ${engine}'s command sandbox: AppArmor does not let ${program} create a user namespace, so ${engine} cannot run commands in this mode.
 Allow it once, in a terminal:
 
+\`\`\`sh
 sudo tee /etc/apparmor.d/${name} <<'EOF'
 abi <abi/4.0>,
 include <tunables/global>
@@ -25,6 +26,7 @@ profile ${name} "${program}" flags=(unconfined) {
 }
 EOF
 sudo apparmor_parser -r /etc/apparmor.d/${name}
+\`\`\`
 
 Then send your message again. Or switch this session to Skip permissions, which runs commands with no sandbox at all.`
 }

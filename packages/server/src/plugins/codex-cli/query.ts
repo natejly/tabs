@@ -27,6 +27,7 @@ import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 import { codexSandboxNote } from '../claude-code/sandboxfix.js'
+import { liveOutput } from '../claude-code/liveoutput.js'
 import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
 import { addAside, imageRow, isCompact } from './extras.js'
@@ -302,6 +303,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       return
     }
     if (method === 'thread/started') return void replay(subs.started(d.thread))
+    if (method === 'item/commandExecution/outputDelta' && typeof d.itemId === 'string' && typeof d.delta === 'string') liveOutput(ctx, rec.id, d.itemId, d.delta) // any thread: the running row shows it
     if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d)
     if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total, d.tokenUsage) // any thread: a sub-agent's tokens are spend too
     if (d.threadId && d.threadId !== tid) { // a sub-agent's thread: its rows go under the spawn call that made it

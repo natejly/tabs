@@ -21,6 +21,7 @@ test('Cursor: a failed preflight gives the exact profile and command; anything u
     const fix = await cursorBlocked(helper, { restricted: true })
     assert.match(fix!, new RegExp(`profile tabs-cursor-sandbox "${helper}" flags=\\(unconfined\\) \\{\n  userns,`))
     assert.match(fix!, /sudo apparmor_parser -r \/etc\/apparmor\.d\/tabs-cursor-sandbox[\s\S]*Skip permissions/)
+    assert.match(fix!, /```sh\nsudo tee [\s\S]*sudo apparmor_parser[^\n]*\n```\n/) // one copyable block, also where the message is drawn as markdown
     assert.equal(await cursorBlocked(helper, { restricted: false }), undefined)
     assert.equal(await cursorBlocked(undefined, { restricted: true }), undefined)
     assert.equal(await cursorBlocked(helper, { restricted: true, preflight: async () => ({ code: 0, err: '' }) }), undefined)

@@ -1,8 +1,9 @@
 import fs from 'node:fs'
+import { inspectTarget } from '../files/inspectroutes.js'
 import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import type { Principal } from '@boathouse/protocol'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
@@ -161,6 +162,19 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? '', true))
     return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
+  // A ZIP in the worktree, listed and read an entry at a time by the Library's archive reader (size, entry count and entry size capped there). Owner only. POST only carries a password.
+  const zip = async (c: Context, body: Record<string, unknown>) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id')!, true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'A ZIP opens only on the computer the session runs on')
+    const file = c.req.param('file')!
+    if (!/\.zip$/i.test(file)) throw new HttpError(400, 'Not a ZIP file')
+    const r = refuse(() => readRaw(confine(s.cwd), file, true))
+    const q = (k: string) => (body[k] === undefined ? (k === 'password' ? undefined : c.req.query(k)) : String(body[k])) // a password in a URL lands in logs: only the body carries one
+    return c.json(await inspectTarget({ name: file, bytes: r.bytes }, q, `code/${s.id}/${file}`))
+  }
+  app.get(`${base}/zip/:file/inspect`, (c) => zip(c, {}))
+  app.post(`${base}/zip/:file/inspect`, async (c) => zip(c, ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>))
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Save.safeParse(await c.req.json().catch(() => ({})))
