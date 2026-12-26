@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { askConfirm, Button, Select } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'
 import { FreeAnswer } from './FreeAnswer'
+import { OpenThread } from './OpenThread'
 import { isEnded, progress, STATUS, when } from './lib'
 import { t, tn, localeTag } from '../../../../shared/i18n'
 
@@ -10,11 +11,12 @@ const show = (v: unknown): string => { const s = typeof v === 'string' ? v : JSO
 const STEP_TONE = { ok: 'ok', error: 'bad', started: 'info' } as const
 const dateTime = (at: number): string => new Date(at).toLocaleString(localeTag(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-function Step({ j }: { j: WorkflowJournalEntry }) {
+function Step({ j, here }: { j: WorkflowJournalEntry; here: boolean }) {
   return (
     <li className="wf-step">
       <Row><span className="grow truncate">{j.name}</span><Chip tone={STEP_TONE[j.state]}>{j.kind === 'agent' && j.state === 'started' ? t('Agent working') : j.state === 'started' ? t('In progress') : j.state === 'ok' ? t('Done') : t('Failed')}</Chip></Row>
-      <Meta>{j.kind}{j.data?.threadId ? ` · agent thread ${j.data.threadId.slice(0, 8)}` : ''}{j.data?.wakeAt ? ` · wakes ${dateTime(j.data.wakeAt)}` : ''}{j.data?.pool ? ` · pool ${j.data.pool}${j.data.limit ? ` (${j.data.limit} at a time)` : ''}` : ''}</Meta>
+      <Meta>{j.kind}{j.data?.wakeAt ? ` · wakes ${dateTime(j.data.wakeAt)}` : ''}{j.data?.pool ? ` · pool ${j.data.pool}${j.data.limit ? ` (${j.data.limit} at a time)` : ''}` : ''}</Meta>
+      {here && j.data?.threadId && j.data.agentId && <div className="wg-actions"><OpenThread threadId={j.data.threadId} agentId={j.data.agentId} name={j.name} /></div>}
       {j.error && <pre className="wf-pre mono">{j.error}</pre>}
       {j.state === 'ok' && j.value !== undefined && j.value !== null && <pre className="wf-pre mono">{show(typeof j.value === 'object' && j.value && 'summary' in j.value ? (j.value as { summary: unknown }).summary : j.value)}</pre>}
       {j.data?.reason && <Meta>{t('Your reason: {reason}', { reason: j.data.reason })}</Meta>}
@@ -83,7 +85,7 @@ export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOp
         {(run.status === 'failed' || run.status === 'paused' || run.status === 'stopped') && <Button size="sm" variant="primary" loading={busy} onClick={onResume}>{t('Resume')}</Button>}
         {!ended && <Button size="sm" disabled={busy} onClick={onCancel}>{t('Cancel run')}</Button>}
       </div>
-      <ol className="list wf-steps">{run.journal.map((j) => <Step key={j.id} j={j} />)}</ol>
+      <ol className="list wf-steps">{run.journal.map((j) => <Step key={j.id} j={j} here={!run.server || run.server.id === 'this'} />)}</ol>
       {run.journal.length === 0 && <p className="hint">{t('No steps yet.')}</p>}
       {ended && run.output !== undefined && run.output !== null && <><strong>{t('Result')}</strong><pre className="wf-pre mono">{show(run.output)}</pre></>}
     </aside>

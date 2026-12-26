@@ -40,7 +40,8 @@ test('the server select lists this server and each linked computer; All merges t
     assert.equal(merged.runs.find((r) => r.id === 'far-run-1')!.server!.label, 'Studio Mac')
     assert.equal(merged.errors.length, 1)
     assert.equal(merged.errors[0]!.label, 'Offline box')
-    assert.equal(p.seen[0]!.auth, 'Bearer peer-token') // the link's own token, never the owner's
+    assert.equal(p.seen[0]!.auth, undefined) // asked to prove itself first, with no token
+    assert.equal(p.seen.find((s) => s.url === '/api/workflows/runs')!.auth, 'Bearer peer-token') // the link's own token, never the owner's
     const only = await runsOf(ctx, 'p1', () => [], '/api/workflows/runs')
     assert.deepEqual(only.runs.map((r) => r.id), ['far-run-1'])
     await assert.rejects(runsOf(ctx, 'nope', () => [], '/api/workflows/runs'), /No such linked server/)

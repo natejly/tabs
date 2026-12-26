@@ -33,7 +33,7 @@ export function OutsideAgents() {
   useEffect(() => { void load() }, [])
   if (!data) return err ? <Banner kind="error">{err}</Banner> : null
   return (
-    <section className="stack gap-3" aria-label={t('Outside agents')}>
+    <section className="stack gap-3" aria-label={t('Outside agents')} data-setting="coding.outside-agents">
       <div className="row gap">
         <h3 className="code-group grow">{t('Outside agents')}</h3>
         <Button size="sm" icon="plus" onClick={() => setEdit('new')}>{t('Connect an agent')}</Button>

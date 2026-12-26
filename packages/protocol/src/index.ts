@@ -3567,7 +3567,13 @@ export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | '
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
+/** A setting an ACP agent reported for this session (acp-engine/options.ts): its model or thinking level. */
+export interface CodeAgentOption { id: string; name: string; kind: 'model' | 'thought'; current: string; values: { id: string; label: string }[] }
 export interface CodeSession {
+  /** Other (ACP) agents: what can be switched mid-session. */
+  agentOptions?: CodeAgentOption[]
+  /** Other (ACP) agents: the slash commands and `$` skills the agent listed. */
+  agentCommands?: import('./codeCommands.js').EngineCommand[]
   /** Multi-repository worktree session (taskfolder.ts): one worktree per chosen repository, all on the session branch. The project's own git repository, when it is one, is the session's cwd and not listed here. */
   taskRepos?: CodeTaskRepo[]
   /** The task folder (the parent of every repository worktree) of a multi-repository session. */
@@ -3721,6 +3727,8 @@ export interface CodeSession {
   pty?: boolean
 }
 interface CodeEventBase { seq: number; at: number }
+/** One message sent into a coding session, with its sender (a preview of the text). */
+export interface CodeSentMessage { seq: number; at: number; from: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; name?: string; text: string }
 export type CodeEvent = CodeEventBase &
   (
     | { kind: 'text'; text: string; /** Set when a subagent said it (see tool_use.agent/parent): the tab files it under that subagent's card, never the main thread. */ agent?: string; parent?: string; /** The model the subagent runs on (the CLI's own `message.model`), when it said. */ model?: string }
