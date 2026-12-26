@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { codeApi } from './api'
+import { PermissionDefaultField } from './PermissionDefaultField'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
 import { deleteSession } from './sessions/deleteSession'
@@ -70,6 +71,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
       <ForgeStatus info={forges.data} err={forges.err} reload={forges.reload} config={draft} onChange={(p) => { setOk(false); setDraft({ ...draft, ...p }) }} />
       <section className="stack gap-3">
         <h3 className="code-group">{t('Session')}</h3>
+        <div data-setting="coding.permission-default"><PermissionDefaultField initial={draft.defaultMode} /></div>
         <Field label={t('Sign in with')}>
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{t('Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.')}</span></>}
         </Field>
@@ -80,7 +82,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
           {(id) => <><select id={id} aria-label={t('Codex tools')} value={draft.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => { setOk(false); setDraft({ ...draft, codexGlobalSetup: e.target.value === 'global' }) }}><option value="own">{t('Tabs only (no plugins, apps or MCP servers)')}</option><option value="global">{t('Use my global Codex setup')}</option></select><span className="hint">{t('Your own Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards. Off by default; takes effect for new sessions.')}</span></>}
         </Field>
         <Field label={t('Allow bypass-permissions coding sessions')}>
-          {(id) => <><select id={id} aria-label={t('Allow bypass-permissions coding sessions')} data-testid="cc-allow-bypass" value={draft.allowBypass ? 'on' : 'off'} onChange={(e) => { setOk(false); setDraft({ ...draft, allowBypass: e.target.value === 'on' }) }}><option value="off">{t('Off: every session asks on approval cards (default)')}</option><option value="on">{t('On: a session may run in bypass-permissions mode when asked')}</option></select><span className="hint">{t('Bypass-permissions is Claude Code\'s --dangerously-skip-permissions: that session runs commands and edits without approval cards (Tabs\'s deny list still applies). Only you can turn this on; a Bot can ask for the mode only while it is on, and never from a turn that read web, email or other outside content. Sessions in this mode show a red Bypass badge.')}</span></>}
+          {(id) => <><select id={id} aria-label={t('Allow bypass-permissions coding sessions')} data-testid="cc-allow-bypass" value={draft.allowBypass ? 'on' : 'off'} onChange={(e) => { setOk(false); setDraft({ ...draft, allowBypass: e.target.value === 'on' }) }}><option value="off">{t('Off: every session asks on approval cards (default)')}</option><option value="on">{t('On: a session may run in bypass-permissions mode when asked')}</option></select><span className="hint">{t('This is for Bots that ask for it. Your own sessions never need it: pick Full access.')} {t('Bypass-permissions is Claude Code\'s --dangerously-skip-permissions: that session runs commands and edits without approval cards (Tabs\'s deny list still applies). Only you can turn this on; a Bot can ask for the mode only while it is on, and never from a turn that read web, email or other outside content. Sessions in this mode show the Full access badge.')}</span></>}
         </Field>
         <Field label={t('Claude CLI path')}>
           {(id) => <><input id={id} type="text" value={draft.cliPath ?? ''} placeholder={t('Auto-detect')} onChange={(e) => { setOk(false); setDraft({ ...draft, cliPath: e.target.value.trim() || undefined }) }} /><span className="hint">{t('Found automatically on your PATH, in ~/.local/bin, or in Homebrew. Set this only if detection fails.')}</span></>}
@@ -197,7 +199,7 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       {!plain && <LayoutField r={r} />}
       <RepositoriesField r={r} />
       <Field label={t('Trust this project')}>
-        {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">{t('Not trusted (default)')}</option><option value="on">{t('Trusted: new sessions start at Act on its own')}</option></select><span className="hint">{t('Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.')}</span></>}
+        {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">{t('Not trusted (default)')}</option><option value="on">{t('Trusted: new sessions start in Auto')}</option></select><span className="hint">{t('Sessions you start here run on their own and ask when a step is risky. Permissions for new coding sessions, if set, wins. You can still pick another mode per session.')}</span></>}
       </Field>
       <Field label={t('Colour')}>
         {(id) => <select id={id} value={r.color ?? ''} onChange={(e) => patch({ color: (e.target.value || undefined) as CodeRepo['color'] })}><option value="">{t('Automatic')}</option>{PROJECT_COLORS.map((c) => <option key={c} value={c}>{c[0]!.toUpperCase() + c.slice(1)}</option>)}</select>}

@@ -49,7 +49,7 @@ test('edits mode: everything else stays carded', () => {
 test('claudeArgs / the CLI flag come from the global mode only, never the repo mode', () => {
   assert.equal(claudeArgs({ prompt: 'x', mode: 'ask' })[1], 'default')
   const runner = fs.readFileSync(new URL('./runner.ts', import.meta.url), 'utf8')
-  assert.match(runner, /claudeArgs\(\{ prompt: text, mode: config\(ctx\)\.permissions\.mode,/) // global mode only
+  assert.match(runner, /claudeArgs\(\{ prompt: text, mode: s\.startMode === 'ask' \? 'ask' : config\(ctx\)\.permissions\.mode,/) // global mode, which Supervised can only tighten
   assert.ok(runner.includes("permissionMode: 'default'")) // SDK options untouched
   assert.ok(!runner.includes('acceptEdits'))
   assert.ok(!fs.readFileSync(new URL('./interactive.ts', import.meta.url), 'utf8').includes('permissionMode'))

@@ -385,6 +385,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 
   // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)
+  e('coding.permission-default', 'Permissions for new coding sessions', 'connections', { g: 'detail', cond: true, kw: ['dangerously allow all', 'allow all', 'full access', 'supervised', 'auto-accept', 'skip permissions', 'bypass', 'approvals', 'yolo', 'coding', 'claude code', 'codex'] }),
   e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
   e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
