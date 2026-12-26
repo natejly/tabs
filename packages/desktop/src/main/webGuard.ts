@@ -53,7 +53,12 @@ export const forwardsKey = (i: KeyInput & { type: string }, mac: boolean, ownerT
 
 export { ZOOM_PERCENTS, levelPercent, percentLevel, stepPercent, zoomedLevel } from '../shared/webZoom'
 
-/** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends (sites such as WhatsApp Web and Google sign-in refuse Electron). */
+/**
+ * Sites that turn Electron away by its user agent; only they get the plain one below. Everywhere else the browser says what it is: with the plain string Cloudflare's check fails
+ * for good (Turnstile error 600010, measured on Electron 45), with Electron's own it passes by itself, so claiming to be Chrome was itself the cause of most bot checks.
+ */
+export const PLAIN_UA_HOSTS = ['accounts.google.com', 'web.whatsapp.com']
+/** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends. */
 export function chromeUA(ua: string, appName: string): string {
   const name = appName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*')
   let out = ua.replace(/\sElectron\/\S+/gi, '')

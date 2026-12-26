@@ -60,7 +60,7 @@ export function migrateCanvas(ctx: Ctx): void {
   kvSet(ctx.db, 'canvas.migrated', '1')
 }
 
-const find = (c: ToolCtx, id: unknown): Canvas => {
+export const find = (c: ToolCtx, id: unknown): Canvas => {
   const cv = canvases(c.ctx).get(str(id, 'id'))
   if (!cv || cv.agentId !== c.t.agent.id) throw new Error(`No such canvas with id "${str(id, 'id')}". Ids from memory can be stale: canvas_list shows your canvases.`)
   return cv
