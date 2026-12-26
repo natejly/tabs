@@ -127,5 +127,8 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
   .cs-chat { --row-over: 40px; margin-top: calc(-1 * var(--row-over)); background: var(--bg); border-radius: var(--radius-panel); overflow: hidden; }
   .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
   .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
+  /* the find bar starts under the row's buttons, not behind them, and takes over the space the messages kept for the row */
+  .cs-chat .chat > .find-bar { margin-top: var(--row-over); }
+  .cs-chat .chat > .find-bar ~ .transcript-wrap { --row-over: 0px; }
 }
 .top-rail[data-layout='hidden'] .tr-right { height: auto; padding: 0; background: var(--bg); border-radius: var(--radius-md); }

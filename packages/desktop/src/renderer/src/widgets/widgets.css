@@ -34,8 +34,8 @@
 .wg-foot.bad { color: var(--bad); }
 .wg-foot.muted { color: var(--text-3); }
 .wg-note { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); }
-/* Adjacent cards from one tool call stack with 4px gaps. The transcript column has a --s-4 gap. */
-.entry-widget + .entry-widget { margin-top: calc(var(--s-1) - var(--s-4)); }
+/* Adjacent cards from one tool call stack with 8px gaps, a little closer than the transcript's own --chat-gap. */
+.entry-widget + .entry-widget { margin-top: calc(var(--s-2) - var(--chat-gap, var(--s-4))); }
 @media (max-width: 480px) { .wg { max-width: 100%; } }
 .wg-file { padding: var(--s-1) 0; border-top: var(--hairline) solid var(--border); }
 .wg-card > .wg-file:first-child { border-top: 0; } /* a card that opens with its file (handoff) has nothing above to divide from */
@@ -188,6 +188,8 @@ button.cg-ev:hover { box-shadow: 0 0 0 var(--hairline) var(--border-strong); }
 .wg-srow > .wg-card { margin-top: var(--s-1); }
 
 /* Numbered choice (single pick, 2-9 options): full-width rows with the key that answers them, in our flat card style. */
+.wg-actions > .wg-other { flex: 1 1 0; width: auto; min-width: 0; } /* the field and its Send share a line */
+.wg-actions > .wg-dismiss:first-child { margin-left: calc(-1 * (var(--s-2) + 1px)); } /* alone on its line, the word starts at the card's text edge */
 .wg-options { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-1); }
 .wg-options .wg-option { justify-content: flex-start; width: 100%; height: auto; min-height: 32px; padding: var(--s-1) var(--s-2); gap: var(--s-2); text-align: left; font-weight: 400; }
 .wg-option .kbd { flex: none; color: var(--text-2); }
