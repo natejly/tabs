@@ -9,7 +9,8 @@ import type { PluginManifest } from '../types.js'
 import { instanceName } from '../../instance.js'
 import { hostProblem } from './host.js'
 import { LIMITS, runCode, type Bridge } from './run.js'
-import { targetOf } from './sandbox.js'
+import { computerOff, targetOf } from './sandbox.js'
+import { offAware } from '../computer/gate.js'
 
 const NAME = 'execute'
 
@@ -122,7 +123,7 @@ const execute: ToolDef = {
     const code = str(i.code, 'code')
     str(i.description, 'description')
     if (!c.callTool) throw new Error('Code mode can only run inside a Bot turn')
-    return runCode({ target: targetOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool, c.grant), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
+    return runCode({ target: targetOf(c.ctx, c.t.agent, { off: await computerOff(c.ctx, c.t.agent) }), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool, c.grant), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
   },
 }
 
@@ -132,7 +133,7 @@ const code: PluginManifest = {
   icon: 'code',
   version: '1.0.0',
   description: 'Run TypeScript that calls your tools in one step',
-  tools: [execute],
+  tools: [offAware(execute)],
   hot: [NAME],
   outbound: [],
   defaultEnabled: true,
