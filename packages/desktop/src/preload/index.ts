@@ -23,6 +23,7 @@ const api: DesktopApi = {
   setGlass: (on) => ipcRenderer.invoke('desktop:setGlass', on),
   setLocale: (id) => ipcRenderer.invoke('desktop:setLocale', id),
   a11yChanged: () => ipcRenderer.send('desktop:a11yChanged'),
+  windowControl: (what) => ipcRenderer.send('desktop:windowControl', what),
   onA11y: (cb) => sub('desktop:a11y', cb),
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   onSystemLook: (cb) => sub('desktop:systemLook', cb),

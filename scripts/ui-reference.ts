@@ -216,7 +216,7 @@ const materials = (css: string) => `## Materials (Liquid Glass)
 
 Liquid Glass is an Appearance setting (\`liquidGlass\`, on by default) with a Glass opacity slider (\`glassOpacity\`, 40 to 100, default 80, shown only while the switch is on). It is one class on \`<html>\` (\`html.glass\`) plus \`--glass-p\`. Every glass rule lives in \`ui/glass.css\` or a \`liquid-*.css\` file and every selector starts with \`html.glass\`, so with the switch off nothing changes. Glass is the navigation and control layer. Content (messages, cards, code, documents, web pages, settings rows) stays solid.
 
-Fills are alphas at opacity 80 and scale with \`--glass-k\` (\`--glass-p\` / 80). The sidebar tint sits over native macOS vibrancy.
+Fills are alphas at opacity 80 and scale with \`--glass-k\` (\`--glass-p\` / 80). The sidebar tint sits over the window's backdrop: native vibrancy on macOS, acrylic on Windows 11 22H2 and later, a plain see-through window on Linux (\`backdropFor\` in \`main/frame.ts\`).
 
 ${glassTable(css, /^--material-(sidebar|chrome|control|control-hover|overlay)$/)}
 
@@ -274,10 +274,11 @@ The chat header is a \`.g-bar\` floating 3px from the top; the composer floats a
 
 ### Fallbacks
 
-- Reduce Transparency (live, main re-syncs vibrancy): solid fills, no blur, no sheen, rim kept; the slider is ignored.
+- Reduce Transparency (live, main re-syncs the backdrop): solid fills, no blur, no sheen, rim kept; the slider is ignored.
 - Increase Contrast: opaque fills, the rim becomes a solid 1px \`--control-border\`, 3px focus ring.
 - Unfocused window (\`html.blurred\`): no blur composited.
-- Windows and Linux: no native vibrancy, fills about 10 points more opaque, sidebar solid.
+- Linux: no blur behind the window, so \`html.backdrop-clear\` tints the frame much more heavily; the page draws the window buttons and corners.
+- Older Windows, or \`BOATHOUSE_OPAQUE_WINDOW=1\` on Windows and Linux: no backdrop, fills about 10 points more opaque, sidebar solid.
 - Accent: the macOS accent colour, darkened until white text passes 4.5:1 (\`glassAccent\`); Tabs blue for graphite and multicolour. A picked Tabs accent swatch wins.
 `
 
