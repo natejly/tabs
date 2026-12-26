@@ -12,8 +12,8 @@ export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: st
   { key: 'bookmarks', title: 'Bookmarks', sub: 'Your favorites bar and the rest', step: 'Reading bookmarks…', done: 'Read bookmarks' },
   { key: 'history', title: 'History (last 90 days)', sub: 'For address suggestions', step: 'Reading history…', done: 'Read history' },
 ]
-/** What the sheet opens with: sign-ins and passwords are a separate choice, off until ticked. */
-export const DEFAULT_WANT: OwnerWant = { cookies: false, passwords: false, bookmarks: true, history: true }
+/** What the sheet opens with. Passwords are on: they stay sealed in main and fill only for the owner. With no system keyring they start off (ChromeImportSheet). */
+export const DEFAULT_WANT: OwnerWant = { cookies: true, passwords: true, bookmarks: true, history: true }
 export const SECRET_WANTS: (keyof OwnerWant)[] = ['cookies', 'passwords']
 export const fmt = (n: number): string => n.toLocaleString(localeTag())
 export const profileOption = (p: OwnerProfile): string => (p.email ? `${p.name} (${p.email})` : p.name)
