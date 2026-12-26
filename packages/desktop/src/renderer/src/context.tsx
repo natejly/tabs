@@ -3,7 +3,7 @@ import { agentPageOpened } from './lib/agentPages'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
-import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
+import { toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
 import { POP_APP } from './lib/popScope'
 import { popOutFront } from './lib/popFront'
@@ -448,7 +448,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => window.desktop.onChromeMetrics?.(applyChromeMetrics), [])
   useEffect(() => window.desktop.onQuitHint?.(() => showToast(tl('Hold ⌘Q to quit'), { id: 'quit-hint', ms: 1500 })), [])
   useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: tl('Open'), run: () => navRef.current(t.target) } })), [])
-  useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
+  useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on) }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
   const openApp = useCallback((it: AppPop) => {
