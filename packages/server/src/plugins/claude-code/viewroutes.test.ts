@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import { Hono } from 'hono'
+import JSZip from 'jszip'
 import type { Ctx } from '../../ctx.js'
 import { killAllShells, ownerEnv, shellArgv, shellGet, shellKillSession, shellList, shellLive, scriptArgv } from './shell.js'
 import { procEnv } from './procs.js'
@@ -503,4 +504,19 @@ test('save route: owner only, validated, refused while Tabs is stopped, audited,
   assert.equal((await call(a, 'PUT', `${B}/file`, body(v, 'again'))).status, 409, 'the old token no longer matches')
   assert.equal((await call(app('owner', wt, true).a, 'PUT', `${B}/file`, body(j.version))).status, 409, 'halted')
   assert.equal((await call(a, 'PUT', '/api/claude-code/sessions/nope/file', body(j.version))).status, 404)
+})
+
+test('a ZIP in the worktree is listed and read an entry at a time, owner only, inside the limits, and nothing is unpacked', async () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'zip-'))
+  const z = new JSZip(); z.file('a/b.txt', 'hi there'); z.file('huge.txt', 'x'.repeat(2 * 1024 * 1024))
+  fs.writeFileSync(path.join(d, 'x.zip'), await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))
+  const { a } = app('owner', d)
+  const at = (f: string, q = '') => `${B}/zip/${encodeURIComponent(f)}/inspect${q}`
+  const list = (await (await call(a, 'GET', at('x.zip'))).json()) as { entries: { name: string }[] }
+  assert.ok(list.entries.some((e) => e.name === 'a/b.txt'))
+  assert.equal(((await (await call(a, 'GET', at('x.zip', '?entry=a%2Fb.txt'))).json()) as { entry: { text: string } }).entry.text, 'hi there')
+  assert.match(((await (await call(a, 'GET', at('x.zip', '?entry=huge.txt'))).json()) as { entry: { reason: string } }).entry.reason, /1 MB/)
+  assert.deepEqual(fs.readdirSync(d), ['x.zip'])
+  assert.equal((await call(a, 'GET', at('../outside/x.zip'))).status >= 400, true)
+  assert.equal((await call(app('device', d).a, 'GET', at('x.zip'))).status, 403)
 })

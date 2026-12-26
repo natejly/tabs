@@ -8,7 +8,7 @@ const env = (o: Partial<SurfaceEnv> & { vcs?: string; ship?: unknown; branch?: s
 const reason = (e: SurfaceEnv, id: string) => surfaceRows(e).find((r) => r.id === id)?.reason
 
 test('the panel "+" lists every surface and says why one cannot open', () => {
-  assert.deepEqual(surfaceRows(env()).map((r) => r.id), ['browser', 'side', 'files', 'diff', 'terminal', 'subagents', 'pr', 'issue', 'pulls-all', 'issues-all', 'workflow', 'device'])
+  assert.deepEqual(surfaceRows(env()).map((r) => r.id), ['browser', 'side', 'files', 'diff', 'guide', 'terminal', 'subagents', 'pr', 'issue', 'pulls-all', 'issues-all', 'workflow', 'device'])
   assert.match(reason(env({ vcs: 'none' }), 'diff')!, /not a git/)
   assert.match(reason(env(), 'subagents')!, /No subagent/)
   assert.equal(reason(env({ agents: [{ id: 'a', label: 'x' }] }), 'subagents'), null)

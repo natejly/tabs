@@ -12,7 +12,7 @@ import { t } from '../../../../../shared/i18n'
 import './view.css'
 
 /**
- * One terminal with T3's furniture around it: right-click menu (Add to chat, Copy, Paste, Select all, Jump to latest), a find bar over the scrollback (⌘F, Ctrl+Shift+F elsewhere),
+ * One terminal with T3's furniture around it: right-click menu (Add to chat, Copy, Paste, Select all, Jump to start and latest), a find bar over the scrollback (⌘F, Ctrl+Shift+F elsewhere),
  * clickable URLs and file paths, and the terminal-manager chords (`onCmd`). Text size and screen-reader mode come from Settings.
  * `sessionId` is the coding session whose composer "Add to chat" fills; a terminal in no session (the New tab's) has none.
  */
@@ -60,14 +60,15 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
       ...(sessionId ? [{ label: t('Add to chat'), icon: 'plus' as const, disabled: !s, onSelect: () => { if (s) quoteTerm(sessionId)(s.text) } }] : []),
       { label: t('Copy'), icon: 'copy' as const, disabled: !s, shortcut: mac ? '⌘C' : 'Ctrl+Shift+C', onSelect: () => h.current?.copy() },
       { label: t('Paste'), disabled: !onData, shortcut: mac ? '⌘V' : 'Ctrl+Shift+V', onSelect: () => void h.current?.paste() },
-      { label: t('Select all'), onSelect: () => h.current?.selectAll() },
+      { label: t('Select all'), shortcut: mac ? '⌘A' : 'Ctrl+Shift+A', onSelect: () => h.current?.selectAll() },
       'sep',
-      { label: t('Jump to latest'), onSelect: () => h.current?.jumpLatest() },
+      { label: t('Jump to start'), shortcut: mac ? '⌘⇧Home' : 'Ctrl+Shift+Home', onSelect: () => h.current?.jumpStart() },
+      { label: t('Jump to latest'), shortcut: mac ? '⌘⇧End' : 'Ctrl+Shift+End', onSelect: () => h.current?.jumpLatest() },
     ]
   }
   return (
     <div className="tp" role="group" aria-label={`Terminal ${label}`} data-testid="term-pane" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
-      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onOpenPage={(u) => openUrl(u, false)} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
+      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x; if (x && autoFocus) x.focus() }} onLink={link} onOpenPage={(u) => openUrl(u, false)} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
       {find && (
         <div className="tp-find" role="search" data-testid="term-find">
           <input ref={input} value={find.q} placeholder={t('Find in terminal')} aria-label={t('Find in terminal')}

@@ -177,6 +177,12 @@ export function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknow
   return out
 }
 
+/** The words a page shows, for find in thread: no tags, scripts or styles, capped. A match aid, not a sanitizer: it is only ever compared and never drawn. */
+export function pageText(html: string, cap = 8000): string {
+  return html.slice(0, 500_000).replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?(<\/\1\s*>|$)/gi, ' ').replace(/<!--[\s\S]*?(-->|$)/g, ' ').replace(/<[^<>]*>/g, ' ')
+    .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" })[e]!).replace(/\s+/g, ' ').trim().slice(0, cap)
+}
+
 /** Keep an HTML page the agent wrote (html_render). Stored as `.txt`: the server never serves it as HTML, only the desktop's sandbox runs it. */
 export function storePage(ctx: Ctx, rec: Pick<Rec, 'id'>, title: unknown, html: string): CodeMediaRef {
   const b = Buffer.from(html, 'utf8')
@@ -189,7 +195,7 @@ export function storePage(ctx: Ctx, rec: Pick<Rec, 'id'>, title: unknown, html: 
   const id = `${crypto.randomBytes(8).toString('hex')}.txt`
   fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
   const base = (typeof title === 'string' ? title : '').replace(/[\u0000-\u001f\u007f/\\]+/g, ' ').replace(/^[\s.-]+/, '').trim().slice(0, 80)
-  return { id, name: `${base || 'page'}.html`, kind: 'text', mime: 'text/plain', size: b.length, page: true }
+  return { id, name: `${base || 'page'}.html`, kind: 'text', mime: 'text/plain', size: b.length, page: true, ...(pageText(html) ? { text: pageText(html) } : {}) }
 }
 
 /** A picture an engine made itself (Codex image generation): from its bytes, or from the file it saved inside `roots`. Images only, under the same caps as a sent file. */

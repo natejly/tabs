@@ -1,5 +1,6 @@
 import type { CodeMediaRef } from '@boathouse/protocol'
-import { useEffect, useState, type DragEvent } from 'react'
+import { useContext, useEffect, useState, type DragEvent } from 'react'
+import { FindTarget } from './FindTarget'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
@@ -93,9 +94,10 @@ function FileCard({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
 }
 
 /** What the agent sent the owner on purpose (its send_to_owner tool), drawn as the agent's own message. */
-export function MediaRow({ sessionId, items, caption, onOpenPage }: { sessionId: string; items: CodeMediaRef[]; caption?: string; /** Open an html_render page as its own tab; absent = no button. */ onOpenPage?(m: CodeMediaRef): void }) {
+export function MediaRow({ seq, sessionId, items, caption, onOpenPage }: { /** Its place in the thread: find scrolls to it and outlines it (a page's words live in a sandboxed frame, out of reach of the text highlight). */ seq?: number; sessionId: string; items: CodeMediaRef[]; caption?: string; /** Open an html_render page as its own tab; absent = no button. */ onOpenPage?(m: CodeMediaRef): void }) {
+  const found = useContext(FindTarget)
   return (
-    <div className="cm-row" data-testid="cm-row" role="group" aria-label={t('Files the agent sent you')}>
+    <div className="cm-row" data-seq={seq} data-found={(seq !== undefined && found === seq) || undefined} data-testid="cm-row" role="group" aria-label={t('Files the agent sent you')}>
       {caption && <p className="ct-text cm-caption">{caption}</p>}
       <div className="cm-items">
         {items.map((m) => m.page ? <PageRender key={m.id} sessionId={sessionId} id={m.id} title={pageTitle(m)} onOpen={onOpenPage && (() => onOpenPage(m))} actions={<Download sessionId={sessionId} m={m} />} /> : m.kind === 'image' ? <Image key={m.id} sessionId={sessionId} m={m} /> : m.kind === 'video' || m.kind === 'audio' ? <Player key={m.id} sessionId={sessionId} m={m} /> : <FileCard key={m.id} sessionId={sessionId} m={m} />)}
