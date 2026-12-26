@@ -3,7 +3,7 @@ import { localeTag } from '../../../../shared/i18n'
 
 /** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words. */
 export const LINUX = typeof window !== 'undefined' && window.desktop?.environment?.platform === 'linux'
-export const STAYS_LOCAL = `Stays on this ${LINUX ? 'computer' : 'Mac'}. Bots never see your passwords or logins unless you hand a page to one.`
+export const STAYS_LOCAL = 'Stays on this computer. Bots never see your passwords or logins unless you hand a page to one.'
 export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: string; done: string }[] = [
   { key: 'cookies', title: 'Logins (cookies)', sub: 'Keeps you signed in on your sites', step: 'Reading cookies…', done: 'Read cookies' },
   { key: 'passwords', title: 'Passwords', sub: `Sealed with your ${LINUX ? 'system keyring' : 'Mac Keychain'}; filled on matching sign-in pages, never for Bots`, step: 'Reading passwords…', done: 'Read passwords' },

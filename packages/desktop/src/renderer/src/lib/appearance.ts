@@ -183,9 +183,9 @@ function paintBackground(id: string, image: boolean): void {
 }
 
 let lastLook: LookIn | null = null
-let preview: CustomTheme | null = null
-/** Show an unsaved theme (the editor's draft) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
-export function setThemePreview(draft: CustomTheme | null): void {
+let preview: CustomTheme | string | null = null
+/** Show an unsaved theme (the editor's draft) or a saved one by id (the picker) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
+export function setThemePreview(draft: CustomTheme | string | null): void {
   preview = draft
   if (lastLook) applyLook(lastLook)
   else if (!draft) paintCss(undefined)
@@ -194,11 +194,12 @@ export function setThemePreview(draft: CustomTheme | null): void {
 /** Apply a look to <html> and remember it, so the next launch paints it before Settings loads. */
 export function applyLook(look: LookIn): void {
   lastLook = look
-  const customs = preview ? [...(look.customThemes ?? []).filter((c) => c.id !== preview!.id), preview] : look.customThemes
+  const draft = typeof preview === 'object' ? preview : null
+  const customs = draft ? [...(look.customThemes ?? []).filter((c) => c.id !== draft.id), draft] : look.customThemes
   setCustomThemes(customs)
   const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false }
   setFlags(flags)
-  const attrs = preview ? { theme: preview.base as string, id: preview.id } : themeAttrs(look.theme ?? 'dark', undefined, look)
+  const attrs = draft ? { theme: draft.base as string, id: draft.id } : themeAttrs(look.theme ?? 'dark', undefined, typeof preview === 'string' ? { ...look, theme: preview } : look)
   const vars = appearanceVars(look, themeById(attrs.id))
   const glass = glassVars(look)
   paint(attrs, vars, glass)

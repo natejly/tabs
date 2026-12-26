@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
+import { emit } from '../lib/bus'
 import { updateLine, useDesktopUpdate } from '../lib/updates'
 import { Banner, Button, Select } from '../ui'
 import { useManaged } from '../lib/managed'
@@ -86,7 +87,7 @@ function UpdateRows({ version }: { version: string | null }) {
   )
 }
 
-/** Settings > About: the version and updates, the tabs command, the database, links back to Get started and the phone pairing, and the searchable open source licenses (THIRD_PARTY_NOTICES.md, bundled). */
+/** Settings > About: the version and updates, the tabs command, the database, links back to Get started, the welcome page and the phone pairing, and the searchable open source licenses (THIRD_PARTY_NOTICES.md, bundled). */
 export function AboutPage() {
   const { setPage } = useApp()
   const [version, setVersion] = useState<string | null>(null)
@@ -102,6 +103,9 @@ export function AboutPage() {
       <SettingRow setting="about.links" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.')}>
         <Button type="button" onClick={() => setPage('general')}>{t('Get started')}</Button>
         <Button type="button" onClick={() => setPage('connections')}>{t('Pair a phone')}</Button>
+      </SettingRow>
+      <SettingRow label={t('Welcome page')} desc={t('Agents, look, browser, projects, apps and phone on one page.')}>
+        <Button type="button" aria-label={t('Open the welcome page')} onClick={() => emit('open-onboarding', { step: 'welcome' })}>{t('Open')}</Button>
       </SettingRow>
     </Sec>
     <Sec title={t('Tools')}>

@@ -27,11 +27,11 @@ export function pairGate(
   if (opts.local === false) return { text: 'Pair a phone from the computer Tabs runs on.' }
   if (opts.checking) return { text: 'Checking…' }
   if (!opts.canCheck || !ts) return { text: 'Pairing is not available here.' }
-  if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this Mac first, then press Check again.' : 'Pairing needs a free private-network app on this Mac, and it is not installed yet. Install it, open it and sign in, then press Check again.', recheck: true }
+  if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this computer first, then press Check again.' : 'Pairing needs a free private-network app on this computer, and it is not installed yet. Install it, open it and sign in, then press Check again.', recheck: true }
   if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in, then press Check again.' : 'The private-network app is installed but not signed in. Open it, sign in, then press Check again.', recheck: true }
   if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Tabs only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
   if (!ts.serveUrl) return {
-    text: opts.dev ? 'Tabs is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet. Press Turn on access to let your phone reach Tabs privately. Nothing is opened to the public internet.',
+    text: opts.dev ? 'Tabs is not reachable on your tailnet yet.' : 'Your phone cannot reach this computer yet. Press Turn on access to let your phone reach Tabs privately. Nothing is opened to the public internet.',
     ...(opts.dev ? { command: `tailscale serve --bg ${opts.port || '<server port>'}` } : {}),
     action: 'serve',
   }
