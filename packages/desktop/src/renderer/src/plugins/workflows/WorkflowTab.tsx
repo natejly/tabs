@@ -1,6 +1,8 @@
 import type { WorkflowRunView, WorkflowsView } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
+import { Chat } from '../../components/Chat'
+import { ScopedBot, useApp } from '../../context'
 import { ErrorBanner } from '../../pages/common'
 import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
 import { useEvents } from '../../useEvents'
@@ -46,4 +48,13 @@ function WorkflowTab({ tab, setTitle }: TabViewProps) {
   )
 }
 
+/** An agent step's thread, read only but live. `tab.ref` is the thread id. */
+function StepThread({ tab }: TabViewProps) {
+  const { agents } = useApp()
+  const agent = agents.find((a) => a.id === tab.botId)
+  if (!agent) return null
+  return <div className="wb-item"><ScopedBot agent={agent} sessionId={tab.ref}><Chat readOnly watch={t('Workflow step · read only')} /></ScopedBot></div>
+}
+
+registerTabKind({ kind: 'wfstep', icon: 'chat', title: (t) => t.title || 'Workflow step', component: StepThread })
 registerTabKind({ kind: 'workflow', icon: 'routines', title: (t) => t.title || 'Workflow run', component: WorkflowTab })

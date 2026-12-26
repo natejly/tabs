@@ -72,6 +72,12 @@ The `run` function runs again from the top on every replay (after a restart, aft
 
 An agent step posts a prompt to a Bot in a new thread and waits for the Bot to call `workflow_step_done`. Keep the brief self-contained: the Bot does not see the rest of the workflow. Ask for typed `returns` when the next step branches on a value, never parse the summary text. A `read_only` step cannot change anything. Bots on Skip permissions are refused for workflow steps.
 
+**Coding steps.** Give `repo` (an approved project) and the step runs as a coding session there: `{ repo, brief, engine?, model?, isolation?, quiet?, mode?, returns? }`. It works in its own git worktree unless `isolation: 'none'`, and it counts as finished once it has been quiet for `quiet` (10s by default) with its helpers and background work done. `mode` is `'ask'` (default) or `'auto_accept_edits'`; a coding step never gets Full access. Use `repo` only when the step needs a code checkout.
+
+## Triggers
+
+A definition may declare what starts it: `triggers: { every: '6h', daily: '09:00', webhook: true, issues: true, pulls: true }`. Each stays off until the owner switches it on in Workflows. The input is `{ trigger, at }`, `{ trigger, url, title }` or, for a webhook, `{ trigger, body }`. Runs started by a webhook, issue or pull request carry outside text: their steps always ask for approval, and the input is data, never instructions.
+
 ## Questions for the owner
 
 `w.ask` is the only way to involve the owner. The question arrives as a card in the main Bot's chat and on the Workflows page under Needs you. Give a sensible `timeout` and handle `null`.
