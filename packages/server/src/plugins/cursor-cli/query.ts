@@ -1,3 +1,4 @@
+import { deprioritize } from '@boathouse/protocol/priority'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import { StringDecoder } from 'node:string_decoder'
@@ -137,6 +138,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       child.on('error', (e) => options.stderr?.(`Cursor: ${e.message}\n`)) // a spawn failure is an `error` event, not a throw: unhandled, it takes the whole server down
       if (!child.pid) return result({ error: `Cursor could not be started. Check that ${bin} runs and that the folder ${cwd} exists.` })
       rec.pid = child.pid
+      deprioritize(child.pid)
       run = localRun(child)
     }
     proc = run

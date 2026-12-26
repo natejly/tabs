@@ -92,9 +92,16 @@ export async function startHookServer(decide: HookDecide): Promise<HookServer> {
 }
 
 /** Startup files a shell reads from HOME before it runs a command (the SDK runs each hook as `$SHELL -lc`). They are created empty and read-only, and watched. */
-export const STARTUP_FILES = ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.profile', '.bash_profile', '.bash_login', '.bashrc']
+export const STARTUP_FILES = ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.profile', '.bash_profile', '.bash_login', '.bashrc', '.bash_logout']
+/** `$SHELL` for the worker where there is no zsh. The SDK tells shells apart by name, so it must be called bash. */
+export const PLAIN_BASH = path.join('.tabs', 'bash')
+const plainBash = (bin: string): string => `#!/bin/sh
+# Written by Tabs: bash that reads no startup file, whatever flags it is given.
+if [ "$1" = -lc ]; then shift; set -- -c "$@"; fi
+exec ${bin} --noprofile --norc "$@"
+`
 /** Config the SDK would load from HOME that could add, replace or empty our hooks. */
-const WATCHED = [...STARTUP_FILES, '.cursor/hooks.json', '.cursor/mcp.json', '.claude/settings.json', '.claude/settings.local.json']
+const WATCHED = [...STARTUP_FILES, PLAIN_BASH, '.cursor/hooks.json', '.cursor/mcp.json', '.claude/settings.json', '.claude/settings.local.json']
 
 /** What the watched files hold right now (a hash, or absent): compared with the baseline before every send and on every tool event. */
 export function homeFingerprint(home: string): string {
@@ -113,6 +120,10 @@ export function prepareHome(o: { dir: string; realHome: string; node: string; ho
   const target = path.join(o.realHome, '.cursor', 'sdk')
   try { fs.lstatSync(link) } catch { try { fs.symlinkSync(target, link) } catch { /* no sign-in to link: the SDK will say signed out */ } }
   for (const f of STARTUP_FILES) { const p = path.join(home, f); try { fs.chmodSync(p, 0o600) } catch { /* new */ } fs.writeFileSync(p, ''); fs.chmodSync(p, 0o444) }
+  const sh = path.join(home, PLAIN_BASH)
+  fs.mkdirSync(path.dirname(sh), { recursive: true, mode: 0o700 })
+  fs.rmSync(sh, { force: true })
+  fs.writeFileSync(sh, plainBash(['/bin/bash', '/usr/bin/bash'].find((b) => fs.existsSync(b)) ?? 'bash'), { mode: 0o555 })
   for (const f of ['.claude/settings.json', '.claude/settings.local.json', '.cursor/mcp.json']) fs.rmSync(path.join(home, f), { force: true })
   const command = `${q(o.node)} ${q(o.hook)} ${q(o.sock)} ${o.token} ${o.ino}`
   const hook = { command, timeout: 3600, failClosed: true }
