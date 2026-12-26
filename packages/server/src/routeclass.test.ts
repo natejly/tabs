@@ -513,6 +513,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/prs': 'owner',
   'POST /api/claude-code/sessions/:id/prs/watch': 'owner',
   'POST /api/claude-code/sessions/:id/pull': 'owner',
+  'POST /api/claude-code/sessions/:id/ports/stop': 'owner',
   'POST /api/claude-code/sessions/:id/regen-title': 'owner',
   'POST /api/claude-code/sessions/:id/repos': 'owner',
   'POST /api/claude-code/sessions/:id/repos/:n/git/branch-name': 'owner',

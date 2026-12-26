@@ -76,6 +76,7 @@ const SHAPES: Pat[][] = [
   ['commit-tree', ref, '-m', (a) => /^[\w .:-]{1,200}$/.test(a)],
   // undo planning: modes and full shas per path, what is staged, whether a path is ignored, a blob, and the index entries reset for the paths an undo restores
   ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
+  ['ls-files', '-o', '-i', '--exclude-from=.worktreeinclude', '-z'], // the ignored files the owner lists for new worktrees (wtinclude.ts)
   ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], ['hash-object', '-w', '--', pathArg],
   ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]

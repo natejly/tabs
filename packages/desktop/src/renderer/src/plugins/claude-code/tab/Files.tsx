@@ -299,10 +299,17 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
     return () => { live = false; clearTimeout(h) }
   }, [q, id])
   useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted
-    const take = () => { const f = takeOpenFile(id); if (f) void leave().then((ok) => { if (ok) { setSel(f.path); setLine(f.line) } }) }
+    const take = () => { const f = takeOpenFile(id); if (f) void leave().then(async (ok) => {
+      if (!ok) return
+      // a link in a reply may name a folder: only the server knows, and listing a file fails
+      const dirs = f.line === undefined && f.path ? f.path.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : []
+      const folder = f.path === '' || (dirs.length > 0 && await viewApi.files(id, f.path, ignored).then(() => true, () => false))
+      if (!folder) { setSel(f.path); setLine(f.line); return }
+      setHidden(false); setSel(null); setOpen((o) => new Set([...o, ...dirs])); for (const d of dirs) void load(d)
+    }) }
     take()
     return on('code:open-file', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
-  }, [id, leave])
+  }, [id, leave]) // eslint-disable-line react-hooks/exhaustive-deps -- load and ignored only matter at the moment of the pick
   const pick = async (path: string) => { if (path !== sel && !(await leave())) return; setLine(undefined); setSel(path) }
   const toggle = async (e: FileEntry) => {
     if (e.kind !== 'dir') return pick(e.path)

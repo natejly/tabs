@@ -7,6 +7,8 @@ import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
 import { copyPr } from './sessions/actions'
+import { viewApi } from './tab/viewApi'
+import { confirmAndRun } from './tab/runAction'
 
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO
 const PR_URL = /^https?:\/\/\S+\/(pull|pulls|merge_requests|pullrequest|pull-requests)\/\d+/i
@@ -59,5 +61,10 @@ export async function paletteActions(): Promise<PaletteAction[]> {
     one('copy-pr-number', 'Copy pull request number', () => void copyPr(s.id, 'number'), 'copy pr'),
     one('ports', 'Show forwarded ports', () => emit('code:details'), 'ports servers localhost listening details'),
   )
+  const acts = await viewApi.actions(s.id).catch(() => null)
+  const live = new Set((acts?.live ?? []).map((l) => l.id))
+  for (const a of acts?.actions ?? []) out.push(live.has(a.id)
+    ? one(`action-${a.id}`, `Stop ${a.name}`, async () => { await viewApi.stopAction(s.id, a.id); emit('code:update', { sessionId: s.id }) }, 'project action script stop')
+    : one(`action-${a.id}`, `Run ${a.name}`, (env) => void confirmAndRun(s, a, env.toast), 'project action script run'))
   return out
 }

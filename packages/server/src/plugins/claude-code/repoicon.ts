@@ -7,6 +7,7 @@ import { isRepo } from './repos.js'
 import { remoteGit } from './remotefiles.js'
 import { isServerMachine } from './machines.js'
 import { normalizeRemote } from './remote.js'
+import { readT3File } from './t3file.js'
 
 const TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' }
 const FAVICONS = ['favicon.svg', 'favicon.ico', 'favicon.png', 'public/favicon.svg', 'public/favicon.ico', 'public/favicon.png', 'static/favicon.ico', 'src/favicon.ico', 'app/favicon.ico', 'app/icon.png', 'assets/icon.png', 'icon.png']
@@ -17,7 +18,7 @@ export async function repoIcon(ctx: Ctx, repoId: string): Promise<{ file: string
   const r = config(ctx).repos.find((x) => x.id === repoId)
   if (!r || r.machineId || !fs.existsSync(r.path)) return undefined
   const root = fs.realpathSync(r.path)
-  for (const rel of [...(r.iconImage ? [r.iconImage] : []), ...FAVICONS]) {
+  for (const rel of [...(r.iconImage ? [r.iconImage] : []), ...[readT3File(root).iconPath ?? []].flat(), ...FAVICONS]) {
     try {
       const f = fs.realpathSync(path.resolve(root, rel))
       const type = TYPES[path.extname(f).toLowerCase()]

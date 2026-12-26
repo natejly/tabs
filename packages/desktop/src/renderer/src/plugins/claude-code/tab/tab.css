@@ -40,6 +40,8 @@
 .ct-text { font-size: var(--t-13); line-height: var(--lh-2); min-width: 0; overflow-wrap: anywhere; padding: 2px var(--s-1); }
 .ct-text .md { background: transparent; padding: 0; }
 .ct-link { text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-open.ct-open { display: inline; text-decoration: underline; text-underline-offset: 2px; color: var(--link); height: auto; min-height: 0; padding: 0; font: inherit; white-space: normal; text-align: start; vertical-align: baseline; overflow-wrap: anywhere; }
+.ct-url { color: var(--text-2); overflow-wrap: anywhere; }
 .ct-line { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; padding: 0 var(--s-1); }
 
 /* Owner messages: the only filled shapes */
