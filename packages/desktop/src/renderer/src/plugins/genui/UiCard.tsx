@@ -6,6 +6,8 @@ import { GenUi } from './GenUi'
 import { GenUiHost } from './GenUiHost'
 import { liveUi } from './logic'
 import { Button } from '../../ui'
+import { recallHeight, rememberHeight } from '../../lib/embedSize'
+import { toggleFullscreen } from '../../lib/fullscreen'
 import { t } from '../../../../shared/i18n'
 
 /** Chat card for a `{kind:'artifact', type:'ui'}` entry: the whole UI inline, loaded when first scrolled near. */
@@ -21,15 +23,29 @@ export function UiCard({ agentId, id, title, version }: { agentId: string; id: s
     return () => io.disconnect()
   }, [seen])
   const shown = item?.title ?? title
+  // Until the content is back, the body holds the height it had last time.
+  const key = `ui.${id}.${version ?? 1}`
+  const body = useRef<HTMLDivElement>(null)
+  const [was] = useState(() => recallHeight(key))
+  useEffect(() => {
+    const el = body.current
+    if (!item || !el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => rememberHeight(key, Math.round(el.offsetHeight)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [item, key])
   return (
     <div className="gu-card-chat" ref={ref}>
       <div className="gu-card-head">
         <Icon name="panel" size={13} /> <strong className="truncate grow">{shown}</strong>
         <span className="tnum">v{item?.version ?? version ?? 1}</span>
-        <Button onClick={() => openInLibrary({ type: 'ui', id, title: shown }, agentId)} variant="ghost" size="sm">{t('Open in panel')}</Button>
+        <span className="card-acts">
+          <Button onClick={() => openInLibrary({ type: 'ui', id, title: shown }, agentId)} variant="ghost" size="sm">{t('Open in panel')}</Button>
+          <Button aria-label={t('Full screen')} tip="Full screen" onClick={() => toggleFullscreen(ref.current)} variant="ghost" size="sm" className="icon"><Icon name="expand" size={13} /></Button>
+        </span>
       </div>
       {item?.tainted && <span className="gu-note">{t('Built from untrusted content')}</span>}
-      <div className="gu-card-body">{seen && <GenUiHost id={id} version={version} onItem={setItem} />}</div>
+      <div className="gu-card-body" ref={body} style={!item && was ? { minHeight: was } : undefined}>{seen && <GenUiHost id={id} version={version} onItem={setItem} />}</div>
     </div>
   )
 }
