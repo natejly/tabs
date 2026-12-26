@@ -1,4 +1,6 @@
 import { mateFor, type AgentStatus, type AvatarSpec } from '@boathouse/protocol'
+import { useContext } from 'react'
+import { hoverMood, Pleased } from './pleased'
 import { Crewmate } from './Crewmate'
 import { APP_MOOD, seedFromId, TALK_MOODS, type Mood } from './geometry'
 
@@ -10,5 +12,6 @@ const STATUS_MOOD: Record<AgentStatus, Mood> = { idle: 'idle', thinking: 'thinki
 export function BotCrewmate({ agent, mood, size = 28, label, still, track, nudge, dots }: { agent: Who; mood?: string; size?: number; label?: string; still?: boolean; track?: boolean; nudge?: boolean; dots?: boolean }) {
   const c = mateFor(agent.id, agent.avatar, agent.isMain)
   const m = mood ? (APP_MOOD[mood] ?? 'idle') : agent.watching && (agent.status === 'working' || agent.status === 'thinking') ? 'watching' : STATUS_MOOD[agent.status ?? 'idle'] ?? 'idle'
-  return <Crewmate shape={c.shape} color={c.color} mood={m} size={size} seed={seedFromId(agent.id)} talk={!!mood && TALK_MOODS.has(mood)} photo={agent.avatar?.photo} label={label ?? `${agent.name ?? 'Bot'}, ${m}`} still={still} track={track} nudge={nudge} dots={dots} />
+  const shown = hoverMood(m, useContext(Pleased))
+  return <Crewmate shape={c.shape} color={c.color} mood={shown} size={size} seed={seedFromId(agent.id)} talk={!!mood && TALK_MOODS.has(mood)} photo={agent.avatar?.photo} label={label ?? `${agent.name ?? 'Bot'}, ${m}`} still={still} track={track} nudge={nudge} dots={dots} />
 }
