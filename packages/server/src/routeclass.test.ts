@@ -470,6 +470,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/machines/:id/confirm-link': 'owner',
   'POST /api/claude-code/outside-agents/codes': 'owner',
   'POST /api/claude-code/peers': 'owner',
+  'POST /api/claude-code/peers/:id/retry': 'owner',
   'POST /api/claude-code/repos/:id/folders': 'owner',
   'POST /api/claude-code/repos/:id/folders/scan': 'owner',
   'POST /api/claude-code/repos/:id/init': 'owner',

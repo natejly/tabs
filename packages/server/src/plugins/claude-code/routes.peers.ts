@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, unlinkPeer } from './peers.js'
+import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, retryPeer, unlinkPeer } from './peers.js'
 import type { Principal } from '@boathouse/protocol'
 import { ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
 import { acceptSession, moveSession, type Handover } from './move.js'
@@ -37,6 +37,10 @@ export function peerRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const b = z.object({ url: z.string().url().max(500), code: z.string().min(4).max(64), name: z.string().max(60).optional() }).parse(await c.req.json().catch(() => null))
     return c.json(peerView(ctx, await pairPeer(ctx, b, who(c))))
+  })
+  app.post('/api/claude-code/peers/:id/retry', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(peerView(ctx, await retryPeer(ctx, c.req.param('id'))))
   })
   app.delete('/api/claude-code/peers/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no

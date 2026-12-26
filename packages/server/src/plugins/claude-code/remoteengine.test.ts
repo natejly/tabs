@@ -188,7 +188,7 @@ test('start-engines for another computer: its own server\'s list when linked, th
     w.ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'mac-server', url: 'http://127.0.0.1:1', tokenSealed: seal(w.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'mac', label: MAC, platform: 'darwin' }, bound: true })
     const urls: string[] = []
     const theirs = [{ id: 'claude-code', label: 'Claude Code', ready: true, decides: false, defaultWorkspace: 'current', models: [] }, { id: 'codex', label: 'Codex', ready: false, hint: 'their own hint', decides: false, defaultWorkspace: 'new', models: [] }]
-    globalThis.fetch = (async (u: unknown) => { urls.push(String(u)); return new Response(JSON.stringify({ engines: theirs, at: 1, stale: false }), { status: 200 }) }) as typeof fetch
+    globalThis.fetch = (async (u: unknown) => { if (String(u).includes('/device-proof')) return new Response('Not Found', { status: 404 }); urls.push(String(u)); return new Response(JSON.stringify({ engines: theirs, at: 1, stale: false }), { status: 200 }) }) as typeof fetch
     const n = w.cmds.length
     const linked = await get('?machineId=mac')
     assert.deepEqual(linked.engines.map((e) => [e.id, e.ready, e.hint]), [['claude-code', true, undefined], ['codex', false, 'their own hint']])
