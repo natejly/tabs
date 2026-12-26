@@ -1739,7 +1739,11 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 
 .mermaid-img { padding: var(--s-3); overflow: auto; background: var(--bg); text-align: center; }
 .mermaid-img img { max-width: 100%; height: auto; }
-.mermaid-img.big img { width: 100%; }
+.ui-dialog.lg:has(.panzoom) { width: min(1280px, 100%); }
+.panzoom { position: relative; height: min(70vh, 720px); overflow: hidden; background: var(--bg); border-radius: var(--radius-md); touch-action: none; }
+.panzoom img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; }
+.panzoom-pill { position: absolute; right: var(--s-2); bottom: var(--s-2); display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.panzoom-pct { min-width: 5ch; text-align: center; font-size: var(--t-12); color: var(--text-2); }
 .mermaid-wait, .mermaid-err { padding: var(--s-2) var(--s-3); margin: 0; }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; margin: var(--s-3) 0; padding-block: .2em; } /* overflow-y:hidden clips tall glyphs without the padding */
 .md .katex { overflow-wrap: normal; } /* .assistant's `anywhere` must not break a formula */
@@ -2219,6 +2223,17 @@ body:has(.ov) { background: transparent; }
 .canvas-card:fullscreen { max-width: none; border-radius: 0; display: flex; flex-direction: column; }
 .canvas-card:fullscreen .resizable-embed, .canvas-card:fullscreen .resizable-embed-body { height: 100% !important; flex: 1; width: 100% !important; }
 .canvas-card-head { display: flex; align-items: center; gap: var(--s-2); padding: 4px 8px; min-height: 28px; font-size: var(--t-13); color: var(--text-2); border-bottom: var(--hairline) solid var(--border); min-width: 0; }
+/* a card's buttons wait until it is pointed at or focused (its title and version stay); opacity only, so nothing moves */
+.card-acts { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; }
+@media (hover: hover) {
+  .card-acts { opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has([aria-expanded='true'])) .card-acts { opacity: 1; }
+}
+/* a mouse is always on the card before it can press; a finger (touch screen beside a mouse) is not, so its first tap only shows them */
+@media (hover: hover) and (any-pointer: coarse) {
+  .card-acts { pointer-events: none; }
+  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has([aria-expanded='true'])) .card-acts { pointer-events: auto; }
+}
 .resizable-embed { position: relative; max-width: 100%; min-width: 0; }
 .resizable-embed-body iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 0; background: var(--surface); }
 .resizable-embed.dragging iframe { pointer-events: none; }
