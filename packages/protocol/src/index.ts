@@ -689,7 +689,7 @@ export const resolveTimezone = (tz: string | undefined): string => tz || systemT
 /** The name shown for a server instance or machine: the owner's name, else the one the computer reports, else `fallback`. Blank counts as unset. */
 export const nameOr = (...names: (string | undefined | null)[]): string => names.map((n) => n?.trim()).find((n) => !!n) ?? ''
 /** `GET /api/instance`: what this server is, so every client can name it ("Commands on sliger-ubuntu") instead of saying "this Mac". */
-export interface InstanceInfo { name: string; hostname: string; platform: Platform; /** The server's own IANA zone, which "Auto" follows. */ timezone: string; /** Where Code mode runs by default for a Bot that has not chosen: the server's sandbox on a Mac, else the Bot's computer. */ codeRunsOn: CodeRunsOn }
+export interface InstanceInfo { name: string; hostname: string; platform: Platform; /** Where other computers can reach this server (never loopback). Only told to the owner and linked servers. */ addresses?: string[]; /** The server's own IANA zone, which "Auto" follows. */ timezone: string; /** Where Code mode runs by default for a Bot that has not chosen: the server's sandbox on a Mac, else the Bot's computer. */ codeRunsOn: CodeRunsOn }
 
 /** Memory Saver's inactivity choices in minutes (Chrome's timer list); 120 is the default. */
 export const MEMORY_SAVER_MINUTES = [30, 60, 120, 240, 480, 720] as const
@@ -3891,7 +3891,7 @@ export interface CodeMachinesRes { machines: CodeMachine[]; /** The last one the
 export interface CodeBrowseRes { path: string; parent?: string; home: string; dirs: { name: string; repo: boolean }[]; /** This folder is a git repo. */ repo: boolean }
 
 /** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
-export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
+export interface CodePeer { id: string; name: string; url: string; /** The address in use now, when it is not the one it was linked at. */ route?: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
 export * from './browsershim.js'

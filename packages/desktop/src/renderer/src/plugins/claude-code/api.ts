@@ -212,5 +212,6 @@ export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path
 export const peersApi = {
   list: () => req<CodePeer[]>('GET', `${B}/peers`),
   link: (b: { url: string; code: string; name?: string }) => req<CodePeer>('POST', `${B}/peers`, b),
+  retry: (id: string) => req<CodePeer>('POST', `${B}/peers/${encodeURIComponent(id)}/retry`),
   unlink: (id: string) => req<{ ok: true }>('DELETE', `${B}/peers/${encodeURIComponent(id)}`),
 }
