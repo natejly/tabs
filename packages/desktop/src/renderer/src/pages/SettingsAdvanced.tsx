@@ -38,11 +38,11 @@ export function ModelDefaults({ save }: { save: Save }) {
     <Sec title={t('Defaults')}>
       {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">{t('Your main model is not connected. Pick another, or connect its provider above.')}</Banner>}
       <SettingRow setting="models.default" label={t('Main model')} desc={t('For every Bot without its own model.')}>
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} saysOff /> : <Skeleton lines={1} />)}
       </SettingRow>
       {own > 0 && <p className="hint">{own === 1 ? t('1 Bot uses its own model.') : `${own} Bots use their own model.`}</p>}
-      <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Titles, safety checks and the status line.')}>
-        {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic (matches your provider)') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Titles, safety checks and the status line. Automatic matches your provider.')}>
+        {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <LocalFallbackHint feature="background" />
       <SettingRow setting="models.effort" label={t('Thinking effort')} desc={t('Higher thinks longer and costs more.')}>
@@ -122,7 +122,7 @@ function ChatGptPlan() {
         {checkFailed && <Button size="sm" onClick={() => void load()}>{t('Retry')}</Button>}
         {row && st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
         {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>{t('Manage usage')}</ExtLink>}
-        {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
+        {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} size="sm">{st.secondary}</Button>}
       </div>
       {pasteUrl && st.kind !== 'connected' && <ChatGptPaste url={pasteUrl} onDone={() => { setPasteUrl(null); void load().then(providersChanged) }} onCancel={() => { setPasteUrl(null); void load() }} />}
       {note && <div className="error-text" role="alert">{note}</div>}

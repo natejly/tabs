@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, errText, req } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Switch } from '../../ui'
@@ -38,23 +38,25 @@ function One({ h, on, done }: { h: HostView; on: boolean; done: (r: Hosts) => vo
 /**
  * A token per host, saved sealed on this computer, as a 1Password reference, or taken from the server environment. Shown only as its last four characters.
  * The tokens are the owner's: Bots never see them, every call goes through the server's fixed endpoint list, and each use is logged without the value. Off until the switch is on.
+ * `children` (the host list) sits between the switch and the tokens: the list says which hosts need one.
  */
-export function SourceTokens({ reload }: { reload: () => Promise<void> }) {
+export function SourceTokens({ reload, children }: { reload: () => Promise<void>; children?: ReactNode }) {
   const [d, setD] = useState<Hosts | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(() => { req<Hosts>('GET', '/api/sourcecontrol/hosts').then(setD, (e) => setErr(errText(e))) }, [])
   useEffect(load, [load])
   const flip = (v: boolean) => { setErr(null); api.patchSettings(schemaPatch('sourcecontrol', 'tokens', v)).then(() => { load(); void reload() }).catch((e) => setErr(errText(e))) }
-  if (!d && !err) return null
+  const shown = d?.hosts.filter((h) => d.enabled || h.source === 'saved' || h.source === 'reference') ?? []
   return (
-    <section className="stack gap-3" data-testid="source-tokens" data-setting="sourcecontrol.tokens">
-      <h3 className="code-group">{t('Host tokens')}</h3>
-      <p className="hint">{t('Keys for hosts without a command line tool. Bots never see them.')}</p>
+    <>
       {err && <Banner kind="error">{err}</Banner>}
-      <SettingRow label={t('Use saved host tokens')} desc={t('While off, no token is read or sent anywhere.')}>
-        {() => <Switch label={t('Use saved host tokens')} checked={!!d?.enabled} onChange={flip} />}
+      <SettingRow setting="sourcecontrol.tokens" label={t('Use saved host tokens')} desc={t('While off, no token is read or sent anywhere.')}>
+        <Switch label={t('Use saved host tokens')} checked={!!d?.enabled} disabled={!d} onChange={flip} />
       </SettingRow>
-      {d?.hosts.filter((h) => d.enabled || h.source === 'saved' || h.source === 'reference').map((h) => <One key={h.kind} h={h} on={d.enabled} done={(r) => { setD(r); void reload() }} />)}
-    </section>
+      {children}
+      {shown.length > 0 && <h3 className="code-group">{t('Host tokens')}</h3>}
+      {shown.length > 0 && <p className="hint">{t('Keys for hosts without a command line tool. Bots never see them.')}</p>}
+      {d && shown.map((h) => <One key={h.kind} h={h} on={d.enabled} done={(r) => { setD(r); void reload() }} />)}
+    </>
   )
 }

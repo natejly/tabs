@@ -363,6 +363,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .page-title { font-size: var(--t-22); line-height: var(--lh-5); font-weight: 600; letter-spacing: 0; }
 
 .page-actions { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.page-actions:first-child { flex-wrap: wrap; justify-content: flex-end; } /* a head with no title: the controls have the whole row and wrap in a small window */
 .section { display: flex; flex-direction: column; gap: var(--s-5); }
 .section:first-child { border-top: 0; padding-top: 0; }
 .section-head { display: flex; align-items: center; gap: var(--s-3); }
@@ -766,6 +767,9 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .add-routine { margin: 0; }
 .add-routine-btn { margin-bottom: var(--s-3); }
 .notify-setup .steps { list-style: none; margin: 0; padding: 0; gap: var(--s-4); }
+.notify-setup .steps > li { gap: var(--s-2); }
+.notify-setup .steps strong { font-weight: 500; }
+.notify-setup details > .hint { margin-top: var(--s-3); }
 .byo-steps { margin: 0; padding-left: var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--t-12); color: var(--text-2); }
 .byo-guide { display: flex; flex-direction: column; gap: var(--s-3); }
 
@@ -1420,7 +1424,16 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .sec:not([data-more]):not(:has(> :not(.sec-title))) { display: none; } /* a plugin section whose rows have not loaded (or never will here) */
 .sec { display: flex; flex-direction: column; gap: var(--s-5); scroll-margin-top: var(--s-6); }
 .sec-title { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; letter-spacing: 0; }
-.kb-when:placeholder-shown:not(:hover):not(:focus) { background: none; border-color: transparent; } /* 90 empty boxes in a column hid the shortcuts beside them */
+/* Keybindings: a row is its name and its key. The rest waits, beside the key, until the row is pointed at or focused; it lies over a long name and moves nothing. */
+.settings-page > .sec > .set-row:has(.kb-key) { padding-block: var(--s-2); }
+.set-row:has(.kb-key) .set-row-label { white-space: normal; }
+.set-row-control:has(> .kb-key) { position: relative; width: auto; }
+.kb-more { display: flex; align-items: center; gap: var(--s-2); }
+.set-row:has(> .set-row-control > .kb-clash) .set-row-desc { color: var(--warn); }
+@media (hover: hover) {
+  .kb-more { position: absolute; right: 100%; width: max-content; padding-inline: var(--s-2); background: color-mix(in srgb, var(--surface) 55%, var(--bg)); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+  .set-row:is(:hover, :focus-within) .kb-more { opacity: 1; }
+}
 .apps-groups .sec-title { font-size: var(--t-15); line-height: var(--lh-3); } /* Settings > Connections: the size every other page's groups use */
 .rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); } /* unread */
 .rail-dot.needs-you { background: var(--warn); }
@@ -1481,7 +1494,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .cmd-box > code.cmd-text { flex: 1; min-width: 0; background: none; border: 0; padding: 0; border-radius: 0; font-family: var(--mono); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .pair-status { display: flex; align-items: center; gap: var(--s-2); min-height: var(--s-6); font-size: var(--t-13); color: var(--text-2); }
 .set-nav-wrap { position: relative; flex: none; width: var(--set-nav-w); display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; padding: var(--s-2); box-sizing: border-box; border-right: var(--hairline) solid var(--border); background: var(--material-chrome, var(--bg)); }
-.set-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-4); overflow-y: auto; }
+.set-nav { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-4); overflow-y: auto; } /* relative: its hidden group headings scroll with it instead of stretching the panel */
 .set-group-box { display: flex; flex-direction: column; gap: 2px; }
 .set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-size: var(--t-13); line-height: var(--lh-2); font-weight: 400; text-align: left; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab'] svg { flex: none; color: var(--text-3); transition: color var(--dur-1) var(--ease); }
@@ -1493,8 +1506,9 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-search { position: relative; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-3); }
 .set-search:focus-within { border-color: var(--text-2); }
 .settings .set-search input[type='search'] { flex: 1; min-width: 0; min-height: 0; height: 24px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; color: var(--text); font-size: var(--t-13); }
-.set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; right: 0; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px color-mix(in srgb, var(--black) 26.7%, transparent)); }
-.set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; }
+.set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; width: 400px; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px color-mix(in srgb, var(--black) 26.7%, transparent)); }
+.set-search-list button { display: flex; width: 100%; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; }
+.set-search-list button > .hint { flex: none; }
 .set-search-list button:hover, .set-search-list button[aria-selected='true'] { background: var(--surface-hover); }
 .set-search-gone { display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: 0 var(--s-3); font-size: var(--t-13); color: var(--text-2); }
 .set-search-none { padding: var(--s-2) var(--s-3); }
@@ -1567,6 +1581,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings .ui-seg-item[aria-checked='true'], .settings .seg > button[aria-pressed='true'], .settings .seg > button[aria-checked='true'], .settings .seg > button.active { background: var(--bg); border-color: var(--border-strong); box-shadow: none; color: var(--text); }
 .settings .settings-page :is(select, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search'])) { background-color: var(--bg); }
 .set-row.block .set-row-control { justify-self: stretch; width: 100%; justify-content: flex-start; }
+/* Session row layout: the names take the room, the choices are two columns that line up from group to group (a hidden item has no arrows, so its row ends as far in). */
+.row-layout [data-item] > .ui-select { flex: none; width: 132px; }
+.row-layout [data-item] > .ui-select:has(+ .ui-select) { width: 228px; }
+.row-layout [data-line='hidden'] > [data-item] { padding-right: calc(2 * (28px + var(--s-2))); }
 .settings-page .routine-item { border: 0; border-radius: 0; background: none; padding: var(--s-3) 0; }
 .settings-page .routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 1; } /* paused: said by the switch and the label, never by dimming text below 4.5:1 */
 /* Narrow page column (900px window and below): stack every row on purpose. Label and helper on top, control left-aligned below with 8 between, up to 320 wide. */
@@ -1586,6 +1604,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
   .settings { flex-direction: column; }
   .set-nav-wrap { width: auto; border-right: 0; border-bottom: var(--hairline) solid var(--border); }
   .set-nav { display: none; }
+  .set-search-list { width: auto; right: 0; }
   .set-select { display: block; }
   .settings-body { padding: var(--s-4) var(--s-4) var(--s-12); }
 }
@@ -2735,6 +2754,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .u-head { display: flex; gap: var(--s-6); flex-wrap: wrap; }
 /* The head card is a .sec directly under .settings-page, whose settings-row rules (border, padding, inset hairline) must not reach its two panels. */
 .settings-page > .sec.u-head { gap: var(--s-4) var(--s-6); }
+.settings-page > .sec.u-card > .sec-title { padding-inline: 0; }
 .settings-page > .sec.u-card > :not(.sec-title) { padding: 0; min-height: 0; background: none; border: 0; border-radius: 0; }
 .settings-page > .sec.u-card > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before, :root:not([data-theme='light']) .settings-page > .sec.u-card > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { content: none; }
 .u-total { width: 260px; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
@@ -2767,7 +2787,8 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .u-track > span { display: block; height: 100%; background: var(--info); }
 .u-track > span.fore, .u-key.fore { background: var(--info); } .u-track > span.bg, .u-key.bg { background: var(--text-3); }
 .u-share { width: 36px; flex: none; text-align: right; font-size: var(--t-12); }
-.u-aside { width: 118px; flex: none; font-size: var(--t-12); }
+.u-aside { flex: 0 1 118px; font-size: var(--t-12); }
+.u-row:has(> .u-aside) { gap: var(--s-2); } .u-row:has(> .u-aside) > .u-track { min-width: 32px; } /* six columns in half a page: the model's name ends inside the card */
 .u-legend { font-size: var(--t-12); text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: var(--s-3); align-items: center; }
 .u-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-sm); margin-right: 4px; }
 .u-chip { font-weight: 400; }

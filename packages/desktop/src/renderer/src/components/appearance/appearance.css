@@ -86,7 +86,11 @@ button.panel-preview { height: 56px !important; min-height: 0 !important; }
 .settings .swatches .ui-btn.swatch { height: 24px; }
 /* A narrow window caps row controls at a field's width; grids and lists need the row. */
 .settings .set-row.block .set-row-control:has(> .theme-cards, > .mode-tiles, > .te-list, > .g-opacity) { max-width: none; }
-.settings .set-row.block .g-opacity span { white-space: nowrap; }
+/* A slider and its value: one width, so tracks and values line up down the card. */
+.settings .g-opacity { display: flex; align-items: center; gap: var(--s-3); width: var(--set-select-w-wide); }
+.settings .g-opacity input { flex: 1; min-width: 0; margin: 0; }
+.settings .g-opacity span { flex: none; width: 48px; text-align: right; font-size: var(--t-13); line-height: var(--lh-2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+:root:not([data-theme='light']) .settings input[type='range'] { accent-color: color-mix(in srgb, var(--accent) 75%, white); } /* the browser draws a white track behind a dark accent; a lighter one gets the dark track */
 .settings .set-row.block .set-row-control:has(> .panel-preview) { flex-wrap: wrap; gap: var(--s-3); }
 .settings .set-row.block .set-row-control:has(> .panel-preview) > .g-opacity { flex: none; }
 .settings .te-search > .ui-select { flex: none; width: var(--set-select-w); }

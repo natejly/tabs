@@ -45,7 +45,7 @@ function SourceControl() {
   )
 }
 
-/** Everything rarely changed: the inside of the page's one "More" group. `engines` and `linked` are cards other plugins add; `children` their blocks. */
+/** Everything rarely changed: the inside of the page's one "More" group. `engines` (cards) and `linked` (whole sections) are what other plugins add; `children` their blocks. */
 export function CodingMore({ engines, linked, children }: { engines?: ReactNode; linked?: ReactNode; children?: ReactNode }) {
   return (
     <>
