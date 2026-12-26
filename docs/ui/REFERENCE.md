@@ -9,7 +9,7 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 - Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (`--font` is `system-ui`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (`--label` to `--label-4`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
 - Controls (buttons, inputs, selects, segmented) are 24 pt tall (`--ctl-h-medium`; 20 small in dense chrome, 16 mini) with radius 6 (`--r-control`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
 - Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (`--radius-panel` is `--window-r` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
-- Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (the accent at 50 percent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
+- Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (90 percent of the accent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
 - No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press (only icon-only buttons and Send also shrink a little; see docs/motion.md).
 - Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
 - Dialogs: radius 16, padding 24, widths 400, 520 or 720, 24px buttons with radius 6, destructive action is a filled red button. Use `Modal` or `askConfirm`.
@@ -153,7 +153,7 @@ L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (`--overl
 ### Focus
 | Token | Value |
 |---|---|
-| `--focus-ring-color` | `color-mix(in srgb, var(--accent-sys, #007aff) 50%, transparent)` |
+| `--focus-ring-color` | `color-mix(in srgb, var(--accent-sys, #007aff) 90%, transparent)` |
 | `--focus-ring` | `0 0 0 3px var(--focus-ring-color)` |
 
 ### Overlays and motion
@@ -327,6 +327,7 @@ Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mo
 | `agent` | `Parameters<typeof Avatar>[0]['agent']` |  |
 | `status?` | `AgentStatus` | This thread's state; defaults to the Bot's. |
 | `label?` | `string` | The chat's name; defaults to the Bot's. |
+| `shows?` | `'Chat' \| 'Details'` | What that click shows, for the tooltip and the name. |
 | `open?` | `boolean` |  |
 
 ```tsx
@@ -687,6 +688,7 @@ Anchored overlay panel: portaled, placed on its anchor with flip and shift insid
 | `align?` | `Align` |  |
 | `offset?` | `number` |  |
 | `sameWidth?` | `boolean` |  |
+| `maxHeight?` | `number` |  |
 | `role?` | `'dialog' \| 'menu' \| 'listbox' \| 'group'` |  |
 | `label?` | `string` |  |
 | `trapFocus?` | `boolean` |  |
@@ -763,7 +765,7 @@ Pick one from a known list of 2 to 8 options, no search: a 32px trigger that ope
 
 ### `Combobox`
 
-Searchable pick-one for 9 or more options or a long list: a 32px input that filters as you type. Up and Down move, Enter picks, Escape closes. The value can only ever be one of `options`, never free text; a stored value outside them shows as "Unknown (value)".
+Searchable pick-one for 9 or more options or a long list: a 32px input that filters as you type. It opens on a click, Down or typing, never on focus alone; Up and Down move, Enter picks, Escape closes. The value can only ever be one of `options`, never free text; a stored value outside them shows as "Unknown (value)".
 
 | Prop | Type | Notes |
 |---|---|---|
