@@ -33,7 +33,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   expect(col.width).toBeLessThanOrEqual(600.5)
   expect((await body.getByTestId('omnibox').boundingBox())!.height).toBe(48)
   await expect(body.locator('.ntp-keys')).toHaveCount(0)
-  await expect(body.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
+  await expect(body.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
   await expect(body.locator('.ntp-head h3', { hasText: /^[A-Z]+$/ })).toHaveCount(0) // sentence case
   const row = body.locator('.ntp-row').first()
   if (await row.count()) expect((await row.boundingBox())!.height).toBe(36)
@@ -109,7 +109,7 @@ const usec = (msAgo: number) => Math.round((Date.now() / 1000 - msAgo / 1000 + W
 const sqlite = (db: string, q: string) => execFileSync('/usr/bin/sqlite3', [db], { input: q })
 
 deleteBotsItCreates()
-test('populated New tab: favorites with icons, Library preview tiles with Show library, the Bot\'s screen (Live), the running session, no Recent; 36px rows', async ({ page, env, theme, size: vp }) => {
+test('populated New tab: Library items with Show all, the Bot\'s screen (Live), the running session, no Recent; 36px rows', async ({ page, env, theme, size: vp }) => {
   test.skip(process.platform !== 'darwin', 'the Chrome reader runs /usr/bin/sqlite3 on macOS')
   test.setTimeout(150_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -145,12 +145,12 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
-    await expect(body.locator('section[aria-label="Library"] .ntp-head-btn')).toHaveText('Library')
-    await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(4) // one row of the newest, of this Bot's own five files (the New tab lists the open Bot's, #1238)
-    await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
-    const lib = body.locator('section[aria-label="Library"] .ntp-prev')
-    await expect(lib.filter({ hasText: 'CPSC 488 notes' }).locator('.truncate')).toHaveText('CPSC 488 notes') // a document loses its extension
-    await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
+    await expect(body.locator('section[aria-label="Library"]').getByTestId('ntp-show-all')).toHaveText('Show all')
+    await expect(body.locator('section[aria-label="Library"] .ntp-item')).toHaveCount(5) // this Bot's own five files (the New tab lists the open Bot's, #1238)
+    await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate').first()).toHaveText('Solutions to 5.1 and 5.2')
+    const lib = body.locator('section[aria-label="Library"] .ntp-item')
+    await expect(lib.filter({ hasText: 'CPSC 488 notes' }).locator('.truncate').first()).toHaveText('CPSC 488 notes') // a document loses its extension
+    await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate').first()).toHaveText('fixtures.json') // code and data keep it
     const running = body.locator('section[aria-label="Running now"] .ntp-row', { hasText: 'Fix checkout' })
     await expect(running.locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(running.locator('.ntp-age')).toHaveText('Running')
