@@ -10,6 +10,6 @@ export function acceleratorFrom(e: { key: string; code?: string; metaKey: boolea
   return [...mods, key].join('+')
 }
 
-/** "Command+Shift+K" shown with Mac symbols. */
-export const prettyAccelerator = (a: string): string =>
-  a.split('+').map((p) => ({ Command: '⌘', CommandOrControl: '⌘', Control: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧' } as Record<string, string>)[p] ?? p).join(' ')
+/** "Command+Shift+K" with Mac symbols on a Mac, in words elsewhere ("Alt + Space"). */
+export const prettyAccelerator = (a: string, mac = typeof navigator === 'undefined' || /Mac/.test(navigator.platform)): string =>
+  !mac ? a.split('+').map((p) => ({ CommandOrControl: 'Ctrl', Control: 'Ctrl', Command: 'Super', Option: 'Alt' } as Record<string, string>)[p] ?? p).join(' + ') : a.split('+').map((p) => ({ Command: '⌘', CommandOrControl: '⌘', Control: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧' } as Record<string, string>)[p] ?? p).join(' ')

@@ -31,7 +31,7 @@ export function closeStaleRuns(ctx: Ctx): void {
     const r = ctx.scheduler.get(d.id)
     // A code or thread run leaves no tool cards here, so what it did is unknown.
     const acted = !!r && (!!r.code || !ctx.agents.get(d.agentId) || !onlyReads(ctx, r.id))
-    if (r && !r.reminder && ((r.trigger.kind === 'cron' && !r.until) || holdOf(ctx, r.id)?.events.length)) {
+    if (r && !r.reminder && (r.trigger.kind === 'once' || (r.trigger.kind === 'cron' && !r.until) || holdOf(ctx, r.id)?.events.length)) {
       flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed while it ran', 'The run was cut off and did not finish.', { acted })
       carded.add(r.id)
     }

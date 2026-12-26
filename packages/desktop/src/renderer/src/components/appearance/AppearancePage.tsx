@@ -1,3 +1,4 @@
+import { useGlass } from '../../lib/glass'
 import { modePatch, pickThemePatch, rescuePatch, isCustomThemeId, setCustomThemes, themeById, type CustomTheme } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../../shared/i18n'
@@ -16,6 +17,7 @@ import './appearance.css'
 
 /** Settings > Appearance, in order: mode, themes, accent, type, motion and glass, then the rest. */
 export function AppearancePage({ save }: { save: Save }) {
+  const glass = useGlass()
   const { settings } = useApp()
   const themes = settings.customThemes ?? []
   const editing = useThemeEditor()
@@ -94,8 +96,8 @@ export function AppearancePage({ save }: { save: Save }) {
       <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where the tabs sit: on the left of the chat, or on the right.')}>
         <Segmented label={t('Panel side')} value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
-      <SettingRow setting="appearance.bot-names" label={t('Show Bot names')} desc={t('Show each Bot\'s name under its icon in the sidebar. Pinned sites show their names too.')}>
-        <Switch checked={settings.showBotNames === true} label={t('Show Bot names')} onChange={(v) => void save({ showBotNames: v })} />
+      <SettingRow setting="appearance.bot-names" label={t('Show Bot names')} desc={glass ? t('The sidebar shows names when Liquid Glass is off.') : t('Show each Bot\'s name under its icon in the sidebar. Pinned sites show their names too.')}>
+        <Switch disabled={glass} checked={!glass && settings.showBotNames === true} label={t('Show Bot names')} onChange={(v) => void save({ showBotNames: v })} />
       </SettingRow>
     </LayoutSection>
     {editing && <ThemeEditor key={editing} id={editing} themes={themes} onClose={() => openThemeEditor(null)} onSave={(next, saved) => { openThemeEditor(null); void saveThemes(next, saved) }} />}

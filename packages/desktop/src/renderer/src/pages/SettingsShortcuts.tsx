@@ -81,9 +81,9 @@ function RuleEditor() {
           <SettingRow key={id} label={LABELS[id] ?? id} desc={clash.has(id) ? `Also used by another command (${b?.key}).` : b?.custom ? t('Changed from the default.') : undefined}>
             {() => (
               <>
-                <Button type="button" aria-label={`${LABELS[id] ?? id}, ${b ? show(b.key) : 'unbound'}. Click to change.`} onClick={() => setRec(id)} onBlur={() => setRec(null)} onKeyDown={(e) => {
+                <Button type="button" data-records-keys={rec === id || undefined} aria-label={`${LABELS[id] ?? id}, ${b ? show(b.key) : 'unbound'}. Click to change.`} onClick={() => setRec(id)} onBlur={() => setRec(null)} onKeyDown={(e) => {
                   if (rec !== id) return
-                  e.preventDefault()
+                  e.preventDefault(); e.stopPropagation()
                   if (e.key === 'Escape') { setRec(null); return save(rebind(rules, id, null)) }
                   const k = chordOf(e.nativeEvent, mac)
                   if (k && bindable(k)) { setRec(null); save(rebind(rules, id, k)) }

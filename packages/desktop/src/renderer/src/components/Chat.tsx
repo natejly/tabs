@@ -298,7 +298,13 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
     const was = leftAt.current, el = scroller.current
     leftAt.current = null
     if (!was || !el) return
-    if (!was.bottom) { el.scrollTop = was.top; lastTop.current = was.top; return } // hidden, the scroller lost its offset
+    if (!was.bottom) { // hidden, the scroller lost its offset; a card that waits for an answer comes before the old place, as on a first open
+      el.scrollTop = was.top
+      const card = pendingCard()
+      if (card) { revealCard(card); trackCard() }
+      lastTop.current = el.scrollTop
+      return
+    }
     atBottom.current = true; setShowJump(false)
     el.scrollTop = el.scrollHeight
     const ids = feed.map((e) => e.entryId), i = was.newest ? ids.indexOf(was.newest) : -1

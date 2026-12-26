@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { clear, flushHeld, net, push, resetPushLimits, saveConfig } from './push.js'
+import { clear, clock, flushHeld, net, push, resetPushLimits, saveConfig } from './push.js'
 import { heldPushes, quiet } from './quiet.js'
 import { ownerSeen } from '../../ownerseen.js'
 
@@ -39,4 +39,30 @@ test('quiet hours hold a push, let timed and blocking ones through, and send one
     ownerSeen(ctx, quiet.now().getTime() - 3 * 3_600_000)
     assert.equal(await push(ctx, bot, { message: 'A coding session failed' }), 'held')
   } finally { cleanup() }
+})
+
+test('a summary that could not be sent is kept and tried again', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const now = clock.now
+  try {
+    ctx.settings.put({ timezone: 'UTC' } as never, 'owner')
+    saveConfig(ctx, { topic: 'quiet-test-topic' })
+    let t = Date.now()
+    clock.now = () => t
+    at('23:30')
+    assert.equal(await push(ctx, ctx.agents.ensureMain().id, { message: 'Routine failed' }), 'held')
+    at('09:00')
+    const online = net.fetch
+    let tries = 0
+    net.fetch = async () => { tries++; throw new Error('fetch failed') }
+    await flushHeld(ctx)
+    await flushHeld(ctx)
+    assert.equal(tries, 1, 'not again right away')
+    assert.equal(heldPushes(ctx).list().length, 1)
+    net.fetch = online
+    t += 121_000
+    await flushHeld(ctx)
+    assert.deepEqual(bodies, ['While it was quiet: Routine failed'])
+    assert.equal(heldPushes(ctx).list().length, 0)
+  } finally { clock.now = now; cleanup() }
 })

@@ -13,6 +13,9 @@ test('the Definitions editor: a file that does not load is refused with its line
     assert.deepEqual([bad.ok, bad.saved, bad.error?.line], [false, undefined, 3])
     assert.equal(fs.existsSync(path.join(dir, 'a.ts')), false, 'nothing written')
     assert.equal((await l.validate('a.ts', `export default { name: 'a' }`)).ok, false) // no run()
+    const line = async (src: string) => { const r = await l.validate('a.ts', src); return r.error && [/daily|boom/.test(r.error.message), r.error.line] }
+    assert.deepEqual(await line(`export default { name: 'a', triggers: { daily: '25:99' }, run: () => 1 }`), [true, undefined], 'a line of our own code is not a line of the file')
+    assert.deepEqual(await line(`const x = 1\nthrow new Error('boom')\n`), [true, 2])
     const good = await l.save('a.ts', `export default { name: 'a', version: 2, run: () => 1 }\n`)
     assert.deepEqual([good.ok, good.saved, good.name, good.version], [true, true, 'a', '2'])
     assert.deepEqual(l.list().map((f) => [f.file, f.defines]), [['a.ts', [{ name: 'a', version: '2' }]]])

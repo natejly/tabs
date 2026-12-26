@@ -139,8 +139,9 @@ html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* Windows/Linux: the system buttons sit over the right end of the row (titleBarOverlay). */
 html:not(.darwin) .window-row { --row-end: max(var(--s-2), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-2))); }
 /* A see-through Linux window has no system buttons: ours, at GNOME's size (24px circles, 13px apart). */
-html:not(.darwin) .window-row:has(.win-ctl) { --row-end: 122px; }
-.win-ctl { position: absolute; z-index: 8; right: 9px; top: calc(var(--top-rail-cy) - 12px); display: flex; gap: 13px; -webkit-app-region: no-drag; }
+html:not(.darwin) body:has(> .win-ctl) .window-row { --row-end: 122px; }
+html:not(.darwin) body:has(> .win-ctl) > .settings-scrim { padding-top: calc(var(--top-rail-cy) * 2); } /* Settings starts under the window buttons, not behind them */
+.win-ctl { position: fixed; z-index: 125; /* over a dialog (120), under menus (130) */ right: 9px; top: calc(var(--top-rail-cy) - 12px); display: flex; gap: 13px; -webkit-app-region: no-drag; }
 .win-ctl button { -webkit-app-region: no-drag; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); transition: background var(--dur-hover) var(--ease-out); }
 .win-ctl button:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .win-ctl button:active { background: color-mix(in srgb, var(--text) 26%, transparent); }
@@ -154,4 +155,4 @@ html.inactive .win-ctl button { color: var(--label-3); }
 html[data-dragging] webview, html[data-dragging] iframe { pointer-events: none !important; }
 
 /* a chat, session or tab window (lib/popScope.ts): the way back to the main window sits where the sidebar toggle does */
-.pop-dock { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); -webkit-app-region: no-drag; }
+.pop-dock.rail-reveal svg { transform: none; }

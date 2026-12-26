@@ -17,7 +17,7 @@
 .bw-pill-t { padding-right: var(--s-1); }
 .bw-pill button { pointer-events: auto; } /* the mark never blocks the page; only its own buttons take clicks */
 .bw-pill.quiet { height: 32px; padding: 0 var(--s-3); align-items: center; font-size: var(--t-12); color: var(--text-2, var(--text)); }
-.bw-layer:has(> .bw-pop) { z-index: 6; } /* an open menu rides above the Stage dividers (z 5): the layer is one stacking context, so the menu cannot outrank them from inside it */
+.bw-layer:has(> .bw-pop) { z-index: 21; } /* an open menu rides above the Stage dividers (z 5) and the web toolbar (z 20): the layer is one stacking context, so the menu cannot outrank them from inside it */
 .bw-pop { position: absolute; z-index: 3; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .bw-ring { animation: none; } }
 

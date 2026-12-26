@@ -47,9 +47,13 @@ export function Onboarding() {
     api.onboarding().then((s) => { if (!dead && s.show) void load().catch(() => {}) }).catch(() => {})
     return () => { dead = true }
   }, [load])
-  useEffect(() => on('open-onboarding', (d) => { void load(d as OpenAt | undefined).catch(notifyError) }), [load])
+  // Opened from Settings: that is a dialog over the app, and setup is a page of the app, so Settings steps aside and comes back after.
+  const { view, setView } = useApp()
+  const at = useRef(view), back = useRef(false)
+  at.current = view
+  useEffect(() => on('open-onboarding', (d) => { void load(d as OpenAt | undefined).then(() => { if (at.current === 'settings') { back.current = true; setView('chat') } }).catch(notifyError) }), [load, setView])
   useEffect(() => on('resume-setup', () => { void load().catch(notifyError) }), [load])
-  return opened ? <SetupPage key={opened.n} opened={opened} close={() => setOpened(null)} /> : null
+  return opened ? <SetupPage key={opened.n} opened={opened} close={() => { setOpened(null); if (back.current) { back.current = false; setView('settings') } }} /> : null
 }
 
 function SetupPage({ opened, close }: { opened: Opened; close(): void }) {

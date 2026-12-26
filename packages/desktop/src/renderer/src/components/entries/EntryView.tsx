@@ -369,8 +369,8 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
               </div>
             )}
             {b.text && <UserText text={answerText(b.text)} />}
-            <SendChip entry={entry} unsent={b.unsent} />
           </UserBubble>
+          <SendChip entry={entry} unsent={b.unsent} />
           <SendState entry={entry} unsent={b.unsent} />
           <UserReactions entry={entry} />
           </div>

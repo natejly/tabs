@@ -74,7 +74,7 @@ function RailReveal({ hidden }: { hidden: boolean }) {
 /** A chat, session or tab window: one way back to the main window, where the sidebar's toggle sits in the main one. */
 function PopDock() {
   if (!POP_APP) return null
-  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>{t('Return to main window')}</Button>
+  return <Button type="button" variant="ghost" icon="arrowIn" className="rail-reveal pop-dock" aria-label={t('Return to main window')} tip={t('Return to main window')} onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})} />
 }
 
 function Shell() {
