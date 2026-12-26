@@ -20,7 +20,7 @@ Tests: `cursor.test.ts` (scripted SDK), `cursor-stage.test.mjs`. Under the owner
 
 ## Channel: `@cursor/sdk` 1.4.1, not ACP
 
-Boathouse drives Cursor through the official `@cursor/sdk` local-agent runtime and does not use Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group), so Stop can SIGKILL it and the shells it started, and the agent's shell gets a scrubbed env. Telemetry: the SDK sends its own analytics (Statsig) and has no opt-out variable; Boathouse cannot turn it off. It stays on 1.4.1; 1.4.2 is only worth taking if its changes are needed.
+Boathouse drives Cursor through the official `@cursor/sdk` local-agent runtime, not through Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group), so Stop can SIGKILL it and the shells it started, and the agent's shell gets a scrubbed env. Telemetry: the SDK sends its own analytics (Statsig) and has no opt-out variable; Boathouse cannot turn it off. It stays on 1.4.1; 1.4.2 is only worth taking if its changes are needed.
 
 ## Approvals: the hook gate (and why `enforcesAsk` is still false)
 

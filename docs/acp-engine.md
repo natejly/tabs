@@ -94,7 +94,7 @@ Risks: ACP v2 (the SDK is already 2.x and adapters serve both) can change `sessi
 1. Is "any ACP agent in Dev mode, attended chats only, leak detector on" worth the settings page, or is OpenCode, Codex and Claude Code enough?
 2. If OpenCode passes step 3, retire its adapter?
 
-## 8. Productionised (feat/acp-engine, coding-orchestration PR 3)
+## 8. Productionised (feat/acp-engine, coding orchestration PR 3)
 
 Shipped as a visible "Other agents" card on Settings > Models, not behind Dev mode. Decisions and what changed from the spike:
 
