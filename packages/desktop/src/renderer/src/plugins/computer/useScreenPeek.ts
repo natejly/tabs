@@ -5,7 +5,7 @@ import { onWindowShown, windowShown } from '../../lib/windowShown'
 
 /** How often a preview looks at the Bot's screen (and the New tab asks whether the computer is on). */
 export const PEEK_MS = 5000
-/** The server answers one peek a second per Bot: a page shown again right after it was hidden waits this out instead of asking too soon. */
+/** The server answers one peek a second per Bot, whichever window asks: a page shown again right after it was hidden waits this out instead of asking too soon. */
 const GAP_MS = 1200
 const lastLook = new Map<string, number>()
 
@@ -33,7 +33,8 @@ export function useScreenPeek(agentId: string | null, on: boolean, known = true)
   useEffect(() => { if (agentId && known && !on) { lastShape.delete(agentId); none(agentId) } }, [agentId, on, known])
   useEffect(() => {
     if (!agentId || !on || !known || !viewActive) return
-    let dead = false, busy = false, failed = 0
+    let dead = false, busy = false, failed = 0, timer: ReturnType<typeof setTimeout> | undefined
+    const next = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => { next(PEEK_MS); void look() }, ms) }
     const look = async () => {
       if (busy || !windowShown() || Date.now() - (lastLook.get(agentId) ?? 0) < GAP_MS) return
       busy = true
@@ -51,13 +52,16 @@ export function useScreenPeek(agentId: string | null, on: boolean, known = true)
         else none(agentId) // the screen is off
       } catch (e) {
         if (url) URL.revokeObjectURL(url)
-        // Too soon after another look: keep what we have. Anything else (a broken frame, the server is away): the second in a row ends the preview.
-        if (!dead && !(e instanceof ApiError && e.status === 429) && ++failed > 1) { lastShape.set(agentId, null); none(agentId) }
+        if (dead) return
+        // Another window looked just before: keep what we have and look again soon. The random part moves this window's clock away from the other's: staying within a second of it, this one would be refused every time.
+        if (e instanceof ApiError && e.status === 429) next(GAP_MS * (1 + Math.random()))
+        // Anything else (a broken frame, the server is away): the second in a row ends the preview.
+        else if (++failed > 1) { lastShape.set(agentId, null); none(agentId) }
       } finally { busy = false }
     }
-    const first = setTimeout(() => void look(), Math.max(0, GAP_MS + 20 - (Date.now() - (lastLook.get(agentId) ?? 0))))
-    const timer = setInterval(() => void look(), PEEK_MS), off = onWindowShown(() => void look())
-    return () => { dead = true; clearTimeout(first); clearInterval(timer); off() }
+    next(Math.max(0, GAP_MS + 20 - (Date.now() - (lastLook.get(agentId) ?? 0))))
+    const off = onWindowShown(() => void look())
+    return () => { dead = true; clearTimeout(timer); off() }
   }, [agentId, on, known, viewActive])
   if (!agentId || !on) return null
   if (seen?.id === agentId) return seen.pic

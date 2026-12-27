@@ -8,13 +8,13 @@ import { openNewTab } from '../stage'
 // The New tab's Computer tile shows a small still of the Bot's screen while the computer is on.
 // The screen is MOCKED: /api/agents/:id/box and /display/screenshot are stubbed at fetch (no real box, scrot or VNC), and the picture is drawn on a canvas in the page.
 const PEEK_MS = 5000 // plugins/computer/useScreenPeek.ts
-type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[]; /** /box requests made, for any Bot. */ boxes: number; /** How long /box and a peek take to answer (ms); a hung /box answers when `boxHung` is false again. */ boxMs: number; shotMs: number; boxHung: boolean }
+type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[]; /** /box requests made, for any Bot. */ boxes: number; /** How long /box and a peek take to answer (ms); a hung /box answers when `boxHung` is false again. */ boxMs: number; shotMs: number; boxHung: boolean; /** Pictures given, and when the last was. */ oks: number; okAt: number; /** Another window on the same Bot looks this long before this page's next look, and every PEEK_MS from then on. */ rival: number }
 const scr = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { __scr: Scr }).__scr }))
 const set = (page: Page, patch: Partial<Scr>) => page.evaluate((p) => { Object.assign((window as unknown as { __scr: Scr }).__scr, p) }, patch)
 
 /** Stub the Bot's computer: `box` is its state, `shot` the peek's status (200 a picture, 204 the screen is off, else a failure). Counts every look, and records anything that could start, wake or steer the computer. */
 async function stubScreen(page: Page, agentId: string, box: string): Promise<void> {
-  await page.evaluate(async ({ agentId, box }) => {
+  await page.evaluate(async ({ agentId, box, every }) => {
     const c = Object.assign(document.createElement('canvas'), { width: 480, height: 300 })
     const g = c.getContext('2d')!
     g.fillStyle = '#2f6f8f'; g.fillRect(0, 0, 480, 300)
@@ -22,7 +22,8 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
     g.fillStyle = '#d0d0d0'; g.fillRect(60, 40, 360, 22)
     g.fillStyle = '#222'; g.font = '16px sans-serif'; g.fillText('Mock screen', 76, 100)
     const jpeg = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.8))
-    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [], boxes: 0, boxMs: 0, shotMs: 0, boxHung: false }
+    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [], boxes: 0, boxMs: 0, shotMs: 0, boxHung: false, oks: 0, okAt: 0, rival: 0 }
+    let taken = 0, rivalAt = 0 // the server's rule, one look a second per Bot whoever asks: when the last one went through, and when the other window looks next
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     ;(window as unknown as { __scr: Scr }).__scr = s
     const orig = window.fetch.bind(window)
@@ -43,7 +44,13 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
           s.shots++
           if (url.searchParams.get('peek') === '1') s.peeks++
           if (s.shotMs) await wait(s.shotMs)
+          const now = Date.now()
+          if (s.rival) { rivalAt = (s.okAt ? s.okAt + every : now) - s.rival; s.rival = 0 }
+          for (; rivalAt && rivalAt <= now; rivalAt += every) if (rivalAt - taken >= 1000) taken = rivalAt
+          if (rivalAt && now - taken < 1000) return json({ error: 'stub' }, 429)
+          taken = now
           if (s.box !== 'running' || s.shot === 204) return new Response(null, { status: 204 }) // what the server answers a peek when the screen is off
+          if (s.shot === 200) { s.oks++; s.okAt = now }
           return s.shot === 200 ? new Response(jpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } }) : json({ error: 'stub' }, s.shot)
         }
       }
@@ -51,7 +58,7 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
     }
     const WS = window.WebSocket
     window.WebSocket = new Proxy(WS, { construct(t, args) { if (String(args[0]).includes('/display/')) s.sockets.push(String(args[0])); return Reflect.construct(t, args) } })
-  }, { agentId, box })
+  }, { agentId, box, every: PEEK_MS })
 }
 const shoot = async (page: Page, name: string) => { const p = shotPath('bot-screen-preview', `${name}.png`); mkdirSync(dirname(p), { recursive: true }); await page.screenshot({ path: p }) }
 /** No look, and no question whether the computer is on, for longer than one refresh: the polling is off. */
@@ -216,6 +223,21 @@ test('the preview follows the screen: it goes when the screen turns off or a loo
   await expect(page.locator('.top-rail .bs-tab[data-kind="computer"]')).toContainText("Throwaway's screen")
   await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0)
   expect((await scr(page)).writes).toEqual([])
+})
+
+test('two windows on the same Bot: the one that looks just after the other gets its picture all the same, and keeps getting new ones', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await stubScreen(page, env.throwaway, 'running')
+  await set(page, { rival: 300 }) // it looked 0.3 s before this page's first look
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openNewTab(page)
+  const { peek } = parts(page)
+  await expect(peek).toBeVisible({ timeout: PEEK_MS }) // before the next tick, which would come too soon after the other one again
+  const newPictures = async () => { const n = (await scr(page)).oks; await expect.poll(async () => (await scr(page)).oks, { timeout: PEEK_MS * 3 + 2000 }).toBeGreaterThanOrEqual(n + 2) }
+  await newPictures()
+  await set(page, { rival: 300 }) // one opened later, just before this page's next look: the picture must not freeze
+  await newPictures()
+  await expect(peek).toBeVisible()
 })
 
 test('the window is closed to the tray or minimised: the looks and the question whether the computer is on stop, and both start again at once when it is back', async ({ page, env }) => {

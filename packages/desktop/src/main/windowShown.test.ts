@@ -19,5 +19,10 @@ test('a window tells its page when it is hidden, minimised and back, and again a
   assert.deepEqual(after({ visible: false }, 'hide'), [false])
   assert.deepEqual(after({}, 'did-finish-load', webContents), [false], 'reloaded while hidden')
   assert.deepEqual(after({ visible: true }, 'focus'), [true], 'a missed show')
+  // macOS: `hide` for a window that is fully covered, which still reports itself visible.
+  assert.deepEqual(after({}, 'hide'), [false], 'covered')
+  assert.deepEqual(after({}, 'did-finish-load', webContents), [false], 'reloaded while covered')
+  assert.deepEqual(after({}, 'show'), [true], 'uncovered')
+  for (const back of ['focus', 'restore']) { after({}, 'hide'); assert.deepEqual(after({}, back), [true], `${back} after a missed show`) }
   assert.deepEqual(after({ destroyed: true }, 'hide'), [])
 })

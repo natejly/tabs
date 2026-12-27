@@ -374,6 +374,21 @@ test("cap: a preview's peek does not keep an idle box from making room; a busy b
   assert.ok(f.calls.some((c) => c[0] === 'run'), 'the start went through')
 })
 
+test('cap: a box put to use while an earlier one was waited out or stopped is not stopped on an old look', async () => {
+  const [X1, X2] = ['boathouse-box-x1', 'boathouse-box-x2'] as const
+  // The job in x2 begins right after x2's own first look (x1 is busy, so it is waited out), or while x1 is being stopped.
+  for (const c of [{ busy: [X1], max: 2, begins: ['top', X2], stopped: [] }, { busy: [], max: 1, begins: ['stop', X1], stopped: [X1] }] as { busy: string[]; max: number; begins: string[]; stopped: string[] }[]) {
+    const f = capDocker([X1, X2], c.busy)
+    const docker: DockerFn = async (a, o) => {
+      const r = await f.docker(a, o)
+      if (a[0] === c.begins[0] && a[1] === c.begins[1]) c.busy.push(X2)
+      return r
+    }
+    await assert.rejects(createDockerBox('img', { lazyStart: true, docker, maxRunning: c.max, idleMs: 200 }).exec('a1', 'true'), /desktops are running/)
+    assert.deepEqual(f.calls.filter((x) => x[0] === 'stop').map((x) => x[1]), c.stopped)
+  }
+})
+
 test('idle stop: stop() and reset() clear the timer; adoptRunning arms it', async () => {
   const f = idleDocker(() => SCREEN)
   const box = createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 40 })

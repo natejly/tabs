@@ -423,7 +423,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       // Looked at together, so several busy boxes cost the second look's wait once.
       const looks = list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0)).map((n) => [n, working(n)] as const)
       for (const [n, look] of looks) {
-        if ((await look) || inflight.get(idOf(n))) continue // in use, or put to use while we looked
+        // In use. The first look is old once the boxes before this one were waited out or stopped (a job may have started since), so an idle box is looked at once more right before its stop.
+        if ((await look) || inflight.get(idOf(n)) || (await working(n)) || inflight.get(idOf(n))) continue
         lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
         await preStop(idOf(n))
         await run(['stop', n])
