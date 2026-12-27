@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAppOptional } from '../context'

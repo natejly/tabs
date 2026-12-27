@@ -37,8 +37,8 @@ $('test').onclick = async () => {
 $('ctl').onchange = async () => {
   if ($('ctl').checked && !(await api.permissions.request(BH_CTL_PERMS))) {
     $('ctl').checked = false;
-    return ($('s').textContent = 'Boathouse needs access to all sites to use Chrome.');
+    return ($('s').textContent = 'Tabs needs access to all sites to use Chrome.');
   }
   await api.storage.local.set({ controlEnabled: $('ctl').checked });
-  $('s').textContent = $('ctl').checked ? 'Boathouse can use Chrome. Save the token, then it connects.' : 'Boathouse can no longer use Chrome.';
+  $('s').textContent = $('ctl').checked ? 'Tabs can use Chrome. Save the token, then it connects.' : 'Tabs can no longer use Chrome.';
 };

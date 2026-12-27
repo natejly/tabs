@@ -1,4 +1,4 @@
-import type { CodeLineageItem, CodeReviewRes, CodeProjectAction } from '@boathouse/protocol'
+import type { CodeLineageItem, CodeReviewRes, CodeProjectAction } from '@tabs/protocol'
 import { getConnection, rawFetch, rawOk, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, open, readdir, rm, stat, statfs } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES } from '@boathouse/protocol'
+import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES } from '@tabs/protocol'
 
 /**
  * Daemon side of a chunked upload: bytes are appended to `<target>.partial-<transferId>` (same directory, so the final rename is

@@ -1,5 +1,5 @@
 // Reconnect policy and gap handling for the main-process /events client. No electron imports: fetch, sleep and wake sources are injected so it can be tested.
-import type { Entry, PendingApproval } from '@boathouse/protocol'
+import type { Entry, PendingApproval } from '@tabs/protocol'
 import { eventsBackoffMs } from './logic'
 
 /** A rejected token will not fix itself in seconds: probe again only this often (plus jitter). */

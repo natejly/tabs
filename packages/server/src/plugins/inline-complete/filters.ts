@@ -1,5 +1,5 @@
-import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
-import { redactSecrets } from '@boathouse/protocol/redact'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
+import { redactSecrets } from '@tabs/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 
 /**

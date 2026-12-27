@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@boathouse/protocol'
+import type { Thumb } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ExecArgvOpts } from '../../slots.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'

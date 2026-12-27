@@ -1,4 +1,4 @@
-import type { ChatRule } from '@boathouse/protocol'
+import type { ChatRule } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { t } from '../../../shared/i18n'

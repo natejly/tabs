@@ -1,5 +1,5 @@
 // SnapShots logic with no electron import, so it is unit-tested with fakes.
-import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@boathouse/protocol'
+import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@tabs/protocol'
 import { validateAccelerator } from './shortcuts'
 
 export const MAX_W = 2560

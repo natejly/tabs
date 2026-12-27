@@ -1,6 +1,6 @@
 # Personas
 
-Grounded in the tree this file shipped with, not in `docs/guide/BOATHOUSE.md` (that guide still names screens the app no longer uses). `/tmp/audit-report.md` (2026-10-23, `b30ed1d7`) is the bug list for a non-technical person with Dev mode off. This note does not repeat it. Where that list is stale, the workflow says so. Anything not read in code is marked **guess**.
+Grounded in the tree this file shipped with, not in `docs/guide/TABS.md` (that guide still names screens the app no longer uses). `/tmp/audit-report.md` (2026-10-23, `b30ed1d7`) is the bug list for a non-technical person with Dev mode off. This note does not repeat it. Where that list is stale, the workflow says so. Anything not read in code is marked **guess**.
 
 Dev mode is off by default. The settings list then is General, Appearance, Apps, and Devices (`visibleSettingsPages` in `packages/desktop/src/renderer/src/lib/nav.ts`). Memory, Computer, Usage, Activity, and Routines are hidden until it is on (`PLAIN_HIDDEN`). Models, Context, Approvals, Limits, System, and Loop stay in the Dev mode group.
 

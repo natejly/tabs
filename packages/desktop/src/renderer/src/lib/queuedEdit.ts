@@ -1,4 +1,4 @@
-import type { Entry, ImageInput } from '@boathouse/protocol'
+import type { Entry, ImageInput } from '@tabs/protocol'
 import { api } from '../api'
 import { emit } from './bus'
 

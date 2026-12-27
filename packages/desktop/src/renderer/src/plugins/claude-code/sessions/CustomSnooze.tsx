@@ -1,4 +1,4 @@
-import { SNOOZE_FOREVER } from '@boathouse/protocol'
+import { SNOOZE_FOREVER } from '@tabs/protocol'
 import { useState } from 'react'
 import { Field } from '../../../ui'
 import { Button, Dialog, Select } from '../../../ui'

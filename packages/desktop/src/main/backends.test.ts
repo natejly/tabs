@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { Backend } from '@boathouse/protocol'
+import type { Backend } from '@tabs/protocol'
 import { fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, readBackends, removeBackend, renameBackend, toViews, upsertRemote } from './backends'
 
 const L = { url: 'http://localhost:4000', name: 'Mac (local)' }
@@ -99,7 +99,7 @@ test('instance name: read from /health when the server says it, else the URL hos
 // The settings file: migration is written back atomically, the old key stays mirrored, and a token never leaves through the view.
 test('local-settings: migrate on first read, write back, mirror remoteServer to the active backend', async () => {
   const root = mkdtempSync(join(tmpdir(), 'backends-'))
-  process.env.BOATHOUSE_DATA_ROOT = root
+  process.env.TABS_DATA_ROOT = root
   const file = join(root, 'settings.json')
   writeFileSync(file, JSON.stringify({ devMode: true, remoteServer: { url: 'http://100.99.2.50:4000', token: 'T1' } }))
   const ls = await import('./local-settings')
@@ -140,7 +140,7 @@ test('no IPC handler hands a token to the renderer: the list is toViews, getRemo
 })
 
 test('Serving, the palette entry are everyday surfaces: none is gated on Dev mode', async () => {
-  const { settingsEntry } = await import('@boathouse/protocol')
+  const { settingsEntry } = await import('@tabs/protocol')
   const e = settingsEntry('health.server')!
   assert.equal(e.tier, 'everyday')
   assert.equal(e.section, 'backends') // a page the nav shows with Dev mode off

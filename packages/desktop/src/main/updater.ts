@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
-import { rememberSecret, redact } from '@boathouse/protocol/redact'
+import type { DesktopUpdateStatus, UpdateChannel } from '@tabs/protocol'
+import { rememberSecret, redact } from '@tabs/protocol/redact'
 import { t } from '../shared/i18n'
 import path from 'node:path'
 import { redactToken } from './logic'
@@ -11,14 +11,14 @@ import { channelFrom, channelOptions, checkDue, dialogFor, UPDATE_CHECK_MS, onWr
 
 /**
  * Auto-update from the private GitHub releases of natejly/tabs (same repo as publish in electron-builder.config.mjs).
- * Off unless the packaged app has BOATHOUSE_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
+ * Off unless the packaged app has TABS_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
  * it is handed to setFeedURL at runtime (never written to app-update.yml or the bundle), and logs are redacted. Nothing is published from here.
- * Track: Settings > About (the `updateChannel` setting; BOATHOUSE_UPDATE_CHANNEL=beta is the old switch) picks Stable (the latest release) or Nightly
+ * Track: Settings > About (the `updateChannel` setting; TABS_UPDATE_CHANNEL=beta is the old switch) picks Stable (the latest release) or Nightly
  * (GitHub prereleases). Both read latest-mac.yml from that release: the private-repo provider asks for no other name. Setting a channel makes electron-updater turn allowDowngrade on; a Stable run never sets one, so a Nightly copy moving back to Stable needs a newer stable build.
  * Downloads are verified by Squirrel.Mac against the app's code signature, so updates only install on a signed build.
  * The check never downloads on its own through the menu or About (they ask first); the launch check downloads in the background so Restart is one click.
  */
-const token = process.env.BOATHOUSE_GH_TOKEN
+const token = process.env.TABS_GH_TOKEN
 let status: DesktopUpdateStatus = { phase: 'idle', version: '', channel: 'stable' }
 let wired = false
 const log = (m: unknown) => console.error('[desktop] updater:', redact(redactToken(String(m), token ?? '')))
@@ -33,9 +33,9 @@ export const updateStatus = (): DesktopUpdateStatus => ({ ...status, version: ap
 async function readChannel(): Promise<UpdateChannel> {
   try {
     const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` }, signal: AbortSignal.timeout(3000) })
-    if (r.ok) return channelFrom(((await r.json()) as { updateChannel?: unknown }).updateChannel, process.env.BOATHOUSE_UPDATE_CHANNEL)
+    if (r.ok) return channelFrom(((await r.json()) as { updateChannel?: unknown }).updateChannel, process.env.TABS_UPDATE_CHANNEL)
   } catch { /* server down: the env switch */ }
-  return channelFrom(undefined, process.env.BOATHOUSE_UPDATE_CHANNEL)
+  return channelFrom(undefined, process.env.TABS_UPDATE_CHANNEL)
 }
 
 function wire(): void {

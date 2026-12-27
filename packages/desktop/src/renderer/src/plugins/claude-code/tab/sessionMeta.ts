@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { on } from '../../../lib/bus'
 import { bumpTabMeta } from '../../../lib/tabKinds'
 import { codeApi } from '../api'

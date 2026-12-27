@@ -1,4 +1,4 @@
-import type { Agent, Task } from '@boathouse/protocol'
+import type { Agent, Task } from '@tabs/protocol'
 
 /** A turn in progress: a Bot run, or a coding session / worker (not a shell, not one waiting on the owner, idle between turns or being stopped). */
 export const taskBusy = (t: Pick<Task, 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt' | 'stoppingAt'>): boolean => t.status === 'running' && t.kind !== 'shell' && !t.idleAt && !t.waitingAt && !t.stalledAt && !t.stoppingAt

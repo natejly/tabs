@@ -1,4 +1,4 @@
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'

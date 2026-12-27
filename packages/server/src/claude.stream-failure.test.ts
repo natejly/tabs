@@ -25,9 +25,9 @@ const delta: [string, unknown] = ['content_block_delta', { type: 'content_block_
 async function run(handler: Parameters<typeof serve>[0], req: Partial<TurnRequest> = {}) {
   const srv = await serve(handler)
   const prevUrl = process.env.ANTHROPIC_BASE_URL
-  const prevStall = process.env.BOATHOUSE_STREAM_STALL_MS
+  const prevStall = process.env.TABS_STREAM_STALL_MS
   process.env.ANTHROPIC_BASE_URL = srv.url
-  process.env.BOATHOUSE_STREAM_STALL_MS = '200'
+  process.env.TABS_STREAM_STALL_MS = '200'
   const rows: any[] = []
   const retries: unknown[] = []
   const c = withGuards(createClaude('sk-test'), {
@@ -42,7 +42,7 @@ async function run(handler: Parameters<typeof serve>[0], req: Partial<TurnReques
   } finally {
     srv.close()
     if (prevUrl === undefined) delete process.env.ANTHROPIC_BASE_URL; else process.env.ANTHROPIC_BASE_URL = prevUrl
-    if (prevStall === undefined) delete process.env.BOATHOUSE_STREAM_STALL_MS; else process.env.BOATHOUSE_STREAM_STALL_MS = prevStall
+    if (prevStall === undefined) delete process.env.TABS_STREAM_STALL_MS; else process.env.TABS_STREAM_STALL_MS = prevStall
   }
 }
 

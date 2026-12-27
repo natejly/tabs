@@ -1,4 +1,4 @@
-import type { WorkspaceInfo } from '@boathouse/protocol'
+import type { WorkspaceInfo } from '@tabs/protocol'
 
 // Which server this window talks to, so per-chat state saved in localStorage never crosses between the home server and the local workspace
 // (a chat id can exist in both when home started as a copy of the local data).

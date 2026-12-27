@@ -1,4 +1,4 @@
-import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
+import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@tabs/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'

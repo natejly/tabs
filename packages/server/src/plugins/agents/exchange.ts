@@ -1,4 +1,4 @@
-import { stripNoReply, type Agent, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type BotExchange, type BotFrom, type Crew } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { skipSource } from '../../gateapi.js'
 import { kvGet, kvSet } from '../../db.js'

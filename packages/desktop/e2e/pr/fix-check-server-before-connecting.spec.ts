@@ -28,7 +28,7 @@ function webProject() {
 async function computer(theme: string, size: { width: number; height: number }) {
   const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-port-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
-  const envs = (p: number) => ({ PORT: String(p), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' })
+  const envs = (p: number) => ({ PORT: String(p), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' })
   let server: ChildProcess | undefined, app: Awaited<ReturnType<typeof electron.launch>> | undefined, at = 0
   const call = async (method: string, path: string, body?: unknown): Promise<any> => {
     const { token } = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')) as { token: string }
@@ -50,7 +50,7 @@ async function computer(theme: string, size: { width: number; height: number }) 
         mkdirSync(other)
         writeFileSync(join(other, 'settings.json'), JSON.stringify({ remoteServer: { url: home, token } }))
       }
-      const a = app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs(port), ...(home && { BOATHOUSE_DATA_ROOT: other }), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
+      const a = app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs(port), ...(home && { TABS_DATA_ROOT: other }), TABS_NO_DAEMON: '1', TABS_E2E: '1' } })
       await a.evaluate(({ dialog }) => {
         const g = globalThis as unknown as { asked: unknown[]; answer?: (n: number) => void }
         g.asked = []

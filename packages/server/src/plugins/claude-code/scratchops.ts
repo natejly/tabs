@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeScratchProjectRes } from '@boathouse/protocol'
+import type { CodeScratchProjectRes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { secretDest } from './policy.js'
@@ -134,7 +134,7 @@ export async function sanitizeGitDir(gd: string, worktree?: string): Promise<voi
   if (worktree) for (const n of nestedGitDirs(worktree)) await cleanNested(n)
 }
 
-/** The scratch folder's `.git` must be the plain gitfile Boathouse wrote: `gitdir: <its own repository>`. A worker that rewrote it (with the owner's card) to point elsewhere would make the move adopt another repository. */
+/** The scratch folder's `.git` must be the plain gitfile Tabs wrote: `gitdir: <its own repository>`. A worker that rewrote it (with the owner's card) to point elsewhere would make the move adopt another repository. */
 function checkGitfile(ctx: Ctx, src: string, id: string): string {
   const gf = path.join(src, '.git')
   let st: fs.Stats

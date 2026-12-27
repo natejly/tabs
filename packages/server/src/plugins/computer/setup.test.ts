@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BoxRuntimeInfo } from '@boathouse/protocol'
+import type { BoxRuntimeInfo } from '@tabs/protocol'
 import type { CliResult } from './backend.js'
 import { binDirs, cliEnv, findCli, spawnCli } from './backend.js'
 import { boxContext, createImageBuilder, ROSETTA_HINT } from './image.js'
@@ -166,39 +166,39 @@ test('image builder: concurrent callers share one build; a timeout is reported',
 })
 
 test('build context: Resources when packaged, the source tree in dev', () => {
-  assert.equal(boxContext({ BOATHOUSE_RESOURCES: '/App/Resources' }, '/x'), '/App/Resources/docker/box-display')
+  assert.equal(boxContext({ TABS_RESOURCES: '/App/Resources' }, '/x'), '/App/Resources/docker/box-display')
   const dev = boxContext({}, path.join(process.cwd(), 'src/plugins/computer'))
   assert.ok(fs.existsSync(path.join(dev, 'Dockerfile')), dev)
 })
 
-test('findCli: PATH first, then the extra bin dirs; BOATHOUSE_BIN_DIRS overrides; child PATH carries the extras', () => {
+test('findCli: PATH first, then the extra bin dirs; TABS_BIN_DIRS overrides; child PATH carries the extras', () => {
   const a = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-a-')), b = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-b-'))
   for (const d of [a, b]) fs.writeFileSync(path.join(d, 'zzcli'), '#!/bin/sh\n', { mode: 0o755 })
-  const [pathEnv, dirs] = [process.env.PATH, process.env.BOATHOUSE_BIN_DIRS]
+  const [pathEnv, dirs] = [process.env.PATH, process.env.TABS_BIN_DIRS]
   try {
-    process.env.PATH = a; process.env.BOATHOUSE_BIN_DIRS = b
+    process.env.PATH = a; process.env.TABS_BIN_DIRS = b
     assert.equal(findCli('zzcli'), path.join(a, 'zzcli'))
     process.env.PATH = '/nonexistent'
     assert.equal(findCli('zzcli'), path.join(b, 'zzcli'))
     assert.deepEqual(binDirs(), [b]); assert.ok(cliEnv().PATH!.split(path.delimiter).includes(b))
-    process.env.BOATHOUSE_BIN_DIRS = ''
+    process.env.TABS_BIN_DIRS = ''
     assert.equal(findCli('zzcli'), undefined)
-    delete process.env.BOATHOUSE_BIN_DIRS
+    delete process.env.TABS_BIN_DIRS
     assert.ok(binDirs().includes('/opt/homebrew/bin'))
   } finally {
     process.env.PATH = pathEnv
-    if (dirs === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = dirs
+    if (dirs === undefined) delete process.env.TABS_BIN_DIRS; else process.env.TABS_BIN_DIRS = dirs
   }
 })
 
 test('sealed server: docker looks installed so box tools stay offered, other runtimes do not, and nothing can be spawned', () => {
-  const was = process.env.BOATHOUSE_FAKE_PROVIDER
+  const was = process.env.TABS_FAKE_PROVIDER
   try {
-    process.env.BOATHOUSE_FAKE_PROVIDER = '1'
+    process.env.TABS_FAKE_PROVIDER = '1'
     assert.equal(findCli('docker'), 'docker')
     for (const n of ['colima', 'limactl', 'container']) assert.equal(findCli(n), undefined)
     assert.throws(() => spawnCli('docker', ['ps']), /sealed/)
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = was }
+  } finally { if (was === undefined) delete process.env.TABS_FAKE_PROVIDER; else process.env.TABS_FAKE_PROVIDER = was }
 })
 
 const linux = (f: ReturnType<typeof fake>) => ({ ...f.d, platform: 'linux' as const })
@@ -235,10 +235,10 @@ test('a saved apple-container setting runs on Docker off macOS and is left alone
   const apple = computer.provides!.find((p) => p.id === 'apple-container')!
   const docker = computer.provides!.find((p) => p.id === 'docker')!
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-d-'))
-  const [pathEnv, dirs, plat] = [process.env.PATH, process.env.BOATHOUSE_BIN_DIRS, Object.getOwnPropertyDescriptor(process, 'platform')!]
+  const [pathEnv, dirs, plat] = [process.env.PATH, process.env.TABS_BIN_DIRS, Object.getOwnPropertyDescriptor(process, 'platform')!]
   try {
     Object.defineProperty(process, 'platform', { value: 'linux' })
-    process.env.PATH = dir; process.env.BOATHOUSE_BIN_DIRS = ''
+    process.env.PATH = dir; process.env.TABS_BIN_DIRS = ''
     const ctx = {} as never
     const miss = apple.status!(ctx) as { state: string; hint?: string }
     assert.equal(miss.state, 'needs_connection'); assert.doesNotMatch(miss.hint!, /Apple/) // Docker's hint, not the Apple one
@@ -247,6 +247,6 @@ test('a saved apple-container setting runs on Docker off macOS and is left alone
   } finally {
     Object.defineProperty(process, 'platform', plat)
     process.env.PATH = pathEnv
-    if (dirs === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = dirs
+    if (dirs === undefined) delete process.env.TABS_BIN_DIRS; else process.env.TABS_BIN_DIRS = dirs
   }
 })

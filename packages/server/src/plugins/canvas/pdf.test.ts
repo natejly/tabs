@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { pdf } from '../../uploads/fixtures/make-fixtures.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
@@ -27,7 +27,7 @@ const mk = (ctx: Ctx, a: string, title = 'Quarterly Plan', tsx = TSX): Canvas =>
 const states = (ctx: Ctx) => ctx.store<{ id: string; agentId: string; state: Record<string, unknown> }>('canvas_state')
 const FAKE_PDF = pdf(['hello'])
 const here = path.dirname(fileURLToPath(import.meta.url))
-const kitPath = () => [process.env.BOATHOUSE_CANVAS_KIT, path.resolve(here, '../../../../desktop/out/canvas-kit/runtime.js')].find((p) => p && fs.existsSync(p))
+const kitPath = () => [process.env.TABS_CANVAS_KIT, path.resolve(here, '../../../../desktop/out/canvas-kit/runtime.js')].find((p) => p && fs.existsSync(p))
 
 test('export page: state embedded, kit in export mode, print stylesheet applied', () => {
   const page = exportPage({ js: 'module.exports={}', kit: '/*KIT</script>*/', state: { 'section:s': false, x: '</script>' }, title: 'A <b>', paper: 'A4' })
@@ -49,9 +49,9 @@ test('pdfName: canvas title as a Library file name', () => {
 test('exports need a tsx canvas, a browser and the kit', () => withCtx(async ({ ctx, a }) => {
   const cv = mk(ctx, a)
   await assert.rejects(canvasPdf(ctx, { ...cv, format: 'html' }, undefined, { browser: '/x', kit: 'k' }), /Only TSX/)
-  const old = process.env.BOATHOUSE_CHROME
-  process.env.BOATHOUSE_CHROME = '/nonexistent/chrome'
-  try { await assert.rejects(canvasPdf(ctx, cv, undefined, { kit: 'k' }), new RegExp(NO_BROWSER.slice(0, 20))) } finally { if (old === undefined) delete process.env.BOATHOUSE_CHROME; else process.env.BOATHOUSE_CHROME = old }
+  const old = process.env.TABS_CHROME
+  process.env.TABS_CHROME = '/nonexistent/chrome'
+  try { await assert.rejects(canvasPdf(ctx, cv, undefined, { kit: 'k' }), new RegExp(NO_BROWSER.slice(0, 20))) } finally { if (old === undefined) delete process.env.TABS_CHROME; else process.env.TABS_CHROME = old }
   await assert.rejects(canvasPdf(ctx, cv, undefined, { browser: '/x', kit: '' }), new RegExp(NO_KIT.slice(0, 20)))
 }))
 
@@ -74,11 +74,11 @@ test('export: PDF lands in the Library under the canvas name, saved state is rea
   assert.equal(again.version, f.version + 1, 'same name: new version, like every delivered file')
 }))
 
-test('export: a real browser prints the collapsed section, math and chart', { skip: !findBrowser() || !kitPath() ? 'no browser or built canvas kit (pnpm --filter @boathouse/desktop build:canvas-kit)' : false }, () => withCtx(async ({ ctx, a }) => {
+test('export: a real browser prints the collapsed section, math and chart', { skip: !findBrowser() || !kitPath() ? 'no browser or built canvas kit (pnpm --filter @tabs/desktop build:canvas-kit)' : false }, () => withCtx(async ({ ctx, a }) => {
   const cv = mk(ctx, a)
   states(ctx).put({ id: cv.id, agentId: cv.id, state: { 'section:s': false } })
   const before = JSON.stringify(states(ctx).get(cv.id))
-  const tmps = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('boathouse-canvaspdf-')).length
+  const tmps = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-canvaspdf-')).length
   const t0 = tmps()
   const bytes = await canvasPdf(ctx, cv, undefined, { kit: fs.readFileSync(kitPath()!, 'utf8') })
   assert.equal(bytes.subarray(0, 4).toString(), '%PDF')
@@ -104,11 +104,11 @@ test('canvas_export_pdf: only your own canvases', () => withCtx(async ({ ctx, a 
 
 test('canvas_export_pdf: real browser saves the PDF and adds a card', { skip: !findBrowser() || !kitPath() ? 'no browser or built canvas kit' : false }, () => withCtx(async ({ ctx, a }) => {
   const cv = mk(ctx, a, 'Tool Canvas')
-  const old = process.env.BOATHOUSE_CANVAS_KIT
-  process.env.BOATHOUSE_CANVAS_KIT = kitPath()!
+  const old = process.env.TABS_CANVAS_KIT
+  process.env.TABS_CANVAS_KIT = kitPath()!
   try {
     assert.match(await tool(ctx, a, { id: cv.id }), /Exported canvas \S+ to Tool Canvas\.pdf/)
-  } finally { if (old === undefined) delete process.env.BOATHOUSE_CANVAS_KIT; else process.env.BOATHOUSE_CANVAS_KIT = old }
+  } finally { if (old === undefined) delete process.env.TABS_CANVAS_KIT; else process.env.TABS_CANVAS_KIT = old }
   assert.ok(files(ctx).byPath({ id: a, shared: false }, 'Tool Canvas.pdf'))
   assert.match(JSON.stringify(ctx.db.prepare("SELECT data FROM entries WHERE kind='artifact'").all()), /Tool Canvas\.pdf/)
 }))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SETTINGS_REGISTRY, searchSettings, settingsEntry } from '@boathouse/protocol'
+import { SETTINGS_REGISTRY, searchSettings, settingsEntry } from '@tabs/protocol'
 import { SETTINGS_GROUPS, SETTINGS_PAGES, integrationTarget, settingsPage, settingsRow, viewTarget } from '../renderer/src/lib/nav'
 
 test('Integrations and Tools are parts of the Connections page; their old links still land there', () => {

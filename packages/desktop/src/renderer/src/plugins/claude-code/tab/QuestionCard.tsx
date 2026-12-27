@@ -1,5 +1,5 @@
 import './plan.css'
-import type { CodeAttachmentRef, CodeQuestionCard } from '@boathouse/protocol'
+import type { CodeAttachmentRef, CodeQuestionCard } from '@tabs/protocol'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errText } from '../../../api'
 import { Banner, Button, Checkbox, RadioGroup } from '../../../ui'

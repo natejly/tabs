@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS } from '@boathouse/protocol'
+import { OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { AGENT_SAFETY, PluginScopeError, scopeCtx, SETTINGS_SAFETY } from './scope.js'
 import type { PluginManifest } from './types.js'

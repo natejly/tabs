@@ -1,6 +1,6 @@
 import { hostname } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
-import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@boathouse/protocol'
+import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@tabs/protocol'
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState, renameBackend, setBackendMachine } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'

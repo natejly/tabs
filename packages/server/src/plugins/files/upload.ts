@@ -1,4 +1,4 @@
-import type { UploadKind } from '@boathouse/protocol'
+import type { UploadKind } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, blobPath, blobSize, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'

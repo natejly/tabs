@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
+import type { Crew, CrewLayout, CrewsState } from '@tabs/protocol'
 import { dropOn, nudge, pin, railBubble, railModel, railMood, rowZone, unlistedBots, unpin } from '../renderer/src/lib/rail'
 
 const ag = (id: string, _unused?: string, extra: object = {}) => ({ id, isMain: false, ...extra })

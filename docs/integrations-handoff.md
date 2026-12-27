@@ -21,12 +21,12 @@ container system status                      # running
 container build -t boathouse-box-display:4 packages/server/docker/box-display
 # the Bot computer, through the sandbox slot and the HTTP routes
 cd packages/server
-BOATHOUSE_APPLE_CONTAINER_TESTS=1 BOATHOUSE_LIVE_SHOTS=/tmp/shots \
+TABS_APPLE_CONTAINER_TESTS=1 TABS_LIVE_SHOTS=/tmp/shots \
   tsx --test src/plugins/computer/apple-container.live.test.ts
 container list --all; container volume list; container network list
 ```
 
-The test (`apple-container.live.test.ts`, skipped unless `BOATHOUSE_APPLE_CONTAINER_TESTS=1`) creates a Bot, picks Apple containers with `PUT /api/capabilities/sandbox`, and uses the same slot provider and routes as the app. It passed twice, about 19 s each.
+The test (`apple-container.live.test.ts`, skipped unless `TABS_APPLE_CONTAINER_TESTS=1`) creates a Bot, picks Apple containers with `PUT /api/capabilities/sandbox`, and uses the same slot provider and routes as the app. It passed twice, about 19 s each.
 
 | Step | Result |
 | --- | --- |

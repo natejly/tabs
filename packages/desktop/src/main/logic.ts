@@ -1,10 +1,10 @@
 import { copyFileSync, existsSync, renameSync, rmSync, statSync, truncateSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
-import { redact } from '@boathouse/protocol/redact'
-import type { Answerer } from '@boathouse/protocol/serverproof'
+import { redact } from '@tabs/protocol/redact'
+import type { Answerer } from '@tabs/protocol/serverproof'
 // Pure helpers (no electron imports) so they can be unit-tested.
-import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@boathouse/protocol'
+import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@tabs/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
 
 export function statusLabel(s: { halted: boolean; pending: number; stopFailed?: boolean }): string {
@@ -161,7 +161,7 @@ export function bestEffort(write: () => void, warn: (e: unknown) => void): () =>
 export const eventsBackoffMs = (attempt: number): number => Math.min(3000, 1000 * 2 ** Math.max(0, attempt))
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
 
-/** Masks a secret anywhere in a log line (updater errors must never carry BOATHOUSE_GH_TOKEN). */
+/** Masks a secret anywhere in a log line (updater errors must never carry TABS_GH_TOKEN). */
 export const redactToken = (text: string, token: string): string => (token ? text.split(token).join('***') : text)
 
 /** True when a process with this pid exists (signal 0 only probes; EPERM still means it exists). */

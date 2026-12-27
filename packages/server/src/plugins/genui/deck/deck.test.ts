@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { DANGER_IDS } from '@boathouse/protocol'
+import { DANGER_IDS } from '@tabs/protocol'
 import { FakeClaude, makeCtx, waitFor } from '../../../testutil.js' // first: loads the plugin graph in its normal order
 import { treeHash, runtimeDir, ensureRuntime, inputsHash } from '../../../sandbox/runtime.js'
 import { irreversible } from '../../../checkpoint.js'

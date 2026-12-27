@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { engineShipsItself, knownEngine, type CodeForge, type CodeShip } from '@boathouse/protocol'
+import { engineShipsItself, knownEngine, type CodeForge, type CodeShip } from '@tabs/protocol'
 import { parse } from '../../destructive.js'
 import { createAllowed, forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { git } from './git.js'
@@ -36,7 +36,7 @@ export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base' | 'forg
 }
 
 /**
- * The session runs in a task worktree Boathouse created for it. New records say so in `madeWt` (the created path; '' = this session did not make its worktree: an existing path, or the checkout),
+ * The session runs in a task worktree Tabs created for it. New records say so in `madeWt` (the created path; '' = this session did not make its worktree: an existing path, or the checkout),
  * and that is the only proof. Records written before the field existed (undefined) fall back to the exact default layout `<repo>/.claude/worktrees/<branch>`; `repoPath` is that repo when the caller has it.
  */
 export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string }, repoPath?: string): boolean => {

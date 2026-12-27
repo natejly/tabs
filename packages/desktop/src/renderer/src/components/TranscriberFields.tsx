@@ -1,4 +1,4 @@
-import type { TranscriptionInfo } from '@boathouse/protocol'
+import type { TranscriptionInfo } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText, installWhisper, setWhisperModel, transcriptionLocal } from '../api'
 import { Field, Button } from '../ui'

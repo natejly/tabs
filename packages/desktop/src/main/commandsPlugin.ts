@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { ipcMain, Notification, powerMonitor, shell, type BrowserWindow } from 'electron'
 import { nativeNote } from './notify'
-import { COMMAND_SEARCH_ENGINES } from '@boathouse/protocol'
+import { COMMAND_SEARCH_ENGINES } from '@tabs/protocol'
 import { commandsDesktop } from '../renderer/src/plugins/commands'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createActClient, type ActChild } from './actProc'
@@ -27,7 +27,7 @@ export function commandsMainPlugin(d: { handle: IpcHandle; getWindow: () => Brow
   const make = (): CommandsHost => {
     const act = createActClient({
       spawn: async (): Promise<ActChild> => {
-        if (process.platform !== 'darwin' || process.env.BOATHOUSE_E2E === '1') throw new Error('unavailable')
+        if (process.platform !== 'darwin' || process.env.TABS_E2E === '1') throw new Error('unavailable')
         bins ??= bundleBins('act', 'Instant commands need the act helper, and swiftc was not found.', 'Could not build the boathouse-act helper.')
         const child = spawn(await bins.resolve(), [], { stdio: ['pipe', 'pipe', 'ignore'] })
         child.stdin?.on('error', () => {})

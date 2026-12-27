@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import { errMsg } from '../../util.js'

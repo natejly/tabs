@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { loadCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import steerplan from './index.js'

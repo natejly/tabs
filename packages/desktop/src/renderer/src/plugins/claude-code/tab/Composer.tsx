@@ -1,6 +1,6 @@
 import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
-import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeWithdrawn, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeWithdrawn, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@tabs/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -255,7 +255,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const fresh = async (prompt: string): Promise<boolean> => {
     try { await tabApi.clear(s.id, prompt); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false }
   }
-  /** One command, from the menu or typed whole: Boathouse's own act here, the engine's (and skills) go to it as the message exactly as typed. */
+  /** One command, from the menu or typed whole: Tabs' own act here, the engine's (and skills) go to it as the message exactly as typed. */
   // One goal change at a time: a second Enter while the first is still being sent is the same change (the box used to keep its text until the server answered, so a double Enter sent `/goal` twice).
   const goalBusy = useRef(false)
   const sendGoal = async (text: string | null): Promise<boolean> => {
@@ -275,7 +275,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
     if (c.action === 'discard') { if (!s.scratch) return false; setScratchDlg({ kind: 'discard' }); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
     if (c.action === 'usageLimits') { try { setGit({ text: usageLimitsText(await api.usageLimits(), settings.usageShows === 'remaining') }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } } // the pooled plan limits as the line above the box: no model turn
-    if (c.action === 'gitCommit' || c.action === 'gitPr') { // Boathouse does the git (Codex's sandbox cannot): the result is the status line above the box
+    if (c.action === 'gitCommit' || c.action === 'gitPr') { // Tabs does the git (Codex's sandbox cannot): the result is the status line above the box
       if (gitBusy) return false
       setGitBusy(true); setGit({ text: c.action === 'gitCommit' ? 'Committing…' : 'Pushing and opening the pull request…' })
       try { setGit({ text: await (c.action === 'gitCommit' ? gitCommit(s.id, arg) : gitPr(s.id, arg, s.title)) }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } finally { setGitBusy(false) }

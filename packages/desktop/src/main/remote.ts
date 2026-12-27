@@ -21,7 +21,7 @@ export function shareRefusal(remoteUrl: string | undefined): string | undefined 
 }
 
 /** Pairing target: https anywhere, plain http only to loopback or a Tailscale (100.64.0.0/10) address. Shared with the daemon CLI. */
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 export { isPairableUrl }
 
 /** Which server main talks to: the remote one when configured, else the local server and its server.json token. */

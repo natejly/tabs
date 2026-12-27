@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { FRAME, THEMES, contrast } from '@boathouse/protocol'
+import { FRAME, THEMES, contrast } from '@tabs/protocol'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openSettingsPage } from '../settingsNav'

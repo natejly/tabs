@@ -1,7 +1,8 @@
 // The `tabs` command: drive a Tabs server from a terminal. Bundled with the app; `tabs install` puts it on PATH.
+import '@tabs/protocol/envcompat' // first: later modules read env as they load
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
 import { CliError, connect, err, out, type Conn, type Global } from './client.js'
 import { entryOf, install, uninstall } from './install.js'
 import { browser, doctor, DOCTOR_USAGE, feedback, theme, trace, triage } from './misc.js'
@@ -30,7 +31,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
   tabs triage                   hand the checks above to Claude Code or Codex
   tabs install | uninstall      put this command on your PATH
 
-Everywhere: --json  --url <server>  --data-root <dir>   (or TABS_URL, BOATHOUSE_DATA_ROOT). Run a command without arguments for its help.
+Everywhere: --json  --url <server>  --data-root <dir>   (or TABS_URL, TABS_DATA_ROOT). Run a command without arguments for its help.
 `
 
 const HELP: Record<string, string> = { serve: SERVE_USAGE, up: SERVE_USAGE, status: SERVE_USAGE, pair: SERVE_USAGE, app: SERVE_USAGE, thread: THREAD_USAGE, project: PROJECT_USAGE, usage: USAGE_USAGE, workflow: WORKFLOW_USAGE, mcp: MCP_USAGE, doctor: DOCTOR_USAGE }

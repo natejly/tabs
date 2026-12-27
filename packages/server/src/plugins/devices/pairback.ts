@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { isTailnetBindHost, type PairBackOffer, type Principal } from '@boathouse/protocol'
+import { isTailnetBindHost, type PairBackOffer, type Principal } from '@tabs/protocol'
 import { appOwner, clientKey, isCli, isLoopback, isTailnet } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'

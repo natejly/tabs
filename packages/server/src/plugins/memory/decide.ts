@@ -1,4 +1,4 @@
-import type { Agent, MemoryScope } from '@boathouse/protocol'
+import type { Agent, MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'

@@ -1,4 +1,4 @@
-import type { CodeSearchHit, CodeEvent } from '@boathouse/protocol'
+import type { CodeSearchHit, CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { redactSecrets } from '../../redact.js'
@@ -7,7 +7,7 @@ import { repoOf, sessions, type Rec } from './store.js'
 import { hiddenSessionIds } from './tagfilter.js'
 
 /**
- * Full-text search over the owner's Boathouse coding sessions: title, prompt, edited file names and what was said (assistant text and the owner's messages). One FTS5 row per
+ * Full-text search over the owner's Tabs coding sessions: title, prompt, edited file names and what was said (assistant text and the owner's messages). One FTS5 row per
  * session in a table this plugin owns (never db.ts). The index is rebuilt lazily: a search first re-reads only the sessions whose signature (title, files, turns, last event) changed.
  */
 const TABLE = 'claude_code_fts', META = 'claude_code_fts_meta'

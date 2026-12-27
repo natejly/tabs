@@ -1,11 +1,11 @@
 import os from 'node:os'
-import type { CursorSdkLogin } from '@boathouse/protocol'
+import type { CursorSdkLogin } from '@tabs/protocol'
 import { NOT_INSTALLED, once, parseLine, resolveSdk, startWorker, type Worker } from './cli.js'
 import { resetStatus } from './status.js'
 
 /**
- * Sign in without a Terminal: the worker calls the SDK's own browser login (no browser is opened by the worker). Boathouse shows the cursor.com link, the owner finishes in
- * their browser, and the SDK stores its own login. Boathouse only ever holds the link.
+ * Sign in without a Terminal: the worker calls the SDK's own browser login (no browser is opened by the worker). Tabs shows the cursor.com link, the owner finishes in
+ * their browser, and the SDK stores its own login. Tabs only ever holds the link.
  */
 const LIMIT_MS = 15 * 60_000
 let state: CursorSdkLogin = { phase: 'idle' }

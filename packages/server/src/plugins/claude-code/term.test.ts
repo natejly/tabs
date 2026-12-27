@@ -132,7 +132,7 @@ test('ptyEnv is scrubbed of credential-named vars', async () => {
   } finally { delete process.env.FAKE_PROVIDER_API_KEY }
 })
 
-test('childEnv drops URL credentials, _SK/_DSN/_CREDENTIALS, KUBECONFIG and BOATHOUSE_* but keeps PATH/HOME/SSH_AUTH_SOCK', () => {
-  const e = childEnv({ PATH: '/usr/bin', HOME: '/h', SSH_AUTH_SOCK: '/s', DATABASE_URL: 'postgres://u:p@h/db', PLAIN_URL: 'https://example.com/x', STRIPE_SK: 'z', SENTRY_DSN: 'd', GOOGLE_APPLICATION_CREDENTIALS: '/c.json', KUBECONFIG: '/k', BOATHOUSE_DATA_ROOT: '/d', BOATHOUSE_SESSION: 's1' })
-  assert.deepEqual(Object.keys(e).sort(), ['BOATHOUSE_SESSION', 'HOME', 'PATH', 'PLAIN_URL', 'SSH_AUTH_SOCK'])
+test('childEnv drops URL credentials, _SK/_DSN/_CREDENTIALS, KUBECONFIG and TABS_* but keeps PATH/HOME/SSH_AUTH_SOCK', () => {
+  const e = childEnv({ PATH: '/usr/bin', HOME: '/h', SSH_AUTH_SOCK: '/s', DATABASE_URL: 'postgres://u:p@h/db', PLAIN_URL: 'https://example.com/x', STRIPE_SK: 'z', SENTRY_DSN: 'd', GOOGLE_APPLICATION_CREDENTIALS: '/c.json', KUBECONFIG: '/k', TABS_DATA_ROOT: '/d', TABS_SESSION: 's1' })
+  assert.deepEqual(Object.keys(e).sort(), ['HOME', 'PATH', 'PLAIN_URL', 'SSH_AUTH_SOCK', 'TABS_SESSION'])
 })

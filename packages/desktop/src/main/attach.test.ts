@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, mock, test } from 'node:test'
-import { dataRootId } from '@boathouse/protocol/dataroot'
-import { healthProof } from '@boathouse/protocol/serverproof'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { healthProof } from '@tabs/protocol/serverproof'
 import { portTaken } from './logic'
 import { claimOffers } from './pairback'
 import { reportServerExit } from './crashes'
@@ -41,7 +41,7 @@ await listen(0)
 const port = (program.address() as AddressInfo).port
 const close = () => new Promise<void>((r) => { program.closeAllConnections(); program.close(() => r()) })
 
-Object.assign(process.env, { PORT: String(port), HOME: home, BOATHOUSE_DATA_ROOT: root, BOATHOUSE_E2E: '' }) // remote.ts reads PORT once, when it loads
+Object.assign(process.env, { PORT: String(port), HOME: home, TABS_DATA_ROOT: root, TABS_E2E: '' }) // remote.ts reads PORT once, when it loads
 const app = { isPackaged: false, getAppPath: () => home, getPath: () => home, on() {} }
 const electron = { app, net: { online: true }, powerMonitor: { on() {} }, Notification: class {}, BrowserWindow: class {}, Menu: {}, dialog: {}, shell: {}, clipboard: {}, ipcMain: {}, nativeTheme: {}, session: {}, screen: {}, nativeImage: {}, globalShortcut: {}, safeStorage: {} }
 mock.module('electron', { defaultExport: electron, namedExports: electron })

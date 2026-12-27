@@ -34,7 +34,7 @@ export async function link(o: LinkOpts, d: Deps = { fetch: (...a) => fetch(...a)
   // The owner token goes only to the server that owns this data root (/health names it on loopback, unauthenticated).
   let theirs: unknown
   try { theirs = ((await (await d.fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) })).json()) as { dataRootId?: unknown }).dataRootId } catch { throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`) }
-  if (theirs !== dataRootId(o.dataRoot)) throw new Fail(`The server on 127.0.0.1:${o.port} does not use the data folder ${o.dataRoot}, so nothing was sent. Pass the right --port, or set BOATHOUSE_DATA_ROOT.`)
+  if (theirs !== dataRootId(o.dataRoot)) throw new Fail(`The server on 127.0.0.1:${o.port} does not use the data folder ${o.dataRoot}, so nothing was sent. Pass the right --port, or set TABS_DATA_ROOT.`)
   let r: Response
   try { r = await d.fetch(`${base}/api/mesh/peers`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: o.url, code: o.code, ...(o.reverse ? { reverseUrl: o.reverse } : {}) }), signal: AbortSignal.timeout(30_000) }) } catch { throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}.`) }
   const j = (await r.json().catch(() => null)) as { name?: string; error?: string } | null

@@ -1,4 +1,4 @@
-import type { CodeForge } from '@boathouse/protocol'
+import type { CodeForge } from '@tabs/protocol'
 import { HOST } from './cli.js'
 import type { Remote } from './types.js'
 

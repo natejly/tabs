@@ -1,4 +1,4 @@
-import type { CodeForge } from '@boathouse/protocol'
+import type { CodeForge } from '@tabs/protocol'
 
 /** Providers the owner switched off in Settings ("offer when adding or publishing", git-review-59). Set from the saved config by store.ts. */
 let off = new Set<CodeForge>()

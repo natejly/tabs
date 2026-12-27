@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import type * as NetT from 'node:net'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -171,7 +171,7 @@ test('without a sandbox a server only starts when the owner ticked the switch', 
 })
 
 test('local command: review lists tools before anything is stored, then env, scratch HOME, wrapping, Ask defaults', { skip: mac }, async () => {
-  const canary = { ANTHROPIC_API_KEY: 'sk-ant-api03-ENVCANARY0123456789abcdefghijk', OPENAI_API_KEY: 'sk-openai-ENVCANARY', FIREWORKS_API_KEY: 'fw-ENVCANARY', BOATHOUSE_OWNER_TOKEN: 'owner-ENVCANARY' }
+  const canary = { ANTHROPIC_API_KEY: 'sk-ant-api03-ENVCANARY0123456789abcdefghijk', OPENAI_API_KEY: 'sk-openai-ENVCANARY', FIREWORKS_API_KEY: 'fw-ENVCANARY', TABS_OWNER_TOKEN: 'owner-ENVCANARY' }
   const old = Object.fromEntries(Object.keys(canary).map((k) => [k, process.env[k]]))
   Object.assign(process.env, canary)
   cleanups.push(() => { for (const [k, v] of Object.entries(old)) v === undefined ? delete process.env[k] : (process.env[k] = v) })

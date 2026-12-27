@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { isMainUrl } from '../mainWindow'
 import { spawnServer } from '../serverProc'
 
-// The real app starting its own server on a throwaway data folder (BOATHOUSE_E2E_SPAWN_SERVER, spawnGuard.ts), where another server may already be. Unit-level cases: src/test/server-folder.test.ts.
+// The real app starting its own server on a throwaway data folder (TABS_E2E_SPAWN_SERVER, spawnGuard.ts), where another server may already be. Unit-level cases: src/test/server-folder.test.ts.
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const freePort = (): Promise<number> => new Promise((res) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) }) })
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -24,7 +24,7 @@ const own = (): number => Number(read('server.pid')) // the server the app start
 
 /** Opens the app and waits until its window is connected to a server. */
 async function open(): Promise<void> {
-  app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(dir, 'user')}`], env: { ...process.env, ...env, BOATHOUSE_E2E: '1', BOATHOUSE_E2E_SPAWN_SERVER: '1' } as Record<string, string> })
+  app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(dir, 'user')}`], env: { ...process.env, ...env, TABS_E2E: '1', TABS_E2E_SPAWN_SERVER: '1' } as Record<string, string> })
   await expect.poll(() => app!.windows().some((w) => w.url().startsWith('file:') && isMainUrl(w.url())), { timeout: 30_000 }).toBe(true)
   const page = app.windows().find((w) => isMainUrl(w.url()))!
   const url = await page.evaluate(() => (window as unknown as { desktop: { getServerConnection(): Promise<{ url: string }> } }).desktop.getServerConnection().then((c) => c.url))
@@ -33,7 +33,7 @@ async function open(): Promise<void> {
 
 test.beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tabs-folder-'))
-  env = { PORT: String(await freePort()), BOATHOUSE_DATA_ROOT: join(dir, 'data'), HOME: dir, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1' }
+  env = { PORT: String(await freePort()), TABS_DATA_ROOT: join(dir, 'data'), HOME: dir, TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1' }
 })
 test.afterEach(async () => {
   const mine = own()

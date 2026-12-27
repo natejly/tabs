@@ -2,7 +2,7 @@ import { app, ipcMain, safeStorage, systemPreferences, type BrowserWindow, type 
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PasskeyAsk, PasskeyInfo, PasskeyReply, PasskeyStatus } from '@boathouse/protocol'
+import type { PasskeyAsk, PasskeyInfo, PasskeyReply, PasskeyStatus } from '@tabs/protocol'
 import type { PasskeyAnswer } from '../shared/passkeyPage'
 import { isGuestHanded } from './handedGuests'
 import type { IpcHandle } from './ipc'

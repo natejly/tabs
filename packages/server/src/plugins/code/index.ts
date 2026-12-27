@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { Agent } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { TERMINAL_TOOLS, TOOL_SEARCH_THRESHOLD } from '../../snapshot.js'
 import { rank } from '../../toolsearch.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { net } from './plugins/google/client.js'
 import { validateEdits } from './plugins/google/calendar.js'

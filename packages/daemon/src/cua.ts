@@ -4,11 +4,11 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import net from 'node:net'
-import type { DesktopHelperInfo } from '@boathouse/protocol'
+import type { DesktopHelperInfo } from '@tabs/protocol'
 import { userTempDir } from './desktop.js'
 
 // Client for the "Boathouse Computer Use" helper (packages/desktop/native/computeruse). The helper is its own LaunchServices-launched
-// app so Accessibility / Screen Recording belong to it, not to Boathouse or a terminal. The daemon installs a copy under Application
+// app so Accessibility / Screen Recording belong to it, not to Tabs or a terminal. The daemon installs a copy under Application
 // Support, verifies it, launches it with `open`, and sends one JSON line per connection. Contract: docs/shipping.md.
 
 const APP_NAME = 'Boathouse Computer Use.app'
@@ -54,14 +54,14 @@ const run = (file: string, args: string[]): Promise<ExecResult> => new Promise((
   })
 })
 
-/** Packaged: Resources/bin. Dev: the repo's build output. BOATHOUSE_CUA_APP overrides (tests). A packaged daemon never falls back to the repo path. */
+/** Packaged: Resources/bin. Dev: the repo's build output. TABS_CUA_APP overrides (tests). A packaged daemon never falls back to the repo path. */
 export function sourceApp(env = process.env): string | undefined {
   // A packaged daemon ignores the overrides: `launchctl setenv` must not redirect the install.
-  const p = (env.BOATHOUSE_RESOURCES ? undefined : env.BOATHOUSE_CUA_APP) ?? (env.BOATHOUSE_RESOURCES ? join(env.BOATHOUSE_RESOURCES, 'bin', APP_NAME) : join(import.meta.dirname, '../../desktop/resources/native', APP_NAME))
+  const p = (env.TABS_RESOURCES ? undefined : env.TABS_CUA_APP) ?? (env.TABS_RESOURCES ? join(env.TABS_RESOURCES, 'bin', APP_NAME) : join(import.meta.dirname, '../../desktop/resources/native', APP_NAME))
   return existsSync(join(p, 'Contents/MacOS', EXE)) ? p : undefined
 }
 
-export const cuaHome = (env = process.env): string => (env.BOATHOUSE_RESOURCES ? undefined : env.BOATHOUSE_CUA_HOME) ?? join(homedir(), 'Library/Application Support/Boathouse/ComputerUse')
+export const cuaHome = (env = process.env): string => (env.TABS_RESOURCES ? undefined : env.TABS_CUA_HOME) ?? join(homedir(), 'Library/Application Support/Boathouse/ComputerUse')
 
 export function defaultDeps(): CuaDeps {
   return {
@@ -74,7 +74,7 @@ export function defaultDeps(): CuaDeps {
     sourceApp: () => sourceApp(),
     home: () => cuaHome(),
     sockPath: () => join(userTempDir(), 'boathouse-cua', 'cua.sock'), // same cached getconf as the state dir
-    hostApp: () => process.env.BOATHOUSE_RESOURCES ? /^(.*?\.app)\//.exec(process.execPath)?.[1] : undefined,
+    hostApp: () => process.env.TABS_RESOURCES ? /^(.*?\.app)\//.exec(process.execPath)?.[1] : undefined,
   }
 }
 
@@ -158,7 +158,7 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     return req
   }
 
-  /** Strict, deep, and (when Tabs itself is signed) pinned to Boathouse's signer + the helper's bundle id. Never trusts a bundle that only claims a signature. */
+  /** Strict, deep, and (when Tabs itself is signed) pinned to Tabs' signer + the helper's bundle id. Never trusts a bundle that only claims a signature. */
   async function verify(path: string, what: string): Promise<void> {
     const v = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', path])
     if (v.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not validly signed (${(v.stderr || v.stdout).trim().slice(0, 200)}). Reinstall Tabs.`)

@@ -1,4 +1,4 @@
-import type { MeetingSegment, MeetingSpeaker, RetrievalHit } from '@boathouse/protocol'
+import type { MeetingSegment, MeetingSpeaker, RetrievalHit } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../../api'
 import { on } from '../../lib/bus'

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { agentPageClosed, setAgentPage, stepPage, useAgentPageList, type AgentPage } from './agentPages'
 import { floatId, floatOnly } from './floatPreview'
 import { botWebHeld } from './botWeb'

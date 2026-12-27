@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { toolSurface } from '../../tools/types.js'

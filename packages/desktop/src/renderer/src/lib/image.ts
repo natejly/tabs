@@ -1,4 +1,4 @@
-import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type ImageInput } from '@boathouse/protocol'
+import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type ImageInput } from '@tabs/protocol'
 
 export const MAX_EDGE = 2048
 export const MAX_BYTES = 4.5 * 1024 * 1024

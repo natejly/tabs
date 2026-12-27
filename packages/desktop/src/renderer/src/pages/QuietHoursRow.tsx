@@ -1,4 +1,4 @@
-import { DEFAULT_QUIET_HOURS, type QuietHours } from '@boathouse/protocol'
+import { DEFAULT_QUIET_HOURS, type QuietHours } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError } from '../context'

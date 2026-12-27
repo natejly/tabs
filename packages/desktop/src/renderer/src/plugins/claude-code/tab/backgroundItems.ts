@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeSession, CodeTask } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession, CodeTask } from '@tabs/protocol'
 import { oneLine, type WorkItem, type WorkKind } from '../../../lib/backgroundWork'
 import { t } from '../../../../../shared/i18n'
 import { taskLive } from './claude'

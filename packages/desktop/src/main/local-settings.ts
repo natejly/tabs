@@ -1,4 +1,4 @@
-import { DEFAULT_APPLE_SPEECH, DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type AppleSpeechPrefs, type CommandPrefs, type DictationPrefs, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_APPLE_SPEECH, DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type AppleSpeechPrefs, type CommandPrefs, type DictationPrefs, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@tabs/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'

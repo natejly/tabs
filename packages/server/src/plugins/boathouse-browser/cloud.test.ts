@@ -3,10 +3,10 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import WebSocket from 'ws'
-import type { RelayReply, RelayRequest } from '@boathouse/protocol'
+import type { RelayReply, RelayRequest } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { backendOf, globalBackend, setOverride, setPreferredDevice } from './prefs.js'
 import { relayOf, relayOpts, relayUpgrades } from './relay.js'
 import * as B from './session.js'
@@ -17,7 +17,7 @@ relayOpts.graceMs = 150
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms))
 
 async function mk() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const up = relayUpgrades(m.ctx)[0]!

@@ -1,4 +1,4 @@
-import type { Agent, BotExchange, Entry, EntryBody } from '@boathouse/protocol'
+import type { Agent, BotExchange, Entry, EntryBody } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'

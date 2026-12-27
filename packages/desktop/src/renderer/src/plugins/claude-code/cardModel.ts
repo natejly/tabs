@@ -1,4 +1,4 @@
-import { wholeCommandShown, type CodeCardData, type CodePhase, type CodeWaiting } from '@boathouse/protocol'
+import { wholeCommandShown, type CodeCardData, type CodePhase, type CodeWaiting } from '@tabs/protocol'
 import { visible } from './tab/clean'
 
 /** The one vocabulary for a coding task's state: the chat card chip reads this table and nothing else. */

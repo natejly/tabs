@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@boathouse/protocol'
+import type { ModelInfo } from '@tabs/protocol'
 import type { BetaMessage, ClaudeClient, CompletionRequest, ReviewRequest, TurnRequest } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'

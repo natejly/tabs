@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { Canvas, LibraryDocument, SearchHit, Task } from '@boathouse/protocol'
+import type { Canvas, LibraryDocument, SearchHit, Task } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { log } from './log.js'
 import { mergeLibrary } from './library.js'

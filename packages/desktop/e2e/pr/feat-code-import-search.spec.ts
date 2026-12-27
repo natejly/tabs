@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { IMPORT_HOME, expect, openBotChat, test, shownChat } from '../fixtures'
 import { openSessions, showChat } from '../stage'
 
-// Real server and real routes. The only fakes: the engine (BOATHOUSE_FAKE_PROVIDER) and the owner's Claude Code / Codex transcript folders, which are in IMPORT_HOME
+// Real server and real routes. The only fakes: the engine (TABS_FAKE_PROVIDER) and the owner's Claude Code / Codex transcript folders, which are in IMPORT_HOME
 // (fixtures.ts points CLAUDE_CONFIG_DIR and CODEX_HOME there), so the real ~/.claude and ~/.codex are never touched.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/feat-code-import-search'
 mkdirSync(SHOTS, { recursive: true })

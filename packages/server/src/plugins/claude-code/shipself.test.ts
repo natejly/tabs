@@ -1,9 +1,9 @@
-// `code finish` on an engine whose worker cannot commit or push (Codex): Boathouse does the git itself. A real local bare origin and a fake gh on PATH; nothing touches a real remote or forge.
+// `code finish` on an engine whose worker cannot commit or push (Codex): Tabs does the git itself. A real local bare origin and a fake gh on PATH; nothing touches a real remote or forge.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SCRATCH_WHY } from '@boathouse/protocol'
+import { SCRATCH_WHY } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { fakeGh, fixture } from './gitfix.js'

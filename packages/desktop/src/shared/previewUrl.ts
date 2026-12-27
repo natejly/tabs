@@ -1,6 +1,6 @@
 // Preview allowlist, shared by main (webview guard) and the renderer. Electron-free: tests load it directly.
 // Only servers on this Mac: arbitrary internet URLs belong to a future browser tab.
-import { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl } from '@boathouse/protocol'
+import { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl } from '@tabs/protocol'
 export { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl }
 
 /**

@@ -1,4 +1,4 @@
-import { DEFAULT_SNOOZE_PRESETS, MAX_SNOOZE_PRESETS, parseSnoozePresets, snoozeLabel, WEEKDAYS } from '@boathouse/protocol'
+import { DEFAULT_SNOOZE_PRESETS, MAX_SNOOZE_PRESETS, parseSnoozePresets, snoozeLabel, WEEKDAYS } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'

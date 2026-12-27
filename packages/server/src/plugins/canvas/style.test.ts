@@ -10,8 +10,8 @@ const style = canvasTools.find((t) => t.name === 'canvas_style')!
 
 test('canvas_style: default, selected, custom and blank custom', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-'))
-  const prev = process.env.BOATHOUSE_RESOURCES
-  process.env.BOATHOUSE_RESOURCES = dir
+  const prev = process.env.TABS_RESOURCES
+  process.env.TABS_RESOURCES = dir
   for (const [id, body] of [['apple-hig', '# HIG\nbase\n## Anti-slop checklist\n- no gradients\n## Self-review\n- look again\n## Other\nskip me'], ['editorial', '# Editorial']]) {
     fs.mkdirSync(path.join(dir, 'docs', 'skills', `dashboard-${id}`), { recursive: true })
     fs.writeFileSync(path.join(dir, 'docs', 'skills', `dashboard-${id}`, 'SKILL.md'), `---\nname: ${id}\n---\n${body}`)
@@ -30,7 +30,7 @@ test('canvas_style: default, selected, custom and blank custom', async () => {
     assert.match(await run(), /^# HIG/)
   } finally {
     m.cleanup()
-    if (prev === undefined) delete process.env.BOATHOUSE_RESOURCES; else process.env.BOATHOUSE_RESOURCES = prev
+    if (prev === undefined) delete process.env.TABS_RESOURCES; else process.env.TABS_RESOURCES = prev
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

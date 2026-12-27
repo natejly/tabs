@@ -1,5 +1,5 @@
 {
-  "name": "@boathouse/server",
+  "name": "@tabs/server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -20,12 +20,12 @@
     "eval:replay": "tsx src/eval/replay-cli.ts",
     "eval:loop": "tsx src/eval/loop/run.ts",
     "eval:rag": "tsx src/eval/rag.ts",
-    "eval:browser": "BOATHOUSE_EVAL_BROWSER=1 tsx --test src/eval/browser.eval.test.ts"
+    "eval:browser": "TABS_EVAL_BROWSER=1 tsx --test src/eval/browser.eval.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.307",
     "@anthropic-ai/sdk": "0.137.0",
-    "@boathouse/protocol": "workspace:*",
+    "@tabs/protocol": "workspace:*",
     "@cursor/sdk": "1.4.1",
     "@hono/node-server": "1.19.20",
     "@modelcontextprotocol/sdk": "1.32.1",
@@ -45,7 +45,7 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@boathouse/cloud": "workspace:*",
+    "@tabs/cloud": "workspace:*",
     "@types/better-sqlite3": "^7",
     "@types/node": "^22",
     "@types/ws": "8.18.1",

@@ -20,7 +20,7 @@ import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { checkedToken, remoteServer, serverUrl } from './server'
 import { shareRefusal } from './remote'
-import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, registrableDomain, type ChromeCookie } from '@tabs/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { type WebDev } from './webMenuLogic'
@@ -39,7 +39,7 @@ import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no app preload or node (only the sandboxed Google sign-in stub, which exposes nothing), sandboxed,
  * its own persistent partition, every permission refused, popups become new Browser tabs (never Electron windows), non-web addresses refused,
- * downloads go to ~/Downloads and are never opened, certificate errors never proceed, and it cannot call the Boathouse server.
+ * downloads go to ~/Downloads and are never opened, certificate errors never proceed, and it cannot call the Tabs server.
  */
 const webSession = (): Session => session.fromPartition(WEB_PARTITION)
 /** Bot tab sessions seen at attach time (`persist:bot-<id>`). The session object does not carry its partition name. */

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ImageInput } from '@boathouse/protocol'
+import type { ImageInput } from '@tabs/protocol'
 import { type Mark, type MarkColor, type Pt, MARK_COLORS, MARK_HEX, markWidth, paintMarks, textSize } from '../../../shared/imageMarks'
 import { Button, Dialog, SegmentedControl, Tooltip } from '../ui'
 import { prepareImage } from '../lib/image'

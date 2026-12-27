@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import {
   BADGES, BLADE_COLORS, BLADE_PATTERNS, ROLE_MAX, badgeFor, clampRole, deltaE, fallbackRole, lookDistance, migrateLooks,
   overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback,
-} from '@boathouse/protocol'
-import type { Agent } from '@boathouse/protocol'
+} from '@tabs/protocol'
+import type { Agent } from '@tabs/protocol'
 
 const HEX = Object.values(BLADE_COLORS) as string[]
 const key = (l: { color: string; blade: string }) => `${l.color}|${l.blade}`

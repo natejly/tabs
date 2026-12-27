@@ -43,7 +43,7 @@ function lines(stream: NodeJS.ReadableStream | null, onLine: (s: string) => void
 /** Starts nothing by itself: the fn helper (which asks for Input Monitoring) only while a push-to-talk call is open, the wake listener only when `setWake(true)`. */
 export function startTalkInput(d: { getWindow: () => BrowserWindow | null; shortcut: Shortcuts }) {
   const send = (ch: string, payload: unknown) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
-  if (process.env.BOATHOUSE_E2E === '1' || process.platform !== 'darwin') return { mode: (): 'fn' | 'shortcut' => 'shortcut', setPtt(_on: boolean) {}, setWake(_on: boolean) {}, setBlocked(_on: boolean) {}, stop() {} }
+  if (process.env.TABS_E2E === '1' || process.platform !== 'darwin') return { mode: (): 'fn' | 'shortcut' => 'shortcut', setPtt(_on: boolean) {}, setWake(_on: boolean) {}, setBlocked(_on: boolean) {}, stop() {} }
   const pttBins = resolver('boathouse-ptt', 'ptt', 'Push-to-talk needs the fn helper, and swiftc was not found. Use the fallback shortcut.', 'Could not build the boathouse-ptt helper.')
   // A real app bundle: TCC reads its Info.plist. A bare binary is blamed on the parent app and aborts without a speech-usage string.
   const wakeExe = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'

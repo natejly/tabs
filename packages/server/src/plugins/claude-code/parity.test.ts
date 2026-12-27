@@ -1,5 +1,5 @@
 // One test per row of docs/audits/2026-11-30-claude-code-parity.md (A01..A45 without A16/A32, SL01..SL06, S01..S35, C01..C39 without C23), plus S00 for the generic
-// fallback. Each drives the feature through Boathouse's own entry point (an owner HTTP route, a Bot tool, or the live terminal's hooks file and a fake pty) and checks the effect.
+// fallback. Each drives the feature through Tabs' own entry point (an owner HTTP route, a Bot tool, or the live terminal's hooks file and a fake pty) and checks the effect.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -9,7 +9,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { codeCommands, type CodeCcOptions, type CodeEvent } from '@boathouse/protocol'
+import { codeCommands, type CodeCcOptions, type CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -86,7 +86,7 @@ function p(id: string, what: string, scripts: (repo: string) => Step[][], fn: (x
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    const env0 = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, BOATHOUSE_SSE_HEARTBEAT_MS: process.env.BOATHOUSE_SSE_HEARTBEAT_MS }
+    const env0 = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, TABS_SSE_HEARTBEAT_MS: process.env.TABS_SSE_HEARTBEAT_MS }
     process.env.CLAUDE_CONFIG_DIR = cfgDir
     process.env.CODEX_HOME = codexHome
     forgetProbes()
@@ -123,7 +123,7 @@ function p(id: string, what: string, scripts: (repo: string) => Step[][], fn: (x
       ctl: (sid: string, body: unknown) => http(`/sessions/${sid}/control`, { method: 'POST', body }),
       start: async (o: { prompt?: string; cc?: CodeCcOptions; workspace?: 'new' | 'current' } = {}) => { const r = await http('/sessions', { method: 'POST', body: { ...START, ...(o.prompt ? { prompt: o.prompt } : {}), ...(o.workspace ? { workspace: o.workspace } : {}), ...(o.cc ? { cc: o.cc } : {}) } }); const j = await r.json() as { id: string; error?: string }; assert.equal(r.status, 200, j.error); return j.id },
       bot: async (input: Record<string, unknown> = {}) => { const out = await call('code', { action: 'start', repo: 'r1', prompt: 'Add a health route', worktree: 'none', ...input }); const m = /Started session (\S+)/.exec(out); assert.ok(m, out); return m[1]! },
-      q: (sid: string) => { const f = [...fake.fakes].reverse().find((y) => (y.options.env as Record<string, string | undefined> | undefined)?.BOATHOUSE_CC_SESSION === sid); assert.ok(f, `no SDK query for ${sid}`); return f },
+      q: (sid: string) => { const f = [...fake.fakes].reverse().find((y) => (y.options.env as Record<string, string | undefined> | undefined)?.TABS_CC_SESSION === sid); assert.ok(f, `no SDK query for ${sid}`); return f },
       opts: (sid: string) => x.q(sid).options as Options & Record<string, unknown>,
       get: (sid: string) => liveRec(ctx, sid) ?? sessions(ctx).get(sid)!,
       evs: (sid: string) => events(ctx, sid, 0, 1000),
@@ -563,7 +563,7 @@ p('A43', 'background sessions: GET /cli/agents lists them, POST /cli/agents/:id/
   assert.equal((await x.http('/cli/agents/cc-own-1/stop', { method: 'POST' })).status, 409)
 })
 
-p('A44', 'N/A (cloud, teleport, remote control, IDE and Chrome hand the session to another host; Boathouse is the host): those flags are refused', none, async () => {
+p('A44', 'N/A (cloud, teleport, remote control, IDE and Chrome hand the session to another host; Tabs is the host): those flags are refused', none, async () => {
   for (const flag of ['teleport', 'remote-control', 'cloud', 'ide', 'chrome']) assert.throws(() => assertSafe({ extraArgs: { [flag]: null } } as Options), /is not one Tabs passes/, flag)
 })
 
@@ -635,7 +635,7 @@ p('S01', 'stream_event text deltas reach codeBus as partial text, and the SSE ro
   const seen: (string | null)[] = []
   const on = (sid: string, text: string | null) => { if (sid === id) seen.push(text) }
   codeBus.on('partial', on)
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '20'
+  process.env.TABS_SSE_HEARTBEAT_MS = '20'
   const ac = new AbortController()
   const r = await x.http(`/sessions/${id}/events/stream`, { signal: ac.signal })
   assert.equal(r.status, 200)
@@ -1181,7 +1181,7 @@ p('C20', 'cc.mcpConfig and strictMcp: strictMcpConfig is on and the owner sessio
   const file = (o.extraArgs as Record<string, string>)['mcp-config']!
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   const servers = (JSON.parse(fs.readFileSync(file, 'utf8')) as { mcpServers: Record<string, { env?: Record<string, string> }> }).mcpServers
-  assert.deepEqual(servers['team-db']!.env, { DB_URL: 'postgres://x' }) // with the session's own Boathouse host beside it
+  assert.deepEqual(servers['team-db']!.env, { DB_URL: 'postgres://x' }) // with the session's own Tabs host beside it
 })
 
 p('C21', 'cc.settings passes the file\'s settings as an object; one that turns on bypassPermissions is refused', HOLD, async (x) => {
@@ -1300,11 +1300,11 @@ p('C32', 'bare, restricted and safeMode pass their flags; bare forces the SDK pa
   assert.deepEqual(x.opts(t).extraArgs, { 'replay-user-messages': null, bare: null })
 })
 
-p('C33', 'N/A (Boathouse needs persisted sessions to resume them): no-session-persistence and a fixed session id are never passed', none, async () => {
+p('C33', 'N/A (Tabs needs persisted sessions to resume them): no-session-persistence and a fixed session id are never passed', none, async () => {
   for (const flag of ['no-session-persistence', 'session-id']) { assert.ok(!EXTRA_ARGS_OK.has(flag)); assert.throws(() => assertSafe({ extraArgs: { [flag]: null } } as Options), /is not one Tabs passes/) }
 })
 
-p('C34', 'N/A (scripting formats; Boathouse drives the SDK directly): output and input formats are never passed as flags', none, async () => {
+p('C34', 'N/A (scripting formats; Tabs drives the SDK directly): output and input formats are never passed as flags', none, async () => {
   for (const flag of ['output-format', 'input-format', 'json-schema']) assert.throws(() => assertSafe({ extraArgs: { [flag]: 'json' } } as Options), /is not one Tabs passes/, flag)
 })
 

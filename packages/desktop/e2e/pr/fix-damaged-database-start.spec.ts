@@ -17,7 +17,7 @@ test('an older database copy was restored: one card says from when, and Got it c
   const data = join(root, 'data'), file = join(data, 'server.db'); mkdirSync(data, { recursive: true })
   const port = await new Promise<number>((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) }) })
   const url = `http://localhost:${port}`
-  const envs = { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
+  const envs = { PORT: String(port), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
   let server: ChildProcess | undefined
   const up = async () => {
     server = spawnServer(join(here, '../../../server'), envs)
@@ -49,7 +49,7 @@ test('an older database copy was restored: one card says from when, and Got it c
     writeFileSync(file, Buffer.alloc(8192, 0xab))
 
     await up()
-    app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs, BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
+    app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs, TABS_NO_DAEMON: '1', TABS_E2E: '1' } })
     let page: Page | undefined
     await expect.poll(() => !!(page = app!.windows().find((p) => p.url() && p.url() !== 'about:blank' && isMainUrl(p.url()))), { timeout: 30_000 }).toBe(true)
     await app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(w!, h!) }, [size.width, size.height])

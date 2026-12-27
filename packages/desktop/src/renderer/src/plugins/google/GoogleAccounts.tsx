@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type GoogleClientInfo, type GoogleLevel } from '../../api'
 import { useApp } from '../../context'
@@ -112,7 +112,7 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
   )
 }
 
-/** The Google Cloud OAuth client Boathouse signs in with: stored encrypted on the server, the secret is never shown again. */
+/** The Google Cloud OAuth client Tabs signs in with: stored encrypted on the server, the secret is never shown again. */
 function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSaved(i: GoogleClientInfo): void }) {
   const [editing, setEditing] = useState(false)
   const [clientId, setClientId] = useState('')

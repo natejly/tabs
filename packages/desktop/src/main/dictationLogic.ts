@@ -1,6 +1,6 @@
 // Dictate anywhere, pure part (no electron): text cleaning, strict helper-line parsers and the capture state machine.
 // Transcript text only ever lives in `parts` here and in the pipes to the helpers: never in a status, a log or an IPC reply.
-import { DEFAULT_DICTATION, type DictationPrefs } from '@boathouse/protocol'
+import { DEFAULT_DICTATION, type DictationPrefs } from '@tabs/protocol'
 import { normalizeAccelerator, validateAccelerator } from './shortcuts'
 
 export const MAX_CAPTURE_MS = 120_000

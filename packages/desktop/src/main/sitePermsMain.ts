@@ -2,7 +2,7 @@
 import { BrowserWindow, desktopCapturer, dialog, ipcMain, session, systemPreferences, webContents as allWebContents, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
-import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
+import { botOfPartition, type SitePermKind } from '@tabs/protocol'
 import type { IpcHandle } from './ipc'
 import { isBotSession, isWebSession } from './web'
 import { certForget } from './certProceed'

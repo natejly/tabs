@@ -1,4 +1,4 @@
-import type { Backend, PairBack, PairBackOffer } from '@boathouse/protocol'
+import type { Backend, PairBack, PairBackOffer } from '@tabs/protocol'
 import { localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 // Pairing is one direction: this computer can use that server, and that server can run things here. This is the other direction: a code for this computer's own server goes to the paired one,
 // whose app redeems it. Pure (fetch, tailscale and the clock injected) so it can be unit-tested; pairing.ts adds the dialogs.

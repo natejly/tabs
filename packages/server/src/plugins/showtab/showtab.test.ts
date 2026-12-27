@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import dns from 'node:dns'
 import { beforeEach, mock, test } from 'node:test'
-import type { StageOpen } from '@boathouse/protocol'
+import type { StageOpen } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { EXTRA_READS, extraTools } from '../claude-code/sessiontools.js'

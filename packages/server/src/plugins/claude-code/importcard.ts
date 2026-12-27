@@ -1,4 +1,4 @@
-import { NATIVE_ENGINES, type NativeEngine } from '@boathouse/protocol'
+import { NATIVE_ENGINES, type NativeEngine } from '@tabs/protocol'
 import type { ToolCtx } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { HttpError } from '../../util.js'

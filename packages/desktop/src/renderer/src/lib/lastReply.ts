@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { replyText } from './visibility'
 
 /** The Bot's latest reply in the open thread, for the floating card in full screen. Chat (always mounted) feeds it. */

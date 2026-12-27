@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { FC, ReactNode } from 'react'
 import type { SetupSection } from './onboarding/sections/types'
 import { panelsIn } from '../lib/pluginHost'

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { FC } from 'react'
 import { entryRows as google } from './google/rows'
 

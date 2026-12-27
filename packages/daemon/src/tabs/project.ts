@@ -1,7 +1,7 @@
 // tabs project: the folders Tabs may start coding sessions in.
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { CodeConfig, CodeRepo } from '@boathouse/protocol'
+import type { CodeConfig, CodeRepo } from '@tabs/protocol'
 import { api, CliError, flags, out, printJson, type Conn, type Global } from './client.js'
 
 export const PROJECT_USAGE = `tabs project <command>

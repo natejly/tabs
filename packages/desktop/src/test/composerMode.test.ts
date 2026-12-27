@@ -36,7 +36,7 @@ test('cycle key is Mod+Shift+M only', () => {
 })
 
 test('one vocabulary: the menu levels are the Settings steps', async () => {
-  const { PERMISSION_STEPS } = await import('@boathouse/protocol')
+  const { PERMISSION_STEPS } = await import('@tabs/protocol')
   const { LEVEL_ITEMS } = await import('../renderer/src/lib/composerMode')
   assert.deepEqual(LEVEL_ITEMS.map((l) => l.label), PERMISSION_STEPS.map((p) => p.label))
 })

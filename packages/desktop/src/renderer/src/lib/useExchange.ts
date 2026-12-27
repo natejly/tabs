@@ -1,4 +1,4 @@
-import type { BotExchange } from '@boathouse/protocol'
+import type { BotExchange } from '@tabs/protocol'
 import { useMemo } from 'react'
 import { useApp } from '../context'
 import { findExchange } from './exchanges'

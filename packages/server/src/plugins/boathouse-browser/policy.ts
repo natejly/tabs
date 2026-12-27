@@ -10,7 +10,7 @@ export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text',
 /** The existing action a newer one is judged as: select, drag, evaluate and accepting a dialog act like a click (ask on sites that are not allowed); hover, resize, appearance and dismissing a dialog like a scroll. Everything else is itself. */
 export const classifyAs = (action: string, i: { accept?: unknown } = {}): string =>
   action === 'recording_start' || action === 'recording_stop' ? 'screenshot' : action === 'select' || action === 'drag' || action === 'evaluate' || action === 'back' || action === 'forward' || action === 'reload' || (action === 'dialog' && i.accept === true) ? 'click' : action === 'hover' || action === 'resize' || action === 'appearance' || action === 'dialog' ? 'scroll' : action
-/** Actions that touch no page (tab housekeeping inside the Boathouse group). */
+/** Actions that touch no page (tab housekeeping inside the Tabs group). */
 const PAGELESS = new Set(['tabs_list', 'downloads', 'tab_close', 'tab_switch', 'handoff', 'request_login'])
 
 /** Shape of a trusted-domains list; the owner PUT route and the extension's sites:set both parse with it, so neither can apply a partial or oversized list. */

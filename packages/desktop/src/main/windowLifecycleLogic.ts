@@ -1,6 +1,6 @@
 // Pure rules for window restore, crash reload and the quit prompt (no electron imports).
-import { themeById, THEMES } from '@boathouse/protocol'
-import { redact, redactDeep } from '@boathouse/protocol/redact'
+import { themeById, THEMES } from '@tabs/protocol'
+import { redact, redactDeep } from '@tabs/protocol/redact'
 import { t, tn } from '../shared/i18n'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type SavedWindow = Partial<Rect> & { maximized?: boolean; fullScreen?: boolean }

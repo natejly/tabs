@@ -1,4 +1,4 @@
-import { modePatch, pickThemePatch, rescuePatch, isCustomThemeId, setCustomThemes, type CustomTheme } from '@boathouse/protocol'
+import { modePatch, pickThemePatch, rescuePatch, isCustomThemeId, setCustomThemes, type CustomTheme } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../../shared/i18n'
 import { useApp } from '../../context'

@@ -1,4 +1,4 @@
-import { codeBotsOf, engineLabel, type CodeNoteAsk, type Crew } from '@boathouse/protocol'
+import { codeBotsOf, engineLabel, type CodeNoteAsk, type Crew } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { ownerStop } from './savehooks.js'
 import { isMachineOfflineText } from '../../bridge.js'

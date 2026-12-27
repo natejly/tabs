@@ -133,8 +133,8 @@ test('a Bot cannot read the command token: the shell policy treats cli.json as o
     const sh = (command: string) => touchesOwnerData(t.ctx, { command })
     for (const c of [`cat ${t.root}/cli.json`, 'cat cli.json', 'cat ./cli.json', 'cat "$X/cli.json"', 'cat ~/.boathouse/cli.json', `cat ${t.root}/CLI.JSON`.toLowerCase(), `cd ${t.root} && cat cli.json`, 'cat cl*.json', 'cat c?i.json', 'cat [cs]*.json', "python3 -c \"open('cli'+'.json')\"", "cat c''li.json", 'cat ./c[l]i.json']) assert.equal(sh(c), true, c)
     for (const c of ['ls *.json', 'cat package.json', 'cat tsconfig.json', 'cat x?.json', 'cat src/c*.ts']) assert.equal(sh(c), false, c)
-    const env = childEnv({ PATH: '/bin', TABS_TOKEN: 'o', TABS_CLI_TOKEN: 'c', BOATHOUSE_TOKEN: 'b', BOATHOUSE_UC_CREDENTIAL: 'u', BOATHOUSE_SESSION: 's1' })
-    assert.deepEqual(Object.keys(env).sort(), ['BOATHOUSE_SESSION', 'PATH'])
+    const env = childEnv({ PATH: '/bin', TABS_TOKEN: 'o', TABS_CLI_TOKEN: 'c', BOATHOUSE_TOKEN: 'b', BOATHOUSE_INSTANCE_NAME: 'n', TABS_UC_CREDENTIAL: 'u', TABS_SESSION: 's1' })
+    assert.deepEqual(Object.keys(env).sort(), ['PATH', 'TABS_SESSION'])
   } finally { t.close() }
 })
 

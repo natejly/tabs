@@ -22,7 +22,7 @@ test('every command that can be rebound has a name, never its raw id', () => {
   assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], 'no two rows read the same')
 })
 test('KB-1: the guide keeps the sidebar and Settings shortcuts on separate bullets', () => {
-  const lines = readFileSync(new URL('../../../../docs/guide/BOATHOUSE.md', import.meta.url), 'utf8').split('\n')
+  const lines = readFileSync(new URL('../../../../docs/guide/TABS.md', import.meta.url), 'utf8').split('\n')
   const side = lines.findIndex((l) => l.startsWith('- Cmd+B or Cmd+\\'))
   assert.ok(side >= 0, 'sidebar bullet exists')
   assert.ok(!lines[side].includes('- Cmd+,'), 'Settings bullet is not glued onto the sidebar bullet')
@@ -49,7 +49,7 @@ const NO_OWN_SHEET_ROW: Record<string, string> = {}
 
 test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {
   const { APP_CHORDS } = await import('../shared/appChords')
-  const protocol = await import('@boathouse/protocol')
+  const protocol = await import('@tabs/protocol')
   assert.equal(CHEAT_SHEET, protocol.CHEAT_SHEET, 'the renderer reads protocol\'s list, not a copy')
   const keys = new Set(CHEAT_SHEET.flatMap((g) => g.rows.flatMap(([k]) => k.split(' / '))))
   const sheetKey = (c: string) => c.replace(/\+(?=.)/g, ' ').replace(/\bAlt\b/, 'Opt').replace('ArrowUp', 'Up').replace('ArrowDown', 'Down')

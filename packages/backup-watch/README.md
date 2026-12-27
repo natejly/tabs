@@ -26,7 +26,7 @@ It cannot tell a real backup from junk of the right shape, because backups are s
 You need a Cloudflare account with R2 turned on, Node, and a health check at a service such as healthchecks.io with a period of 1 hour and a grace time of 2 hours. Then:
 
 ```
-pnpm --filter @boathouse/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
+pnpm --filter @tabs/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
 ```
 
 This prints the commands to run and changes nothing. They make the bucket and its rules if you do not have them, put the Worker on your account and ask you for the address of the health check. Keep that address to yourself: anyone who has it can report that all is well.

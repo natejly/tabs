@@ -1,8 +1,8 @@
-# Boathouse for iPhone
+# Tabs for iPhone
 
 > Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
 
-Status: design, 2026-10-21. Plan only, no code. A native SwiftUI client for the Boathouse server running on Nate's Mac, reached only over Tailscale. Nate's answers to the first round of open questions were folded in on 2026-10-21: no Apple Developer account (sideload, push through ntfy), full owner rights for a device token, the phone always in the simplified (non-Tweaker) UI, and desktop parity including Crews and Bots. Nate's second-round answers were folded in on 2026-10-21: push is a generic ping through public ntfy.sh on a long random topic, resume after the kill switch stays Mac-only, `tailscale serve` is confirmed, voice, meetings and live view move to v2, and notification taps fall back to an https link; the toolchain check (iOS 17 / Xcode 16) is still pending.
+Status: design, 2026-10-21. Plan only, no code. A native SwiftUI client for the Tabs server running on Nate's Mac, reached only over Tailscale. Nate's answers to the first round of open questions were folded in on 2026-10-21: no Apple Developer account (sideload, push through ntfy), full owner rights for a device token, the phone always in the simplified (non-Tweaker) UI, and desktop parity including Crews and Bots. Nate's second-round answers were folded in on 2026-10-21: push is a generic ping through public ntfy.sh on a long random topic, resume after the kill switch stays Mac-only, `tailscale serve` is confirmed, voice, meetings and live view move to v2, and notification taps fall back to an https link; the toolchain check (iOS 17 / Xcode 16) is still pending.
 
 Survey basis: `build` worktree at 788b00a (`packages/server/src/http.ts`, `loop.ts`, `approvals.ts`, `bridge.ts`, `plugins/notify`, `plugins/files`, `packages/protocol/src/index.ts`, `packages/desktop/src/main/remote.ts`, `notify.ts`, `logic.ts`, and the slots, triggers, vault and viewers specs).
 
@@ -16,7 +16,7 @@ The desktop app is the cox's seat, but the crew keeps rowing when Nate is away f
 - Chat with any Bot from the phone: full transcript, streaming replies, steer or queue while a turn runs, stop a run.
 - Answer approval cards with exactly the desktop's rules. Nothing is weaker on the phone; a few things are unavailable there.
 - Attach photos and documents, open attachments, files and canvases the Bot made.
-- Push notifications for the same events the desktop notifies on, plus routine reports, through ntfy. Every push to the phone is a generic ping ("Check Boathouse") on a long random topic, with a deep link to the card; the details load only inside the app over Tailscale.
+- Push notifications for the same events the desktop notifies on, plus routine reports, through ntfy. Every push to the phone is a generic ping ("Check Tabs") on a long random topic, with a deep link to the card; the details load only inside the app over Tailscale.
 - Work offline: read what was cached, queue outgoing messages, never fake a decision.
 - Tailscale only. The server keeps listening on loopback; no public exposure, ever.
 - Per-device tokens in the Keychain, pairable and revocable from the Mac. The owner token never leaves the Mac.
@@ -27,7 +27,7 @@ The desktop app is the cox's seat, but the crew keeps rowing when Nate is away f
 - Tweaker mode and everything it gates. The phone always runs with Tweaker mode off and has no toggle for it; the Mac is where Tweaker work happens.
 - Voice and talk mode, meetings and live view are v2, out of v1 (see v2 below). Computer-use screens and Chrome cookie import stay out entirely: they drive Mac hardware or Electron.
 - Touch ID-strength approvals (Mac only) and vault reveal.
-- Any relay, cloud component or account. The only third party is the public ntfy.sh server, and the only thing that transits it is the fixed ping ("Check Boathouse") on the long random phone topic: no titles, bodies, tokens or text.
+- Any relay, cloud component or account. The only third party is the public ntfy.sh server, and the only thing that transits it is the fixed ping ("Check Tabs") on the long random phone topic: no titles, bodies, tokens or text.
 - Android, iPad-specific layout, macOS Catalyst.
 - A Telegram client. The `'telegram'` platform value stays reserved and unused.
 - TestFlight, APNs, a share extension and a Live Activity: all need the paid Apple Developer Program (the share extension needs an App Group; the Live Activity is ended by push).
@@ -62,14 +62,14 @@ The desktop app is the cox's seat, but the crew keeps rowing when Nate is away f
  iPhone (SwiftUI) ──https, Tailscale──► <mac>.<tailnet>.ts.net:443  (tailscale serve)
         │  Authorization: Bearer <device token>        │ proxies to
         │  X-Boathouse-Client: ios                     ▼
-        │                                     127.0.0.1:4000  Boathouse server (unchanged bind)
+        │                                     127.0.0.1:4000  Tabs server (unchanged bind)
         │                                              │ devices plugin: pairing, device tokens, app pushes
         │                                              │ notify plugin: ntfy sender
         │                                              ▼
-        │                                     ntfy.sh (public, long random topic, body "Check Boathouse")
+        │                                     ntfy.sh (public, long random topic, body "Check Tabs")
         │                                              │
         ◄── ntfy app on the phone ◄────────────────────┘
-        tap ──► boathouse://chat/<agentId>?entry=<entryId> ──► Boathouse
+        tap ──► boathouse://chat/<agentId>?entry=<entryId> ──► Tabs
                 (fallback: https://<mac>.<tailnet>.ts.net/open?agent=…&entry=… ──► redirects to the same boathouse:// link)
 ```
 
@@ -146,7 +146,7 @@ Identical semantics to the desktop Composer:
 - Not busy: Send → `POST /api/sendPrompt {agentId, messageId, text, images?, attachments?}`.
 - Busy (`agent.status !== 'idle'`): the Send button becomes **Steer** and sends with `queue: false`; the server answers `mode: 'steered'` and the bubble shows the steering chip until the server clears it. Long-press the button for **Queue for after** (`queue: true`). The hint under the field reads "Replying will skip the pending card" while an approval is pending, because `approvals.steer` marks it `skipped`.
 - **Stop** replaces Send while busy and the field is empty: `POST /api/interrupt {agentId}`. Pending approvals end as denied with reason "Cancelled"; the app just re-renders what SSE sends.
-- Kill switch: a red "Stop everything" in the app settings sheet calls `POST /api/stop-all` behind a confirmation. While `settings.halted`, the composer is disabled with placeholder "Stopped" and a banner "Boathouse is stopped. Resume on your Mac." (resume stays on the Mac; Nate's confirmed decision, so a pocket-tap cannot restart the crew).
+- Kill switch: a red "Stop everything" in the app settings sheet calls `POST /api/stop-all` behind a confirmation. While `settings.halted`, the composer is disabled with placeholder "Stopped" and a banner "Tabs is stopped. Resume on your Mac." (resume stays on the Mac; Nate's confirmed decision, so a pocket-tap cannot restart the crew).
 - `messageId` is a client UUID; the server is idempotent on it, which the offline outbox relies on.
 
 ### Approval cards
@@ -176,8 +176,8 @@ Offline: buttons are disabled with "Reconnect to answer." Decisions are never qu
 Push goes through ntfy, not APNs: there is no paid Apple account, and a free team has no push entitlement. The existing server `notify` plugin (`packages/server/src/plugins/notify/{index.ts,push.ts}`) already sends ntfy with a `click` deep link, but `push.ts` only passes `Click` when the link starts with the desktop scheme `boathouse://`. That check grows to also accept `boathouse://`.
 
 - The phone runs the ntfy iOS app, subscribed to a long random topic (32 random bytes, base32) that the `devices` plugin generates at M0 and keeps in its settings. The desktop Phone page shows it as the `ntfy://ntfy.sh/<topic>` link, with an "Install the ntfy app" hint. The server is public ntfy.sh; there is no self-hosting.
-- Every push to the phone is a generic ping: title "Boathouse", body exactly "Check Boathouse". No Bot name, no summary, no error text, nothing else in the payload. Which Bot, which card and the summary load only inside the app over Tailscale after the tap.
-- Tapping a notification opens its Click URL `boathouse://chat/<agentId>?entry=<entryId>` in Boathouse, scrolled to the card. The same scheme handles pairing. If the ntfy iOS app cannot open a custom scheme, the Click URL is instead the serve URL `https://<mac>.<tailnet>.ts.net/open?agent=<agentId>&entry=<entryId>`, a tiny page served by the `devices` plugin. It needs no auth to load (the page must load before the app has sent any header), only redirects to `boathouse://chat/...` and shows an "Open Boathouse" button, and carries no content. It is tailnet-only by construction.
+- Every push to the phone is a generic ping: title "Tabs", body exactly "Check Tabs". No Bot name, no summary, no error text, nothing else in the payload. Which Bot, which card and the summary load only inside the app over Tailscale after the tap.
+- Tapping a notification opens its Click URL `boathouse://chat/<agentId>?entry=<entryId>` in Tabs, scrolled to the card. The same scheme handles pairing. If the ntfy iOS app cannot open a custom scheme, the Click URL is instead the serve URL `https://<mac>.<tailnet>.ts.net/open?agent=<agentId>&entry=<entryId>`, a tiny page served by the `devices` plugin. It needs no auth to load (the page must load before the app has sent any header), only redirects to `boathouse://chat/...` and shows an "Open Tabs" button, and carries no content. It is tailnet-only by construction.
 - Slot pushes (the `notify` tool and `routine_report {notify: true}`) keep their current behavior on the Notify plugin's own topic. The phone topic is separate and owned by the `devices` plugin, which can reuse the exported sender in `plugins/notify/push.ts`.
 - **App pushes** (approval pending, proactive text, daily spend limit) are new behavior. The `devices` plugin subscribes to the hub `entry` channel and sends the fixed ping to the phone topic, each with a `click` deep link. What pushes is decided server-side by the same function the desktop uses (`notificationFor` in `logic.ts` moves to the server as `present.ts` already partly does, so there is one rule set); it still decides whether to push, but the text is always the fixed ping:
   - `approval` pending: sent with `urgent: true` (`push.ts` already maps it to ntfy `Priority: 4`), click to the card. Approvals are exempt from the rate limit.
@@ -192,7 +192,7 @@ Push goes through ntfy, not APNs: there is no paid Apple account, and a free tea
 ### Offline behavior
 
 - Cache per Bot: the newest 200 entries and the Bot list, as JSON files in Application Support, written on every SSE batch (debounced 1 s). On launch the UI renders from cache before the network answers.
-- Connection states shown as a top banner, distinguished in this order: no network (NWPathMonitor), host unreachable ("Open Tailscale and connect"), server down (`/health` fails: "Boathouse isn't running on your Mac"), 401 ("This phone was unpaired"). The `/health` probe runs every 10 s while a banner is up.
+- Connection states shown as a top banner, distinguished in this order: no network (NWPathMonitor), host unreachable ("Open Tailscale and connect"), server down (`/health` fails: "Tabs isn't running on your Mac"), 401 ("This phone was unpaired"). The `/health` probe runs every 10 s while a banner is up.
 - Outbox: a send while offline is stored `{messageId, agentId, text, images, attachmentFiles, createdAt}` and shown as a greyed bubble "Not sent yet" with Retry and Delete. On reconnect the outbox replays in order; document uploads happen first, then `sendPrompt` with `queue: true`, so a replayed message never steers a turn that started while the phone was away. Idempotent `messageId` makes a double replay harmless.
 - SSE reconnect with `since`, backoff 1 s doubling to 15 s like `sseBackoffMs`, and on every foreground. iOS ends the stream about 30 s after backgrounding; that is expected and the ntfy notification covers the gap.
 - Approvals never queue. Steering is never replayed as steer.
@@ -203,8 +203,8 @@ Push goes through ntfy, not APNs: there is no paid Apple account, and a free tea
 app/ios/
   project.yml                 XcodeGen spec (my call: declarative, agent-friendly; brew install xcodegen)
   install.sh                  build for the personal team and install on the plugged-in phone (the 7-day re-sign)
-  Boathouse/
-    App/           BoathouseApp.swift, AppState.swift (@Observable), DeepLinks.swift, Lock.swift
+  Tabs/
+    App/           TabsApp.swift, AppState.swift (@Observable), DeepLinks.swift, Lock.swift
     Net/           API.swift (URLSession + bearer), SSEClient.swift, SSEParser.swift, Health.swift
     Model/         Protocol.swift (Codable mirrors: Entry, EntryBody, Agent, Approval…), Fixtures.swift
     Store/         Cache.swift, Outbox.swift, Keychain.swift
@@ -212,7 +212,7 @@ app/ios/
                    Crew, BotEditor, Inbox, Tasks, Routines, Library, Apps, Settings (general, plugins, usage, activity)
     Markdown/      Blocks.swift (fence splitter + AttributedString)
     Resources/     Assets.xcassets (Pebble mark), Info.plist (ATS default, URL scheme boathouse)
-  BoathouseTests/  SSEParserTests, ProtocolFixtureTests, OutboxTests, ApprovalButtonsTests, MarkdownBlocksTests
+  TabsTests/  SSEParserTests, ProtocolFixtureTests, OutboxTests, ApprovalButtonsTests, MarkdownBlocksTests
   README.md        build, pair, run on device; install.sh command and one-time phone setup; `xcodebuild test` line
 packages/protocol/fixtures/entries/*.json   one sample per EntryBody kind, emitted by a server test, decoded by the Swift test
 ```
@@ -225,9 +225,9 @@ Each is a reviewable branch. Server work is Sonnet-sized tasks on plugin hooks; 
 
 ### M0: Phone access on the Mac (server + desktop, no iOS)
 
-- Files: `packages/server/src/plugins/devices/{index.ts,pairing.ts,rules.ts}` (pairing, the `entry` hub subscription for app pushes to the phone topic, `notificationFor` moved server-side and shared with the desktop through protocol or `present.ts`), new `packages/server/src/auth.ts` (`authenticate`, `ownerOnly`), `packages/server/src/http.ts` (the four checks call `authenticate`; mount `publicRoutes`; `ownerOnly` on the listed routes; SSE loop re-checks the principal), `packages/server/src/plugins/types.ts` (`publicRoutes`, `principal` hooks), `packages/server/src/upgrade.ts` (websockets use `authenticate`), `packages/server/src/approvals.ts` (principal on the `approval_decided` audit row), `packages/server/src/plugins/notify/push.ts` (Click accepts `boathouse://` as well as `boathouse://`; export the sender for the `devices` plugin), the `/open` route in `plugins/devices` (also on the public route list), the random phone topic generated and stored in the `devices` plugin settings, `packages/server/src/plugins/builtin.ts`, `packages/protocol/src/index.ts` (`'ios'`, `Principal`, device types), `packages/desktop/src/main/tailscale.ts`, `ipc.ts`, `preload/index.ts`, `packages/desktop/src/renderer/src/pages/SettingsPhone.tsx` (QR via an inline SVG QR encoder, no dependency, or the code as text if that is too much; also the generated `ntfy://ntfy.sh/<topic>` link and an "Install the ntfy app" hint), Settings nav entry, `docs/guide/BOATHOUSE.md` section "Phone".
-- Tests (`node:test`): pair code single-use, expiry, wrong-code burn, per-IP limit; the unauthenticated path list is exactly `/health`, `/hooks/:id`, `/pair/complete`, `/open` (the `/open` page loads without a header and only redirects to `boathouse://chat/...`); device token authenticates `/api/agents`, `/events` (header) and a plugin route, is refused on `/events?token=`, `pair/start`, `uc/credential`, `GET/DELETE /api/devices`; revoke → 401, `auth_failure scope:'device'`, and an open SSE stream ends within one heartbeat; `X-Boathouse-Client: ios` resolves as a platform; audit never contains a token; a resolve from a device token audits the deviceId; `push.ts` passes `Click` for `boathouse://` and still for `boathouse://`, and drops other schemes; rule function parity with `logic.ts` cases (approval pending, proactive, held, streaming, spend limit); app pushes go to the phone topic with a `click` link, approvals urgent and exempt from the 20/hour limit; the payload title is exactly "Boathouse" and the body exactly "Check Boathouse", and never contain a Bot name, summary, token or ids beyond the click link; the topic is 32 random bytes base32; cleanliness test still passes (no devices code in core files beyond the generic auth and public-route plumbing).
-- Done when: Nate can run serve from the Phone page, see the QR and the generated ntfy topic link, `curl -H 'Authorization: Bearer <device token>' https://<mac>.ts.net/api/agents` works from another tailnet machine, and a pending approval raises an ntfy notification reading "Check Boathouse" whose tap lands on the card.
+- Files: `packages/server/src/plugins/devices/{index.ts,pairing.ts,rules.ts}` (pairing, the `entry` hub subscription for app pushes to the phone topic, `notificationFor` moved server-side and shared with the desktop through protocol or `present.ts`), new `packages/server/src/auth.ts` (`authenticate`, `ownerOnly`), `packages/server/src/http.ts` (the four checks call `authenticate`; mount `publicRoutes`; `ownerOnly` on the listed routes; SSE loop re-checks the principal), `packages/server/src/plugins/types.ts` (`publicRoutes`, `principal` hooks), `packages/server/src/upgrade.ts` (websockets use `authenticate`), `packages/server/src/approvals.ts` (principal on the `approval_decided` audit row), `packages/server/src/plugins/notify/push.ts` (Click accepts `boathouse://` as well as `boathouse://`; export the sender for the `devices` plugin), the `/open` route in `plugins/devices` (also on the public route list), the random phone topic generated and stored in the `devices` plugin settings, `packages/server/src/plugins/builtin.ts`, `packages/protocol/src/index.ts` (`'ios'`, `Principal`, device types), `packages/desktop/src/main/tailscale.ts`, `ipc.ts`, `preload/index.ts`, `packages/desktop/src/renderer/src/pages/SettingsPhone.tsx` (QR via an inline SVG QR encoder, no dependency, or the code as text if that is too much; also the generated `ntfy://ntfy.sh/<topic>` link and an "Install the ntfy app" hint), Settings nav entry, `docs/guide/TABS.md` section "Phone".
+- Tests (`node:test`): pair code single-use, expiry, wrong-code burn, per-IP limit; the unauthenticated path list is exactly `/health`, `/hooks/:id`, `/pair/complete`, `/open` (the `/open` page loads without a header and only redirects to `boathouse://chat/...`); device token authenticates `/api/agents`, `/events` (header) and a plugin route, is refused on `/events?token=`, `pair/start`, `uc/credential`, `GET/DELETE /api/devices`; revoke → 401, `auth_failure scope:'device'`, and an open SSE stream ends within one heartbeat; `X-Boathouse-Client: ios` resolves as a platform; audit never contains a token; a resolve from a device token audits the deviceId; `push.ts` passes `Click` for `boathouse://` and still for `boathouse://`, and drops other schemes; rule function parity with `logic.ts` cases (approval pending, proactive, held, streaming, spend limit); app pushes go to the phone topic with a `click` link, approvals urgent and exempt from the 20/hour limit; the payload title is exactly "Tabs" and the body exactly "Check Tabs", and never contain a Bot name, summary, token or ids beyond the click link; the topic is 32 random bytes base32; cleanliness test still passes (no devices code in core files beyond the generic auth and public-route plumbing).
+- Done when: Nate can run serve from the Phone page, see the QR and the generated ntfy topic link, `curl -H 'Authorization: Bearer <device token>' https://<mac>.ts.net/api/agents` works from another tailnet machine, and a pending approval raises an ntfy notification reading "Check Tabs" whose tap lands on the card.
 
 ### M1: Read-only app
 

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { deprioritize } from '@boathouse/protocol/priority'
+import { deprioritize } from '@tabs/protocol/priority'
 import { parseEnviron } from './ports.js'
 
 export const io = {

@@ -1,5 +1,5 @@
-import type { BrowserAsk } from '@boathouse/protocol'
-import { registrableDomain } from '@boathouse/protocol'
+import type { BrowserAsk } from '@tabs/protocol'
+import { registrableDomain } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import type { TurnState } from '../../tools/types.js'

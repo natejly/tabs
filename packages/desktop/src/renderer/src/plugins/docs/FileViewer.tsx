@@ -1,4 +1,4 @@
-import type { BotFile, UploadKind } from '@boathouse/protocol'
+import type { BotFile, UploadKind } from '@tabs/protocol'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '../../ui'
 import { api, ApiError, errText } from '../../api'

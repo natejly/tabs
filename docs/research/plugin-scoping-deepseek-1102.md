@@ -1,4 +1,4 @@
-# Plugin scoping: DeepSeek Harness vs Boathouse (2026-11-02)
+# Plugin scoping: DeepSeek Harness vs Tabs (2026-11-02)
 
 Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `build` @ 13905b47. Nothing here is built; every safety loosen/tighten is listed under "Decisions for Nate".
 
@@ -11,7 +11,7 @@ Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `bui
 - Sandbox (bwrap/Landlock/Seatbelt) confines writes only; reads and network open. — https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md
 - Trust gap: third-party plugins run in-process, can patch config at boot (`cordis.patch.yml` → policy `never`, disable sandbox) and call `ctx.credentials.set`; `dsh plugin add` has no signature/source check; no per-plugin capability manifest. — https://github.com/deepseek-ai/deepseek-harness/discussions/587 , https://dsh-plugin.net/guides/dsh-plugin-security
 
-# Boathouse plugin/connector/tool scoping audit, compared with DeepSeek Harness
+# Tabs plugin/connector/tool scoping audit, compared with DeepSeek Harness
 
 **How I checked:** I mapped the repo read-only at `13905b47` (branch `build`) and re-read the six riskiest claims in the source myself. No files were edited and no git writes were made. All paths are relative to `packages/server/src/` unless noted. I did not check the DeepSeek Harness facts against their repo; they are taken from your notes.
 
@@ -19,7 +19,7 @@ Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `bui
 - **Stop all leaves live Claude Code sessions running.** The source says so directly in a comment at `loop.ts:760`. `plugins/claude-code/prompts.ts` also has no halted check, so hook auto-approvals keep running after a halt.
 - **The Chrome extension's websocket can replace the whole `trustedDomains` list.** It needs only the capture token, not the owner (`plugins/chromectl/broker.ts:102`).
 
-## 1. Boathouse map
+## 1. Tabs map
 
 ### Registration
 - **Plugin unit:** `PluginManifest` in `plugins/types.ts:38`, built on `PluginManifestDto` in `packages/protocol/src/index.ts:1682`. The manifest is the default export of each plugin's `index.ts`; there is no separate manifest file.
@@ -161,7 +161,7 @@ Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `bui
 
 ## 2. Side by side
 
-| | **Boathouse** | **DeepSeek Harness** (per your notes) |
+| | **Tabs** | **DeepSeek Harness** (per your notes) |
 |---|---|---|
 | Plugin unit | `PluginManifest`; 51 compiled-in built-ins plus runtime `mcp:*` and `pkg:*`. The agent loop, approvals and taint are a privileged core. | Cordis plugin; everything is a plugin (159 in stock), "no privileged core" |
 | Registration / manifest | Typed manifest in code (`types.ts:38`). Packages use `boathouse-plugin.json`, data only, checked by `validate.ts`. | Plugin plus its dependencies, mounted by the kernel; config in `cordis.patch.yml` |
@@ -175,7 +175,7 @@ Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `bui
 | Kill switch | Stop all with a persisted halt, audit row and owner-only resume. **Live Claude Code sessions and hook auto-approvals are not stopped.** | Not in your findings |
 | Hardcoded vs pluggable | Hardcoded: `BUILTIN`, floors as regexes, `Surface`, Google `NEED`, chromectl `READ_ONLY`/`SEND_VERBS`, `EXTENSION_IDS`, `skipApproval`. Pluggable: MCP, packages, skills, per-Bot lists, `toolPolicy`, slot providers. | Everything is pluggable, including approvals and the sandbox. That is also where its trust gap comes from. |
 
-**Bottom line:** Boathouse is the reverse of DeepSeek Harness. It has a privileged safety core with finer per-call gating, taint, and hash-pinned installs, so it does not have DeepSeek's trust gap. What it lacks is a per-plugin capability declaration, per-Bot or per-chat tool policy, and any OS confinement for host and coding agents. Its remembered grants never expire.
+**Bottom line:** Tabs is the reverse of DeepSeek Harness. It has a privileged safety core with finer per-call gating, taint, and hash-pinned installs, so it does not have DeepSeek's trust gap. What it lacks is a per-plugin capability declaration, per-Bot or per-chat tool policy, and any OS confinement for host and coding agents. Its remembered grants never expire.
 
 ## 3. Gaps and opportunities
 
@@ -279,7 +279,7 @@ Docs only. Audit by an Opus Claude Code session in plan (read-only) mode on `bui
 
 **These would loosen a safety check:**
 8. **F7:** should MCP `readOnlyHint` make a tool available in Plan mode and remove the write flag, after you approve the server?
-9. **F5:** while a skill is active, should Claude Code tool names (`Bash`, `Read`) map onto Boathouse tools? A loose mapping could let more through than the skill author meant.
+9. **F5:** while a skill is active, should Claude Code tool names (`Bash`, `Read`) map onto Tabs tools? A loose mapping could let more through than the skill author meant.
 10. Skip currently waives tainted cards when no floor applies (`approvals.ts:360`). Keep that as is, or make taint a floor (tighter)? It is the one place Skip plus a hostile page could act without asking.
 
-Not a decision, just context: Boathouse should not copy DeepSeek's "everything is a plugin, including approvals" model. It is exactly what lets their third-party plugins switch policy to `never`. The useful idea to take from them is the per-session preset plus the plain four-outcome approval API, which F3 and F4 cover without giving up the privileged core.
+Not a decision, just context: Tabs should not copy DeepSeek's "everything is a plugin, including approvals" model. It is exactly what lets their third-party plugins switch policy to `never`. The useful idea to take from them is the per-session preset plus the plain four-outcome approval API, which F3 and F4 cover without giving up the privileged core.

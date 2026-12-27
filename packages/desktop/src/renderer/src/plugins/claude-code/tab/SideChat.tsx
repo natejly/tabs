@@ -1,4 +1,4 @@
-import { SCRATCH_REPO, type CodeSession } from '@boathouse/protocol'
+import { SCRATCH_REPO, type CodeSession } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'

@@ -155,29 +155,29 @@ test('M1: installed means the binary sits inside that package\'s own install dir
 })
 
 test('low: the registry file seam is ignored outside a sealed server (no production read of the env var)', async () => {
-  const saved = { env: process.env.BOATHOUSE_ACP_REGISTRY_FILE, seal: process.env.BOATHOUSE_FAKE_PROVIDER, fetch: globalThis.fetch }
+  const saved = { env: process.env.TABS_ACP_REGISTRY_FILE, seal: process.env.TABS_FAKE_PROVIDER, fetch: globalThis.fetch }
   try {
-    process.env.BOATHOUSE_ACP_REGISTRY_FILE = path.join(import.meta.dirname, 'registry.fixture.json')
-    process.env.BOATHOUSE_FAKE_PROVIDER = '1'
+    process.env.TABS_ACP_REGISTRY_FILE = path.join(import.meta.dirname, 'registry.fixture.json')
+    process.env.TABS_FAKE_PROVIDER = '1'
     assert.ok(JSON.parse(await deps.fetchText()).agents.length > 0)
-    delete process.env.BOATHOUSE_FAKE_PROVIDER
+    delete process.env.TABS_FAKE_PROVIDER
     let asked = ''
     globalThis.fetch = (async (u: unknown) => { asked = String(u); return new Response('{"agents":[]}') }) as typeof fetch
     assert.equal(await deps.fetchText(), '{"agents":[]}')
     assert.match(asked, /^https:\/\/cdn\.agentclientprotocol\.com\//) // the file was not read: the network URL was
-  } finally { process.env.BOATHOUSE_ACP_REGISTRY_FILE = saved.env; if (saved.env === undefined) delete process.env.BOATHOUSE_ACP_REGISTRY_FILE; if (saved.seal === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
+  } finally { process.env.TABS_ACP_REGISTRY_FILE = saved.env; if (saved.env === undefined) delete process.env.TABS_ACP_REGISTRY_FILE; if (saved.seal === undefined) delete process.env.TABS_FAKE_PROVIDER; else process.env.TABS_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
 })
 
 test('low: the registry download is streamed with a byte cap, not read whole', async () => {
-  const saved = { seal: process.env.BOATHOUSE_FAKE_PROVIDER, fetch: globalThis.fetch }
+  const saved = { seal: process.env.TABS_FAKE_PROVIDER, fetch: globalThis.fetch }
   try {
-    delete process.env.BOATHOUSE_FAKE_PROVIDER
+    delete process.env.TABS_FAKE_PROVIDER
     let pulled = 0
     const body = new ReadableStream<Uint8Array>({ pull(c) { pulled += 1_000_000; c.enqueue(new Uint8Array(1_000_000)); if (pulled > 50_000_000) c.close() } })
     globalThis.fetch = (async () => new Response(body)) as typeof fetch
     await assert.rejects(deps.fetchText(), /too large/)
     assert.ok(pulled < 10_000_000, `pulled ${pulled} bytes`)
-  } finally { if (saved.seal !== undefined) process.env.BOATHOUSE_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
+  } finally { if (saved.seal !== undefined) process.env.TABS_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
 })
 
 test('M1 leftover: plain utilities and runners are rejected as registry commands, and any absolute-path argument is rejected', () => {

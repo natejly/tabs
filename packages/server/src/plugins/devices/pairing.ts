@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { PairScope } from '@boathouse/protocol'
+import type { PairScope } from '@tabs/protocol'
 
 const TTL_MS = 5 * 60_000
 const MAX_WRONG = 3

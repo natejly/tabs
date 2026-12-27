@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { mateFor } from '@boathouse/protocol'
+import { mateFor } from '@tabs/protocol'
 import { crewmateWeb } from '../../scripts/crewmate-web'
 
 const file = new URL('../../../../clients/browser-extension/crewmate-engine.js', import.meta.url)
 
 test('checked-in browser-extension crewmate-engine.js matches the generator', async () => {
-  assert.equal(readFileSync(file, 'utf8'), await crewmateWeb(), 'stale: run `pnpm --filter @boathouse/desktop exec tsx scripts/crewmate-web.ts`')
+  assert.equal(readFileSync(file, 'utf8'), await crewmateWeb(), 'stale: run `pnpm --filter @tabs/desktop exec tsx scripts/crewmate-web.ts`')
 })
 
 test('the extension mateFor agrees with protocol mateFor', async () => {

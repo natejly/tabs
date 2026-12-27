@@ -1,4 +1,4 @@
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'

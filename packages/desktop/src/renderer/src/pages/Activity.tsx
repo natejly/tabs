@@ -1,4 +1,4 @@
-import type { AuditEvent } from '@boathouse/protocol'
+import type { AuditEvent } from '@tabs/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

@@ -1,4 +1,4 @@
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { trackInputMode } from '../renderer/src/lib/inputMode'

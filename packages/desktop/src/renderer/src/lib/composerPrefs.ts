@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { localeTag } from '../../../shared/i18n'
 
 /** A paste this long (bytes of UTF-16 code units is close enough) becomes a text-file attachment instead of filling the box. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
-import type { CodeEvent, CodeTask, Task } from '@boathouse/protocol'
+import type { CodeEvent, CodeTask, Task } from '@tabs/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup as html } from 'react-dom/server'
 import { countsOf, followLog, newestOf, oneLine, stopOf, waitingLine, type WorkKind } from '../renderer/src/lib/backgroundWork'

@@ -7,7 +7,7 @@ import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
-// The Codex engine against the scripted fake CLI (server/src/plugins/codex-cli/fakecodex.mjs, isolated HOME and CODEX_HOME; BOATHOUSE_CODEX_BIN/_HOME are set in e2e/fixtures.ts): no `codex` and no OpenAI account is ever touched.
+// The Codex engine against the scripted fake CLI (server/src/plugins/codex-cli/fakecodex.mjs, isolated HOME and CODEX_HOME; TABS_CODEX_BIN/_HOME are set in e2e/fixtures.ts): no `codex` and no OpenAI account is ever touched.
 const OUT = process.env.CODEX_SHOTS ?? join(import.meta.dirname, '..', '..', 'test-results', 'screenshots', 'codex-engine')
 let repo = ''
 test.beforeAll(() => {

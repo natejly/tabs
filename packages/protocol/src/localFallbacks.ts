@@ -20,7 +20,7 @@ export interface LocalFallbackInput {
 }
 export interface LocalFallback { feature: 'search' | 'quick-checks' | 'background'; title: string; note: string }
 
-/** Features that run on a local stand-in because no cloud key is saved, and what is lower quality. Mirrored in BoathouseKit's LocalFallbacks.swift: keep the text identical. */
+/** Features that run on a local stand-in because no cloud key is saved, and what is lower quality. Mirrored in TabsKit's LocalFallbacks.swift: keep the text identical. */
 export function localFallbacks(i: LocalFallbackInput): LocalFallback[] {
   const out: LocalFallback[] = []
   const engine = i.retrieval ?? 'local'
