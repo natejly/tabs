@@ -1,6 +1,7 @@
 import { presentShell } from './present.js'
 import { FETCHES_OUTSIDE, isDestructive } from '../../destructive.js'
 import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
+import { redactSecrets } from '../../redact.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
@@ -67,10 +68,11 @@ export const boxTools: ToolDef[] = [
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       const bind = () => ({ sessionId: c.t.tSessionId, where: 'box' as const, boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
+      const title = () => redactSecrets(c.ctx.vault?.scrubAll?.(command) ?? command).slice(0, 80) // hidden before the cut
       if (i.background === true) {
         if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, bind())
+        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), title(), undefined, bind())
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         c.ctx.tasks.attach(task.id, { logPath: launched.log, watchPid: true })
@@ -95,7 +97,7 @@ export const boxTools: ToolDef[] = [
       const r = await box.exec(c.t.agent.id, i.show === true ? showWrap(command) : command, {
         timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail,
         // The card already says it was stopped. From here it is a job being stopped: listed, the owner told once, and tried again until it is gone. A saved secret stays out of the title.
-        onStopFailed: (job) => void c.ctx.tasks.cancel(c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), c.vaultAllows ? 'a command with a saved secret' : command.slice(0, 80), undefined, { ...bind(), ...job, watchPid: true, stoppingAt: Date.now() }).task.id),
+        onStopFailed: (job) => void c.ctx.tasks.cancel(c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), c.vaultAllows ? 'a command with a saved secret' : title(), undefined, { ...bind(), ...job, watchPid: true, stoppingAt: Date.now() }).task.id),
       })
       return fmt(r.output, r.exitCode)
     },

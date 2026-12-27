@@ -104,4 +104,5 @@ test('home 5: registering rail-nav logs a Dev mode warning naming the plugin (an
   assert.deepEqual(run(false), [])
   assert.equal(retiredSlotWarning('a', 'shell'), null)
   assert.match(rd('../../../docs/PLUGINS.md'), /`rail-nav` slot is retired/)
+  assert.match(retiredSlotWarning('acme', 'chat-status')!, /"acme".*"chat-status".*`chat-dock`/)
 })

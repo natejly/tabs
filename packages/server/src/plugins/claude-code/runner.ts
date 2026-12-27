@@ -212,6 +212,8 @@ interface Live {
   launchEnv?: Record<string, string | undefined>
   /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
   webTools?: Set<string>
+  /** Monitor calls of this process: the task each one starts is reported as a plain shell (sdkmsgs.ts). */
+  monitors?: Set<string>
   /** Main-thread commands and subagents in flight: an owner steer moves them to the background (steermove.ts). */
   movable?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
@@ -499,6 +501,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const input = b.input ?? {}
         noteUse(l.query, b.id, b.name, input)
         if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
+        if (b.name === 'Monitor') (l.monitors ??= new Set()).add(b.id)
         if (!parent && !s.engine && movable(b.name, input)) (l.movable ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
@@ -539,7 +542,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void refreshStatusLine(ctx, s).catch(() => {})
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query), monitor: (id) => !!l.monitors?.has(id) })) save(ctx, s) // everything else Claude Code sends: never dropped
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'compact_boundary') { const post = (m as unknown as { compact_metadata?: { post_tokens?: number } }).compact_metadata?.post_tokens; l.ctxTokens = post && post > 0 ? post : undefined; delete l.ctxCached; askContext(ctx, l) } // the pre-compaction count must not come back from a failed getContextUsage; post_tokens leaves out the system prompt and tools, so Claude Code is asked for the full count
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
@@ -802,6 +805,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   delete s.waiting
   delete l.base
   if (!err && !byOwner) return turnEnded(ctx, l)
+  settleForeground(ctx, l) // a stopped or failed turn waits for nothing either
   delete s.step
   l.idleAt = clock.now()
   sealThen(ctx, l, () => {
@@ -1038,10 +1042,12 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
 
 /** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
 const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
-/** A running task outside the level whose launching main-thread call already got its result is a foreground call that is over. */
+/** When a turn is over, so is what it waited for: a task outside the level whose main-thread call got its result, or one marked foreground, unless an agent still in the background is what waits for it. */
 function settleForeground(ctx: Ctx, l: Live): void {
-  if (!l.bgLevel) return
-  if (settleTasks(ctx, l.rec, 'stopped', (t) => !l.bgLevel!.has(t.id) && !!t.toolUseId && !!l.mainDone?.has(t.toolUseId))) save(ctx, l.rec)
+  const level = l.bgLevel ?? new Set(runningTasks(l.rec).filter((t) => !t.foreground).map((t) => t.id)) // no level yet (an older CLI, or a process just taken over): only what is marked foreground is known to be over
+  const up = new Map((l.rec.tasks ?? []).map((t) => [t.id, t.parentId]))
+  const behind = (id: string): boolean => { for (let p = up.get(id), n = 0; p && n < 20; p = up.get(p), n++) if (level.has(p)) return true; return false }
+  if (settleTasks(ctx, l.rec, 'stopped', (t) => !level.has(t.id) && ((!!t.toolUseId && !!l.mainDone?.has(t.toolUseId)) || (!!t.foreground && !behind(t.id))))) save(ctx, l.rec)
 }
 
 /** The last background task ended while a finish waits on it. The CLI normally starts a follow-up turn at once (its assistant message ends the wait); if none comes, finish as a turn end would have. */
@@ -1502,7 +1508,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
     ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
-  settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none
+  if (!taken) settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none. One taken over never stopped, so its tasks go on until it says they ended
   s.live = true
   delete s.limitWait
   if (withContract) s.contractSent = true
@@ -1634,7 +1640,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   else if (ev === 'PreCompact') { s.step = 'Compacting the conversation'; save(ctx, s, true) }
   else if (ev === 'PostCompact') note(ctx, s, `Conversation compacted${typeof h.trigger === 'string' ? ` (${h.trigger})` : ''}`)
   else if (ev === 'PermissionDenied') note(ctx, s, `Claude Code denied ${typeof h.tool_name === 'string' ? h.tool_name : 'a tool'}${typeof h.reason === 'string' ? ` (${h.reason})` : ''}`)
-  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), status: 'completed' })) save(ctx, s, true) }
+  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), task_type: 'todo', status: 'completed' })) save(ctx, s, true) }
   else if (ev === 'Elicitation') note(ctx, s, `${typeof h.mcp_server_name === 'string' ? h.mcp_server_name : 'An MCP server'} is asking for input in the Terminal view`)
   else if (typeof ev === 'string' && !KNOWN_HOOKS.has(ev)) note(ctx, s, `Claude Code hook ${ev}`) // a hook event this file does not know yet still shows
 }

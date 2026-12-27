@@ -11,7 +11,7 @@ import { addEvent, env as clock, type Rec } from './store.js'
  * shows up without a code change. Returns true when the record changed and should be saved.
  */
 export type Loose = Record<string, unknown> & { type: string; subtype?: string }
-export interface MsgIo { /** Re-ask the live session what it offers (its commands changed). */ discover(): void }
+export interface MsgIo { /** Re-ask the live session what it offers (its commands changed). */ discover(): void; /** Did the Monitor tool make this call? Its task arrives as a plain local_bash. */ monitor?(toolUseId: string): boolean }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -19,18 +19,33 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 /** Handled without a row: derived elsewhere (state, progress, the hook's own answer) or too chatty to show. */
 export const QUIET = new Set(['session_state_changed', 'thinking_tokens', 'control_request_progress', 'hook_started', 'hook_progress', 'worker_shutting_down', 'files_persisted', 'memory_recall', 'plugin_install'])
 const TASK_DONE = /^(completed|done|finished|stopped|failed|killed|cancel+ed|error)$/i
+const taskOn = (v: unknown): boolean => typeof v === 'string' && !TASK_DONE.test(v)
+
+/** Finished tasks go first when the list is full: a running one that fell off could no longer be seen or stopped. */
+const MAX_TASKS = 30, MAX_LIVE = 200
+function trimTasks(list: CodeTask[]): void {
+  for (let i = 0; list.length > MAX_TASKS && i < list.length;) { if (TASK_DONE.test(list[i]!.status)) list.splice(i, 1); else i++ }
+  if (list.length > MAX_LIVE) list.splice(0, list.length - MAX_LIVE)
+}
 
 const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text: redactSecrets(text) })
+/** A task's own words as the record keeps them: a command without a description is described by itself, keys and all. Hidden before the cut, which could leave half a key no rule knows. */
+const words = (ctx: Ctx, v: unknown, max: number): string => redactSecrets(ctx.vault?.scrubAll?.(str(v)) ?? str(v)).replace(/\s+/g, ' ').slice(0, max)
 
 /** A background task or subagent run (task_* messages, the Task hooks): kept on the record for the tab's task list. */
-export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
+export function taskOf(ctx: Ctx, s: Rec, x: Loose, io?: Pick<MsgIo, 'monitor'>): boolean {
   const id = str(x.task_id)
   if (!id) return false
   const list: CodeTask[] = (s.tasks ??= [])
   let t = list.find((y) => y.id === id)
-  const desc = (str(x.description) || str(x.summary) || str(x.prompt) || str(x.task_type) || 'Background task').replace(/\s+/g, ' ').slice(0, 200)
-  if (!t) { t = { id, description: desc, status: 'running', ...(str(x.task_type) ? { kind: str(x.task_type) } : {}), at: clock.now() }; list.push(t); if (list.length > 30) list.splice(0, list.length - 30) }
-  if ((str(x.workflow_name) || str(x.task_type) === 'local_workflow') && !t.workflow) t.workflow = str(x.workflow_name).slice(0, 80)
+  if (!t) { t = { id, description: words(ctx, str(x.description) || str(x.summary) || str(x.prompt) || str(x.task_type), 200) || 'Background task', status: 'running', ...(str(x.task_type) ? { kind: str(x.task_type) } : {}), startedAt: clock.now(), at: clock.now() }; list.push(t); trimTasks(list) }
+  else if (x.subtype !== 'task_notification' && TASK_DONE.test(t.status) && (x.subtype === 'task_started' || taskOn(x.status))) { t.status = 'running'; t.startedAt = clock.now() } // the same id runs again (a resumed agent)
+  const patch = obj(x.patch), back = x.is_backgrounded ?? patch.is_backgrounded
+  if (back === false) t.foreground = true
+  else if (back === true) delete t.foreground
+  if (x.ambient === true || x.skip_transcript === true) t.ambient = true
+  else if (x.ambient === false) delete t.ambient
+  if ((str(x.workflow_name) || str(x.task_type) === 'local_workflow') && !t.workflow) t.workflow = words(ctx, x.workflow_name, 80)
   if (str(x.parent_task_id) && !t.parentId) t.parentId = str(x.parent_task_id)
   // ponytail: the SDK gives an agent a workflow script launches no parent_task_id; one with no parent and no launching tool call, while exactly one workflow runs, is that workflow's. Two workflows at once leave it ungrouped.
   else if (x.subtype === 'task_started' && str(x.task_type) === 'local_agent' && !str(x.tool_use_id) && !t.parentId) {
@@ -38,10 +53,11 @@ export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
     if (wf.length === 1) t.parentId = wf[0]!.id
   }
   if (str(x.tool_use_id) && !t.toolUseId) t.toolUseId = str(x.tool_use_id)
+  if (t.toolUseId && io?.monitor?.(t.toolUseId)) t.monitor = true
   if (x.subtype === 'task_notification') {
     t.status = str(x.status) || 'completed'
     if (t.toolUseId) addEvent(ctx, s.id, { kind: 'task_end', toolUseId: t.toolUseId, status: t.status, summary: redactSecrets(str(x.summary)).slice(0, 2000) })
-    note(ctx, s, `Task ${t.status}: ${t.description}${x.summary && x.summary !== t.description ? ` (${str(x.summary).replace(/\s+/g, ' ').slice(0, 300)})` : ''}`)
+    note(ctx, s, `Task ${t.status}: ${t.description}${x.summary && words(ctx, x.summary, 200) !== t.description ? ` (${words(ctx, x.summary, 300)})` : ''}`)
   } else if (x.subtype === 'task_started' && t.workflow !== undefined) void addEvent(ctx, s.id, { kind: 'note', text: redactSecrets(`Workflow started: ${t.workflow || t.description}`), workflow: { taskId: id, name: t.workflow, description: redactSecrets(t.description).slice(0, 200), ...(t.toolUseId ? { toolUseId: t.toolUseId } : {}) } })
   else if (x.subtype === 'task_started') note(ctx, s, `Task started: ${t.description}`)
   else if (typeof x.status === 'string') t.status = x.status
@@ -75,13 +91,13 @@ function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
     case 'api_retry': { const secs = Math.round((num(x.retry_delay_ms) ?? 0) / 1000); s.step = `Retrying the API (${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'})`; n(`API retry ${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'}${x.error_status ? ` after HTTP ${x.error_status}` : ''}${secs ? `; next try in ${secs}s` : ''}`); return true }
     case 'notification': n(`Claude Code: ${str(x.text).slice(0, 1000)}`); return false
     case 'informational': if (x.level !== 'info' && str(x.content)) n(str(x.content).slice(0, 2000)); return false
-    case 'task_started': case 'task_updated': case 'task_notification': case 'task_progress': return taskOf(ctx, s, x)
+    case 'task_started': case 'task_updated': case 'task_notification': case 'task_progress': return taskOf(ctx, s, x, io)
     case 'background_tasks_changed': {
       const tasks = Array.isArray(x.tasks) ? (x.tasks as Loose[]) : undefined
       if (!tasks) return false
-      for (const t of tasks) taskOf(ctx, s, { type: 'system', subtype: 'task_updated', task_id: str(t.task_id) || str(t.id), description: str(t.description), status: str(t.status) || 'running', task_type: str(t.task_type) || str(t.type) })
+      for (const t of tasks) taskOf(ctx, s, { type: 'system', subtype: 'task_updated', task_id: str(t.task_id) || str(t.id), description: str(t.description), status: str(t.status) || 'running', task_type: str(t.task_type) || str(t.type), parent_task_id: str(t.parent_task_id), is_backgrounded: true, ambient: t.ambient === true })
       const live = new Set(tasks.map((t) => str(t.task_id) || str(t.id)))
-      settleTasks(ctx, s, 'stopped', (t) => !live.has(t.id)) // REPLACE semantics: "every live background task after the change", so one missing from it has ended
+      settleTasks(ctx, s, 'stopped', (t) => !live.has(t.id) && !t.foreground) // REPLACE semantics: "every live background task after the change", so one missing from it has ended. Work a call waits for is never in it: its own notification ends it, or its turn (runner.ts settleForeground)
       return true
     }
     case 'status': {

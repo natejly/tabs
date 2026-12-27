@@ -81,7 +81,13 @@ const agents: PluginManifest = {
       if (!t) throw new HttpError(404, 'No such task')
       return c.json({ tail: ctx.tasks.tail(t.id) })
     })
-    app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+    // `agentId` / `sessionId`: the chat the caller is stopping work for. Work of another chat is then refused.
+    app.post('/api/tasks/:id/cancel', (c) => {
+      const id = c.req.param('id'), agentId = c.req.query('agentId'), sessionId = c.req.query('sessionId')
+      const t = ctx.tasks.get(id)
+      if ((agentId && t?.agentId !== agentId) || (sessionId && t?.sessionId && t.sessionId !== sessionId)) throw new HttpError(404, 'No such task in this chat')
+      return c.json({ cancelled: ctx.tasks.cancel(id) })
+    })
     app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
     app.get('/api/exchanges', (c) => {
       const bot = c.req.query('agentId') || undefined

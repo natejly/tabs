@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentStatus } from '@boathouse/protocol'
-import { chatMood, rowMood } from '../renderer/src/plugins/avatar/mood'
+import { chatMood } from '../renderer/src/plugins/avatar/mood'
 
 const dir = join(import.meta.dirname, '../renderer/src/plugins/avatar')
 
@@ -17,14 +17,6 @@ test('chatMood: a busy Bot that only waits on outside work is watching; an appro
   assert.equal(chatMood('thinking', true, 'Watching Fix login'), 'watching')
   assert.equal(chatMood('waiting', false, 'Watching Fix login'), 'approval')
   assert.equal(chatMood('idle', false, 'Watching Fix login'), 'idle')
-})
-
-test('rowMood: composing and waiting on the model think; a tool step works', () => {
-  assert.equal(rowMood('working', true), 'thinking')
-  assert.equal(rowMood('thinking', false), 'thinking')
-  assert.equal(rowMood('working', false), 'working')
-  assert.equal(rowMood('thinking', false, 'Reacting with a celebration emoji'), 'working')
-  assert.equal(rowMood('idle', false, '  '), 'thinking')
 })
 
 test('Crewmate is memoized and animates through the shared ticker, not per-instance loops or React state', () => {

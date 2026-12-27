@@ -24,6 +24,20 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
     if (options?.promptSuggestions && m.type === 'result') queue.push({ ...base, type: 'prompt_suggestion', suggestion: 'Run the tests' } as unknown as SDKMessage) // after a turn, as Claude Code does when asked
     wake()
   }
+  const tasks = new Map<string, string>() // background work of the scripts below: task id -> the call that started it
+  /** One background task the way the CLI reports it: the call, its "running in the background" result, task_started. */
+  const launch = (id: string, call: { id: string; name: string; input: Record<string, unknown> }, task: Record<string, unknown>) => {
+    tasks.set(id, call.id)
+    push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `m-${call.id}`, type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', ...call }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
+    push({ ...base, type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: `Running in the background with ID: ${id}` }] } } as unknown as SDKMessage)
+    push({ ...base, type: 'system', subtype: 'task_started', task_id: id, tool_use_id: call.id, is_backgrounded: true, ...task } as unknown as SDKMessage)
+  }
+  const ended = (id: string, status: string) => push({ ...base, type: 'system', subtype: 'task_notification', task_id: id, ...(tasks.get(id) ? { tool_use_id: tasks.get(id) } : {}), status, summary: `Fake task ${status}`, output_file: '/x' } as unknown as SDKMessage)
+  /** Like the CLI: the call returns at once and the task's own notification follows. "stuck" ones refuse; "slow" ones take the call and go on. */
+  const stopTask = async (id: string): Promise<void> => {
+    if (/stuck/.test(id)) throw new Error('The command did not stop')
+    if (!/slow/.test(id)) setTimeout(() => ended(id, 'stopped'), 400)
+  }
   const closed = new Promise<void>((r) => options?.abortController?.signal.addEventListener('abort', () => r()))
   let close = (): void => {}
   const stopped = new Promise<void>((r) => (close = r))
@@ -134,9 +148,27 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       const fg = /^fgagents (\d+)$/i.exec(t.trim()) // e2e: "fgagents N" starts N FOREGROUND subagents (Agent calls with no result) and leaves the turn open, so a later message is held behind them
       if (fg) fgOpen = true
       if (fg) for (let k = 1; k <= +fg[1]!; k++) push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `fg${k}`, type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: `ff-${k}`, name: 'Agent', input: { description: `Foreground agent ${k}`, prompt: 'x' } }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
+      const bg = /^(stuck |slow )?(command|monitor)s (\d+)$/i.exec(t.trim()) // e2e: "commands N" / "monitors N" start N background shells / Monitor watches (the CLI reports both as local_bash); "stuck commands N" cannot be stopped
+      if (bg) for (let k = 1; k <= +bg[3]!; k++) {
+        const kind = bg[2]!.toLowerCase(), how = (bg[1] ?? '').trim().toLowerCase(), id = `f${kind[0]}-${how}${k}`, what = `Fake ${how ? `${how} ` : ''}${kind} ${k}`
+        launch(id, { id: `call-${id}`, name: kind === 'monitor' ? 'Monitor' : 'Bash', input: { command: 'sleep 999', description: what, ...(kind === 'monitor' ? {} : { run_in_background: true }) } }, { description: what, task_type: 'local_bash' })
+      }
+      const wf = /^workflow (\d+)$/i.exec(t.trim()) // e2e: "workflow N" runs a workflow script with N agents of its own
+      if (wf) {
+        launch('fw-1', { id: 'call-fw-1', name: 'Workflow', input: { script: 'export const meta = {}' } }, { description: 'Fake workflow', task_type: 'local_workflow', workflow_name: 'fake-flow', is_backgrounded: undefined })
+        for (let k = 1; k <= +wf[1]!; k++) push({ ...base, type: 'system', subtype: 'task_started', task_id: `fwa-${k}`, description: `Workflow agent ${k}`, task_type: 'local_agent', is_backgrounded: true } as unknown as SDKMessage)
+      }
+      const fc = /^fgcommand$/i.test(t.trim()) // e2e: a command the turn waits for, reported as a task all the same; the turn stays open
+      if (fc) {
+        fgOpen = true
+        push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: 'm-ffc', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: 'call-ffc', name: 'Bash', input: { command: 'npm test', description: 'Foreground command' } }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
+        push({ ...base, type: 'system', subtype: 'task_started', task_id: 'ffc-1', tool_use_id: 'call-ffc', description: 'Foreground command', task_type: 'local_bash', is_backgrounded: false } as unknown as SDKMessage)
+      }
+      const over = /^finish (stuck |slow )?(command|monitor) (\d+)$/i.exec(t.trim())
+      if (over) ended(`f${over[2]![0]!.toLowerCase()}-${(over[1] ?? '').trim().toLowerCase()}${over[3]}`, 'completed')
       const fin = /^finish agent (\d+)$/i.exec(t.trim()) // e2e: its task_notification
       if (fin) push({ ...base, type: 'system', subtype: 'task_notification', task_id: `ft-${fin[1]}`, tool_use_id: `fa-${fin[1]}`, status: 'completed', summary: 'Fake agent finished', output_file: '/x' } as unknown as SDKMessage)
-      if (!/needs approval/i.test(t) && !fg) push(done())
+      if (!/needs approval/i.test(t) && !fg && !fc) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
         push(say(r?.behavior === 'allow' ? 'Fake tool allowed' : 'Fake tool denied'))
@@ -152,5 +184,5 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       if (done) return
     }
   }
-  return Object.assign(run(), { interrupt: async () => undefined, close }) as unknown as Query
+  return Object.assign(run(), { interrupt: async () => undefined, close, stopTask }) as unknown as Query
 }

@@ -24,6 +24,11 @@ test('old logs: the status rows the owner pasted no longer render as chat', () =
   for (const e of evs) assert.equal(isStatusNote(e), true)
 })
 
+test('what a session waits on is the row above the message box, never a transcript line too', () => {
+  assert.deepEqual(buildRows([note(1, 'Waiting on 1 background task'), note(2, 'Waiting on 11 background tasks')]), [])
+  assert.deepEqual(buildRows([note(3, 'Bot: Waiting on 2 background tasks', 'bot'), note(4, 'Waiting on 2 background tasks to finish the report')]).map((r) => r.kind), ['bot', 'note']) // only the server's own line
+})
+
 test('genuine conversation and activity notes stay as rows', () => {
   const evs = [
     note(1, 'Owner: Failed: please explain why the test fails', 'owner'), // an owner message that happens to contain the word
