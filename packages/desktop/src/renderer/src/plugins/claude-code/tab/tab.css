@@ -217,9 +217,6 @@
 /* Streaming reply (CcParts PartialRow): settled blocks keep their DOM, each new block's elements fade in (a short streaming fade). */
 .ct-partial > .md + .md { margin-top: var(--s-3); }
 .ct-partial .md > * { animation: fade var(--dur-reveal, 240ms) var(--ease-out, ease-out); }
-@media (prefers-reduced-motion: reduce) { .ct-partial .md > * { animation: fade var(--dur-reveal) var(--ease-out) !important; } }
-/* Jump to latest fades in rather than popping (its centring uses `translate`, so opacity only). */
-.ct-scroll-wrap > .jump-latest { animation: fade var(--dur-snap, 160ms) var(--ease-out, ease-out); }
 .ct-todos-list .ct-task-sub { padding-left: var(--s-3); }
 
 /* Review selection: a Quote / Comment pair over selected lines, and the chips it leaves above the composer. */

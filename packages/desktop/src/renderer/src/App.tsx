@@ -39,7 +39,7 @@ import { ThemePickerHost } from './components/appearance/ThemePicker'
 import { PasskeyPrompt } from './components/PasskeyPrompt'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 import { t } from '../../shared/i18n'
-import { inactiveLook } from './lib/windowState'
+import { inactiveLook, windowAway } from './lib/windowState'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -101,8 +101,8 @@ function Shell() {
     const el = document.documentElement
     let key: boolean | undefined
     const set = () => {
-      const away = document.hidden || !document.hasFocus() // hidden: minimized or covered, which can still hold focus
-      el.classList.toggle('blurred', document.hidden || !document.hasFocus())
+      const away = windowAway(document.hidden, document.hasFocus(), key) // hidden: minimized or covered, which can still hold focus
+      el.classList.toggle('blurred', away)
       el.classList.toggle('inactive', inactiveLook(document.hidden || (key === undefined && away), el.dataset.forceKey, key))
     }
     const off = window.desktop?.onWindowKey?.((k) => { key = k; set() })
