@@ -1,7 +1,8 @@
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { readEnv, repoExecPairs, repoExecPairsSync } from './plugins/claude-code/git.js'
+import { readEnv, repoExecPairs, repoExecPairsSync } from './gitenv.js'
 import type { Task, TaskKind } from '@boathouse/protocol'
+import type { ExecOpts, Sandbox } from './slots.js'
 
 export const DEFAULT_STALL_MIN = 10
 const BOX_LOG = /^\/tmp\/bh-[0-9a-f-]{16,}\.log$/i
@@ -23,17 +24,41 @@ export function pidAlive(pid: number, kill: (pid: number, sig: number) => boolea
 
 export const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** Detach a box command, log it, and print the wrapper pid. The pid is what we reattach to. */
-export function backgroundLaunch(id: string, command: string, timeoutSec = 3600): { cmd: string; log: string } {
+/**
+ * Makes the job's shell a "child subreaper" (prctl 36), then runs its arguments: a process the command detaches (a daemon with a session of its own) becomes
+ * that shell's child instead of pid 1's, so a stop can still find it. Perl, because every Debian image has it; where it does not run, such a process outlives a stop.
+ */
+const ADOPT = `adopt=(); perl -e 1 2>/dev/null && adopt=(env PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; my $n = {x86_64 => 157, aarch64 => 167}->{+shift}; syscall $n, 36, 1 if $n; exec @ARGV' "$(uname -m)")`
+
+const logPath = (id: string): string => {
   if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error('bad job id')
-  const sec = Math.max(1, Math.min(86_400, Math.floor(timeoutSec)))
-  const log = `/tmp/bh-${id}.log`
-  const script = `timeout -k 5 ${sec} bash -lc ${shQuote(command)}\necho $? > ${shQuote(`${log}.exit`)}\n`
-  return { log, cmd: `setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
+  return `/tmp/bh-${id}.log`
 }
 
+/** Detach a box command, log it, and print the wrapper pid. The pid is what we reattach to. */
+export function backgroundLaunch(id: string, command: string, timeoutSec = 3600): { cmd: string; log: string } {
+  const sec = Math.max(1, Math.min(86_400, Math.floor(timeoutSec)))
+  const log = logPath(id)
+  const script = `timeout -k 5 ${sec} bash -lc ${shQuote(command)}\necho $? > ${shQuote(`${log}.exit`)}\n`
+  return { log, cmd: `${ADOPT}; "\${adopt[@]}" setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
+}
+
+/**
+ * A box command the caller waits for, launched so that `boxStopScript` can end it like a background one: under a shell that adopts what the command detaches and has
+ * the job's log path in its arguments. There is no log file; output, stdin, exit code and time limit are the command's own. The shell writes its pid as the
+ * first line of stderr, before the command starts: `pid` reads that line. Its own stderr is closed after that, or bash would report a killed `timeout` in the output.
+ */
+export function foregroundLaunch(id: string, command: string, timeoutSec: number): { argv: string[]; log: string; pid: (line: string) => number | undefined } {
+  const log = logPath(id)
+  const script = `echo "$0 $$" >&2; ${ADOPT}; exec "\${adopt[@]}" bash -c 'exec 3>&2 2>/dev/null; timeout -k 5 "$1" bash -lc "$2" 2>&3 3>&-; exit $?' "$0" "$@"`
+  return { log, argv: ['bash', '-c', script, log, String(timeoutSec), command], pid: (line) => (line.startsWith(`${log} `) ? parsePid(line.slice(log.length)) : undefined) }
+}
+
+/** What a script printed. A computer waiting to be rebuilt adds a notice of its own after every command's output. */
+const answer = (output: string): string => output.replace(/\n\[notice: this computer [^\n]*\]\s*$/, '')
+
 export function parsePid(output: string): number | undefined {
-  const line = output.trim().split('\n').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
+  const line = answer(output).trim().split('\n').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
   if (!/^[1-9]\d*$/.test(line)) return undefined
   const n = Number(line)
   return n > 1 && n < 2 ** 31 ? n : undefined
@@ -60,7 +85,54 @@ export function parseBoxProbe(output: string): { alive: boolean; bytes: number; 
   const bytes = Number(output.match(/^BYTES:(\d+)/m)?.[1] ?? 0)
   const codeRaw = output.match(/^CODE:(.*)$/m)?.[1]?.trim() ?? ''
   const i = output.indexOf('\nTAIL\n')
-  return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
+  return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? answer(output.slice(i + 6)) : '' }
+}
+
+/**
+ * End everything a background job started, from the pid `backgroundLaunch` printed. `timeout` moves into its own process group, so a signal to that pid alone
+ * leaves the command running: this takes the pid's session plus its descendants (a dev server may open a session of its own; ADOPT keeps a daemon a descendant), and
+ * never searches by name. Work the command handed to a server that was already running (tmux, for example) is not the job's, and stays.
+ * TERM, up to 5 s, then KILL. The job's own shell is frozen first and killed last: it adopts what the others leave behind, so a process detached during the
+ * shutdown is still found, and so is everything else when a try is cut short and the next one starts over.
+ * Reads /proc instead of calling pkill, so the image needs no procps. The last line is GONE, or LEFT when something is still alive.
+ */
+export function boxStopScript(pid: number, log: string): string {
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error('bad pid')
+  if (!BOX_LOG.test(log)) throw new Error('bad log')
+  return `S=${pid}
+# A restarted computer hands out the same pids again: the job's own shell has its log path in its arguments.
+case "$(tr '\\0' ' ' 2>/dev/null </proc/$S/cmdline)" in ''|*${log}*) ;; *) echo GONE; exit 0;; esac
+kill -STOP $S 2>/dev/null
+declare -A OURS=([$S]=1); NONE=0
+look() {
+  local d p s more=1; local -A up=(); LIVE=()
+  for d in /proc/[0-9]*; do
+    s=; { read -rd '' s <"$d/stat"; } 2>/dev/null
+    set -- \${s##*) } # state, parent, group, session: the name before them may hold spaces and brackets
+    case "$1" in ''|Z|X) continue;; esac
+    p=\${d#/proc/}; up[$p]=$2; [ "$4" = "$S" ] && OURS[$p]=1
+  done
+  while [ $more = 1 ]; do more=0; for p in "\${!up[@]}"; do [ -z "\${OURS[$p]}" ] && [ -n "\${OURS[\${up[$p]}]}" ] && OURS[$p]=1 && more=1; done; done
+  for p in "\${!up[@]}"; do [ "$p" != "$S" ] && [ -n "\${OURS[$p]}" ] && LIVE+=("$p"); done
+  [ \${#LIVE[@]} -gt 0 ] && { NONE=0; return; }
+  [ -n "\${up[$S]}" ] || { echo GONE; exit 0; }
+  [ $((++NONE)) -lt 2 ] || kill -KILL $S 2>/dev/null # looked twice: one look can miss a process whose parent forked it and ended meanwhile
+}
+look; kill -TERM "\${LIVE[@]}" 2>/dev/null
+SECONDS=0; while [ $SECONDS -lt 5 ]; do sleep 0.1; look; done
+SECONDS=0; while [ $SECONDS -lt 3 ]; do kill -KILL "\${LIVE[@]}" 2>/dev/null; sleep 0.1; look; done
+echo LEFT`
+}
+
+export const boxStopped = (output: string): boolean => answer(output).trim().split('\n').at(-1)?.trim() === 'GONE'
+
+/** Ends a command in a Bot's computer. Resolves once nothing of it is left there; throws when that is not known. */
+export async function stopInBox(box: Pick<Sandbox, 'state' | 'exec'>, agentId: string, pid: number, log: string, as?: ExecOpts['as']): Promise<void> {
+  const state = await box.state(agentId)
+  if (state === 'stopped' || state === 'absent') return // a computer that is off runs nothing
+  if (state !== 'running') throw new Error('the computer did not answer')
+  const r = await box.exec(agentId, boxStopScript(pid, log), { timeoutSec: 20, ...(as ? { as } : {}) })
+  if (!boxStopped(r.output)) throw new Error(`exit ${r.exitCode}: ${r.output.trim().slice(-200) || 'no output'}`)
 }
 
 export function readTail(file: string | undefined, max = 4000): string {
@@ -143,13 +215,13 @@ export function jobWake(o: {
   return body
 }
 
-type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
+type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stoppingAt?: number; stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
 
 /** Facts the model may repeat. No progress sentence is added here. */
 export function jobContext(tasks: JobRow[]): string {
   const live = tasks.filter((t) => t.status === 'running')
   if (!live.length) return ''
-  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
+  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stoppingAt ? 'stopping' : t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
   return `<jobs>\n${lines.join('\n')}\nA progress claim needs a job event, log growth, or a git commit from this list. Do not add any.\n</jobs>`
 }
 

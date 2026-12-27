@@ -40,7 +40,7 @@ test('⌘N commands: every item reachable by ArrowDown', async ({ page }) => {
   await open(page)
   await page.locator('.palette input').fill('>')
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
-  for (const n of ['New bot', 'New crew', 'New routine', 'Template: Coding', 'Models settings']) await expect(page.getByRole('option', { name: new RegExp(`^${n}( |$)`) })).toBeVisible() // the selected row's name carries its hint (Create ↵); the Bots settings page is gone (Bots edit in their own editor)
+  for (const n of ['New Bot', 'New crew', 'New routine', 'Template: Coding', 'Models settings']) await expect(page.getByRole('option', { name: new RegExp(`^${n}( |$)`) })).toBeVisible() // the selected row's name carries its hint (Create ↵); the Bots settings page is gone (Bots edit in their own editor)
   await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: 'Usage', exact: true })).toHaveCount(0)
   await walk(page)
@@ -75,7 +75,7 @@ test('⌘N commands: ArrowUp from the top wraps to the last command, scrolled in
   await page.keyboard.press('Escape')
 })
 
-test('⌘K opens the Open box like ⌘N (#1171, 270f53d05)', async ({ page }) => {
+test('⌘K opens the Open box like ⌘N (#1171, 3d5b63c60)', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+k')
   await expect(page.locator('.palette')).toHaveCount(1)
   await page.keyboard.press('Escape')

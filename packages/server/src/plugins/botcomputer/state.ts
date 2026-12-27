@@ -10,8 +10,6 @@ export interface BotComputer {
   autonomy: Autonomy
   /** Linked computer that hosts the Bot's computer: a machine id from the paired list (or the server's own); undefined = the default (an always-on one). */
   hostId?: string
-  /** 0 = off (the Settings-wide per-Bot limit still applies). */
-  dailyUsd: number
   /** Minutes of command run time per day on its computer; 0 = off. */
   dailyMinutes: number
   quotaMb: number
@@ -20,14 +18,29 @@ export interface BotComputer {
   cloneSources: string[]
   dailySummary: boolean
   lastDigestAt: number
-  /** Why the Bot is paused (budget, disk); cleared the next day or by the owner. */
-  paused?: { reason: 'usd' | 'minutes' | 'disk'; day: string; at: number }
+  /** Why the Bot is paused (computer time, disk); cleared the next day or by the owner. */
+  paused?: { reason: 'minutes' | 'disk'; day: string; at: number }
   updatedAt: number
 }
 export const computersOf = (ctx: Ctx) => ctx.store<BotComputer>('botcomputer')
-export const DEFAULTS = (agentId: string): BotComputer => ({ id: agentId, agentId, autonomy: 'report', dailyUsd: 0, dailyMinutes: 120, quotaMb: DEFAULT_QUOTA_MB, extraProtected: [], cloneSources: [], dailySummary: false, lastDigestAt: 0, updatedAt: 0 })
+export const DEFAULTS = (agentId: string): BotComputer => ({ id: agentId, agentId, autonomy: 'report', dailyMinutes: 120, quotaMb: DEFAULT_QUOTA_MB, extraProtected: [], cloneSources: [], dailySummary: false, lastDigestAt: 0, updatedAt: 0 })
 export const settingsOf = (ctx: Ctx, agentId: string): BotComputer => ({ ...DEFAULTS(agentId), ...(computersOf(ctx).get(agentId) ?? {}) })
 export const saveSettings = (ctx: Ctx, s: BotComputer): BotComputer => computersOf(ctx).put({ ...s, updatedAt: Date.now() })
+/** A duplicated Bot gets the owner's limits, host and daily summary. Its autonomy and the outside folders it may clone were allowed to the first Bot only. */
+export function copySettings(ctx: Ctx, from: string, to: string): void {
+  if (!computersOf(ctx).get(from)) return // the defaults
+  const { hostId, dailyMinutes, quotaMb, extraProtected, dailySummary } = settingsOf(ctx, from)
+  saveSettings(ctx, { ...DEFAULTS(to), ...(hostId ? { hostId } : {}), dailyMinutes, quotaMb, extraProtected, dailySummary })
+}
+/** Boot: the daily dollar limit was removed. Drop it from old records, and let a Bot it had paused go on. */
+export function dropDollarLimit(ctx: Ctx): void {
+  for (const { dailyUsd, paused, ...s } of computersOf(ctx).list() as (BotComputer & { dailyUsd?: number })[]) {
+    const byMoney = (paused?.reason as string | undefined) === 'usd'
+    if (dailyUsd === undefined && !byMoney) continue
+    computersOf(ctx).put({ ...s, ...(paused && !byMoney ? { paused } : {}) })
+    if (byMoney) ctx.usage.unpause(s.agentId)
+  }
+}
 
 /** An action parked for the owner. It runs only when they approve, however long that takes. */
 export interface QueuedAction {
@@ -39,6 +52,7 @@ export interface QueuedAction {
 }
 export const actionsOf = (ctx: Ctx) => ctx.store<QueuedAction>('botactions')
 
+/** `budget`: paused for the day (computer time or disk). */
 export type LogKind = 'run' | 'queued' | 'approved' | 'denied' | 'watch' | 'wake' | 'note' | 'blocked' | 'budget' | 'pr' | 'commit' | 'digest' | 'stop' | 'wipe' | 'settings'
 export interface LogRow { id: string; agentId: string; at: number; kind: LogKind; text: string; /** Worth a line in the digest. */ notable: boolean }
 export const logOf = (ctx: Ctx) => ctx.store<LogRow>('botlog')

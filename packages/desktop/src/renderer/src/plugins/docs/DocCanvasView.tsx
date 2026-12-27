@@ -18,6 +18,7 @@ import { escClose, useSourceBot, ViewerHeader } from '../../components/viewer/Vi
 import { Outline } from '../../components/viewer/Outline'
 import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { CanvasSurface } from './CanvasSurface'
+import { CanvasError } from '../canvas/CanvasError'
 import { CanvasLiveBar, useKeepUpdated } from './CanvasLive'
 import { FileBody } from './FileBody'
 import { docDir } from '../../lib/embeds'
@@ -60,7 +61,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const frame = useRef<HTMLIFrameElement>(null)
   const isCanvas = item.type === 'canvas'
   const isFile = item.type === 'file'
-  useCanvasHost(frame, item.id, isCanvas)
+  const page = useCanvasHost(frame, item.id, isCanvas)
   // The frame reloads on every version; remember its scroll and hand it back on load.
   const scroll = useRef({ id: item.id, y: 0 })
   useEffect(() => {
@@ -178,6 +179,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
       {isFile && review.range && !showChanges && (mdFile || !editing) && mode === 'view' && (
         <div className="fr-pending row gap" role="status"><span className="grow">{t('{v0} changed this file and you have not reviewed it.', { v0: fileBot?.name ?? 'The Bot' })}</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">{t('Review changes')}</Button></div>
       )}
+      {isCanvas && canvas && page.error && mode === 'view' && <CanvasError id={canvas.id} version={canvas.version} error={page.error} />}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
         {mdFile && mode === 'view' && content !== undefined && <Outline md={content} scroller={body} />}

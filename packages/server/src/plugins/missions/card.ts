@@ -10,7 +10,6 @@ const ACTIONS: Record<MissionNeed['kind'], NeedCard['actions']> = {
   plan: [{ id: 'start', label: 'Start mission' }, { id: 'discard', label: 'Discard', confirm: true }],
   review: [{ id: 'approve', label: 'Approve and continue' }, { id: 'changes', label: 'Ask for changes', note: true }],
   replan: [{ id: 'replan_approve', label: 'Approve new plan' }, { id: 'replan_reject', label: 'Keep the old plan' }],
-  budget: [{ id: 'raise', label: 'Raise cap' }, { id: 'stop', label: 'Stop', confirm: true }],
   failed: [{ id: 'resume', label: 'Try again' }, { id: 'stop', label: 'Stop', confirm: true }],
   interrupted: [{ id: 'resume', label: 'Run it again' }, { id: 'stop', label: 'Stop', confirm: true }],
   done_check: [{ id: 'done', label: 'Mark done' }, { id: 'not_yet', label: 'Not yet' }],
@@ -46,7 +45,7 @@ type Act = (ctx: Ctx, missionId: string, cardId: string, input: Record<string, u
 /** The card's buttons run the same functions as the routes (runner.ts); `act` is set by index.ts to avoid an import cycle. */
 export const handlers: { act?: Act } = {}
 
-const names = ['start', 'start_grant', 'replan_grant', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet'] as const
+const names = ['start', 'start_grant', 'replan_grant', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'resume', 'stop', 'done', 'not_yet'] as const
 const bound = (name: (typeof names)[number]): WidgetAction => ({
   ...(name === 'changes' ? { input: { note: { type: 'string' as const, max: 1000 } } } : {}),
   ownerOnly: true,

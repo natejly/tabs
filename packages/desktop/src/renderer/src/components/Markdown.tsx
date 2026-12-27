@@ -18,10 +18,11 @@ import { Icon } from './icons'
 import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
-import { Button, ContextMenu, MenuTrigger, type MenuEntry, type MenuItem } from '../ui'
+import { Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
 import { ALERTS, fragmentToMarkdown, gridCsv, gridHtml, gridMarkdown, gridPng, gridText, headingSlug, insightToAlert, parseAlert, parseCitation, parseThreadLink, splitTemplates, templatePrompt, TEMPLATE_KINDS, type ArtifactTemplate, type Grid } from '../lib/mdActions'
 import { parseFileLink, relativeTo } from '../../../shared/fileLink'
-import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
+import { FileLinkCtx, OutsideFile } from './fileLinkEnv'
+import { fileLinkItems, useLinkMenu, webLinkItems } from './linkMenu'
 import { dragFileOut } from '../lib/chipDrag'
 import { openIn } from '../lib/editorPref'
 import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
@@ -158,12 +159,14 @@ export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: s
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
         {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? tl('Source') : tl('Preview')}</Button>}
-        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">{tl('Wrap')}</Button>}
+        {!(isMd && preview) && <Tip whenCut label={tl('Wrap')}><Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm" aria-label={tl('Wrap')}><Icon name="wrap" size={13} /> <span className="cb-word">{tl('Wrap')}</span></Button></Tip>}
         {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> {tl('Run')}</Button>}
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label={tl('Save')} />}
-        <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
-          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? tl('Copied') : tl('Copy')}
-        </Button>
+        <Tip whenCut label={copied ? tl('Copied') : tl('Copy')}>
+          <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
+            <Icon name={copied ? 'check' : 'copy'} size={13} /> <span className="cb-word">{copied ? tl('Copied') : tl('Copy')}</span>
+          </Button>
+        </Tip>
       </div>
       {isMd && preview ? <div className="codeblock-preview"><Markdown text={code} /></div>
         : <pre tabIndex={0} className={wrap ? 'wrap' : undefined}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>}
@@ -197,15 +200,14 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
   if (thread) return <Button variant="ghost" className="md-chip" title={tl('Open this thread')} onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</Button>
   const cite = parseCitation(href)
   if (cite) return <span className="md-cite" title={cite.comment ?? tl('Quoted reply')}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [outside, setOutside] = useState(false)
   const env = useContext(FileLinkCtx)
+  const link = useRef<HTMLAnchorElement>(null)
   const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href, env?.cwd) : null
   const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
   const rel = fl ? relativeTo(fl.path, env?.cwd) : null
-  const copy = (t: string) => void navigator.clipboard.writeText(t).catch(() => {})
-  /** A click: the session's Files view for a path in its folder; a read-only panel for one outside it; the editor where there is no session. */
-  const openFile = () => { if (!fl) return; if (env && rel) env.openFile(rel, fl.line); else if (env) setOutside(true); else void openIn(fl.path, pos) }
+  /** A click: the session shows a path in its folder; a read-only panel for one outside it; the editor where there is no session. */
+  const openFile = (panel = false) => { if (!fl) return; if (env && rel !== null) env.openFile(rel, fl.line, { panel, from: link.current }); else if (env) setOutside(true); else void openIn(fl.path, pos) }
   const openLink = (beside: boolean) => {
     if (!href) return
     noteVisit(href)
@@ -213,32 +215,22 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     emit('open-link', d)
     if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
   }
-  const items: MenuItem[] = fl ? [
-    ...(env ? [{ label: rel ? 'Open file' : 'Open read-only', icon: 'file' as const, onSelect: openFile }] : []),
-    { label: tl('Open in editor'), icon: 'code', onSelect: () => void openIn(fl.path, pos) },
-    ...(env && rel && env.openDiff ? [{ label: tl('Open diff'), icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
-    ...(env && rel ? [{ label: MEDIA.test(fl.path) ? 'Preview' : 'Open in tab', icon: 'file' as const, onSelect: () => env.openTab(rel) }] : []),
-    { label: tl('Reveal in Finder'), icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
-    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: tl('Download'), icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
-    ...(rel ? [{ label: tl('Copy relative path'), icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
-    { label: tl('Copy path'), icon: 'copy', onSelect: () => copy(fl.path) },
-  ] : href && !href.startsWith('#') ? [
-    { label: tl('Open'), onSelect: () => openLink(false) },
-    { label: tl('Open beside'), onSelect: () => openLink(true) },
-    { label: tl('Open in system browser'), onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
-    { label: tl('Copy link'), icon: 'copy', onSelect: () => copy(href) },
-  ] : []
+  const { onContextMenu, menu } = useLinkMenu(
+    fl ? (copyable) => fileLinkItems({ ...fl, rel }, env, { copyable, open: env && (() => openFile()), inPanel: env && rel !== null ? () => openFile(true) : undefined })
+      : href && !href.startsWith('#') ? () => webLinkItems(href, openLink) : null,
+    fl ? { path: fl.path, local: env && env.local !== false } : undefined)
   return (<>
   <a
+    ref={link}
     href={href}
     draggable={fl || (href && !href.startsWith('#')) ? true : undefined}
     onDragStart={fl ? (e) => dragFileOut(e, fl.path, env?.local !== false) : href && !href.startsWith('#') ? (e) => { e.dataTransfer.setData('text/uri-list', href); e.dataTransfer.setData('text/plain', href); e.dataTransfer.effectAllowed = 'copyLink' } : undefined}
     onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
-    onContextMenu={items.length ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
+    onContextMenu={onContextMenu}
     onClick={(e) => {
       e.preventDefault()
       if (href?.startsWith('#')) return void jumpTo(e.currentTarget, href.slice(1))
-      if (fl) return openFile()
+      if (fl) return openFile(e.metaKey || e.ctrlKey)
       const ml = parseMeetingLink(href)
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
@@ -254,7 +246,7 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     <LinkIcon href={href} />
     {children}
   </a>
-  {menu && items.length > 0 && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items} />}
+  {menu}
   {outside && fl && <OutsideFile path={fl.path} line={fl.line} onClose={() => setOutside(false)} />}
   </>)
 }
@@ -404,7 +396,7 @@ export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: st
       <table ref={ref}>{children}</table>
       <div className="md-table-actions">
         <MenuTrigger label={tl('Copy table')} items={items}>
-          {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> {tl('Copy table')}</Button>}
+          {(p) => <Button {...p} type="button" variant="ghost" size="sm" aria-label={tl('Copy table')}><Icon name="copy" size={13} /> <span className="cb-word">{tl('Copy table')}</span></Button>}
         </MenuTrigger>
         {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label={tl('Save table')} />}
       </div>

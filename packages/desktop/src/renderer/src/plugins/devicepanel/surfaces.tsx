@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FC } from 'react'
 import { req } from '../../api'
 import { DeviceLauncher, DeviceView, setFloat, useFloat } from './DeviceTab'
 
-/** The floating device: shown over the chat when the owner presses Float, or when a Bot opens a device (and Settings > Devices > Float a device a Bot opens is on). Drag the strip on top to move it. */
+/** The floating device: shown over the chat when the owner presses Float, or when a Bot opens a device (and Settings > Serving > Float a device a Bot opens is on). Drag the strip on top to move it. */
 function DeviceFloat() {
   const fl = useFloat()
   const seen = useRef(Date.now())

@@ -11,7 +11,7 @@ export const SKIPPED: Record<'image' | 'not_on_plan', string> = {
 }
 export const IMAGE_REJECTED = 'Your ChatGPT plan could not take an image in this chat. Try a smaller or different image.'
 
-/** An owner-readable stop: describeApiError shows `message` with `code`. Raw provider text stays off it. `config` = a missing key. */
+/** An owner-readable stop: describeApiError shows `message` with `code`. Raw provider text stays off it. `config` = a missing key or a setting in the way, `auth` = sign in again; `plan_limit` = wait for the reset, so nothing else may use it. */
 export class PlanStop extends Error {
   constructor(message = PLAN_STOPPED, readonly code: string = 'plan_limit', readonly resetsAt?: number) { super(message); this.name = 'PlanStop' }
 }
@@ -87,7 +87,7 @@ export async function payFor<T>(o: {
     if (o.plan && why === 'not_on_plan') {
       const t = await o.plan.token(false)
       if (!t.token && !t.failed) reason = 'plan_signed_out'
-      else if (o.plan.planOnly()) throw new PlanStop(PLAN_ONLY_STOPPED)
+      else if (o.plan.planOnly()) throw new PlanStop(PLAN_ONLY_STOPPED, t.failed ? 'auth' : 'config')
     }
     const k = key()
     if (!k) throw new PlanStop(o.noKey, 'config')
@@ -105,7 +105,7 @@ export async function payFor<T>(o: {
       tell(reason, PLAN_NOTICE)
       return { value, billing: 'api_key', reason, notice: PLAN_NOTICE }
     }
-    throw new PlanStop(o.plan!.planOnly() ? PLAN_ONLY_STOPPED : reason === 'plan_signed_out' ? PLAN_SIGNED_OUT : PLAN_STOPPED)
+    throw new PlanStop(o.plan!.planOnly() ? PLAN_ONLY_STOPPED : reason === 'plan_signed_out' ? PLAN_SIGNED_OUT : PLAN_STOPPED, reason === 'plan_signed_out' ? 'auth' : 'plan_limit')
   }
 
   // A non-auth, non-limit 4xx on a request with images: the plan refused the picture. Key if allowed, else a readable stop.

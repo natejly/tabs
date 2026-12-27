@@ -7,7 +7,8 @@ import type { Hono } from 'hono'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
-import { kitSource, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
+import { kitSource, renderBin, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
+import { offlinePage, renderHtml } from '../genui/htmlpreview.js'
 import { HttpError } from '../../util.js'
 import { canvases } from '../canvas/tools.js'
 import { compiledFor } from '../canvas/compile.js'
@@ -58,6 +59,7 @@ export function mdPlainLines(text: string): { text: string; heading: boolean }[]
   return out
 }
 
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 /** A mini first page on a paper card, always 4:3 like the Library cards (so nothing is left empty or split by a rule): a table for CSV, light markdown for .md, monospace for everything else. Faded only when clipped. The name is the tile caption's job. */
 export function textSvg(title: string, text: string, ext = extOf(title)): string {
   const W = 256, H = 192
@@ -69,9 +71,9 @@ export function textSvg(title: string, text: string, ext = extOf(title)): string
   const rows = all.slice(0, max), clipped = all.length > max
   let body = ''
   if (csv) {
-    const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 4))
+    const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 3)) // three columns: a fourth leaves too little to read in each
     const w = (W - 24) / Math.max(1, ...cells.map((c) => c.length))
-    body = cells.map((r, y) => `<rect x="12" y="${12 + y * lh}" width="${W - 24}" height="${lh}" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${17 + x * w}" y="${27 + y * lh}" font-size="10.5" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(c.trim().slice(0, Math.floor(w / 6)))}</text>`).join('')).join('')
+    body = cells.map((r, y) => `<rect x="12" y="${12 + y * lh}" width="${W - 24}" height="${lh}" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${17 + x * w}" y="${27 + y * lh}" font-size="10.5" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(cut(c.trim(), Math.floor((w - 8) / 6.3)))}</text>`).join('')).join('')
   } else if (md) {
     body = md.slice(0, max).map((l, i) => `<text x="14" y="${28 + i * lh}" font-family="-apple-system,Helvetica,sans-serif" font-size="${l.heading ? 13 : 10.5}" fill="${l.heading ? '#222' : '#555'}"${l.heading ? ' font-weight="700"' : ''} xml:space="preserve">${esc(l.text.slice(0, 38))}</text>`).join('')
   } else body = rows.map((l, i) => `<text x="14" y="${28 + i * lh}" font-size="10" fill="#555" xml:space="preserve">${esc(l.slice(0, 34))}</text>`).join('')
@@ -88,8 +90,14 @@ async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
+export type PageShot = (html: string) => Promise<Buffer | undefined>
+/** Where the macOS helper is absent: the headless Chromium that html_preview uses (throwaway profile, every request refused). undefined without one. */
+export const chromiumShot: PageShot = async (html) => {
+  try { return Buffer.from((await renderHtml(offlinePage(html), { width: 480, height: 360, dark: false, settle: 900, timeout: 10_000 })).png, 'base64') } catch { return undefined }
+}
+
 /** SVG for text, `sips` for images, Quick Look for documents; undefined (404, the client shows the type icon) when none can. */
-export const renderThumb: Render = async (s) => {
+export const renderThumb = async (s: Src, shot: PageShot = chromiumShot): Promise<Out | undefined> => {
   const ext = extOf(s.name)
   if (s.page === undefined && (ext === 'html' || ext === 'htm')) { // a page from a file, an attachment or a doc: the same offline renderer a canvas gets, never Quick Look
     const html = s.text ?? s.bytes?.toString('utf8')
@@ -97,7 +105,7 @@ export const renderThumb: Render = async (s) => {
     s = { name: s.name, text: html, page: html }
   }
   if (s.page !== undefined) {
-    const png = await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 })
+    const png = renderBin() ? await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 }) : await shot(s.page)
     if (png) return { bytes: png, type: 'image/png' }
     return undefined // no renderer (or it failed): the type icon. Never Quick Look, and never the page's markup drawn as text
   }
@@ -168,10 +176,10 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
 }
 
 const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
-export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: renderThumb })); return t }
+export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: (s) => renderThumb(s) })); return t }
 
-/** The cache key of a file's thumbnail. HTML files have their own prefix: PNGs Quick Look drew for them before it was taken off that path are never served. */
-export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.html?$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
+/** The cache key of a file's thumbnail. HTML and table files have their own prefix: pictures cached before their drawing changed are never served. */
+export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.(html?|csv|tsv)$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
 
 type Item = { key: string; src: () => Src | undefined }
 /** The thing to render for a file, canvas or doc id; undefined when it is gone or cannot be drawn. */

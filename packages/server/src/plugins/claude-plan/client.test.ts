@@ -6,7 +6,7 @@ import os from 'node:os'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
-import { ConfigError, NeedsUnattendedModel, describeApiError } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, describeApiError, isOutage, isTransient } from '../../claude.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -16,7 +16,7 @@ import { planLimitedUntil, resetPlanLimit } from './client.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs, TOOL_NAMES_NOTE } from './client.js'
 import { contextWindow } from '../../context.js'
-import { initLog } from '../../log.js'
+import { initLog, log } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
 import { FAKE } from './rig.js'
@@ -543,6 +543,27 @@ test('review: one-shot structured output, no MCP, usage reported', async () => {
   } finally { r.cleanup() }
 })
 
+test('search: one WebSearch run, nothing else allowed, links the list left out are added', async () => {
+  const r = rig({ search: { links: [{ title: 'One', url: 'https://one.example/' }, { title: 'Two', url: 'https://two.example/' }], text: '1. One https://one.example/ says 42.' } })
+  try {
+    assert.equal(await r.client.search('what is 42'), '1. One https://one.example/ says 42.\n\nMore links:\nTwo\nhttps://two.example/')
+    const argv = r.of('start')[0]!.argv as string[]
+    assert.equal(argv[argv.indexOf('--tools') + 1], 'WebSearch')
+    assert.deepEqual(argv.slice(argv.indexOf('--allowedTools')), ['--allowedTools', 'WebSearch'], 'last, so nothing after it is read as another tool')
+    assert.ok(argv.includes('--restricted') && argv.includes('--strict-mcp-config') && !argv.includes('--mcp-config'))
+    assert.equal(r.of('search')[0]!.prompt, 'Query: what is 42')
+    r.state.enabled = false
+    await assert.rejects(r.client.search('x'), (e) => e instanceof ConfigError)
+  } finally { r.cleanup() }
+})
+
+test('search: a failed run is an error, a search with no links is "No results"', async () => {
+  const bad = rig({ search: { error: 'Something broke' } })
+  try { await assert.rejects(bad.client.search('x'), /Something broke/) } finally { bad.cleanup() }
+  const none = rig({ search: { links: [], text: 'I found nothing.' } })
+  try { assert.equal(await none.client.search('x'), 'No results') } finally { none.cleanup() }
+})
+
 test('a helper review on the plan runs in its own process, never the chat session\'s CLI', async () => {
   const r = rig({ turns: [[T('hello')]], review: { out: { ok: true } } })
   try {
@@ -562,6 +583,39 @@ test('a CLI error result before any message is a retryable ProviderError, or a P
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ProviderError && !(e instanceof PlanStop))
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof PlanStop)
   } finally { r.cleanup() }
+})
+
+// What CLI 2.1.358 answers once its own retries run out, for a dead port, no DNS, a dropped or silent connection and an HTTP error; the last ones are older wordings without the fields.
+const DOWN: [string, Record<string, unknown>?][] = [
+  ['API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', { api_error_status: null, api_error: 'connection_failed' }],
+  ["API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", { api_error_status: null, api_error: 'connection_failed' }],
+  ['Reworded one day', { api_error_status: null, api_error: 'connection_failed' }],
+  ['Request timed out. If the API is slow to answer, set API_TIMEOUT_MS above 3000.', { api_error_status: null, api_error: 'request_timeout' }],
+  ['API Error: 529 Overloaded. This is a server-side issue, usually temporary.', { api_error_status: 529, api_error_type: 'overloaded_error' }],
+  ['Reworded one day', { api_error_status: 500, api_error_type: 'api_error' }],
+  ['API Error: Connection refused (ECONNREFUSED)'],
+  ['API Error: Unable to connect to API. Check your internet connection'],
+  ['API Error: Connection error.'],
+  ['Request timed out'],
+  ['API Error: Repeated 529 Overloaded errors'],
+]
+const NOT_DOWN: [string, Record<string, unknown>?][] = [
+  ['API Error: 400 The prompt is 500 tokens too long', { api_error_status: 400, api_error_type: 'invalid_request_error' }],
+  ['API Error: Request rejected (429)', { api_error_status: 429, api_error_type: 'rate_limit_error' }],
+  ['Something odd happened'],
+]
+
+test('the CLI giving up on a connection or a provider that is down is an outage, and is still not retried', async () => {
+  for (const [cases, outage] of [[DOWN, true], [NOT_DOWN, false]] as const) {
+    for (const [result, fields] of cases) {
+      const r = rig({ turns: [[{ resultError: result, result: fields }]], review: { raw: { type: 'result', is_error: true, result, ...fields }, exit: 1 } })
+      const said = (e: unknown) => e instanceof ProviderError && e.code === 'cli_error' && isOutage(e) === outage && !isTransient(e)
+      try {
+        await assert.rejects(r.client.stream(req(), handlers().h), said, result)
+        await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), said, `review: ${result}`)
+      } finally { r.cleanup() }
+    }
+  }
 })
 
 // hardening ---------------------------------------------------------------------------------------------------------------------
@@ -630,8 +684,8 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
 })
 
 test('compact: a big last request respawns the CLI once from the seed; a small one keeps the process', async () => {
-  const run = async (inTok: number) => {
-    const r = rig({ turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
+  const run = async (inTok: number, modelUsage?: Record<string, unknown>) => {
+    const r = rig({ modelUsage, turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
     try {
       const h: Msg[] = [{ role: 'user', content: 'hi' }]
       for (const next of ['again', 'third']) {
@@ -648,6 +702,11 @@ test('compact: a big last request respawns the CLI once from the seed; a small o
   const big = await run(Math.ceil(window * COMPACT_AT) + 1)
   assert.equal(big.starts, 2, 'above it: one respawn')
   assert.match(big.last, /prior_conversation/, 'seeded from the server history')
+  // What Claude Code 2.1.307 answers for a model it does not know: it would summarise the chat itself at 180k, so ours comes first.
+  const own = req().model.slice('claude-cli:'.length), tokens = Math.ceil(200_000 * COMPACT_AT) + 1
+  assert.equal((await run(tokens, { [own]: { contextWindow: 200_000 } })).starts, 2, 'the smaller window the CLI works with counts')
+  assert.equal((await run(tokens, { [own]: { contextWindow: window }, 'claude-haiku-5-5': { contextWindow: 200_000 } })).starts, 1, 'a helper model\'s window does not')
+  assert.equal((await run(Math.ceil(window * COMPACT_AT) + 1, { [own]: { contextWindow: window * 2 } })).starts, 2, 'a bigger one never raises ours')
 })
 
 test('tools: a changed tool set between turns spawns a new process and seeds; an unchanged one reuses it', async () => {
@@ -894,6 +953,30 @@ test('a seed keeps the current turn\'s tool results whole up to 100k, caps older
     assert.deepEqual(rest, { reason: 'tools', toolsBefore: 1, toolsAfter: 2, messages: 9 })
     assert.ok(chars > 100_000)
     assert.ok(!JSON.stringify(lines).includes('SECRET-QUESTION'), 'no content in the log')
+  } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
+})
+
+test('an answer on another model than the one asked for is logged by name, once per pair; the same model under another spelling is not', async () => {
+  const on = (model: string) => [{ ...T('ok'), model }]
+  const r = rig({ turns: [on('claude-sonnet-5-5'), on('claude-sonnet-5-5-20260915'), on('claude-haiku-5-5'), on('claude-haiku-5-5'), [T('no model named')]], review: { extra: { modelUsage: { 'claude-haiku-5-5': {}, 'claude-sonnet-5-5[1m]': {} } } } })
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-log-'))
+  const swaps = () => fs.readFileSync(path.join(logDir, 'logs', 'server.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.scope === 'claude-plan' && e.level === 'warn').map((e) => [e.msg, e.fields])
+  const line = (asked: string, ran: string) => ['Claude Code answered on another model than the one asked for', { asked, ran }]
+  initLog(logDir)
+  try {
+    log.info('claude-plan', 'start')
+    const ask = (sessionId: string) => r.client.stream(req({ sessionId }), handlers().h)
+    await ask('s1'); await ask('s2')
+    assert.deepEqual(swaps(), [])
+    const m = await ask('s3')
+    assert.equal(m.model, 'claude-cli:claude-sonnet-5-5', 'the chat keeps the model that was picked')
+    await ask('s4'); await ask('s5')
+    assert.deepEqual(swaps(), [line('claude-sonnet-5-5', 'claude-haiku-5-5')])
+    const review = (model: string) => r.client.review({ model, system: 's', user: 'u', schema: {} })
+    await review('claude-cli:claude-sonnet-5-5') // answered on it, with a helper call on Haiku
+    assert.equal(swaps().length, 1)
+    await review('claude-cli:claude-opus-5-6')
+    assert.deepEqual(swaps()[1], line('claude-opus-5-6', 'claude-haiku-5-5, claude-sonnet-5-5[1m]'))
   } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
 })
 

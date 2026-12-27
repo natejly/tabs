@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { suggestionText } from '../../lib/apps'
-import { humanCron, suggestionPrefill } from '../../lib/routines'
+import { suggestionPrefill, suggestionWhen } from '../../lib/routines'
 import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AddRoutineDialog } from '../AddRoutine'
@@ -22,7 +22,8 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
   const [making, setMaking] = useState(false)
   const text = suggestionText(s.payload)
   // The stored title carries the raw cron; say it in words.
-  const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${humanCron(s.payload.cron) ? ` (${humanCron(s.payload.cron)})` : ''}` : s.title
+  const when = s.payload.kind === 'routine' ? suggestionWhen(s.payload) : null
+  const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${when ? ` (${when})` : ''}` : s.title
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }
@@ -44,13 +45,13 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {s.status === 'open' && (
         <div className="approval-actions">
-          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">{t('Accept')}</Button>
-          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">{t('Make it a routine')}</Button>}
           <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">{t('Dismiss')}</Button>
+          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">{t('Edit first')}</Button>}
+          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">{s.payload.kind === 'routine' ? t('Add routine') : t('Accept')}</Button>
         </div>
       )}
       {making && s.payload.kind === 'routine' && (
-        // Owner-made, so no second approval; the card is settled once it is saved so Accept cannot add a duplicate.
+        // Owner-made, so no second approval; the card is settled once it is saved so Add routine cannot add a duplicate.
         <AddRoutineDialog agentId={bot?.id} initial={suggestionPrefill(s.payload)} onClose={() => setMaking(false)} onSaved={() => void api.dismissSuggestion(s.suggestionId).catch(() => {})} />
       )}
       {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (

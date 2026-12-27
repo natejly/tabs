@@ -1,9 +1,10 @@
 import type { Task } from '@boathouse/protocol'
 import { Icon } from './icons'
+import { SessionPageMark } from './PageMark'
 import { useHeavySessions } from './HostPressure'
 import { useApp } from '../context'
 import { useCodingSessions, type SessionRow } from '../lib/codingSessions'
-import { visibleTasks } from '../lib/tasks'
+import { stopState, visibleTasks } from '../lib/tasks'
 import { api } from '../api'
 import { itemFor, openItem } from '../lib/stage'
 import { formatRelative } from '../lib/format'
@@ -41,6 +42,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
         <Button variant="ghost" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+          <SessionPageMark sessionId={r.id} />
           {heavy.has(r.id) && <span title={t('Using a lot of memory or CPU on a computer that is struggling')} data-testid="cs-heavy"><Icon name="warn" size={12} /></span>}
           {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>
@@ -54,10 +56,10 @@ export function CodingSessions({ agentId }: { agentId: string }) {
           <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: t.title }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
             <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
             <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-            <span className="hint">{t.status === 'running' ? tr('Running') : t.status === 'done' ? tr('Ended') : t.status}</span>
+            <span className="hint">{stopState(t) === 'stopping' ? tr('Stopping') : stopState(t) ? tr('May still be running') : t.status === 'running' ? tr('Running') : t.status === 'done' ? tr('Ended') : t.status}</span>
             <span className="hint">{formatRelative(t.startedAt, now)}</span>
           </Button>
-          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">{tr('Cancel')}</Button>}
+          {t.status === 'running' && <Button type="button" loading={stopState(t) === 'stopping'} onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">{tr('Cancel')}</Button>}
         </div>
       </li>) })),
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)

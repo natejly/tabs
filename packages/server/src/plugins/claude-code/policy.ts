@@ -13,6 +13,7 @@ import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
 import { subagentLabel } from './plan.js'
 import { ask } from './prompts.js'
+import { bypassDecision } from './bypassfloor.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
@@ -20,7 +21,7 @@ import { fetchNeedsAsk, pii, trustedUrl, urlParts } from '../web/gate.js'
 import { raceAbort, triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string; /** The session's engine: cursor-cli reads its own ~/.cursor state (secretDirOf). Unset = no engine exception. */ engine?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string; /** The session's engine: cursor-cli and grok read their own ~/.cursor and ~/.grok state (secretDirOf). Unset = no engine exception. */ engine?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean; /** Sends data out only in a tainted session (gh pr create, publish, a socket one-liner): a Skip floor there. */ ts?: boolean }
@@ -36,15 +37,16 @@ const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ 
 const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
 /** The Cursor CLI's own session state (transcripts per project), not sign-in: open to read like the shared ~/.claude folders. The rest of ~/.cursor stays secret. */
 const OPEN_UNDER_CURSOR = [path.join(os.homedir(), '.cursor', 'projects')]
-/** The Cursor CLI session's own folder: it reads its own state there (a search of ~/.cursor), which no other engine may. Sign-in files still ask, and writes still ask (outside the worktree). */
-const CURSOR_HOME = path.join(os.homedir(), '.cursor')
-const CURSOR_CRED = /^(auth|credentials)\.json$/
+/** A Cursor or Grok CLI session's own folder: it reads its own state there (a search of ~/.cursor), which no other engine may. Sign-in files still ask, and writes still ask (outside the worktree). */
+const OWN_STATE: Partial<Record<string, string>> = { 'cursor-cli': path.join(os.homedir(), '.cursor'), grok: path.join(os.homedir(), '.grok') }
+const OWN_CRED = /(^|[._-])(auth|credentials)\.json$/
 /** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
   const open = [...OPEN_UNDER_CLAUDE, ...OPEN_UNDER_CURSOR].flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
   if (open) return undefined
-  if (i.engine === 'cursor-cli' && [abs, rl].every((x) => [CURSOR_HOME, real(CURSOR_HOME)].some((d) => under(x, d))) && ![abs, rl].some((x) => CURSOR_CRED.test(path.basename(x)))) return undefined
+  const state = OWN_STATE[i.engine ?? '']
+  if (state && [abs, rl].every((x) => [state, real(state)].some((d) => under(x, d))) && ![abs, rl].some((x) => OWN_CRED.test(path.basename(x)))) return undefined
   // The owner's credential folders under home win over "inside the worktree": a session whose folder is HOME (or holds one of them) still asks for `.codex/auth.json`. Only the data root (a worktree that sits inside it) is the worktree's own.
   const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => (under(abs, d) || under(rl, d)) && !(own !== d && under(own, d) && under(rl, own))) // a session whose own folder is inside one (worktrees under ~/.codex/worktrees) owns what is under that folder, but nothing else in it
   const hit = home ?? (under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d)))
@@ -753,12 +755,15 @@ export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!
  */
 export const taintedAllows = (i: PolicyInput): boolean => { const c = classify(i); return c.r === 'allow' && !c.ts && !(i.toolName === 'Bash' && RAW_NET.test(s(i.toolInput.command))) }
 
+/** A token, a known secret shape or PII (email, phone, card, SSN) in an address. */
+export const urlCarriesSecret = (u: string): boolean => TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii)
+
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
  * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: only a token, secret or PII in the query).
  */
 export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
-  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
+  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return urlCarriesSecret(u) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
   if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) }
   return false
 }
@@ -885,6 +890,10 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   if (ANSWERED.has(h.tool_name)) {
     const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
     return v.behavior === 'allow' ? pre('allow', 'Answered in Tabs', v.updatedInput) : pre('deny', v.message)
+  }
+  if (rec.bypassPermissions) { // the terminal's bypass never prompts either: the same floors
+    const v = await bypassDecision(ctx, rec, h.tool_name, toolInput, signal)
+    if (v) return v as Record<string, unknown>
   }
   const i = policyInput(ctx, rec, h.tool_name, toolInput), c = classify(i)
   if (c.r === 'deny') return pre('deny', `Tabs blocked this: ${c.why}`)

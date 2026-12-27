@@ -9,18 +9,19 @@ import { redactSecrets } from '../../redact.js'
 import { Tombstones } from '../../tombstone.js'
 import type { PluginManifest } from '../types.js'
 import { repoOf } from '../claude-code/store.js'
-import { actOn, liveItems } from './failures.js'
+import { actOn, clearFailures, liveItems, releaseBudgetHolds } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
 import { hookRoutes } from './hookroute.js'
 import { hookConfigSchema, hookView, listDeliveries, putHookConfig, replayHeld } from './hookrules.js'
 import { closeStaleRuns, listRuns } from './runs.js'
+import { routineUsed } from './used.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
-const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
-Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch. The prompt must be a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
-A triggered run is silent unless you call routine_report, only on a change, decision, or blocker. Speak directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked"). For a watch, pass done:true when what you waited for has happened. Write the report so your next run can pick up from it.
-Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens it with outcome_update.`
+const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, that text is just sent.
+Routines: routine_create makes a recurring, one-shot, webhook or app-event routine; until:true makes it a watch (routine_list, routine_update and routine_delete manage them). The prompt is a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
+A triggered run is silent unless you call routine_report, only on a change, decision, or blocker.
+Outcomes: outcome_set makes you own a standing result: a routine that runs a check, fixes what is in scope and tightens the check.`
 
 const codeSchema = z.object({
   repoId: z.string().min(1).max(200), engine: z.enum(CODE_ENGINES).optional(), model: z.string().regex(/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/).optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
@@ -39,7 +40,7 @@ const routines: PluginManifest = {
   version: '1.0.0',
   description: 'Recurring tasks on a schedule',
   tools: [...routineTools, ...outcomeTools],
-  collections: ['outcomes', 'pagewatch', 'routineruns', 'routinehooks'],
+  collections: ['outcomes', 'pagewatch', 'routineruns', 'routinehooks', 'routinehold'],
   halt: () => 0, // the page-watch job's signal aborts on Stop all; nothing else of ours runs in the background
   jobs: [{ id: 'page-watch', every: 5 * 60_000, run: runWatches }],
   hot: [],
@@ -59,9 +60,10 @@ const routines: PluginManifest = {
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
-  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id) },
-  onRoutineRemove: (ctx, id) => { ctx.store('routineruns').del(id); ctx.store('routinehooks').del(id) },
-  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx) },
+  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id); ctx.store('routinehold').delByAgent(id) },
+  onRoutineRemove: (ctx, id) => { ctx.store('routinehold').del(id); clearFailures(ctx, id); ctx.store('routineruns').del(id); ctx.store('routinehooks').del(id) },
+  ownsRoutine: (ctx, id) => !!ctx.store('outcomes').get(id), // an outcome is keyed by its routine
+  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx); releaseBudgetHolds(ctx); for (const r of ctx.scheduler.list()) ctx.triggers.syncPaused(r.id) },
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   publicRoutes: hookRoutes, // POST /hooks/:id: gated by its own secret and a Settings switch
@@ -109,6 +111,7 @@ const routines: PluginManifest = {
     })
     // Run summaries can carry the Bot's report text: redacted like other Bot report text.
     app.get('/api/routines/:id/runs', (c) => c.json(listRuns(ctx, mine(c.req.param('id')).id).map((r) => (r.summary ? { ...r, summary: redactSecrets(r.summary) } : r))))
+    app.get('/api/routines/:id/usage', (c) => c.json(routineUsed(ctx, mine(c.req.param('id')).id, Date.now())))
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
     // Owner-created routine (no approval card: the owner is the one asking).
     app.post('/api/routines', async (c) => {

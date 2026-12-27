@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { PendingApproval } from '@boathouse/protocol'
+import type { EntryBody, PendingApproval } from '@boathouse/protocol'
 import { api } from '../api'
+import { refLabels } from './browserStates'
 
 /** Fallback poll only: every ask arrives and resolves as an 'approval' entry on the global stream, which calls refreshPending (context.tsx), as does each stream (re)connect. */
 export const POLL_MS = 30_000
@@ -18,4 +19,13 @@ export function usePendingApprovals(): readonly PendingApproval[] {
     return () => { if (--refs === 0) { clearInterval(timer); timer = undefined } }
   }, [])
   return useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => list)
+}
+
+export type Approval = Extract<EntryBody, { kind: 'approval' }>
+/** What an approval says in the Bot's own transcript: its entry (plain-words detail, any draft), and the element names of the Bot's latest read of the page. */
+export async function approvalDetail(agentId: string, approvalId: string): Promise<{ body?: Approval; labels: Record<string, string> }> {
+  const { entries } = await api.transcript(agentId, undefined, 40)
+  const body = entries.find((x) => x.body.kind === 'approval' && x.body.approvalId === approvalId)?.body as Approval | undefined
+  const read = [...entries].reverse().find((x) => x.body.kind === 'tool_call' && x.body.name === 'boathouse_browser' && /snapshotId/.test(x.body.output ?? ''))
+  return { ...(body ? { body } : {}), labels: read && read.body.kind === 'tool_call' ? refLabels(read.body.output) : {} }
 }

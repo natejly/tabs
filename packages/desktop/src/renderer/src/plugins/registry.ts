@@ -25,11 +25,13 @@ export const collectDesktop = (mods: PluginModule[]): DesktopPlugin[] =>
 
 // Eager: visibility checks are synchronous. import.meta.glob is vite-only, so node (tsx tests, server tsc) falls back to this list, which has every plugins/*/index.ts in the glob's (alphabetical) order; registry.test.ts fails when one is missing.
 import acpEngine from './acp-engine'
+import agents from './agents'
 import avatar from './avatar'
 import botcomputer from './botcomputer'
 import chromeimport from './chromeimport'
 import claudeCode from './claude-code'
 import claudePlan from './claude-plan'
+import cloudsync from './cloudsync'
 import codexCli from './codex-cli'
 import coding from './coding'
 import commands from './commands'
@@ -49,12 +51,14 @@ import meetings from './meetings'
 import memory from './memory'
 import missions from './missions'
 import pulls from './pulls'
+import screenagent from './screenagent'
+import showtab from './showtab'
 import steerplan from './steerplan'
 import voice from './voice'
 import waiting from './waiting'
 import watches from './watches'
 import workflows from './workflows'
-export const FALLBACK_MODULES: PluginModule[] = [acpEngine, avatar, botcomputer, chromeimport, claudeCode, claudePlan, codexCli, coding, commands, computer, cursorCli, cursorEngine, devicepanel, dictation, files, google, grokCli, handoff, insight, issues, library, meetings, memory, missions, pulls, steerplan, voice, waiting, watches, workflows]
+export const FALLBACK_MODULES: PluginModule[] = [acpEngine, agents, avatar, botcomputer, chromeimport, claudeCode, claudePlan, cloudsync, codexCli, coding, commands, computer, cursorCli, cursorEngine, devicepanel, dictation, files, google, grokCli, handoff, insight, issues, library, meetings, memory, missions, pulls, screenagent, showtab, steerplan, voice, waiting, watches, workflows]
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
   try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return FALLBACK_MODULES }

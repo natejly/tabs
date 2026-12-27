@@ -1,9 +1,9 @@
 import { log } from '../../log.js';
 import { z } from 'zod'
-import type { Routine, Task } from '@boathouse/protocol'
+import type { Agent, Routine, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { routineIntent } from '../../gateapi.js'
-import { promiseOf, followUp } from './decide.js'
+import { promiseOf, followUp, namedTime, plain } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg } from '../../util.js'
 import { greet } from './greet.js'
@@ -81,6 +81,63 @@ export function sweep(ctx: Ctx, now = Date.now()): void {
   }
 }
 
+/** A card in the Bot's chat: nothing is scheduled until the owner accepts it. False when it is a duplicate or at the open limit (do not stack another). */
+function offerRoutine(ctx: Ctx, agent: Agent, r: { name: string; prompt: string; cron: string; at?: number }, reason: string): boolean {
+  try {
+    ctx.suggestions.create(
+      { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId },
+      { quiet: false, tainted: false, sources: new Set(), source: 'user' },
+      { kind: 'routine', ...r },
+      reason,
+    )
+    return true
+  } catch { return false }
+}
+
+const promptFor = (line: string): string => `You told the owner: "${line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`
+type Promised = NonNullable<ReturnType<typeof promiseOf>>
+
+/** Act on its own: the follow-up is scheduled, unless something is set for that minute or one of the same name is active. */
+function schedule(ctx: Ctx, agentId: string, p: Promised): void {
+  const live = ctx.scheduler.list(agentId).filter((r) => r.state === 'active')
+  if (live.some((r) => !r.paused && r.trigger.kind === 'once' && Math.abs(r.trigger.at - p.at) < 60_000)) return
+  const name = `Follow up: ${p.what}`.slice(0, 80)
+  if (live.some((r) => r.name === name)) return
+  try {
+    const r = ctx.scheduler.create(agentId, { name, prompt: promptFor(p.line), trigger: { kind: 'once', at: p.at } })
+    onRoutine(ctx, r)
+    ctx.suggestions.addNotice(agentId, `Scheduled a follow-up: ${p.what}.`)
+  } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
+}
+
+/** The promise in a card's title. A long line starts at "I'll": its opening would push out what the promise is about. The card shows the whole line. */
+const titleOf = (line: string): string => plain(line.length > 80 ? line.slice(Math.max(0, line.search(/\b(?:i'll|i will)\b/i))) : line)
+
+/**
+ * Ask first and Auto: a card for every promise. Only the very same line is one made before, and where it names a time, only for that time.
+ * Nothing is guessed from the wording: an extra card costs a click, a promise taken for an old one is a reminder that never comes.
+ */
+function ask(ctx: Ctx, agent: Agent, p: Promised): void {
+  const now = Date.now(), prompt = promptFor(p.line), what = titleOf(p.line)
+  const timed = namedTime(p.line, now, ctx.settings.timezone()) !== undefined
+  const near = (at: number) => Math.abs(at - p.at) < 60_000
+  const again = (at: number) => near(at) || (!timed && at > now)
+  const set = ctx.scheduler.list(agent.id).flatMap((r) => (r.state === 'active' && !r.paused && r.trigger.kind === 'once' ? [{ name: r.name, prompt: r.prompt, at: r.trigger.at }] : []))
+  if (set.some((r) => r.prompt === prompt && again(r.at))) return
+
+  // The owner has read the promise, so the Bot must know when it does not hold. It reads this in its next turn, and by then the owner may have answered the card or set it another way: say only what stays true.
+  const there = set.filter((r) => near(r.at)).map((r) => `"${r.name}"`).join(', ')
+  const tell = (said: string, card: string) => ctx.suggestions.addNotice(agent.id, `${said}: ${what}. ${card}${there ? ` Set for that time when you said it: ${there}.` : ''} Look in routine_list before you say it is set or not.`)
+  const UNSET = 'Saying it did not schedule it'
+  const cards = ctx.suggestions.list(agent.id).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined && s.payload.prompt === prompt ? [{ id: s.id, status: s.status, title: s.title, at: s.payload.at }] : []))
+  const asked = cards.find((s) => s.status === 'open' && again(s.at)) ?? cards.find((s) => near(s.at))
+  if (asked?.status === 'open') { tell(UNSET, `The owner already had a card to accept or dismiss: ${asked.title}.`); return }
+  if (asked) { tell('No new card for this', `The owner ${asked.status} one for it already, and may have changed, moved or removed it since.`); return }
+  const made = offerRoutine(ctx, agent, { name: `Follow up: ${what}`, prompt, cron: '', at: p.at }, `It said it would do this. Nothing is scheduled unless you add it.${there ? ` Already set for this time: ${there}. Add this only if it is something else.` : ''}`)
+  if (made) for (const s of cards) if (s.status === 'open' && s.at <= now) ctx.suggestions.dismiss(s.id) // the late one it takes over from
+  tell(UNSET, made ? 'The owner got a card to accept or dismiss.' : 'No card was made, because the owner had other follow-ups to answer first. If it is still not set, tell the owner, who may be counting on it.')
+}
+
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
   recordOwnerMessage(ctx)
@@ -88,32 +145,17 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
   if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
-  const p = promiseOf(e.text)
+  const p = promiseOf(e.text, Date.now(), ctx.settings.timezone())
   if (p) {
-    const name = `Follow up: ${p.what}`.slice(0, 80)
-    if (!ctx.scheduler.list(e.agentId).some((r) => r.name === name && r.state === 'active')) {
-      try {
-        const r = ctx.scheduler.create(e.agentId, {
-          name,
-          prompt: `You promised to act once this lands: ${p.what}. Check it. Tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`,
-          trigger: { kind: 'once', at: p.at },
-        })
-        onRoutine(ctx, r)
-        ctx.suggestions.addNotice(e.agentId, `Scheduled a follow-up for ${p.what}.`)
-      } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
-    }
+    // The Bot scheduled it itself.
+    if (e.tools?.includes('routine_create') || e.tools?.includes('routine_update')) return
+    // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
+    if (ctx.settings.modeFor(agent, 'automation_write') === 'always-allow') schedule(ctx, agent.id, p)
+    else ask(ctx, agent, p)
     return
   }
   const offer = followUp(e.messageText, e.text, e.tools)
-  if (!offer) return
-  try {
-    ctx.suggestions.create(
-      { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId },
-      { quiet: false, tainted: false, sources: new Set(), source: 'user' },
-      { kind: 'routine', name: offer.name, prompt: offer.prompt, cron: offer.cron },
-      offer.reason,
-    )
-  } catch { /* duplicate or at the open limit: do not stack another */ }
+  if (offer) offerRoutine(ctx, agent, { name: offer.name, prompt: offer.prompt, cron: offer.cron }, offer.reason)
 }
 
 const cfgSchema = z.object({ enabled: z.boolean(), everyHours: z.number().refine((n) => HOURS.includes(n), 'Pick 1, 2, 3, 4, 6 or 12'), idleCheckin: z.boolean() })

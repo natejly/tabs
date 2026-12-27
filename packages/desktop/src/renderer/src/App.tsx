@@ -23,6 +23,7 @@ import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { POP_APP } from './lib/popScope'
+import { WindowControls } from './components/WindowControls'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { RailEdge, RailSheet } from './components/RailResizer'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
@@ -34,6 +35,8 @@ import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
 import { titleWithStatus, useThreadStatus } from './lib/screenReader'
 import { EnvBadge } from './components/EnvBadge'
+import { ThemePickerHost } from './components/appearance/ThemePicker'
+import { PasskeyPrompt } from './components/PasskeyPrompt'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 import { t } from '../../shared/i18n'
 import { inactiveLook } from './lib/windowState'
@@ -72,7 +75,7 @@ function RailReveal({ hidden }: { hidden: boolean }) {
 /** A chat, session or tab window: one way back to the main window, where the sidebar's toggle sits in the main one. */
 function PopDock() {
   if (!POP_APP) return null
-  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>{t('Return to main window')}</Button>
+  return <Button type="button" variant="ghost" icon="arrowIn" className="rail-reveal pop-dock" aria-label={t('Return to main window')} tip={t('Return to main window')} onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})} />
 }
 
 function Shell() {
@@ -122,7 +125,7 @@ function Shell() {
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>{t('Skip to chat')}</a>
       {!POP_APP && <EnvBadge />}
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
-      <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
+      <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}<WindowControls /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
       {!POP_APP && <Sidebar />}
       {!POP_APP && <RailSheet />}
@@ -172,7 +175,9 @@ export function App() {
   return (
     <AppProvider>
       <PluginSyncGate><Shell /></PluginSyncGate>
+      <PasskeyPrompt />
       <ConfirmHost />
+      <ThemePickerHost />
     </AppProvider>
   )
 }

@@ -133,10 +133,11 @@ test('placeholder: one per connectable entry, none for needs stubs, needs_connec
   assert.equal(s.ctx.plugins.idsFor(s.main).includes('mcp:kit1'), false)
 })
 
-test('connecting replaces the placeholder under the same id; the stored Bot gets nothing; a new Bot gets it', async () => {
+test('connecting replaces the placeholder under the same id; every stored Bot gets it, and a new one', async () => {
   netGuard.publicOnly = false
   const k = await kit()
   const s = mk()
+  s.ctx.plugins.syncInstalled() // as at boot: later connections are handed to stored Bots
   migrateWith(s.ctx, [entry('kit1', k.url)])
   const r = (await (await s.post('/api/apps/mcp:kit1/connect', { step: 'review' })).json()) as { hash: string }
   await s.post('/api/apps/mcp:kit1/connect', { step: 'approve', hash: r.hash })
@@ -144,10 +145,8 @@ test('connecting replaces the placeholder under the same id; the stored Bot gets
   assert.equal(rows.length, 1)
   assert.equal(rows[0]!.state, 'ready')
   assert.equal(rows[0]!.integration, 'kit1')
-  assert.equal(s.ctx.plugins.idsFor(s.main).includes('mcp:kit1'), false)
-  assert.equal(s.ctx.agents.ensureMain().plugins?.includes('mcp:kit1') ?? false, false)
+  assert.ok(s.ctx.plugins.idsFor(s.ctx.agents.ensureMain()).includes('mcp:kit1'))
   assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), true)
-  assert.equal(s.ctx.plugins.get('mcp:kit1')!.autoEnable, false)
   assert.equal(JSON.stringify(rows).includes('?'), false)
 })
 

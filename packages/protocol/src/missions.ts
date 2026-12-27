@@ -74,7 +74,7 @@ export interface MissionStep {
 }
 
 export interface MissionNeed {
-  kind: 'plan' | 'review' | 'replan' | 'budget' | 'failed' | 'interrupted' | 'done_check'
+  kind: 'plan' | 'review' | 'replan' | 'failed' | 'interrupted' | 'done_check'
   stepId?: string
   /** One plain sentence for the card. */
   text: string
@@ -96,8 +96,6 @@ export interface Mission {
   status: MissionStatus
   /** Set iff status is 'needs_you' (or 'review_plan', kind 'plan'). */
   need?: MissionNeed
-  /** Defaults 5 / 2 (US dollars of API usage). */
-  budget: { totalUsd: number; dailyUsd: number }
   /** The live plan (empty until started). */
   plan: MissionStep[]
   /** The lead's proposal: the first plan or a replan; the owner approves it. */
@@ -114,6 +112,7 @@ export interface Mission {
   forkedFrom?: string
 }
 
+/** `budget_hit` is historical: rows from before spending limits were removed. */
 export type MissionEventKind =
   | 'created' | 'plan_drafted' | 'started' | 'step_started' | 'step_done' | 'step_failed' | 'step_retry'
   | 'review_asked' | 'review_approved' | 'changes_asked' | 'replan_proposed' | 'replan_approved' | 'replan_rejected'
@@ -139,7 +138,7 @@ export interface MissionView extends Mission {
   events: MissionEvent[]
 }
 
-export const MISSION_LIMITS = { title: 60, goal: 2000, doneWhen: 500, stepTitle: 80, brief: 2000, expect: 300, steps: 12, defaultTotalUsd: 5, defaultDailyUsd: 2 } as const
+export const MISSION_LIMITS = { title: 60, goal: 2000, doneWhen: 500, stepTitle: 80, brief: 2000, expect: 300, steps: 12 } as const
 /** Minutes before each automatic resume. */
 export const MISSION_RESUME_LADDER_MIN = [5, 20, 80]
 export const MISSION_STEP_EFFECTS: StepEffect[] = ['send', 'spend', 'delete']

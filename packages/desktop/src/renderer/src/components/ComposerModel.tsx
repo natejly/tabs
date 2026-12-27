@@ -1,6 +1,6 @@
 import { modelDisplay } from '../lib/modelDisplay'
 import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
@@ -46,16 +46,15 @@ const FIXED: Route[] = [
   { key: 'grok', mark: 'grok', get title() { return t('Grok') }, tip: 'Grok CLI', pays: 'Grok CLI' },
   { key: 'local', mark: 'local', get title() { return t('Local') }, tip: 'On the server', pays: 'On the server' }, // named after the server in rowsAndRoutes
 ]
-interface Row { id: string; label: string; route: string }
+interface Row { id: string; label: string; route: string; /** A Claude model with a newer one of its family in the list. */ older?: boolean }
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
 const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
 function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; routes: Route[] } {
-  const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => {
-    return { id: o.id, label: o.label, route: routeOf(o) }
-  }))
+  const older = new Set(list.filter((p) => p.id === 'claude-cli').flatMap((p) => p.models.filter((m) => m.group === 'older').map((m) => m.id)))
+  const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => ({ id: o.id, label: o.label, route: routeOf(o), older: older.has(o.id) })))
   const used = new Set(rows.map((r) => r.route))
   const custom = [...used].filter((k) => !FIXED.some((f) => f.key === k)).map((k): Route => {
     const name = list.find((p) => p.id === k)?.name ?? k
@@ -83,7 +82,7 @@ export function useChatModel(agentId: string): string {
   return full((prefs?.usable === false ? '' : prefs?.model) || prefs?.botModel || agents.find((a) => a.id === agentId)?.model || settings.model)
 }
 
-/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so Mod+Shift+L. */
+/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so it is Mod+Shift+L. */
 export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 
@@ -92,7 +91,7 @@ const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'medium', get label() { return t('Medium') }, get desc() { return t('Balanced') } },
   { id: 'high', get label() { return t('High') }, get desc() { return t('Thinks longest; slowest and costliest') } },
 ]
-/** Older model families sit in a collapsed section; the check is on the id, so a new family is never hidden by accident. */
+/** Older model families sit in a collapsed section; the check is on the id, so a new family is never hidden by accident. The server says which Claude models have a newer one. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
 const FAV_KEY = 'boathouse.favModels'
 const readFavs = (): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }
@@ -100,14 +99,18 @@ const Star = ({ on }: { on: boolean }) => (
   <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"><path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.2l-3.7 2.1.8-4.1L2 6.3l4.2-.5z" /></svg>
 )
 
+/** How the + menu reaches a control whose chip is hidden. */
+export interface ComposerCtl { label: string; open(): void }
+
 type Section = { key: string; title?: string; rows: Row[]; fold?: boolean }
 
 /** Model chip inside the composer: model name and effort. A pick belongs to this chat (the Bot keeps its own model); the Bot's configured model carries the "Default" mark, and one "Reset to Bot default" drops the chat's picks. */
-export function ComposerModel({ agentId }: { agentId: string }) {
+export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string; /** The simple message box: no chip while the chat follows the Bot's own model (a pick for this chat, or a model that is gone, still shows). */ quiet?: boolean; /** What the picker opens from while the chip is hidden. */ anchor?: RefObject<HTMLElement | null>; /** Filled in with the current model's name and a way to open the picker. */ ctl?: MutableRefObject<ComposerCtl | null> }) {
   const { agents, settings, devMode } = useApp()
   const { prefs, set, reset } = useChatPrefs(agentId)
   const { list } = useProviders()
   const [open, setOpen] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [route, setRoute] = useState('')
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -140,7 +143,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     const route = rows.filter((r) => r.route === shown?.key)
     const fav = rows.filter((r) => favs.includes(r.id))
     const rest = route.filter((r) => !favs.includes(r.id)) // a starred model is listed once, under Favorites
-    const older = rest.filter((r) => LEGACY.test(r.id) && r.id !== current)
+    const older = rest.filter((r) => (r.older || LEGACY.test(r.id)) && r.id !== current)
     const main = rest.filter((r) => !older.includes(r))
     return [
       ...(fav.length ? [{ key: 'fav', title: t('Favorites'), rows: fav }] : []),
@@ -160,16 +163,18 @@ export function ComposerModel({ agentId }: { agentId: string }) {
 
   const toggle = () => {
     if (open) return setOpen(false)
+    if (!list) { setWaiting(true); return } // still loading: it opens as soon as the list is in
     if (routes.length === 0) return emit('navigate', 'settings:models') // nothing connected: the picker is a way to connect one
     const r = curRow?.route ?? routes[0]?.key ?? ''
     // Sit above the whole composer: lift by the distance from the trigger to the composer's top edge.
     const box = root.current?.closest('.composer')?.getBoundingClientRect()
-    const at = trigger.current?.getBoundingClientRect()
+    const at = (trigger.current ?? anchor?.current)?.getBoundingClientRect()
     setLift(box && at ? Math.max(4, at.top - box.top + 8) : 4)
     setRoute(r); setQ(''); setErr(''); setOlderOpen(false)
     setActive(0)
     setOpen(true)
   }
+  useEffect(() => { if (waiting && list) { setWaiting(false); toggle() } }, [waiting, list]) // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => setOpen(false) // Popover returns focus to the trigger
   const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not save the choice')
   // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
@@ -219,19 +224,22 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
 
+  const hidden = quiet && !dead && !picked
+  if (ctl) ctl.current = { label: `${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}`, open: toggle }
+
   return (
-    <span className="mp" ref={root}>
-      <Tip label={dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
+    <span className={`mp${hidden ? ' mp-hidden' : ''}`} ref={root}>
+      {!hidden && <Tip label={list && routes.length === 0 ? t('Connect a model provider') : dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger cshell-txt cshell-model${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
-          disabled={!list} title={list && routes.length === 0 ? t('Connect a model provider') : undefined} onClick={toggle}>
+          disabled={!list} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {dead && <Icon name="warn" size={13} />}
           {hasEffort && !dead && <span className="mp-effort"><span className="mp-effort-word">{lvl.label}</span></span>}
         </Button>
-      </Tip>
+      </Tip>}
       {open && shown && (
-        <Popover anchor={trigger} onClose={close} side="top" align="start" offset={lift} role="dialog" label={t('Choose a model')} className="mp-card">
+        <Popover anchor={hidden && anchor ? anchor : trigger} onClose={close} side="top" align="start" offset={lift} role="dialog" label={t('Choose a model')} className="mp-card">
           <div className="mp-rail" role="group" aria-label={t('Where the model runs')}>
             {routes.map((r) => (
               <Button key={r.key} variant="ghost" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></Button>

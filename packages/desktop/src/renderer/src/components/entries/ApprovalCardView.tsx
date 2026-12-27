@@ -1,3 +1,4 @@
+import { isMac } from '../ShortcutList'
 import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { tMsg } from '../../lib/msgText'
 import { rich } from '../../lib/i18nRich'
@@ -15,7 +16,7 @@ import type { ReviewProps } from '../../widgets/kit'
 import { openItem, type OpenItem } from '../../lib/stage'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'
-import { PresentationView, TechnicalDetails } from './PresentationView'
+import { PresentationView, PresWarning, TechnicalDetails } from './PresentationView'
 import { elideUrls } from '../../lib/elideUrl'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
@@ -25,12 +26,15 @@ import { useViewActive } from '../KeepAlive'
 import { t } from '../../../../shared/i18n'
 
 const MAC_KEYS = /Mac/.test(navigator.platform)
+const approveKeys = () => (isMac() ? '⌘↵' : 'Ctrl+↵')
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
 const PREVIEW_LABEL = /^(command|content|body|message|text|code|change|instructions)$/i
 const PREVIEW_MONO = /^(command|content|code|change)$/i
 const PREVIEW_LINES = 4
+const DIFF_LINES = 10 // both sides of a small edit are on the face
+const linesShown = (label: string) => (/^change$/i.test(label) ? DIFF_LINES : PREVIEW_LINES)
 
 /** What the owner is about to send, write or run, shown without opening anything: the first 4 lines (monospace for commands and files), a fade and "Show all" when there is more. Null for an approval with no content (open a site). */
 export function previewOf(p: Approval['presentation'], command?: string): { label: string; text: string; mono: boolean; long: boolean } | null {
@@ -38,7 +42,7 @@ export function previewOf(p: Approval['presentation'], command?: string): { labe
   const f = p?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim()) ?? (command?.trim() ? { label: t('Command'), value: command } : undefined)
   if (!f) return null
   const text = f.value.replace(/\s+$/, '')
-  return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
+  return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > linesShown(f.label) || text.length > (linesShown(f.label) > PREVIEW_LINES ? 800 : 320) }
 }
 
 /** "Bot wants to use your location on X" over "Use your location on X" says one thing twice: drop the line that the title already contains. */
@@ -63,7 +67,7 @@ function ApprovalDetails({ children, startOpen = false }: { children: ReactNode;
   const id = useId()
   return (
     <div className={`approval-details${open ? ' open' : ''}`}>
-      <button type="button" className="approval-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{t('Details')}</button>
+      <button type="button" className="approval-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{t('Details')}<span className={`chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></button>
       <Collapse open={open} lazy id={id}><div className="approval-details-body">{children}</div></Collapse>
     </div>
   )
@@ -76,11 +80,13 @@ function Preview({ view, open = false, cut = false }: { view: NonNullable<Return
   const [all, setAll] = useState(open)
   const clamped = view.long && !all
   const lines = view.text.split('\n')
-  const hidden = Math.max(lines.length - PREVIEW_LINES, 0)
+  const shown = linesShown(view.label)
+  const hidden = Math.max(lines.length - shown, 0)
+  const diff = /^change$/i.test(view.label)
   const noun = /^command$/i.test(view.label) ? 'command' : 'text'
   return (
     <div className="approval-preview">
-      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${clamped ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${clamped ? ' clamp' : ''}`} style={clamped && diff ? { maxHeight: `calc(${shown} * 20px + 16px)` } : undefined} aria-label={view.label}>{diff ? lines.map((l, i) => <span key={i} className={l.startsWith('+') ? 'diff-add' : l.startsWith('-') ? 'diff-del' : undefined}>{`${l}${i < lines.length - 1 ? '\n' : ''}`}</span>) : view.text}</pre>
       {/* A clamped preview must never hide its end: say so, and show the last line (padding past the clamp is how a command hides its tail). */}
       {clamped && <p className="approval-cut" role="note">{t('{v0}. Read the end before you approve.', { v0: hidden ? `${hidden} more ${hidden === 1 ? 'line' : 'lines'} hidden` : `This ${noun} is longer than shown` })}</p>}
       {clamped && !cut && <pre className="approval-preview-text mono approval-tail" aria-label={`End of ${view.label.toLowerCase()}`}>…{(lines.filter((l) => l.trim()).pop() ?? '').slice(-TAIL)}</pre>}
@@ -287,10 +293,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
   const oneLine = summaryLine(pres, plainAct((pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim(), approval.command ?? approval.detail))
   const preview = previewOf(pres, approval.command)
+  const toolOnly = oneLine === approval.toolName?.replace(/^claude_code\./, '') // a coding agent's summary can be just "Bash"
   // The Details disclosure opens only onto something the card does not already show above it.
   const previewField = pres?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
   const detailText = (approval.detail ?? '').trim()
-  const presExtra = !!pres && !!(pres.items?.length || pres.warning || pres.fields?.some((f) => f !== previewField))
+  const presExtra = !!pres && !!(pres.items?.length || pres.fields?.some((f) => f !== previewField))
   const detailExtra = !!detailText && !(preview ? preview.text.includes(detailText) || detailText.includes(preview.text.trim()) : oneLine.includes(detailText))
   const showDetails = hasDetails || !!approval.intent || presExtra || (pres ? dev && detailExtra : detailExtra)
 
@@ -314,7 +321,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       // Touch ID: the Electron main process prompts, then resolves with an HMAC proof; a plain click is never enough.
       if (touchid && r !== 'deny') {
         const t = window.desktop.touchid
-        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on your Mac')
+        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on a Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Tabs: ${approval.summary}`, approval.actionHash ?? '')
       } else {
         setGuess(r === 'deny' ? 'denied' : 'approved')
@@ -359,7 +366,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   useEffect(() => {
     if (!pending) return
     const live = document.getElementById('a11y-live')
-    if (live) live.textContent = `Approval needed: ${title}. Press Command Shift A to jump to it.`
+    if (live) live.textContent = `Approval needed: ${title}. Press ${isMac() ? 'Command Shift A' : 'Control Shift A'} to jump to it.`
     return () => { if (live?.textContent?.startsWith('Approval needed')) live.textContent = '' }
   }, [pending, title])
   // Tab from an empty composer lands on the newest waiting card (it sits earlier in the DOM, so Tab would skip past it).
@@ -433,7 +440,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       </div>
       {compact ? (
         <>
-          {oneLine && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{elideUrls(oneLine, 72)}</div>}
+          {oneLine && !toolOnly && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{elideUrls(oneLine, 72)}</div>}
+          {pres?.warning && <PresWarning text={pres.warning} />}
           {(approval.context || approval.open || engineWho) && (
             <div className="approval-context">
               {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}
@@ -444,7 +452,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}
-              {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
+              {pres ? <PresentationView p={{ ...pres, warning: undefined }} agents={agents} inDetails /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
               {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
               {approval.history?.length ? <div className="approval-hint">{t('{length} earlier, each approved by you: {v1}', { length: approval.history.length, v1: approval.history.join(', ') })}</div> : null}
               {approval.autoReason && <div className="approval-hint">{t('Auto: {autoReason}', { autoReason: approval.autoReason })}</div>}
@@ -456,6 +464,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       ) : Review && approval.review ? (
         <>
           <div className="approval-sub">{plainAct(pres?.summary || approval.summary, approval.command ?? approval.detail)}</div>
+          {pres?.warning && <PresWarning text={pres.warning} />}
           <Review data={approval.review.data} pending={pending} onEdits={onEdits} />
         </>
       ) : pres ? <PresentationView p={pres} agents={agents} /> : (
@@ -476,7 +485,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       )}
       {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
-      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>⇧⌘A</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> })}</div>}
+      {pending && !request && <div className="sr-only">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">{t('Expires in {v0}', { v0: formatCountdown(Math.max(0, remaining)) })}</div>
@@ -486,8 +495,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         <div className="approval-actions">
           {pending && (
             <>
-              <Button disabled={busy} onClick={() => resolve('allow-once')} title={t('Approve (⌘↵)')} variant="primary">
-                {Object.keys(edits).length ? t('Approve with changes') : t('Approve')} <Kbd>⌘↵</Kbd>
+              <Button disabled={busy} onClick={() => resolve('allow-once')} title={t('Approve ({keys})', { keys: approveKeys() })} variant="primary">
+                {Object.keys(edits).length ? t('Approve with changes') : t('Approve')} <Kbd>{approveKeys()}</Kbd>
               </Button>
               <Button disabled={busy} onClick={() => resolve('deny')} title={t('Not now: deny this request (Esc)')}>
                 {t('Not now')} <Kbd>{t('Esc')}</Kbd>
@@ -514,7 +523,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           )}
         </div>
       )}
-      {canRule && !rule && approval.rule && <div className="approval-hint">{rich('Rule to add: <b>{rule}</b>', { b: (c) => <strong>{c}</strong> }, { rule: approval.rule })}</div>}
+      {canRule && !rule && approval.rule && <div className="approval-hint">{rich('Rule to add: <b>{rule}</b>', { b: (c) => <strong>{c}</strong> }, { rule: approval.rule })}{pending && <> {t('Making it a rule does not run this one.')}</>}</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? rich('Rule added: <b>{rule}</b>', { b: (c) => <strong>{c}</strong> }, { rule: rule.rule }) : t('Rule added.')}</Banner>
       )}

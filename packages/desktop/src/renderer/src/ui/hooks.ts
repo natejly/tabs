@@ -41,6 +41,7 @@ export function useDismiss(o: { active: boolean; onDismiss: () => void; inside: 
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !escape || !isTopLayer(id) || e.isComposing) return
       const t = e.target as HTMLElement
+      if (t.closest?.('[data-records-keys]')) return // a button recording a shortcut: Escape is one of the keys it takes
       if (escape === 'not-in-fields' && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
       e.preventDefault(); e.stopPropagation()
       cb.current()

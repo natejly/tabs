@@ -20,8 +20,9 @@ type Switchable = Query & { setTurnConfig?: (c: { model?: string; effort?: strin
  *  - Codex: the choice rides the next `turn/start` ("next-turn").
  *  - Any other engine cannot switch: 409 with a plain sentence.
  */
-export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effort?: Effort; fast?: boolean; ultrathink?: boolean }): Promise<SwitchRes> {
+export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effort?: Effort; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }): Promise<SwitchRes> {
   const eng = s.engine ?? 'claude-code'
+  if (eng === 'acp' && want.option) return switchAgentOption(ctx, s, want.option)
   if (eng !== 'claude-code' && eng !== 'codex') throw new HttpError(409, `${engineLabel(s)} cannot switch its model mid-session. Use Continue on to move the work to another model.`)
   if (want.ultrathink !== undefined && eng !== 'claude-code') throw new HttpError(409, 'Ultrathink is a Claude Code option.')
   if (!want.model && !want.effort && want.fast === undefined && want.ultrathink === undefined) throw new HttpError(400, 'Pick a model or an effort')
@@ -44,4 +45,15 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
   if (want.effort) r.effort = want.effort
   save(ctx, r, true)
   return { applied, ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.fast !== undefined ? { fast: r.fast } : {}), ...(r.ultrathink ? { ultrathink: true } : {}) }
+}
+
+/** Other (ACP) agents: one of the settings the agent itself listed (model or thinking level), applied to the running session. */
+async function switchAgentOption(ctx: Ctx, s: Rec, want: { id: string; value: string }): Promise<SwitchRes> {
+  const live = liveQuery(ctx, s.id)
+  const q = live?.query as { setOption?: (id: string, value: string) => Promise<void> } | undefined
+  if (!live || !q?.setOption) throw new HttpError(409, 'This session is closed. Resume it to change its settings.')
+  try { await q.setOption(want.id, want.value) } catch (e) { throw new HttpError(400, errMsg(e)) }
+  const r = live.rec
+  save(ctx, r, true)
+  return { applied: 'now', ...(r.model ? { model: r.model } : {}) }
 }

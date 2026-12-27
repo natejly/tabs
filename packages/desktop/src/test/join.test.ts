@@ -49,6 +49,17 @@ test('mintJoinBundle: tailnet bind and remotes included; loopback-only, offline 
   assert.equal(starts.find((s) => s.url.includes('100.99.2.50'))!.auth, 'Bearer tok-a')
 })
 
+test('mintJoinBundle: the link carries the name the server gives a phone, not the number it was asked at', async () => {
+  const fake = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/bind')) return Response.json({ hosts: ['127.0.0.1', '100.99.2.10'], tailnetIp: '100.99.2.10' })
+    assert.deepEqual([JSON.parse(String(init!.body)).phone, JSON.parse(String(init!.body)).url], [true, 'http://100.99.2.10:4000'])
+    return Response.json({ code: '12345678', url: 'http://mac.tail1234.ts.net:4000', expiresAt: 5000 })
+  }) as unknown as typeof fetch
+  const r = await mintJoinBundle({ backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', fetch: fake })
+  assert.deepEqual(r.included, [{ name: 'My Mac', url: 'http://mac.tail1234.ts.net:4000' }])
+  assert.match(Buffer.from(new URL(r.link).searchParams.get('n')!, 'base64url').toString(), /http:\/\/mac\.tail1234\.ts\.net:4000/)
+})
+
 test('mintJoinBundle: a local server with no tailnet bind is skipped, and an empty bundle has no link', async () => {
   const fake = (async (url: string) => (url.endsWith('/api/bind') ? Response.json({ hosts: ['127.0.0.1'] }) : Response.json({}))) as unknown as typeof fetch
   const r = await mintJoinBundle({ backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', fetch: fake })

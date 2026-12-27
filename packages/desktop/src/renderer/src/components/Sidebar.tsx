@@ -1,4 +1,5 @@
 import { isFileRef } from '../lib/htmlPage'
+import { Pleased, pleases } from './crewmate/pleased'
 import { HostPressureNotice } from './HostPressure'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
@@ -24,6 +25,8 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { dropDraft } from '../lib/composerDrafts'
+import { botMenuItems } from '../lib/botMenu'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -49,6 +52,7 @@ import { PinnedSiteIcon } from './PinnedSiteIcon'
 import { railPicked } from '../lib/railHidden'
 import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
+import { BotPageMark } from './PageMark'
 
 /** The foot's Library and Settings buttons (with the New Bot + above them, the foot is exactly these three). */
 const FOOT = [
@@ -69,11 +73,12 @@ const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over()
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
 function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, onClick, onContextMenu, onHover, children, drag, onFiles }: TileProps) {
   const [fileOver, setFileOver] = useState(false)
+  const [pleased, setPleased] = useState(false)
   const btn = (
       <button
         className={`rail-tile ${className}${caption ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
-        onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+        onClick={onClick} onContextMenu={onContextMenu} onPointerEnter={(e) => setPleased(pleases(e.pointerType))} onPointerLeave={() => setPleased(false)} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         data-filedrop={fileOver || undefined}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end}
@@ -81,7 +86,7 @@ function Tile({ label, description, tip = label, active, className = '', style, 
         onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
         onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
-        {children}
+        <Pleased.Provider value={pleased}>{children}</Pleased.Provider>
         {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
       </button>
   )
@@ -127,7 +132,7 @@ try { for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWi
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats, settings } = useApp()
   const confirmDelete = (copy: Parameters<typeof askConfirm>[0]): Promise<boolean> => settings?.confirmDelete === false ? Promise.resolve(true) : askConfirm({ ...copy, danger: true }) // Settings > General > Confirm before deleting
-  const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
+  const names: boolean = false // icons only: a `showBotNames` stored by an older build is ignored
   const glass = useGlass()
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })
@@ -275,6 +280,7 @@ export function Sidebar() {
       <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names && !glass ? a.name : undefined} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropFiles(a.id, fs)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
+        <BotPageMark agentId={a.id} />
       </Tile>
     )
   }
@@ -361,9 +367,9 @@ export function Sidebar() {
     const copyId: MenuItem[] = devMode ? [{ label: t('Copy ID'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: t('Open in new window'), icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
     const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
-    if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
+    if (isHome) return [details, edit, unread, newChat, ...botMenuItems(a), ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
+    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { dropDraft(a.id); if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       details,
       edit,
@@ -379,6 +385,7 @@ export function Sidebar() {
         ],
       },
       newChat,
+      ...botMenuItems(a),
       ...newWindow,
       ...copyId,
       'sep',
@@ -398,6 +405,9 @@ export function Sidebar() {
     const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
       { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },
+      // A pinned site shows no toolbar: Back and Forward are here for the mouse (they need the page loaded this run).
+      { label: t('Back'), icon: 'chevronLeft', disabled: !webBarOf(itemId)?.nav.back, onSelect: () => webBarOf(itemId)?.act.back() },
+      { label: t('Forward'), icon: 'chevron', disabled: !webBarOf(itemId)?.nav.fwd, onSelect: () => webBarOf(itemId)?.act.forward() },
       { label: t('Reload'), icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
       { label: t('Copy link'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
       { label: t('Rename…'), icon: 'edit', onSelect: () => setRenamingSite(p.id) },
@@ -415,7 +425,7 @@ export function Sidebar() {
     const n = m.files ?? 0
     // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete crew deletes them, after a second click that states the count.
     const ungroup: MenuItem = {
-      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      label: n ? `Ungroup (${n} ${n === 1 ? 'file moves' : 'files move'} to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
         void confirmDelete(crewDeleteCopy(c.name, n, false)).then((ok) => { if (!ok) return
           api.deleteCrew(c.id).then((r) => {
@@ -507,7 +517,7 @@ export function Sidebar() {
         )}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
-            <span className="bench-n tnum">{unlisted.length}</span>
+            <span className="bench-n tnum">+{unlisted.length}</span>
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}

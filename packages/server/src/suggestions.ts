@@ -1,4 +1,4 @@
-import { MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
+import { chatStepPatch, MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
 import type { Agent, Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
@@ -11,8 +11,12 @@ import { errMsg, HttpError, uid } from './util.js'
 const MAX_NOTICES = 10
 const lc = (s: string) => s.trim().toLowerCase()
 
+/** What makes two cards the same. For a set time that is the whole prompt: a follow-up's name is cut short. */
 export const keyOf = (p: SuggestionPayload): string =>
-  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.cron.trim()}` : p.kind === 'profile' ? lc(p.text) : lc(p.name)
+  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? (p.at === undefined ? `${lc(p.name)}|${p.cron.trim()}` : `${p.prompt}|${p.at}`) : p.kind === 'profile' ? lc(p.text) : lc(p.name)
+
+const whenOf = (ctx: Ctx, p: { cron: string; at?: number }): string =>
+  p.at === undefined ? p.cron : `once, ${new Date(p.at).toLocaleString('en-US', { timeZone: ctx.settings.timezone(), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
 
 const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>
   p.kind === 'integration' ? `Add ${ctx.plugins.get(p.pluginId)?.name ?? p.pluginId}`
@@ -20,7 +24,7 @@ const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>
   : p.kind === 'group_chat' || p.kind === 'crew' ? `New crew: ${p.name}`
   : p.kind === 'skill' ? `New skill: ${p.name}`
   : p.kind === 'profile' ? 'Add to About you'
-  : `New routine: ${p.name} (${p.cron})`
+  : `New routine: ${p.name} (${whenOf(ctx, p)})`
 
 /** S: agent -> owner proposal cards. Accepting performs the creation as an owner action. */
 export class Suggestions {
@@ -63,7 +67,9 @@ export class Suggestions {
     const refs = new Set(
       [...this.list(bot.id, 'open').map((s) => s.payload), payload].flatMap((p) => (p.kind === 'group_chat' || p.kind === 'crew' ? p.memberIds.filter((m) => m.startsWith('new:')).map((m) => lc(m.slice(4))) : [])),
     )
-    const open = this.list(bot.id, 'open').filter((s) => !(s.payload.kind === 'agent' && refs.has(lc(s.payload.name))))
+    // A card for one set time stands for something the Bot said it would do, so other cards never use up its place, nor it theirs. One whose time has passed counts for nothing.
+    const timed = (p: SuggestionPayload): number | undefined => (p.kind === 'routine' ? p.at : undefined)
+    const open = this.list(bot.id, 'open').filter((s) => !(s.payload.kind === 'agent' && refs.has(lc(s.payload.name))) && (timed(payload) === undefined ? timed(s.payload) === undefined : (timed(s.payload) ?? 0) > Date.now()))
     if (open.length >= MAX_OPEN_SUGGESTIONS) throw new Error(`suggest failed because you already have ${MAX_OPEN_SUGGESTIONS} open suggestions. Wait for the owner to respond; don't retry.`)
 
     const id = uid()
@@ -118,6 +124,10 @@ export class Suggestions {
       if (!p.text.trim() || p.text.length > 300 || p.text.includes('\n')) throw new Error('profile_suggest failed because "text" must be one line of 1-300 characters.')
     } else {
       if (!p.name.trim() || !p.prompt.trim()) throw new Error('suggest failed because a routine needs a name and a prompt.')
+      if (p.at !== undefined) {
+        if (!(p.at > Date.now())) throw new Error('suggest failed because the time must be in the future.')
+        return
+      }
       try {
         ctx.scheduler.validate(p.cron, ctx.settings.timezone())
       } catch (e) {
@@ -181,10 +191,17 @@ export class Suggestions {
         return { result: { pluginId: m.id, state: st.state, connect: `boathouse://connect/${m.id}` }, note: 'needs connection', detail: `${m.name} is enabled, but its tools are unavailable until the owner connects it. ${ctx.plugins.connectNote(m, st.state === 'needs_connection' ? st.hint : undefined)}` }
       }
       case 'agent': {
-        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: p.plugins } : {}) }
-        const a = ctx.agents.create(input)
+        // The new Bot runs on this Bot's words. One the owner keeps to itself (made from a file, or paused) passes its limits on with them, so a yes here is not a way around them.
+        const held = !!bot.pauseBotMessages, own = ctx.plugins.idsFor(bot)
+        const plugins = p.plugins ? [...new Set([...p.plugins, ...ctx.plugins.everyBotIds()])] : held ? ctx.plugins.defaultIds() : undefined // a Bot picks tools for a new Bot, never takes the owner's connections from it
+        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(plugins ? { plugins: held ? plugins.filter((id) => own.includes(id)) : plugins } : {}) }
+        let a = ctx.agents.create(input)
+        if (held) {
+          a = ctx.agents.update(a.id, { ...chatStepPatch('ask'), lasting: true, pauseBotMessages: true })
+          ctx.agents.switchedOff(a.id, bot.pluginsOff ?? [])
+        }
         ctx.plugins.agentCreated(a, input)
-        return { result: { agentId: a.id }, detail: `Created Bot "${a.name}" (id ${a.id}).` }
+        return { result: { agentId: a.id }, ...(held ? { note: 'starts in Ask first' } : {}), detail: `Created Bot "${a.name}" (id ${a.id}).` }
       }
       case 'group_chat':
       case 'crew': {
@@ -200,6 +217,7 @@ export class Suggestions {
       case 'profile': // retired kind: the owning plugin files it
         return this.byPlugin(s, bot, [])
       case 'routine': {
+        if (p.at !== undefined && p.at <= Date.now()) throw new HttpError(409, 'That time has passed, so nothing was scheduled. Dismiss this, or ask the Bot for a new time.')
         const dup = this.sameRoutine(bot.id, p)
         if (dup) throw new HttpError(409, `You already have a routine "${dup.name}" with the same ${dup.prompt.trim() === p.prompt.trim() ? 'task' : 'schedule'}. Dismiss this suggestion instead.`)
         return { result: { pending: 'approval' }, note: 'waiting for approval', after: () => void this.createRoutine(s, p), detail: 'The routine goes through the normal approval; you will get another notice when it is created.' }
@@ -224,9 +242,9 @@ export class Suggestions {
     return card.result?.agentId as string
   }
 
-  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. */
+  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. For a set time, only the same prompt at that time: two follow-ups for "tomorrow" share a minute, and "I'll check back in an hour" can be said twice. */
   private sameRoutine(botId: string, p: Extract<SuggestionPayload, { kind: 'routine' }>) {
-    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && (r.prompt.trim() === p.prompt.trim() || (r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
+    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && ((r.prompt.trim() === p.prompt.trim() && (p.at === undefined || r.trigger.kind !== 'once' || Math.abs(r.trigger.at - p.at) < 60_000)) || (p.at === undefined && r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
   }
 
   /** The card's footer follows the real outcome of the approval, never the interim "waiting" note. */
@@ -241,14 +259,14 @@ export class Suggestions {
     const bot = ctx.agents.get(s.agentId)
     const host = ctx.agents.get(s.transcriptAgentId) ?? bot
     if (!bot || !host) return
-    const input = { name: p.name, prompt: p.prompt, cron: p.cron }
+    const input = { name: p.name, prompt: p.prompt, ...(p.at !== undefined ? { trigger: { kind: 'once' as const, at: p.at } } : { cron: p.cron }) }
     const toolUseId = `suggestion-${s.id}`
     const card = ctx.tx.add(host.id, host.currentSessionId, { kind: 'tool_call', toolUseId, name: 'routine_create', surface: 'automation_write', input: redactValue(input), status: 'running', startedAt: Date.now() }, host.id === bot.id ? undefined : bot.id)
     try {
       const g = await ctx.approvals.gate({
         t: { agent: bot, tAgentId: host.id, tSessionId: host.currentSessionId, mSessionId: '', ...(host.id === bot.id ? {} : { author: bot.id }) },
         surface: 'automation_write', toolName: 'routine_create', toolUseId, toolEntryId: card.entryId, input,
-        summary: `Create routine "${p.name}" (${p.cron})`, detail: `${p.name}\ncron: ${p.cron}\n\n${p.prompt}`, signal: new AbortController().signal, source: 'user',
+        summary: `Create routine "${p.name}" (${whenOf(ctx, p)})`, detail: `${p.name}\n${p.at === undefined ? 'cron: ' : ''}${whenOf(ctx, p)}\n\n${p.prompt}`, signal: new AbortController().signal, source: 'user',
       })
       if (!g.ok) {
         ctx.tx.update(card.entryId, { status: 'denied', output: g.reason, endedAt: Date.now() })

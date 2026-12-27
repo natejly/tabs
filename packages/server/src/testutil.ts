@@ -9,9 +9,10 @@ import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, T
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
-import { autoInstalled } from './plugins/registry.js'
+import { forEveryBot } from './plugins/registry.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
+import { quiet } from './plugins/notify/quiet.js'
 
 /** The six coding plugins the suite's Bots get on top of SUITE_DEFAULTS. */
 export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
@@ -102,8 +103,10 @@ process.once('exit', () => { for (const r of roots) fs.rmSync(r, { recursive: tr
  * What a new Bot got before every plugin became a default (and before each Bot had its own computer). The suite's fixtures, prompts and tool counts
  * were written against this set, so its Bots keep it; a test of the product defaults sets `ctx.plugins.extraDefaults = []` and `ctx.plugins.defaultRule = undefined`.
  */
-const SUITE_DEFAULTS = (m: PluginManifest): boolean => !m.optIn && m.id !== 'botcomputer' && (!!m.defaultEnabled || autoInstalled(m))
+const NOT_IN_SUITE = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp', 'botcomputer']
+const SUITE_DEFAULTS = (m: PluginManifest): boolean => !NOT_IN_SUITE.includes(m.id) && (!!m.defaultEnabled || (forEveryBot(m) && !m.everyBot))
 
+quiet.enabled = false // phone pushes in tests must not depend on the time of day
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void; /** Inbox wakes the Bot would have received (no turn runs). */ wakes: { botId: string; text: string }[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
   roots.add(root)
@@ -120,7 +123,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   return { ctx, root, wakes, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true }), roots.delete(root)) }
 }
 
-/** Gives `model` a list price so the ledger and caps can count dollars for it. Real calls are plan- or local-billed ($0), so a test of the metering itself has to meter on purpose. */
+/** Gives `model` a list price so the ledger can count dollars for it. Real calls are plan- or local-billed ($0), so a test of the metering itself has to meter on purpose. */
 export function priceModel(ctx: Ctx, model: string, priceIn: number, priceOut: number): void {
   ctx.settings.put({ modelOverrides: { ...ctx.settings.get().modelOverrides, [model]: { priceIn, priceOut } } }, 'owner')
 }
@@ -133,6 +136,23 @@ export async function waitFor(cond: () => boolean, ms = 20000): Promise<void> {
     await new Promise((r) => setTimeout(r, 10))
   }
 }
+
+/** Processes of this machine, read from /proc (Linux). */
+interface Proc { pid: number; state: string; parent: number; session: number }
+export const procs = (): Proc[] => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((d) => {
+  try {
+    const f = fs.readFileSync(`/proc/${d}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')
+    return [{ pid: Number(d), state: f[0]!, parent: Number(f[1]), session: Number(f[3]) }]
+  } catch { return [] }
+})
+export const alive = (pids: number[]) => procs().filter((p) => pids.includes(p.pid) && p.state !== 'Z').map((p) => p.pid)
+/** Everything a job started: its session, and children that opened a session of their own. */
+export const family = (pid: number): number[] => {
+  const all = procs(), ours = new Set([pid])
+  for (let n = 0; n !== ours.size; ) { n = ours.size; for (const p of all) if (p.session === pid || ours.has(p.parent)) ours.add(p.pid) }
+  return [...ours]
+}
+export const reap = (pids: number[]) => { for (const p of alive(pids)) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 
 /** Puts an online macOS daemon on the bridge, so `mac`'s local-exec slot is available (no frames are answered). */
 export function addMac(ctx: Ctx, id = 'm1'): void {

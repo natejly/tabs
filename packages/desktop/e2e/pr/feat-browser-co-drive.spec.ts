@@ -130,7 +130,7 @@ test.skip('Bot tab: the owner clicks, types and scrolls without Take over; the B
     await expect(view).toBeVisible()
     await expect(view, 'a shown Bot page takes the owner\'s pointer and keys with no Take over').not.toHaveAttribute('inert', '')
     const g = (await guestOf(env, '/work'))!
-    await expect(page.locator('.bt-ctl')).not.toContainText('You have control')
+    await expect(page.locator('.bt-ctl')).not.toContainText('Give back')
 
     // a. The Bot clicks, types text, presses keys (plain, shifted, ctrl) and scrolls, five rounds: none of it reads as the owner, and none of it is refused.
     const round = [step({ action: 'read_page' }), step({ action: 'click', ref: btn, snapshotId: '$snapshotId' }), step({ action: 'read_page' }), step({ action: 'type', ref: note, snapshotId: '$snapshotId', text: 'bot text' }), step({ action: 'key', keys: 'a' }), step({ action: 'key', keys: 'shift+a' }), step({ action: 'key', keys: 'Tab' }), step({ action: 'key', keys: 'ctrl+a' }), step({ action: 'scroll', direction: 'down' }), step({ action: 'scroll', direction: 'up' })]
@@ -246,7 +246,7 @@ test.skip('Bot tab: page script cannot take or release the hold, a Bot cannot re
     const bar = page.locator('.bt-ctl')
     if (await bar.getByRole('button', { name: 'Keep tab' }).count()) await bar.getByRole('button', { name: 'Keep tab' }).click()
     await bar.getByRole('button', { name: 'Take over' }).click()
-    await expect(bar).toContainText('You have control')
+    await expect(bar).toContainText("You're driving")
     put(env, { 'cd-taken': { match: 'cd read while taken', steps: [step({ action: 'read_page' }), step({ action: 'scroll', direction: 'down' })] } })
     const t = await b.run('cd read while taken')
     expect(t[0]).toMatch(/^The owner is using the browser right now\. Stop and wait/)

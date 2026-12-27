@@ -1,5 +1,5 @@
 import { errText } from '../api'
-import { humanCron } from './routines'
+import { suggestionWhen } from './routines'
 import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
@@ -13,7 +13,7 @@ export function pillOf(r: AppRow): { label: string; tone: Tone } {
   if (!r.enabledGlobally) return { label: 'Off', tone: '' }
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
-  if (r.state === 'needs_connection') return { label: 'Needs setup', tone: 'warn' }
+  if (r.state === 'needs_connection') return { label: r.account ? 'Sign-in expired' : 'Needs setup', tone: 'warn' }
   return r.usedBy.length || r.alwaysOn ? { label: 'On', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 
@@ -45,7 +45,7 @@ export function suggestionText(p: SuggestionPayload): string {
   switch (p.kind) {
     case 'skill': return p.body
     case 'agent': return p.instructions
-    case 'routine': return `${p.prompt}\n\nSchedule: ${humanCron(p.cron) ?? p.cron}`
+    case 'routine': return `${p.prompt}\n\nSchedule: ${suggestionWhen(p) ?? p.cron}`
     case 'crew':
     case 'group_chat': return p.memberIds.join(', ')
     case 'integration': return ''

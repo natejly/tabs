@@ -1,0 +1,9 @@
+# Started by setup.sh before it closes the public side. "tabs-server keep-firewall", from a connection over Tailscale, stops it.
+[Unit]
+Description=Take back the new firewall rules unless they are confirmed
+
+[Timer]
+OnActiveSec=10min
+# systemd's default lets a timer fire up to a minute late.
+AccuracySec=1s
+RemainAfterElapse=no

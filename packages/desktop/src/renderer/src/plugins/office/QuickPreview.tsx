@@ -4,6 +4,7 @@ import { Button, Skeleton } from '../../ui'
 import { OfficeView } from './OfficeView'
 import type { OfficeKind } from './types'
 import { t } from '../../../../shared/i18n'
+import '../../components/quicklook.css'
 
 const PdfView = lazy(() => import('../docs/PdfView'))
 
@@ -14,6 +15,14 @@ export function OfficeQuick({ id, name }: { id: string; name: string }) {
   const load = useCallback(() => api.bytes(`/api/files/${id}/blob`), [id])
   const pdf = useCallback(() => api.bytes(`/api/files/${id}/pdf`), [id])
   return <div className="ql-office" aria-label={`Preview of ${name}`}><OfficeView kind={kindOf(name)} name={name} load={load} pdf={pdf} bar={null} /></div>
+}
+
+/** Quick Look body for a PDF: its pages, scrollable, with the text the server read so Find works. */
+export function PdfQuick({ id, name }: { id: string; name: string }) {
+  const [text, setText] = useState('')
+  const load = useCallback(() => api.bytes(`/api/files/${id}/blob`), [id])
+  useEffect(() => { let dead = false; void api.file(id).then((f) => { if (!dead) setText(f.text) }).catch(() => {}); return () => { dead = true } }, [id])
+  return <div className="ql-office" aria-label={`Preview of ${name}`}><Suspense fallback={<Skeleton lines={6} />}><PdfView load={load} text={text} /></Suspense></div>
 }
 
 /** Quick Look body for a legacy file (doc, xls, ppt, rtf, OpenDocument): LibreOffice's PDF when the machine has it, else a plain way out. */

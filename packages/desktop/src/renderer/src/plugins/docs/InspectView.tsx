@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { fontOk, passwordNeeded, type InspectKind } from '../../lib/inspect'
+import { mediaType } from '../../lib/quicklook'
 import { fmtSize } from '../../lib/uploads'
 import { Button, Select, Skeleton } from '../../ui'
 import { PasswordPrompt } from './PasswordPrompt'
+import { Transcript } from './Transcript'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
 
@@ -14,13 +16,14 @@ interface Db { tables: string[]; table: string; columns: string[]; rows: Cell[][
 interface Book { chapters: { title: string }[]; chapter: number; html: string; text: string }
 const PAGE = 50
 
-/** Read-only viewers for files the server opens (archives, SQLite, EPUB) and two that run here (font specimen, audio). All bytes are data: nothing in them is run. */
-export default function InspectView({ kind, base, name, load }: { kind: InspectKind; base: string; name: string; load(): Promise<ArrayBuffer> }) {
+/** Read-only viewers for files the server opens (archives, SQLite, EPUB) and those that run here (font specimen, audio, video). All bytes are data: nothing in them is run. */
+export default function InspectView({ kind, base, name, load, transcript }: { kind: InspectKind; base: string; name: string; load(): Promise<ArrayBuffer>; /** An audio file the server can transcribe (a chat attachment). */ transcript?: boolean }) {
   if (kind === 'archive') return <Archive base={base} />
   if (kind === 'sqlite') return <Sqlite base={base} />
   if (kind === 'epub') return <Epub base={base} />
   if (kind === 'font') return <Font load={load} name={name} />
-  return <Audio load={load} />
+  if (kind === 'audio' && transcript) return <div className="inspect with-transcript"><Media kind={kind} load={load} name={name} /><Transcript base={base} /></div>
+  return <Media kind={kind} load={load} name={name} />
 }
 
 function useRemote<T>(base: string, params: Record<string, string | number | undefined>, password?: string, skip = false) {
@@ -175,8 +178,9 @@ function Font({ load, name }: { load(): Promise<ArrayBuffer>; name: string }) {
   )
 }
 
-function Audio({ load }: { load(): Promise<ArrayBuffer> }) {
-  const { url, err } = useObjectUrl(load, 'audio/mpeg')
+function Media({ kind, load, name }: { kind: 'audio' | 'video'; load(): Promise<ArrayBuffer>; name: string }) {
+  const { url, err } = useObjectUrl(load, mediaType(name))
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
-  return url ? <div className="inspect pad"><audio controls src={url} /></div> : <Skeleton lines={2} />
+  if (!url) return <Skeleton lines={2} />
+  return <div className="inspect-media">{kind === 'video' ? <video controls src={url} aria-label={name} /> : <audio controls src={url} aria-label={name} />}</div>
 }

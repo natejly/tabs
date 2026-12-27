@@ -4,6 +4,7 @@ import { ago } from '../../lib/openBox'
 import { askConfirm, Banner, Button, Field, Select, Skeleton } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { useCodeConfig } from '../coding/hooks'
+import { Sec } from '../../pages/common'
 import { codeApi } from './api'
 import { t, localeTag } from '../../../../shared/i18n'
 
@@ -499,14 +500,13 @@ function AuthSection() {
 /** Claude Code's own setup, managed from Tabs with the claude CLI on the computer that runs Tabs. Each part loads when opened. */
 export function ClaudeSetupCard() {
   return (
-    <section className="stack gap-3" aria-label={t('Claude Code setup')}>
-      <h3 className="code-group">{t('Claude Code setup')}</h3>
-      <p className="hint">{t('Claude Code\'s own MCP servers, plugins, background sessions, health check and sign-in, as the claude CLI on the computer that runs Tabs sees them.')}</p>
+    <Sec title={t('Claude Code setup')}>
+      <p className="hint">{t('Claude Code\'s own servers, plugins and sign-in on the computer running Tabs.')}</p>
       <Part heading={t('MCP servers')} desc={t('Servers Claude Code loads, with the status it reports. Sign in opens the server\'s login in your browser.')}>{() => <McpSection />}</Part>
       <Part heading={t('Plugins')} desc={t('Plugins and the marketplaces they come from. Changes apply to new sessions.')}>{() => <PluginsSection />}</Part>
       <Part heading={t('Background sessions')} desc={t('Sessions Claude Code runs on its own, started outside Tabs (claude agents).')}>{() => <AgentsSection />}</Part>
       <Part heading={t('Health')} desc={t('Runs claude doctor: install, version, settings and connections.')}>{() => <HealthSection />}</Part>
       <Part heading={t('Sign-in')} desc={t('The Claude account the CLI uses. Sessions that use your Claude login run on it.')}>{() => <AuthSection />}</Part>
-    </section>
+    </Sec>
   )
 }

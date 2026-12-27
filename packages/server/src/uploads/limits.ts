@@ -24,8 +24,9 @@ export const SLIDES = { slides: 300 }
 export const DOCX_HTML_MAX = 2 * MB
 /** Real inflated bytes allowed per zip entry (declared sizes are never trusted) when parsing office packages. */
 export const ZIP_ENTRY_MAX = 32 * MB, ZIP_TOTAL_MAX = 128 * MB
-export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT, JSON, source code, archives, SQLite, EPUB, fonts, audio or OpenDocument'
-export const UNSUPPORTED = `That file type isn't supported. Supported: ${SUPPORTED_TYPES}.`
+export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, PPTX, CSV, PNG, JPEG, GIF, WEBP, text, code, archives, databases, EPUB, fonts, audio or OpenDocument'
+/** At most 160 characters and no "SQLite": the apps hide a longer error, or one naming it, as "Something went wrong." (`technicalError`, `Visibility.errorText`) */
+export const UNSUPPORTED = `That file type isn't supported. Use ${SUPPORTED_TYPES}.`
 export const KIND_LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', pptx: 'Slides', csv: 'CSV', image: 'Image', text: 'Text file', other: 'File' }
 /** Large files give partial text plus this note; the original is always kept whole. */
 export const partialNote = (what: string) => `[Showing ${what}; the full file is attached]`

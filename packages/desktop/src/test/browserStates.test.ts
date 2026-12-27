@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PendingApproval } from '@boathouse/protocol'
-import { actionOf, browserStatesNow, staleTabs, busy, refLabels, clearDone, clearUnread, forgetTab, draftEdits, draftOf, ended, markChanged, markFinished, pendingFor, resetBrowserStates, wantsTo } from '../renderer/src/lib/browserStates'
+import { actionOf, browserStatesNow, staleTabs, busy, refLabels, clearDone, clearUnread, forgetTab, draftEdits, draftOf, ended, markChanged, markFinished, pendingForTab, resetBrowserStates, wantsTo } from '../renderer/src/lib/browserStates'
 
 const peek = (): { done: string[]; unread: string[] } => { const s = browserStatesNow(); return { done: Object.keys(s.done), unread: Object.keys(s.unread) } }
 const pend = (o: Partial<PendingApproval>): PendingApproval => ({ approvalId: 'a', agentId: 'k', botId: 'k', toolName: 'boathouse_browser', surface: 'browser' as never, title: 'Click Add to cart', summary: '', createdAt: 1, href: '', inline: true, actionHash: 'h', ...o })
@@ -21,8 +21,8 @@ test('a run that ends on a tab: Done, and Unread unless that tab is in front; op
 })
 test('the bar: the oldest approval of this Bot, "wants to ..." in plain words', () => {
   const l = [pend({ approvalId: 'b', createdAt: 5 }), pend({ approvalId: 'a', createdAt: 2 }), pend({ approvalId: 'c', agentId: 'other', createdAt: 1 })]
-  assert.equal(pendingFor(l, 'k')?.approvalId, 'a')
-  assert.equal(pendingFor(l, 'nobody'), undefined)
+  assert.equal(pendingForTab(l, 'k', undefined, true)?.approvalId, 'a')
+  assert.equal(pendingForTab(l, 'nobody', undefined, true), undefined)
   assert.equal(wantsTo(pend({ title: 'Click Add to cart' })), 'click Add to cart')
   assert.equal(wantsTo(pend({ intent: 'Sign in to the airline account.', title: 'x' })), 'sign in to the airline account')
   assert.equal(wantsTo(pend({ title: 'GitHub' })), 'GitHub', 'a name keeps its capital')

@@ -9,7 +9,8 @@ import { ChaosServer, waitUntil } from './harness.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'boathouse-chaos-script-'))
 const script = join(dir, 'script.json')
-writeFileSync(script, JSON.stringify({ doc: { match: 'make the routine', tool: 'routine_create', input: { name: 'chaos side effect', cron: '0 9 * * *', prompt: 'x' } } }))
+// routine_create is loaded on demand, so the scripted model searches for it first, as the real one does.
+writeFileSync(script, JSON.stringify({ doc: { match: 'make the routine', steps: [{ tool: 'tool_search', input: { query: 'routine_create' } }, { tool: 'routine_create', input: { name: 'chaos side effect', cron: '0 9 * * *', prompt: 'x' } }] } }))
 const s = new ChaosServer({ fakeScript: script })
 after(() => s.cleanup())
 

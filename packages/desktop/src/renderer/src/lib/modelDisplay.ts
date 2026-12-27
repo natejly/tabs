@@ -2,10 +2,10 @@
 export function modelDisplay(id: string, catalogLabel?: string): string {
   if (catalogLabel && catalogLabel !== id) return catalogLabel.replace(/^Claude\s+/i, '')
   const bare = id.slice(id.indexOf(':') + 1)
-  const fam = /(opus|sonnet|haiku)/i.exec(bare)
+  const fam = /(fable|mythos|opus|sonnet|haiku)/i.exec(bare)
   if (fam) {
     const name = fam[1]![0]!.toUpperCase() + fam[1]!.slice(1).toLowerCase()
-    const ver = /(?:opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(bare) ?? /claude-(\d{1,2})(?:-(\d{1,2}))?-(?:opus|sonnet|haiku)/i.exec(bare) // "claude-opus-5-5" and the older "claude-3-5-sonnet"
+    const ver = /(?:fable|mythos|opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(bare) ?? /claude-(\d{1,2})(?:-(\d{1,2}))?-(?:fable|mythos|opus|sonnet|haiku)/i.exec(bare) // "claude-opus-5-5" and the older "claude-3-5-sonnet"
     return ver ? `${name} ${ver[1]}${ver[2] ? `.${ver[2]}` : ''}` : name
   }
   return bare.replace(/^gpt-/i, 'GPT-').split(/[-_\s]+/).filter(Boolean).map((w) => (/^\d/.test(w) || /^GPT-/.test(w) ? w : w[0]!.toUpperCase() + w.slice(1))).join(' ').replace(/^GPT (\d)/, 'GPT-$1')

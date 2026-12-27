@@ -27,7 +27,7 @@ test('start box: no "pauses while closed" banner; names each computer and says w
   test.setTimeout(120_000)
   await page.evaluate(() => { localStorage.removeItem('boathouse.newtab.coding') })
   await stubEngines(page)
-  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' } }))
+  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [], idleCloseMin: 30, auth: 'cli' } }))
   await stubApi(page, /^\/api\/claude-code\/machines$/, () => ({ json: MACHINES }))
   await stubApi(page, /^\/api\/claude-code\/machine$/, () => ({ json: { ok: true } }))
   await page.reload(); await page.locator('.rail').waitFor()

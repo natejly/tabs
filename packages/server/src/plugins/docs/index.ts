@@ -53,7 +53,7 @@ const docs: PluginManifest = {
   collections: ['documents'],
   settings: { fields: [{ key: 'docDiffs', kind: 'toggle', label: 'Show document diffs', default: true, legacy: 'docDiffs' }] }, // docs owns document versions
   migrate: migrateDocuments,
-  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, tsx a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit. For dashboards, trackers, live views or any interactive/visual page use format "tsx" (a canvas), never markdown. Files you make in your computer reach the owner with deliver.`,
+  guide: `- write_document: longer deliverables (reports, notes, pages). Markdown becomes one of your files; format "tsx" a canvas. The owner opens it beside the chat and edits it with you (file_edit / canvas_edit).`,
   opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
   /** Documents migration could not move (it logs and leaves them): still the owner's, so still listed. */
   library: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({

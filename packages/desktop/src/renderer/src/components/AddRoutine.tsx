@@ -32,11 +32,11 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
   const [reminderMode, setReminderMode] = useState(false)
   const [reminder, setReminder] = useState('')
-  const [kind, setKind] = useState<Kind>('schedule')
+  const [kind, setKind] = useState<Kind>(initial?.at === undefined ? 'schedule' : 'once')
   const [freq, setFreq] = useState<Frequency>(initial?.schedule?.freq ?? 'weekdays')
   const [time, setTime] = useState(initial?.schedule?.time ?? '09:00')
   const [dow, setDow] = useState(initial?.schedule?.dow ?? '1')
-  const [at, setAt] = useState(() => localInput(Date.now() + 3_600_000))
+  const [at, setAt] = useState(() => localInput(initial?.at ?? Date.now() + 3_600_000))
   const [key, setKey] = useState('')
   const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)
@@ -80,7 +80,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
         <Button type="submit" form="add-routine-form" disabled={busy || !ready} aria-describedby={blocker ? 'add-routine-why' : undefined} loading={busy} variant="primary">{t('Save')}</Button>
       </>}
     >
-    <form id="add-routine-form" className="stack add-routine" aria-label={t('Add routine')} onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
+    <form id="add-routine-form" className="stack gap-4 add-routine" aria-label={t('Add routine')} onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
         <Field label={t('Bot or crew')}>{(id) => (

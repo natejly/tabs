@@ -5,11 +5,11 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { prInRepo, viewPr } from './forge/index.js'
 import { gather } from './facts.js'
 import { BRANCH_NAME, git, removeWorktree } from './git.js'
-import { runAutomatic, stopActions } from './projectactions.js'
+import { runAutomatic, settling, stopActions } from './projectactions.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
 import { removeTaskRepos } from './taskfolder.js'
-import { liveRec, note, save, settled, stop } from './runner.js'
+import { liveRec, note, save, sealingRec, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
 const POLL_MS = 120_000
@@ -37,7 +37,8 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   if (f.dirty) return keep('uncommitted changes')
   if (f.commitsAhead > 0 && !f.pushed) return keep(`${f.commitsAhead} commit${f.commitsAhead === 1 ? '' : 's'} not pushed`)
   stopActions(s.id) // a dev server an action started dies with the worktree it runs in
-  await runAutomatic(ctx, s, 'settle').catch(() => {}) // project file settle actions run in the worktree just before git removes it
+  // a session settled by hand or by the sweep has run them already; any other runs them just before git removes the folder
+  if (s.settledAt) await settling(s.id); else await runAutomatic(ctx, s, 'settle').catch(() => {})
   try { await removeWorktree(repo.path, s.cwd, s.id) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
   r.worktreeGone = true
   delete r.worktreeKept
@@ -107,11 +108,12 @@ export async function refresh(ctx: Ctx, id: string): Promise<Rec> {
 
 /** The owner's Discard: stop it if live, mark it done, then the same safe cleanup. Never deletes unpushed commits or a dirty tree. */
 export async function discard(ctx: Ctx, id: string): Promise<Rec> {
-  const s = cur(ctx, id)
+  const sealing = sealingRec(ctx, id) // its turn's checkpoint is being saved: the idle that follows is saved from this record, so mark this one and stop it, or the session comes back
+  const s = liveRec(ctx, id) ?? sealing ?? sessions(ctx).get(id) // the live one first, as `stop` picks: a message can wake the session while its old turn is still being saved
   if (!s) throw new Error('No such session')
   s.discardedAt ??= clock.now() // before the stop, so the stop's own save and measure keep it
   save(ctx, s, true)
-  if (s.live) await stop(ctx, id)
+  if (s.live || sealing) await stop(ctx, id)
   await settled(id)
   const c = cur(ctx, id)!
   if (!c.live && fs.existsSync(c.cwd)) {

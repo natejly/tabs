@@ -3,7 +3,7 @@ import { openStagePanel } from '../stage'
 
 const TASK = (agentId: string) => ({ id: 'w1', agentId, kind: 'cli', title: 'Claude Code connection test', status: 'running', startedAt: Date.now() - 284000 })
 const SESSION = (agentId: string) => ({ id: 's1', agentId, repoId: 'r1', cwd: '/repo/wt', title: 'Add feature', prompt: 'p', source: 'user', state: 'running', live: true, files: [], costUsd: 0, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 })
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 
 /** Stubs fetch before the page loads so api.tasks() picks it up at context init time. */
 async function withWorker(page: import('@playwright/test').Page, agentId: string, withSession = false) {

@@ -27,13 +27,26 @@ test('a spent plan skips routines until its reset (no error streak, no pause), t
     const cur = ctx.scheduler.get(r.id)!
     assert.equal(cur.state, 'active', 'seven skips never pause it')
     assert.equal(cur.lastResult?.text, 'skipped (plan limit)')
-    const cards = ctx.inbox.list().filter((i) => i.id.startsWith(`routine-fail:${r.id}:plan`))
+    const cards = ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:all:plan'))
     assert.equal(cards.length, 1, 'one card, not one per skip')
     assert.match(cards[0]!.summary, /runs again by itself/)
     claude.until = 0
     await ctx.triggers.fireRoutine(r.id)
     assert.equal(claude.calls.length, 1)
     assert.equal(ctx.inbox.list().filter((i) => i.id.includes(':plan')).length, 0, 'the card clears on the next good run')
+  } finally { cleanup() }
+})
+
+test('"Run now" on a paused routine while the plan is out: the card does not promise a run at the reset', async () => {
+  const claude = new Plan([])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const r = ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+    ctx.scheduler.update(r.id, { paused: true })
+    claude.until = Date.now() + 3_600_000
+    await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    const [card] = ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:'))
+    assert.match(card!.summary, /^The Claude plan is out until about .*\. Nothing was charged\.$/)
   } finally { cleanup() }
 })
 

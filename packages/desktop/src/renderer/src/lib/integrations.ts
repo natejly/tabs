@@ -26,17 +26,17 @@ const REACH: Record<NonNullable<AppRow['reachClass']>, string> = { network: msg(
 /** The plain-words reason a service did not answer, from the row's `reachClass`. */
 export const reachWords = (c: AppRow['reachClass']): string => (c ? t(REACH[c]) : t('it did not answer'))
 
-/** Pill label and tone for a state; the card test and the page both read it. Connected shows no pill beyond its own label. */
+/** Pill label and tone for a state; the card and the opened service both read it. Empty where the button beside it already says it (Connect, Review changes). */
 export function pillOf(state: CardState, item: IntegrationItem): { label: string; tone: 'ok' | 'warn' | 'muted' | '' } {
   switch (state) {
     case 'connected': return { label: t('Connected'), tone: 'ok' }
     case 'connecting': return { label: t('Connecting'), tone: 'muted' }
-    case 'needs-signin': return { label: t('Sign in again'), tone: 'warn' }
-    case 'review': return { label: t('Review changes'), tone: 'warn' }
+    case 'needs-signin': return { label: t('Sign-in expired'), tone: 'warn' }
     case 'unreachable': return { label: t('Cannot reach {name}', { name: item.name }), tone: 'warn' }
     case 'unavailable': return { label: t('Not available yet'), tone: 'muted' }
+    case 'review':
     case 'vendor-app':
-    case 'available': return { label: t('Not connected'), tone: 'muted' }
+    case 'available': return { label: '', tone: '' }
   }
 }
 

@@ -12,7 +12,7 @@ import { Tooltip } from './Tooltip'
 import { t } from '../../../shared/i18n'
 
 /** One selectable menu row; `danger` renders it red, `checked` shows a check mark. */
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; disabled?: boolean; onSelect(): void }
 /** `sub` makes it a group that opens beside its row (Move to, Color). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
@@ -45,8 +45,8 @@ export function SegmentedAdapter<T extends string>({ options, ...rest }: { value
  * @example
  * <TipAdapter label="Close"><button aria-label="Close" /></TipAdapter>
  */
-export function TipAdapter({ label, side, children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; children: ReactElement }) {
-  return <Tooltip label={label} side={side}>{children}</Tooltip>
+export function TipAdapter({ label, side, whenCut, children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; /** The label repeats the trigger's own text: only when it is cut off. */ whenCut?: boolean; children: ReactElement }) {
+  return <Tooltip label={label} side={side} whenCut={whenCut}>{children}</Tooltip>
 }
 /**
  * Legacy `ContextMenu` API on the new Menu.

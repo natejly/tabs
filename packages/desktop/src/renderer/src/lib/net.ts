@@ -1,7 +1,8 @@
 // Request plumbing with no window/electron imports, so timeouts, the 401 retry and upload stall detection are unit-testable.
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  /** `body` is the parsed error reply, for callers that need more than its sentence. */
+  constructor(public status: number, message: string, public body?: unknown) { super(message) }
   /** Server too old for this endpoint: show "This isn't available yet — update the server". */
   get notImplemented(): boolean { return this.status === 404 || this.status === 405 || this.status === 501 }
 }
@@ -62,8 +63,9 @@ export interface ReqEnv {
 
 export function errorFrom(status: number, text: string, statusText: string): ApiError {
   let msg: unknown = text || statusText
-  try { msg = JSON.parse(text).error ?? msg } catch { /* plain text */ }
-  return new ApiError(status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+  let body: unknown
+  try { body = JSON.parse(text); msg = (body as { error?: unknown }).error ?? msg } catch { /* plain text */ }
+  return new ApiError(status, typeof msg === 'string' ? msg : JSON.stringify(msg), body)
 }
 
 /** One authenticated JSON call: timeout over the whole exchange (headers and body), one refresh + retry on 401. */

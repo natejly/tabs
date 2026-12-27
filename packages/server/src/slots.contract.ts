@@ -36,6 +36,11 @@ export function sandboxContract(name: string, make: Made<Sandbox>): void {
     assert.equal(await s.readFile(AGENT, '/tmp/contract.txt'), 'payload')
     assert.match(await s.list(AGENT, '/tmp'), /contract\.txt/)
   })
+  test(`${name}: a 300 KB file with multi-byte text comes back whole`, async () => {
+    const s = await make(), text = 'caf\u00e9 \u65e5\u672c\u8a9e \u{1F9ED}\n'.repeat(14_000)
+    await s.writeFile(AGENT, '/tmp/contract-big.txt', text)
+    assert.ok((await s.readFile(AGENT, '/tmp/contract-big.txt')) === text)
+  })
   test(`${name}: reset then state is absent`, async () => {
     const s = await make()
     await s.exec(AGENT, 'true')

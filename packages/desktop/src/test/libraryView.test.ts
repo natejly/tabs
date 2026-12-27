@@ -25,6 +25,8 @@ test('crumbs and kind labels', () => {
   assert.deepEqual(crumbs('a/b'), [{ name: 'a', path: 'a' }, { name: 'b', path: 'a/b' }])
   assert.equal(kindLabel(it('r.docx')), 'Word document')
   assert.equal(kindLabel(it('x', 'canvas')), 'Canvas')
+  assert.equal(kindLabel(it('walk.webm')), 'Video')
+  assert.equal(kindLabel(it('talk.flac')), 'Audio')
 })
 
 test('crop: finds the ink and frames the top of it', () => {

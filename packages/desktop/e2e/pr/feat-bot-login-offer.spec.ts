@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
@@ -9,7 +9,6 @@ import { openSettingsPage } from '../settingsNav'
 // A Bot's browser hits a sign-in wall and hands off with reason "login". When the owner already has a login for that site in their Browser tab, the card offers "Use my <site> login";
 // one click shares that site's login into the Bot's browser (grant in Settings > Browser > Shared with Bots), reloads the tab and the Bot carries on signed in. With no login the card is today's.
 // 127.0.0.1 and localhost fixtures only (two different sites, so the owner's cookie for one is no login for the other); no real site, no Chrome (the e2e app has no daemon).
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/login-offer'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const SECRET = 'owner-session-value-9f31'
 let srv: Server, port = 0
@@ -42,7 +41,7 @@ const guestOf = (env: Env, part: string) => env.app.evaluate(({ webContents }, p
 
 /** The handoff card is posted once the Bot reaches the sign-in wall; the Bot's tab takes the 900px window when it opens, so bring the chat back after the card exists. */
 async function chatShows(page: Page, env: Env, id: string, button: import('@playwright/test').Locator) {
-  const posted = async () => ((await mkApi(env)('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; data?: { title?: string; closed?: boolean } } }[]).some((e) => e.body.kind === 'widget' && !!e.body.data?.title?.includes('sign-in needed') && !e.body.data.closed)
+  const posted = async () => ((await mkApi(env)('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; data?: { title?: string; closed?: boolean } } }[]).some((e) => e.body.kind === 'widget' && !!e.body.data?.title?.includes('Needs you: Sign in to') && !e.body.data.closed)
   await expect.poll(posted, { timeout: 60_000 }).toBe(true)
   await expect(async () => { await showChat(page); await expect(button).toBeVisible({ timeout: 1000 }) }).toPass({ timeout: 20_000 })
 }
@@ -50,6 +49,8 @@ async function chatShows(page: Page, env: Env, id: string, button: import('@play
 async function setup(page: Page, env: Env) {
   const api = mkApi(env)
   const id = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((b) => b.name === 'Bot 05')!.id
+  const cur = await api('GET', '/api/settings')
+  await api('PUT', '/api/settings', { ...cur, loop: { ...cur.loop, toolSearch: 'off' } }) // the scripted model calls the browser directly, not through tool_search
   /** Starts the run and approves every ordinary card it raises (a navigation to an unlisted site); the handoff card is the test's to press. */
   const start = async (text: string) => {
     await api('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })
@@ -63,29 +64,26 @@ async function setup(page: Page, env: Env) {
   return { api, id, start, idle, outputs, openBot }
 }
 
-test('no login for the site: the sign-in card is exactly what it was (I\'m done, Cancel)', async ({ page, env, theme, size: vp }) => {
+test('no login for the site: the waiting card offers Take over and Skip, no login', async ({ page, env }) => {
   test.setTimeout(240_000)
-  mkdirSync(SHOTS, { recursive: true })
   const { start, idle, openBot, outputs, id } = await setup(page, env)
   const site = `http://localhost:${port}` // a different site from the one the owner is signed in on below
   script(env, { 'lo-none': { match: 'lo no login', steps: [step({ action: 'navigate', url: `${site}/` }), step({ action: 'wait_for', url: `${site}/`, text: 'Password' }), step({ action: 'handoff', reason: 'login' }), step({ action: 'get_text' })] } })
   await page.reload(); await page.locator('.rail').waitFor()
   await openBot()
   const stop = await start('lo no login')
-  await chatShows(page, env, id, page.getByRole('button', { name: "I'm done" }))
-  await expect(page.getByRole('button', { name: 'Cancel' }).last()).toBeVisible()
+  await chatShows(page, env, id, page.getByTestId('page-card').getByRole('button', { name: 'Skip' }))
   await expect(page.getByRole('button', { name: /^Use my .* login$/ })).toHaveCount(0)
-  await expect(page.getByText('Finish it in the browser window on localhost').last()).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-no-login-${theme}.png` })
-  await page.getByRole('button', { name: 'Cancel' }).last().click() // not "I'm done": that starts the 10 s hand-back grace, which would hold the Bot's tab for the next test
+  await expect(page.getByTestId('page-card').getByText('Sign in to localhost.')).toBeVisible() // the card's own line: the Bot's tab says it too, hidden behind the chat at 900px
+  await page.screenshot({ path: test.info().outputPath('no-login.png') })
+  await page.getByTestId('page-card').getByRole('button', { name: 'Skip' }).click()
   await idle(); stop()
-  expect((await outputs()).some((o) => /The owner cancelled/.test(o))).toBe(true)
+  expect((await outputs()).some((o) => /The owner skipped this/.test(o))).toBe(true)
 })
 
-test('the owner is signed in on the site in their Browser tab: the card offers it, one click signs the Bot in, and the login is in Settings > Shared with Bots', async ({ page, env, theme, size: vp }) => {
+test('the owner is signed in on the site in their Browser tab: the card offers it, one click signs the Bot in, and the login is in Settings > Shared with Bots', async ({ page, env }) => {
   test.setTimeout(300_000)
-  mkdirSync(SHOTS, { recursive: true })
-  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
+  const shot = (n: string) => page.screenshot({ path: test.info().outputPath(`${n}.png`) })
   const { start, idle, openBot, outputs, id } = await setup(page, env)
   const site = `http://127.0.0.1:${port}`
   script(env, { 'lo-offer': { match: 'lo offer login', steps: [step({ action: 'navigate', url: `${site}/` }), step({ action: 'wait_for', url: `${site}/`, text: 'Password' }), step({ action: 'handoff', reason: 'login' }), step({ action: 'get_text' })] } })
@@ -100,9 +98,8 @@ test('the owner is signed in on the site in their Browser tab: the card offers i
   const stop = await start('lo offer login')
   const use = page.getByRole('button', { name: /Use my 127\.0\.0\.1 login/ })
   await chatShows(page, env, id, use)
-  await expect(page.getByRole('button', { name: "I'm done" }).last()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cancel' }).last()).toBeVisible()
-  await expect(page.getByText("You're signed in to 127.0.0.1 in your Tabs browser").last()).toBeVisible()
+  await expect(page.getByTestId('page-card').getByRole('button', { name: 'Skip' })).toBeVisible()
+  await expect(page.getByTestId('page-card').getByText('never your password', { exact: false })).toBeVisible()
   await shot('offer')
   await use.click()
   await idle(); stop()
@@ -116,12 +113,12 @@ test('the owner is signed in on the site in their Browser tab: the card offers i
   expect(g.filter((x) => x.site === '127.0.0.1').map((x) => [x.source, x.status, x.agentName])).toEqual([['web-tab', 'active', 'Bot 05']])
   expect(JSON.stringify(g)).not.toContain(SECRET)
 
-  // it is listed where the owner can revoke it
-  await openSettingsPage(page, 'General')
+  // it is listed where the owner can sign the Bot out
+  await openSettingsPage(page, 'Browser')
   const shared = page.locator('[data-setting="general.browser-shared"]')
   await shared.scrollIntoViewIfNeeded()
   await expect(shared.getByText('Your login for 127.0.0.1')).toBeVisible()
   await shot('settings')
-  await shared.getByRole('button', { name: "Revoke Bot 05's login for 127.0.0.1" }).click()
+  await shared.getByRole('button', { name: 'Sign Bot 05 out of 127.0.0.1' }).click()
   await expect(shared.getByText('Your login for 127.0.0.1')).toHaveCount(0)
 })

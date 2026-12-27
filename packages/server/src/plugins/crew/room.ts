@@ -10,18 +10,21 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg } from '../../util.js'
 
 /** The brakes. Enforced here, never by the model. Tests shrink them.
- *  `perBot`: most messages one Bot may post per owner post. `botMsgs`: most Bot messages in all per owner post (an owner @mention or @everyone still gets its answer). `ms`: longest a room runs. */
-export const LIMITS = { perBot: 3, botMsgs: 8, ms: 300_000 }
+ *  `perBot`: most messages one Bot may post per owner post. `botMsgs`: most Bot messages in all per owner post (an owner @mention or @everyone still gets its answer). `ms`: longest a room runs.
+ *  `botRooms` / `botRoomsAll`: most rooms something other than the owner (a Bot, a routine, an event) may open per rolling hour, in one crew / in all crews. Bots that answer each other for ever stop here. */
+export const LIMITS = { perBot: 3, botMsgs: 8, ms: 300_000, botRooms: 30, botRoomsAll: 60 }
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
-export const BUDGET_NOTICE = 'Crew paused (budget). Say continue.'
+export const ROOMS_NOTICE = 'Crew paused: Bots started too many crew chats in the last hour. Say continue to keep going.'
 
-/** What Bot-started rooms spent, per crew, over the last hour. In memory: a restart resets it (ponytail: persist in kv if restarts matter). */
-const spend = new CtxWeakMap<{ at: number; crewId: string; usd: number }[]>()
+/** Rooms the owner did not open, over the last hour. In memory: a restart resets it (ponytail: persist in kv if restarts matter). */
+const opened = new CtxWeakMap<{ at: number; crewId: string }[]>()
 const HOUR = 3_600_000
-export function botSpent(ctx: Ctx, crewId?: string, now = Date.now()): number {
-  const l = (spend.get(ctx) ?? []).filter((s) => now - s.at < HOUR)
-  spend.set(ctx, l)
-  return l.filter((s) => !crewId || s.crewId === crewId).reduce((n, s) => n + s.usd, 0)
+/** Counts one more such room; false when the hour is used up (a refused room is not counted). */
+function takeRoom(ctx: Ctx, crewId: string, now = Date.now()): boolean {
+  const l = (opened.get(ctx) ?? []).filter((r) => now - r.at < HOUR)
+  const ok = l.length < LIMITS.botRoomsAll && l.filter((r) => r.crewId === crewId).length < LIMITS.botRooms
+  opened.set(ctx, ok ? [...l, { at: now, crewId }] : l)
+  return ok
 }
 
 /** What the room knows about one message posted in it. */
@@ -97,8 +100,6 @@ export class Room {
   private forced = new Map<string, 'owner' | 'bot'>()
   private posted = 0
   private perBot = new Map<string, number>()
-  private cost = 0
-  private botStarted: boolean
   private brake?: string
   private said: { id: string; name: string; text: string }[] = []
   private froms: BotFrom[] = []
@@ -114,7 +115,6 @@ export class Room {
   takeAside(): boolean { return this.asides < ASIDE_ROOM && ++this.asides > 0 }
 
   constructor(private ctx: Ctx, readonly crew: Crew, first: RoomMsg) {
-    this.botStarted = first.by !== 'owner'
     this.done = this.run(first).finally(() => {
       this.finished = true
       this.thinking.clear()
@@ -148,25 +148,12 @@ export class Room {
     })
   }
 
-  private tripped(): string | undefined {
-    if (this.brake) return this.brake
-    const cap = this.ctx.settings.get().crew.costCapUsd
-    if (!this.botStarted && this.cost >= cap) return this.trip('cost')
-    const { botHourlyUsd, botGlobalHourlyUsd } = this.ctx.settings.get().crew
-    if (this.botStarted && (botSpent(this.ctx, this.crew.id) >= botHourlyUsd || botSpent(this.ctx) >= botGlobalHourlyUsd)) return this.trip('budget')
-    return undefined
-  }
-  private charge(usd: number): void {
-    this.cost += usd
-    if (this.botStarted) spend.set(this.ctx, [...(spend.get(this.ctx) ?? []), { at: Date.now(), crewId: this.crew.id, usd }])
-  }
-  private trip(why: string): string {
+  private trip(why: 'rooms' | 'time'): void {
     this.brake ??= why
-    this.ctx.audit.log('crew_brake', undefined, { crewId: this.crew.id, why, posted: this.posted, usd: this.cost })
+    this.ctx.audit.log('crew_brake', undefined, { crewId: this.crew.id, why, posted: this.posted })
     this.ac.abort()
-    return this.brake
   }
-  private live = (): boolean => !this.ac.signal.aborted && !this.tripped()
+  private live = (): boolean => !this.ac.signal.aborted
 
   /** Who a message calls on. `@everyone` counts only from the owner; a Bot cannot summon the whole room. */
   private mention(m: RoomMsg): void {
@@ -184,6 +171,7 @@ export class Room {
     this.absorb(first)
     this.mention(first)
     this.publish()
+    if (first.by !== 'owner' && !takeRoom(ctx, crew.id)) this.trip('rooms')
     const timer = setTimeout(() => { this.trip('time') }, LIMITS.ms)
     timer.unref?.()
     try {
@@ -194,8 +182,8 @@ export class Room {
     } finally {
       clearTimeout(timer)
       // A brake (not the owner's Stop) leaves a quiet note; the room keeps its place for "continue".
-      if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: this.brake === 'budget' ? BUDGET_NOTICE : PAUSED_NOTICE })
-      if (this.brake === 'budget') this.toInbox()
+      if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: this.brake === 'rooms' ? ROOMS_NOTICE : PAUSED_NOTICE })
+      if (this.brake === 'rooms') this.toInbox()
       for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.map((p) => `${p.name}: ${p.text}`).join('\n\n'), this.said, [...this.taint])
     }
   }
@@ -204,8 +192,8 @@ export class Room {
   private toInbox(): void {
     const inbox = (this.ctx as { inbox?: { publish?(p: Record<string, unknown>): unknown } }).inbox
     inbox?.publish?.({
-      id: `crew-budget:${this.crew.id}`, pluginId: 'crew', agentId: this.crew.memberIds[0] ?? this.crew.id, crewId: this.crew.id, kind: 'info',
-      title: `${this.crew.name} paused (budget)`, summary: 'Bots talking to this crew reached the hourly spending cap. Say continue in the crew thread to resume.',
+      id: `crew-rooms:${this.crew.id}`, pluginId: 'crew', agentId: this.crew.memberIds[0] ?? this.crew.id, crewId: this.crew.id, kind: 'info',
+      title: `${this.crew.name} paused`, summary: 'Bots started too many crew chats in the last hour. Say continue in the crew thread to keep going.',
       actionable: false, href: `chat/${this.crew.id}`,
     })
   }
@@ -286,7 +274,6 @@ export class Room {
         const body = tries ? `${head}\n\nYou were @mentioned and must reply. Write your reply now.` : [head, said, ask].join('\n\n')
         await ctx.loop.runTurn(t, { text: body, ...(this.taint.size ? { inheritSources: [...this.taint] } : {}) }, this.ac.signal, cause, {
           hold: (x) => parts.push(x),
-          onUsage: (usd) => { this.charge(usd); this.tripped() },
           extraTools: forced ? [tellOwnerTool(this, sent)] : [passTool(flag), tellOwnerTool(this, sent)], // a mentioned Bot has no way to stay silent
           thread: crew.id,
           ...(this.hop ? { chain: this.hop } : {}),

@@ -13,7 +13,7 @@ import type { Target, TurnState } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
 import { sizeOf } from '../ambition/size.js'
 import { rememberLine } from './decide.js'
-import { cleanTurnState } from './gate.js'
+import { cleanTurnState, readsOnly } from './gate.js'
 
 const MAX_BYTES = 280
 const MAX_FACTS = 8
@@ -32,14 +32,33 @@ const SELF = /\b(i|i'm|i've|i'll|my|mine|me|we|our)\b/i
 const worthExtracting = (text: string) => sizeOf(text) !== 'chat' || SELF.test(text)
 /** Label for a note written on a turn that had read untrusted content; the owner's own notes carry source 'owner' and stay plain. */
 export const untrustedLabel = (source?: string | null): string => (source && source !== 'owner' ? `[untrusted: from ${source}] ` : '')
+/** Label for a summary where only some lines are from `source`: the rest, such as the owner's own rules, must not read as that source's words. */
+export const partlyUntrustedLabel = (source: string): string => `[partly untrusted: some lines are from ${source}] `
+/** Source of a memory pasted from another assistant: that assistant's words, read and ticked one by one by the owner. */
+export const IMPORT_SOURCE = 'another assistant'
+/**
+ * Sources a prompt quotes: the owner, a paired device (the owner typing on their own hardware) and an import. The last two keep their
+ * label, an import also in every summary it is part of (optmem). Auto-recall stays with the owner's own lines.
+ */
+export const SHOWN_SOURCES: readonly string[] = ['owner', 'device', IMPORT_SOURCE]
 /**
  * Lines from outside content are kept out of every prompt that does not taint the turn: not quoted in the wake, not folded into
  * summaries (which would launder them), not auto-recalled. memory_recall / memory_zoom show them labelled, and reading them taints.
- * A paired device's note ('device') is the owner typing on their own hardware: labelled, but shown.
  */
-export const hiddenSource = (source?: string | null): boolean => !!source && source !== 'owner' && source !== 'device'
-/** The first source named by an untrusted label in recalled text. */
-export const labelledSource = (text: string): string | undefined => /\[untrusted: from ([^\]]+)\]/.exec(text)?.[1]
+export const hiddenSource = (source?: string | null): boolean => !!source && !SHOWN_SOURCES.includes(source)
+/** The source recalled text counts as, by its untrusted labels: one that prompts hide wins, then an import, then a paired device. The order of the lines does not matter. */
+export function labelledSource(text: string): string | undefined {
+  const all = [...text.matchAll(/\[(?:untrusted:|partly untrusted: some lines are) from ([^\]]+)\]/g)].map((m) => m[1]!)
+  return all.find(hiddenSource) ?? all.find((s) => s === IMPORT_SOURCE) ?? all[0]
+}
+/**
+ * Source of a line a Bot writes itself, by what its turn had read. One that prompts hide wins, whatever was read first. It never gets the
+ * import's: that label says the owner ticked these very words. A paired device's stays when nothing else was read.
+ */
+export function writtenSource(seen: { tainted: boolean; sources: readonly string[] }): string | undefined {
+  if (!seen.tainted && !seen.sources.length) return undefined
+  return seen.sources.find(hiddenSource) ?? (seen.sources.length && seen.sources.every((s) => s === 'device') ? 'device' : 'outside')
+}
 
 function proposed(raw: unknown): string[] {
   const facts = raw && typeof raw === 'object' && Array.isArray((raw as { facts?: unknown }).facts) ? (raw as { facts: unknown[] }).facts : []
@@ -81,6 +100,7 @@ function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
     } else {
       const t = open.get(e.sessionId)
       if (!t) continue
+      if (b.kind === 'assistant_text' && e.authorAgentId && e.authorAgentId !== agentId) continue // a Bot brought into this chat: not this Bot's reply, and maybe one that must not write here
       if (b.kind === 'assistant_text') { if (b.streaming) t.running = true; if (b.plain) t.clean = false; t.reply += `${t.reply ? '\n' : ''}${b.text}` }
       else if (b.kind === 'tool_call' && (b.tainted || b.endedAt === undefined)) t.clean = false
     }
@@ -154,7 +174,7 @@ export function capturePending(ctx: Ctx, agent: Agent, o: { live?: { messageId?:
       const live = o.live && (o.live.messageId ? t.id === o.live.messageId : t === turns.at(-1)) ? o.live : undefined
       const reply = t.reply || live?.reply || ''
       if (!live && (t.running || !reply) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
-      const clean = live ? live.clean : t.clean
+      const clean = (live ? live.clean : t.clean) && !readsOnly(ctx, agent.id) // its reply, not only the owner's words, is what the facts are read from
       if (clean && t.owner && reply && worthExtracting(t.owner)) {
         if (calls.left <= 0) { log.info('plugin', `[plugin memory] capture for ${agent.id}: call budget spent, rest waits`); break }
         calls.left--

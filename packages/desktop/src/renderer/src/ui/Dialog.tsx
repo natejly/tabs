@@ -5,11 +5,12 @@
  * Changes: React 18, no native <dialog>/top-layer presentation (Electron's renderer has no need for it, and `inert` on <body> siblings gives the same isolation),
  * no touch sheet or imperative hook, widths are 400/520/720 (sm/md/lg) per the component sheet. See THIRD_PARTY_NOTICES.md.
  */
-import { useId, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from './Button'
 import { useDismiss, useFocusTrap, useInertOutside, useScrollLock } from './hooks'
 import { cx } from './util'
+import { fadeAway } from '../lib/motion'
 import { t } from '../../../shared/i18n'
 
 export type DialogProps = {
@@ -22,6 +23,8 @@ export type DialogProps = {
   onClose: () => void
   /** false: no Close button, no Escape, no scrim press (the caller must offer a way out). Default true. */
   dismissable?: boolean
+  /** Controls in the title row, before Close. */
+  actions?: ReactNode
   /** Button row, right aligned. */
   footer?: ReactNode
   /** `alertdialog` for a destructive confirm that needs an answer. */
@@ -43,7 +46,7 @@ export type DialogProps = {
  * @example
  * {open && <Dialog title="Delete this chat?" size="sm" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="danger" onClick={del}>Delete</Button></>}>This cannot be undone.</Dialog>}
  */
-export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
+export function Dialog({ title, label, size = 'md', onClose, dismissable = true, actions, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -51,13 +54,15 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
   useInertOutside(scrim, true) // declared before the trap: effect cleanups run in order, so on close the page is un-inerted before the trap returns focus to the opener
   useFocusTrap(panel, { active: true })
   useScrollLock(true)
+  useLayoutEffect(() => { const s = scrim.current, p = panel.current; return () => { if (s && p) fadeAway(s, p) } }, [])
   return createPortal(
     <div ref={scrim} className={cx('ui-scrim', scrimClassName)} onPointerDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
-      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
+      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size !== 'md' && size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
         {bare ? children : <>
         {title && (
           <div className="ui-dialog-head">
             <h2 id={titleId}>{title}</h2>
+            {actions}
             {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close')} data-skip-initial onClick={onClose} />}
           </div>
         )}

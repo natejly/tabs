@@ -4,17 +4,22 @@ import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
+import { ComputerOff } from './off.js'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw } from '../../tools/range.js'
+import { CUT_FILE, LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
-/** `show`: run `command` with its output also tee'd into an xterm ('Bot shell') on the screen. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
+const SHOW_LOG = 'LOG=/tmp/box-shell.log'
+/** `show`: opens the terminal window ('Bot shell') that follows the log, unless one is open. Runs as a command of its own: Stop ends all that a command started, and the owner still wants to read what it printed. */
+const SHOW_WINDOW = `${SHOW_LOG}; : >>"$LOG"
+pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup sh -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t "Bot shell" -e tail -n 200 -F "$1" || exec xterm -T "Bot shell" -fa Monospace -fs 10 -bg "#1e1e1e" -fg "#dddddd" -e tail -n 200 -F "$1"' sh "$LOG" >/dev/null 2>&1 &)`
+
+/** `show`: run `command` with its output also tee'd into the log that window follows. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
 export function showWrap(command: string): string {
   const b64 = Buffer.from(command).toString('base64')
   return [
-    'LOG=/tmp/box-shell.log',
-    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup sh -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t "Bot shell" -e tail -n 200 -F "$1" || exec xterm -T "Bot shell" -fa Monospace -fs 10 -bg "#1e1e1e" -fg "#dddddd" -e tail -n 200 -F "$1"' sh "$LOG" >/dev/null 2>&1 &)`,
+    SHOW_LOG,
     `C=$(printf %s '${b64}' | base64 -d)`,
     'printf \'\\n$ %s\\n\' "$(printf %s "$C" | head -n1)" >>"$LOG"',
     'set -o pipefail; bash -c "$C" 2>&1 | tee -a "$LOG"',
@@ -23,8 +28,8 @@ export function showWrap(command: string): string {
 
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
-const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes; a foreground command is stopped after at most 9 minutes.'
-const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
+const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box): scripting, installs, builds, experiments. Returns stdout/stderr and the exit code. Long jobs: background=true returns a task id at once and messages you at the end; a foreground command is stopped after at most 9 minutes.'
+const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen), never headless Chromium. A browser you script opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
 /** box_shell for models that have no `computer` tool: the browsing sentences are left out. */
 export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
 
@@ -38,11 +43,11 @@ export const boxTools: ToolDef[] = [
     name: 'box_shell',
     description: SHELL_BASE + SHELL_BROWSING,
     properties: {
-      command: S('Bash command to run (executed with bash -lc)'),
-      description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
+      command: S('Command (run with bash -lc)'),
+      description: S("Short plain reason shown to the owner, e.g. 'List files to find the settings code'"),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
-      background: { type: 'boolean', description: 'Run as an async task and return immediately' },
-      show: { type: 'boolean', description: 'Also show this command and its output live in the Terminal window on your screen, so the owner can watch. Foreground only.' },
+      background: { type: 'boolean', description: 'Return a task id at once' },
+      show: { type: 'boolean', description: 'Also show it live in the Terminal window on your screen, so the owner can watch (foreground only)' },
     },
     required: ['command'],
     surface: 'box_shell',
@@ -61,13 +66,16 @@ export const boxTools: ToolDef[] = [
       if (FETCHES_OUTSIDE.test(command)) (c.turn.tainted = true, c.turn.sources.add('computer'), c.turn.chat?.add('computer')) // its output is outside content
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
+      const bind = () => ({ sessionId: c.t.tSessionId, where: 'box' as const, boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
       if (i.background === true) {
+        if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
+        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, bind())
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+        c.ctx.tasks.attach(task.id, { logPath: launched.log, watchPid: true })
         box
-          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60), signal })
+          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60) }) // no signal: cut off here, the command could be running with no pid to stop it by
           .then((r) => {
             const pid = parsePid(r.output)
             if (!pid) {
@@ -76,15 +84,25 @@ export const boxTools: ToolDef[] = [
             }
             c.ctx.tasks.attach(task.id, { pid, logPath: launched.log, where: 'box', boxAgentId: c.t.agent.id, watchPid: true })
           })
-          .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
+          .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail })
+      const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+      if (i.show === true) {
+        await box.exec(c.t.agent.id, SHOW_WINDOW, { timeoutSec: 10, signal: c.signal })
+        c.signal.throwIfAborted() // stopped while the window opened
+      }
+      const r = await box.exec(c.t.agent.id, i.show === true ? showWrap(command) : command, {
+        timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail,
+        // The card already says it was stopped. From here it is a job being stopped: listed, the owner told once, and tried again until it is gone. A saved secret stays out of the title.
+        onStopFailed: (job) => void c.ctx.tasks.cancel(c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), c.vaultAllows ? 'a command with a saved secret' : command.slice(0, 80), undefined, { ...bind(), ...job, watchPid: true, stoppingAt: Date.now() }).task.id),
+      })
       return fmt(r.output, r.exitCode)
     },
   },
   {
     name: 'box_read_file',
+    noCut: READ_LESS,
     description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
     properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],
@@ -122,6 +140,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
+      refuseCutCopy('box_write_file', content)
       await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
     },
@@ -139,7 +158,7 @@ export const boxTools: ToolDef[] = [
       const path = str(i.path, 'path')
       const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
       const text = await box.readFile(c.t.agent.id, path, { signal: c.signal })
-      if (/\n\[truncated: only the first \d+ MB of this file is shown\]$/.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
+      if (CUT_FILE.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
       requireUtf8('box_edit_file', text)
       const r = replaceText('box_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
       await box.writeFile(c.t.agent.id, path, r.text, { signal: c.signal })

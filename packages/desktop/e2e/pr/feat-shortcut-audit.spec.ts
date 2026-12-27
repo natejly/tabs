@@ -123,7 +123,7 @@ for (const ctx of CTXS) {
     }
     if (ctx.needs?.includes('term')) {
       await page.locator('body').click(BODY)
-      await openNewTab(page); await page.getByText('New terminal', { exact: true }).click()
+      await openNewTab(page); await page.getByRole('option', { name: 'New terminal', exact: true }).click()
       await expect(page.getByTestId('terminal-tab').locator('.xterm')).toBeVisible()
     }
     if (ctx.needs?.includes('editor')) {

@@ -63,8 +63,8 @@ export async function pickBot(ctx: Ctx, bots: Agent[], text: string, signal?: Ab
 }
 
 /**
- * The main Bot as a router, run from the `notes` hook before its model sees an owner message. Answers itself (undefined) unless another Bot is clearly set up for the task:
- * then it hands the request to that Bot's own chat with message_bot (a normal visible turn there, marked "Delegated by" with a link back to this message; same card, exchange, audit row and approvals) and returns the answer as a note
+ * The main Bot as a router, run from the `notes` hook before its model sees an owner message. Answers itself (undefined) unless another Bot is clearly set up for the task
+ * (a Bot that may not message others is only ever named, never picked). Then it hands the request to that Bot's own chat with message_bot (a normal visible turn there, marked "Delegated by" with a link back to this message; same card, exchange, audit row and approvals) and returns the answer as a note
  * for the main Bot to relay. The Bot keeps working in its chat if the wait ends first (Stop, timeout). Only owner-typed turns in the main chat reach here (`notes` skips agent, routine, task and heartbeat turns; children never run it); voice and attachments are not routed.
  */
 export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string; readOnly?: boolean }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
@@ -79,9 +79,11 @@ export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Ta
   let confidence: number | undefined
   if (!bot) {
     if (mode === 'off') return log('self', 'concierge off'), undefined
-    if (!bots.length) return log('self', 'no other Bots'), undefined
-    if (!mentionsOtherBot(ctx, m.text, bots)) return log('self', 'no other Bot named'), undefined
-    const p = await pickBot(ctx, bots, m.text, signal)
+    // The pick goes by each Bot's own words, and a Bot made from a file (paused until the owner says otherwise) has somebody else's: those must not draw the owner's messages to it.
+    const auto = bots.filter((a) => !a.pauseBotMessages)
+    if (!auto.length) return log('self', 'no other Bots'), undefined
+    if (!mentionsOtherBot(ctx, m.text, auto)) return log('self', 'no other Bot named'), undefined
+    const p = await pickBot(ctx, auto, m.text, signal)
     if (!p || p.confidence < ROUTE_MIN) return log('self', p ? 'low confidence' : 'no clear Bot', p ? { to: p.id, confidence: p.confidence } : {}), undefined
     bot = bots.find((a) => a.id === p.id)!
     confidence = p.confidence

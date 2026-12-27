@@ -215,14 +215,17 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
 
   const raw = (r: number, c: number) => rawText(src?.get(r, c))
   const startEdit = (text?: string, where: 'cell' | 'bar' = 'cell') => { if (canEdit) setEditing({ r: sel.r, c: sel.c, text: text ?? raw(sel.r, sel.c), where }) }
+  const dropping = useRef(false)
   const commit = (move?: 'down' | 'right' | 'none') => {
     const e = editing
-    if (!e || !model) return
+    if (!e || !model || dropping.current) return
     setEditing(null)
     if (e.text !== raw(e.r, e.c)) { setCell(model, active, addr(e.r, e.c), e.text); touch() }
     if (move === 'down') select(e.r + 1, e.c); else if (move === 'right') select(e.r, e.c + 1)
     frame.current?.focus({ preventScroll: true })
   }
+  /** Escape: the typed text goes. Moving the focus blurs the field, and a blur saves, so it is told not to. */
+  const cancelEdit = () => { dropping.current = true; setEditing(null); frame.current?.focus({ preventScroll: true }); dropping.current = false }
   const clearCells = () => {
     if (!canEdit || !model || !src) return
     const cells: string[] = []
@@ -589,12 +592,12 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   const goPage = (n: number) => printedBox.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' })
   const indicator = printed
     ? (sp.doc && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous page')} tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronUp" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous page')} tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronLeft" size={14} /></Button>
         <span className="hint tnum" role="status" aria-live="polite" aria-label={`Page ${page} of ${sp.doc.numPages}`}>{t('Page {page} of {numPages}', { page, numPages: sp.doc.numPages })}</span>
         <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next page')} tip="Next page" disabled={page >= sp.doc.numPages} onClick={() => goPage(page + 1)}><Icon name="chevron" size={14} /></Button>
       </>)
     : visibleSheets.length > 1 && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous sheet')} tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronUp" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous sheet')} tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronLeft" size={14} /></Button>
         <span className="hint tnum" role="status" aria-live="polite" aria-label={`Sheet ${sheetIdx + 1} of ${visibleSheets.length}`}>{t('Sheet {v0} / {length}', { v0: sheetIdx + 1, length: visibleSheets.length })}</span>
         <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next sheet')} tip="Next sheet (Ctrl+PageDown)" disabled={sheetIdx >= visibleSheets.length - 1} onClick={() => sheetStep(1)}><Icon name="chevron" size={14} /></Button>
       </>
@@ -619,7 +622,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
             placeholder={canEdit ? '' : t('View only')}
             onFocus={() => { if (canEdit && !editing) startEdit(raw(sel.r, sel.c), 'bar') }}
             onChange={(e) => setEditing((p) => (p ? { ...p, text: e.target.value } : { r: sel.r, c: sel.c, text: e.target.value, where: 'bar' }))}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit('down') } else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); frame.current?.focus() } }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit('down') } else if (e.key === 'Escape') { e.preventDefault(); cancelEdit() } }}
             onBlur={() => { if (editing?.where === 'bar') commit() }} />
           {cur?.f && model.stale.has(key(active, addr(sel.r, sel.c))) && <span className="hint xl-stale">{t('value pending')}</span>}
         </div>
@@ -631,13 +634,13 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
             {panes.map(paintPane)}
             {editing?.where === 'cell' && (
               <input className="xl-edit" autoFocus value={editing.text} spellCheck={false} aria-label={`Edit ${addr(editing.r, editing.c)}`}
-                style={{ left: sx(editing.c), top: sy(editing.r), minWidth: colX[editing.c + 1]! - colX[editing.c]!, height: rowY[editing.r + 1]! - rowY[editing.r]! }}
+                style={{ left: sx(editing.c), top: sy(editing.r), minWidth: colX[editing.c + 1]! - colX[editing.c]!, maxWidth: view.w - sx(editing.c), height: rowY[editing.r + 1]! - rowY[editing.r]! }}
                 onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                 onKeyDown={(e) => {
                   e.stopPropagation()
                   if (e.key === 'Enter') { e.preventDefault(); commit(e.shiftKey ? 'none' : 'down') }
                   else if (e.key === 'Tab') { e.preventDefault(); commit('right') }
-                  else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); frame.current?.focus() }
+                  else if (e.key === 'Escape') { e.preventDefault(); cancelEdit() }
                 }}
                 onBlur={() => commit('none')} />
             )}

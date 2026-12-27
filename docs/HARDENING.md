@@ -57,13 +57,10 @@ a control. Every limit below is enforced in code, outside the model.
 
 ## H — Enforcement (server)
 
-- **H1 Usage + hard spend caps.** Record usage for every model call (agent, source, model, input, output,
+- **H1 Usage (changed: the spend caps were removed; nothing stops, pauses or warns because of money).** Record usage for every model call (agent, source, model, input, output,
   cache read, cache write tokens, server tool uses, estimated USD using a pricing table in code:
   sonnet-5-5 $2/$10, opus-5-5 $4/$20, haiku-5-5 $0.10/$0.50 per MTok; cache read = 10% input, cache write
-  1.25× input). Settings `budget: {dailyUsdPerBot: 5, dailyUsdTotal: 20}` (day = settings.timezone).
-  **Before** every model call (turns, subagents, heartbeat, reviewer) check the caps; if exceeded, refuse the
-  call: error entry "Daily spend limit reached ($X of $Y). Raise it in Settings → Usage or wait until
-  tomorrow." and pause that Bot's routines + heartbeat until the owner resumes or the day rolls over.
+  1.25× input). Day = settings.timezone.
   `GET /api/usage?days=7` → per day, per Bot, per source totals.
 - **H2 Loop detection.** In one run: the same tool name with identical canonical input 3 times in a row, or
   more than 25 tool calls to the same tool → stop the run with an error entry
@@ -93,8 +90,8 @@ a control. Every limit below is enforced in code, outside the model.
   model-written summaries.
 - **H6 Audit log.** Append-only JSONL `audit.jsonl` (0600) in the data root, plus the same rows in a DB table
   for querying: every tool call (name, raw input, surface, authorizedBy, result status, output size), approval
-  lifecycle, settings changes (diff), routine create/update/fire, heartbeat runs (incl. NO_REPLY), budget
-  refusals, kill-switch use, bridge requests/expiries, credential mints, auth failures. `GET
+  lifecycle, settings changes (diff), routine create/update/fire, heartbeat runs (incl. NO_REPLY),
+  kill-switch use, bridge requests/expiries, credential mints, auth failures. `GET
   /api/audit?agentId=&limit=200&before=` (newest first). Never log the API key, owner token or credentials.
 - **H7 Kill switch.** `POST /api/stop-all` → interrupt every run, deny every pending approval, pause all
   routines and heartbeats, set global `halted: true`; while halted, every model call and bridge request is
@@ -117,11 +114,14 @@ a control. Every limit below is enforced in code, outside the model.
 ## D — Daemon hardening
 
 - **D1 Hard deny list** (cannot be overridden by settings, approvals or auto-review):
-  - Paths (read/ls/upload, resolved after symlinks): the data root `~/.boathouse` (so the agent can't
-    change its own permission), `~/.boathouse` (or `~/.grokbot-clone` if that folder still holds data), `~/.grokbot` (another app), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`,
-    `~/Library/Keychains`, browser profile stores (`~/Library/Application Support/Google/Chrome`,
-    `.../BraveSoftware`, `.../Firefox`, `~/Library/Safari`, `~/Library/Cookies`), `~/Library/Messages`,
-    `~/.claude/.credentials*`, any `.env` file → refused "Boathouse never touches that location".
+  - Paths (read/ls/upload, resolved after symlinks): the data root (so the agent can't change its own permission), any `.env` file, and every
+    place on the shared list `packages/protocol/src/secretPaths.ts`: Tabs' own data folders and browser profile, SSH, cloud and package sign-ins,
+    the coding tools' sign-ins, browser profiles, keychains, mail and messages, shell history, in their Linux and macOS names. Refused
+    "Tabs never touches that location". Coding sessions refuse the same list (`plugins/claude-code/secretpaths.ts`): add a new place there once,
+    and `secretpaths.shared.test.ts` checks both sides.
+  - Entries marked coding side only (`~/.claude`, `~/.docker`, ...) are refused whole to coding sessions; the daemon refuses just the sign-in
+    files in them (`~/.claude/.credentials*`, `~/.docker/config.json`, ...). It also leaves open what holds no sign-in inside a protected folder:
+    a Bot's saved downloads, checkouts the coding tools keep (`~/.codex/worktrees`), and their programs (`OPEN` in `daemon/src/deny.ts`).
   - Shell: refuse commands that reference any of those paths literally, or match: `security
     (find|dump|export)-`, `dump-keychain`, `csrutil`, `diskutil (erase|zero|secureErase)`, `mkfs`, `dd .*of=/dev/`,
     `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*(grokbot|boathouse)`,
@@ -148,7 +148,7 @@ a control. Every limit below is enforced in code, outside the model.
   credential and respawn. The server env passed to a spawned server keeps the API key; the daemon's spawn env
   is scrubbed per D2.
 - **U3 Notifications** (Electron `Notification`): pending approvals (click → opens that chat), proactive
-  messages inside active hours, budget refusals. No notification for the owner's own turns.
+  messages inside active hours. No notification for the owner's own turns.
 - **U4 Prod CSP** in the renderer HTML: `default-src 'self'; connect-src 'self' http://127.0.0.1:4000
   http://localhost:4000; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'` except
   the Library HTML preview iframe uses `srcdoc` with `sandbox=""`.
@@ -173,7 +173,7 @@ a control. Every limit below is enforced in code, outside the model.
     Calls prewarm on focus/typing (P8).
   - Keyboard: ⌘N open anything and commands, ⌘T new conversation, ⌘, Settings, ⌘. stop current run.
   - New pages: **Activity** (audit log table with filters by Bot/kind, raw JSON expand), **Usage** (today/7 days
-    per Bot spend vs caps with simple CSS bars, cap editor), Bot **Proactivity** tab in the Bot editor
+    per Bot spend with simple CSS bars), Bot **Proactivity** tab in the Bot editor
     (heartbeat toggle + interval, active hours, digest time), Settings → Safety (kill switch state, resume,
     auto-review rules, approval modes, local execution with a red warning on `always`).
   - Empty states and skeleton loaders everywhere; errors as inline banners with retry.
@@ -186,9 +186,9 @@ a control. Every limit below is enforced in code, outside the model.
 - New entry kind `digest {items: {entryId: string; source: string; why: string; preview: string}[]}`.
 - `ApprovalStatus` += `'expired'`; approval body += `expiresAt?: number`, `unattended?: boolean`.
 - `Memory` += `pinned: boolean; invalidAt?: number; supersededBy?: string`.
-- `Settings` += `budget: {dailyUsdPerBot: number; dailyUsdTotal: number}`, `halted: boolean`.
+- `Settings` += `halted: boolean`.
 - `Machine` += `online: boolean`.
-- `UsageRow {day: string; agentId: string; source: Initiator | 'reviewer' | 'prewarm'; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number}`, `UsageResponse {rows: UsageRow[]; today: {total: number; perBot: Record<string, number>}; budget: Settings['budget']}`.
+- `UsageRow {day: string; agentId: string; source: Initiator | 'reviewer' | 'prewarm'; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number}`, `UsageResponse {rows: UsageRow[]; today: {total: number; perBot: Record<string, number>}}`.
 - `AuditEvent {id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown>}`.
 - `LocalSettings` += `halted?: boolean`.
 - Tool names += `memory_update`, `conversation_search`.

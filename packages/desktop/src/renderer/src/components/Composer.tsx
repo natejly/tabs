@@ -1,5 +1,6 @@
 import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
 import { SkillChips } from './SkillChips'
+import { skillBlurb, skillTitle } from '../lib/skillText'
 import { ComposerField, type FieldHandle } from './composer/ComposerField'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
@@ -9,10 +10,11 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
-import { isModeCycleKey, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { fileBytes } from '../lib/delivered'
 import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -29,10 +31,11 @@ import { prepareImage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, Button, CrewAvatar, Popover, Tip } from '../ui'
+import { ContextMenu, type MenuEntry } from '../ui/Menu'
 import { ContextBar } from './ContextBar'
-import { ComposerModel } from './ComposerModel'
-import { ComposerMode } from './ComposerMode'
+import { ComposerModel, type ComposerCtl } from './ComposerModel'
+import { ComposerMode, modeItems } from './ComposerMode'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
@@ -51,7 +54,7 @@ import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
-import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
+import { getDraft, onDraftReplaced, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
 import { t } from '../../../shared/i18n'
 
@@ -61,7 +64,7 @@ interface Doc { key: string; name: string; size: number; kind: UploadKind; progr
 type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean; /** The page chip as sent: its text goes up as one more attachment at send time (marked as untrusted web content). */ page?: PageContext }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file', other: 'file' }
 
-type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
+type Item = { key: string; left: ReactNode; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
 export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
@@ -97,6 +100,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const pageCtx = usePageContext(agentId)
   const wb = useStage()
   const pages = openPages(wb)
+  const plusBtn = useRef<HTMLButtonElement>(null)
+  const modelCtl = useRef<ComposerCtl | null>(null), ctxCtl = useRef<ComposerCtl | null>(null)
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
   const [text, setText] = useState(() => getDraft(agentId))
   const [images, setImages] = useState<ImageInput[]>([])
@@ -181,9 +186,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     else if (t && typeof (t as { text?: unknown }).text === 'string') { const n = (t as { text: string }).text; setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${n}` : n)); area.current?.focus() } // from a link: kept after what is already typed
   }), [])
   useEffect(() => on('quote-text', (d) => {
-    const r = d as { agentId: string; text: string }
+    const r = d as { agentId: string; text: string; ask?: string }
     if (r.agentId !== agentId) return
-    const q = `${r.text.trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`
+    // Every line is quoted, whatever ends it: the words may come from a web page or an email, and must not read as the owner's own.
+    const q = `${r.text.trim().split(/\r\n|[\r\n\u2028\u2029]/).map((l) => `> ${l}`).join('\n')}\n\n${r.ask ?? ''}`
     const next = (area.current?.value ?? '').replace(/\s+$/, '')
     const t = next ? `${next}\n\n${q}` : q
     pendingCaret.current = t.length; setText(t); area.current?.focus()
@@ -195,6 +201,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
+  useLayoutEffect(() => onDraftReplaced(agentId, (from, to) => setText((t) => (t === from ? to : t))), [agentId]) // discarded or brought back from a list; layout: registered before a list mounting with it expires drafts
   // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
   useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 
@@ -207,9 +214,9 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode, settings) : []
   const parsed = parseCommand(text)
-  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const found = parsed ? findCommand(parsed.name, devMode, settings) : undefined
   const cmd = found
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
@@ -219,7 +226,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
   const argMatch = /^\/([\w-]+)\s+([\s\S]*)$/.exec(text)
-  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode) : undefined
+  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode, settings) : undefined
   const [, bumpArgs] = useState(0)
   useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
   const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
@@ -233,11 +240,12 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if ((!typing && !skillMenu) || isCrew || (typing && settings.slashSkills === false) || !botSkills?.length) return
     void api.skills().then((all) => setSkills(all.filter((k) => botSkills.includes(k.name)))).catch(() => {})
   }, [typing, skillMenu, isCrew, botSkills?.join(','), settings.slashSkills]) // eslint-disable-line react-hooks/exhaustive-deps
+  const skillLine = (d: string) => devMode ? d : skillBlurb(d)
   const asFound: EngineCommand[] = skills.map((k) => ({ name: k.name, desc: k.description, source: 'skill', scope: 'user' }))
-  const dollarItems: Item[] = dq ? rankSkills(asFound, dq.query, hiddenSkills).map((k) => ({ key: `dollar-${k.name}`, left: `$${k.name}`, right: k.desc, pick: () => {
+  const dollarItems: Item[] = dq ? rankSkills(asFound, dq.query, hiddenSkills).map((k) => ({ key: `dollar-${k.name}`, left: `$${k.name}`, right: skillLine(k.desc), pick: () => {
     const word = `$${k.name}`, c = dq.start + word.length + 1
     setText(`${text.slice(0, dq.start)}${word} ${text.slice(caret)}`); pendingCaret.current = c; setCaret(c); area.current?.focus()
-  } })) : xq ? asFound.filter((k) => !hiddenSkills.includes(k.name) && k.name.toLowerCase().startsWith(xq.query.toLowerCase())).slice(0, 20).map((k) => ({ key: `expand-${k.name}`, left: `:${k.name}`, right: `Paste its instructions: ${k.desc}`, pick: () => {
+  } })) : xq ? asFound.filter((k) => !hiddenSkills.includes(k.name) && k.name.toLowerCase().startsWith(xq.query.toLowerCase())).slice(0, 20).map((k) => ({ key: `expand-${k.name}`, left: `:${k.name}`, right: `Paste its instructions: ${skillLine(k.desc)}`, pick: () => {
     const from = xq.start, to = caret
     void api.skill(k.name).then((d) => { setText((t) => `${t.slice(0, from)}${d.body.trim()}${t.slice(to)}`); area.current?.focus() }).catch((e) => setError(errText(e)))
   } })) : []
@@ -249,7 +257,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     : [
       ...matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run: boolean) => pickCommand(c, run) })),
       // The Bot's installed skills, after the commands: picking one asks the Bot to use it.
-      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => k.name.toLowerCase().startsWith(text.slice(1).toLowerCase()) && !COMMANDS.some((c) => c.name === k.name) && !hiddenSkills.includes(k.name)).map((k) => ({ key: `skill-${k.name}`, left: `/${k.name}`, right: k.description, pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
+      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => [k.name, skillTitle(k.name).replace(/ /g, '-')].some((n) => n.toLowerCase().startsWith(text.slice(1).toLowerCase())) && !COMMANDS.some((c) => c.name === k.name) && !hiddenSkills.includes(k.name)).map((k) => ({ key: `skill-${k.name}`, left: devMode ? `/${k.name}` : <span className="slash-name">{skillTitle(k.name)}</span>, right: skillLine(k.description), pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
     ]
   // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
   const mq = typing || modelArg || argChoices.length || skillMenu ? null : mentionQuery(text, caret)
@@ -359,9 +367,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const addTextRef = useRef(addToText)
   addTextRef.current = addToText
   const attachLibrary = async (id: string) => {
-    const f = await api.file(id)
-    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
-    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+    const f = await fileBytes(id)
+    await add.current([new File([f.data], f.name, { type: 'application/octet-stream' })])
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary
@@ -497,11 +504,6 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
   const pickRef = useRef(pickPage)
   pickRef.current = pickPage
-  const attachItems: MenuItem[] = [
-    { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
-    ...(window.desktop?.pickFolder ? [{ label: t('Folder…'), icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
-    { label: t('Open pages'), icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
-  ]
   const ready = docs.filter((d) => d.ref)
   const { uploading: docsUploading, failed } = chipState(docs)
   const uploading = docsUploading || preparing > 0
@@ -556,6 +558,21 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  // The simple message box keeps the chat's controls here; each row says what it is set to now.
+  const simple = settings.composerControls !== 'full'
+  const attachItems: MenuEntry[] = [
+    { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
+    ...(window.desktop?.pickFolder ? [{ label: t('Folder…'), icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
+    ...(!simple || pages.length ? [{ label: t('Open pages'), icon: 'globe' as const, sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) }] : []),
+    ...(simple && !isCrew ? [
+      'sep' as const,
+      { label: t('Mode: {mode}', { mode: modeLabel(mode, plan) }), icon: 'lock' as const, sub: modeItems(mode, plan, mac, (m) => { setMode(m).catch((e) => setError(errText(e))) }, (on) => { setPlan(on).catch((e) => setError(errText(e))) }) },
+      ...(modelCtl.current ? [{ label: t('Model: {model}', { model: modelCtl.current.label }), icon: 'brain' as const, onSelect: () => modelCtl.current?.open() }] : []),
+      ...(ctxCtl.current ? [{ label: t('Context: {used}', { used: ctxCtl.current.label }), icon: 'info' as const, onSelect: () => ctxCtl.current?.open() }] : []),
+    ] : []),
+  ]
+  const plusMenu = pages.length > 0 || (simple && !isCrew)
+  const plusLabel = simple && !isCrew ? t('Attach files, mode and model') : pages.length ? t('Attach') : t('Attach files')
   const stash = useComposerStash({
     mac, glass,
     snapshot: () => { const refs = docs.flatMap((d) => (d.ref ? [d.ref] : [])); return text.trim() || refs.length || images.length ? { text, docs: refs, images, meta: chips } : null },
@@ -607,7 +624,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">{t('Replying will skip the pending card')}</div>}
       {pasted.chips}
       <ComposerShell
-        as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging}
+        as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging} inline={simple}
         className={`composer${plan ? ' mode-plan' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
         top={<>
@@ -651,8 +668,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? t('Attach') : t('Attach files')} side="top"><Button variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? t('Attach') : t('Attach files')} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
-            onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
+          <Tip label={plusLabel} side="top"><Button ref={plusBtn} variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={plusLabel} aria-haspopup={plusMenu ? 'menu' : undefined} aria-expanded={plusMenu ? !!attachMenu : undefined} disabled={halted}
+            onClick={(e) => { if (!plusMenu) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </Button></Tip>
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
@@ -661,16 +678,16 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           {stash.button}
         </>}
         right={!isCrew ? <>
-          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
-          <ComposerModel agentId={agentId} />
-          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          {(!simple || plan || mode !== modeOf(undefined, settings.autonomy)) && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
+          <ComposerModel agentId={agentId} quiet={simple} anchor={plusBtn} ctl={modelCtl} />
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} quiet={simple} ctl={ctxCtl} />}
         </> : undefined}
         send={<>
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
-          {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>{t('New request')}</Button></Tip>}
+          {busy && (!simple || hasContent) && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>{t('New request')}</Button></Tip>}
           {busy && devMode && <Tip label={t('Queue for after this turn (Alt+Enter)')} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>{t('Queue')}</Button></Tip>}
           <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : t('Send (Enter)')} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent || !!lengthErr} aria-busy={uploading}
               aria-label={failed ? t('Remove or retry the failed file') : uploading ? t('Uploading attachments') : busy ? t('Send to the running turn') : t('Send')}>

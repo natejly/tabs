@@ -18,7 +18,7 @@ const bodies: { [K in EntryBody['kind']]: Extract<EntryBody, { kind: K }> } = {
   artifact: { kind: 'artifact', type: 'canvas', id: 'c-1', title: 'Budget', version: 2 },
   outbox: { kind: 'outbox', id: 'ob-1', pluginId: 'google', summary: 'Email to Sam', dueAt: 1_760_000_030_000, status: 'held', from: { email: 'me@example.com', color: 'blue' }, to: ['sam@example.com'], subject: 'Lunch?', preview: 'Are you free Thursday?', holdMs: 30_000 },
   widget: { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { question: 'Book it?', options: ['Yes', 'No'] }, fallback: 'Book it? Yes / No', state: 'active' },
-  error: { kind: 'error', message: 'Daily spend limit reached', code: 'spend_limit' },
+  error: { kind: 'error', message: 'Rate limit reached', code: 'rate_limit' },
   event_line: { kind: 'event_line', text: 'New routine “Morning digest”', open: { kind: 'routine', id: 'r-1' } },
   notice: { kind: 'notice', text: 'Switched to a new session' },
   digest: { kind: 'digest', items: [{ entryId: 'e-9', source: 'routine', why: 'Overnight check', preview: 'Nothing urgent' }] },

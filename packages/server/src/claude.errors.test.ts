@@ -12,8 +12,8 @@ guardTiming.retryMs = 1
 guardTiming.scale = 0.001
 const msg = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } as any
 const guards = () => ({
-  usage: { check: () => undefined, record() {}, pause() {} } as any,
-  settings: () => ({ halted: false }) as any, onBudgetRefusal() {}, audit() {},
+  usage: { record() {}, pause() {} } as any,
+  settings: () => ({ halted: false }) as any,
 })
 const R = (o: Partial<TurnRequest> = {}) => ({ model: 'anthropic:x', system: [], messages: [], tools: [], ...o }) as unknown as TurnRequest
 const H = { start() {}, delta() {} } as any
@@ -41,13 +41,6 @@ test('emits model_retry per retry and model_error on final failure', async () =>
   assert.deepEqual(rows.map((r) => r.type), ['model_retry', 'model_retry', 'model_retry', 'model_retry', 'model_error'])
   assert.equal(rows[0].attempt, 1)
   assert.equal(rows[4].terminal, true)
-})
-test('a retry re-checks the budget', async () => {
-  let checks = 0
-  const g = { ...guards(), usage: { check: () => (++checks === 2 ? ({ message: 'over budget', scope: 'feature', key: 'k' } as any) : undefined), record() {}, pause() {} } as any }
-  const { c, calls } = clientFailing([drop(), drop()])
-  await assert.rejects(withGuards(c, g).stream(R(), H), /over budget/)
-  assert.equal(calls(), 1)
 })
 test('abort during backoff stops promptly', async () => {
   guardTiming.retryMs = 5000
@@ -202,13 +195,10 @@ test('describeApiError: in-stream rate limit is friendly and leaks no org id', (
   assert.equal(d.code, 'rate_limited')
   assert.doesNotMatch(d.message, /org-/)
 })
-test('withGuards: an in-stream rate limit is retried, with the budget re-checked', async () => {
+test('withGuards: an in-stream rate limit is retried', async () => {
   const { c, calls } = clientFailing([inStream()])
-  let checks = 0
-  const g = { ...guards(), usage: { check: () => { checks++; return undefined }, record() {}, pause() {} } as any }
-  assert.equal(await withGuards(c, g).stream(R(), H), msg)
+  assert.equal(await withGuards(c, guards()).stream(R(), H), msg)
   assert.equal(calls(), 2)
-  assert.equal(checks, 2)
   const t = clientFailing([inStream(), inStream(), inStream()])
   await assert.rejects(withGuards(t.c, guards()).stream(R(), H))
   assert.equal(t.calls(), 3)
@@ -265,10 +255,7 @@ test('TTFT cap: a real event before the cap succeeds and logs ttftMs without con
   assert.doesNotMatch(JSON.stringify(lines[0]), /SECRET/)
 })
 
-test('budget and halted refusals show their real text', async () => {
-  const over = { message: 'Daily spend limit reached ($5.00 of $5.00).', scope: 'total', key: 'k' }
-  const budget = withGuards(clientFailing([]).c, { ...guards(), usage: { check: () => over, record() {}, pause() {} } as any })
-  await assert.rejects(budget.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: over.message, code: 'budget' }); return true })
+test('a halted refusal shows its real text', async () => {
   const halted = withGuards(clientFailing([]).c, { ...guards(), settings: () => ({ halted: true }) as any })
   await assert.rejects(halted.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: 'Tabs is stopped. Resume in Settings.', code: 'halted' }); return true })
 })
