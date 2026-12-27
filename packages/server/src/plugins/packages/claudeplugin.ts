@@ -37,7 +37,7 @@ export function fromClaudePlugin(files: Files): { json: Record<string, unknown>;
   for (const [key, e] of defs) {
     const skip = (reason: string) => skipped.push({ path: `${CLAUDE_MCP}#${key}`, reason: `MCP server "${key}": ${reason}` })
     if (!isObj(e)) { skip('not a server definition'); continue }
-    if (e.command !== undefined) { skip(`runs a local program; plugins never run programs. Add it yourself in ${SETTINGS_PATHS.apps} if you trust it.`); continue }
+    if (e.command !== undefined) { skip(`runs a local program; plugins never run programs. Add it yourself in ${SETTINGS_PATHS.connections} if you trust it.`); continue }
     if (e.type === 'sse') { skip('SSE servers are not supported.'); continue }
     if (e.type !== undefined && e.type !== 'http') { skip(`the type "${String(e.type)}" is not supported.`); continue }
     if (typeof e.url !== 'string') { skip('has no url.'); continue }

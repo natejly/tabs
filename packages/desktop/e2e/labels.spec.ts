@@ -18,9 +18,9 @@ const sameLine = async (control: Locator, label: Locator, row: Locator) => {
 }
 
 // Settings rows are now `.set-row` (label left, switch right, vertically centred); the control must still sit on the label's line.
-test('Settings: a switch row on Advanced sits inline with its text', async ({ page }) => {
+test('Settings: a switch row on General sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced') // Save long replies was removed (always on); the webhooks switch is the Advanced row with a hint
+  await openSettingsPage(page, 'General') // the webhooks switch is a row with a hint
   const row = page.locator('.set-row', { hasText: 'Let other apps start routines' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'), row)

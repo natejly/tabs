@@ -5,7 +5,8 @@ import { Button } from '../ui'
 import { useViewActive } from '../components/KeepAlive'
 import type { Diagnostics } from '../lib/hostPressure'
 import { SettingRow } from './settingRow'
-import { MoreBlocks, Sec, type Save } from './common'
+import { PageSections } from './blocks'
+import { ErrorBanner, MoreBlocks, Sec, type PageProps, type Save } from './common'
 import { OtlpExport } from './DiagnosticsOtlp'
 import { Processes, ResourceMonitor, Timeline, useResources } from './DiagnosticsResources'
 import { FailureAlerts, HealthSections } from './Health'
@@ -38,5 +39,28 @@ export function DiagnosticsPage({ save, extra, children }: { save: Save; extra?:
         {extra}
       </MoreBlocks>
     </>
+  )
+}
+
+/** Dev mode > Server & logs: what the server is doing, the plugins' sections before its "More". */
+export function ServerPage(props: PageProps) {
+  return <DiagnosticsPage save={props.save} extra={<LoopLog />}><PageSections page="advanced/server" {...props} /></DiagnosticsPage>
+}
+
+function LoopLog() {
+  const [lines, setLines] = useState<string[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const load = useCallback(() => {
+    setErr(null)
+    api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) })
+  }, [])
+  useEffect(() => { load() }, [load])
+  return (
+    <Sec title={t('Bot activity log')} setting="loop.log">
+      <p className="hint">{t('What the agent loop did, newest last. For debugging.')}</p>
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      <div><Button onClick={load} size="sm">{t('Refresh')}</Button></div>
+      <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
+    </Sec>
   )
 }

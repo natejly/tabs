@@ -19,7 +19,9 @@ export function flashSetting(id: string): void {
       for (const k of ['wheel', 'pointerdown', 'keydown']) page.addEventListener(k, done, { passive: true })
       setTimeout(done, 4000)
       el.tabIndex = -1
-      el.focus({ preventScroll: true })
+      // The owner may already be typing the next search: taking focus would close its results.
+      const at = document.activeElement
+      if (!(at instanceof HTMLInputElement && at.type === 'search' && at.value)) el.focus({ preventScroll: true })
       el.classList.remove('set-hit'); void el.offsetWidth // restart if it is already pulsing
       el.classList.add('set-hit')
       setTimeout(() => el.classList.remove('set-hit'), 1400)

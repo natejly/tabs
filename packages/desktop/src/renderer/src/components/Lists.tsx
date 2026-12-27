@@ -201,7 +201,7 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
       </div>
       {dlg === 'settings' && <WebhookSettings id={r.id} onClose={() => setDlg(null)} />}
       {dlg === 'log' && <WebhookDeliveries id={r.id} onClose={() => setDlg(null)} />}
-      {r.needs === 'Webhooks are off' && <div className="hint">{t('Webhooks are off. Turn on "Let other apps start routines" in {advanced}.', { advanced: SETTINGS_PATHS.advanced })}</div>}
+      {r.needs === 'Webhooks are off' && <div className="hint">{t('Webhooks are off. Turn on "Let other apps start routines" in {routines}.', { routines: SETTINGS_PATHS.routines })}</div>}
       <div className="hint">{t('Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.')}</div>
     </div>
   )

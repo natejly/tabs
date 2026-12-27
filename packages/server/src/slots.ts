@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@tabs/protocol'
+import { SETTINGS_PATHS, slotPath } from '@tabs/protocol'
 import { PLATFORMS, SLOT_IDS } from '@tabs/protocol'
 import { denyNonOwner } from './auth.js'
 import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@tabs/protocol'
@@ -259,7 +259,7 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${SETTINGS_PATHS.engines}.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${slotPath(slot)}.`)
   }
 }
 
@@ -328,7 +328,7 @@ export class Slots {
       const f = all.find((x) => x.p.id === id)
       if (f) return { id, pluginId: f.pluginId, p: f.p }
       const off = this.ctx.plugins.list().find((m) => this.ctx.plugins.isOff(m.id) && m.provides?.some((q) => q.slot === slot && q.id === id)) // a provider on a plugin the owner turned off is not "not installed"
-      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.apps : SETTINGS_PATHS.builtIn}` : 'not installed' }
+      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.connections : SETTINGS_PATHS.builtIn}` : 'not installed' }
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
     let top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
@@ -339,7 +339,7 @@ export class Slots {
       if (mine.length) top = mine
     }
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: `Choose one in ${SETTINGS_PATHS.engines}` }
+    if (top.length > 1) return { reason: `Choose one in ${slotPath(slot)}` }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 

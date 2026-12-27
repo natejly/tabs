@@ -461,8 +461,8 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   if (!repos || !engines || (!env.loaded && !env.err)) return <p className="ncs-note" role="status">{t('Checking your coding engines…')}</p>
   if (!ready.length) return (
     <div className="ncs-empty" data-testid="ncs-empty">
-      <p>{t('Set up Claude Code or Codex in Settings → Models')}</p>
-      <Button onClick={() => navigate('settings:models')}>{t('Open Settings')}</Button>
+      <p>{t('Set up Claude Code or Codex in Settings > Coding agents')}</p>
+      <Button onClick={() => navigate('settings:coding')}>{t('Open Settings')}</Button>
       {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )

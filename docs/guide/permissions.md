@@ -25,7 +25,7 @@ Pick one from the mode button in the message box, or cycle with Ctrl+Shift+M. Th
 ## Allowing everything, and what it risks
 
 - **Skip permissions**, in the mode menu, turns off the cards in that chat, including the Bot's routines, tasks and work between Bots. The Bot can write and delete files, run commands, force push and use your accounts without asking. Sending as you, payments and saved secrets still ask. It stays on until you turn it off.
-- For coding sessions, **Full access** is chosen per session, or as the default for new sessions under **Settings > Connections > Claude Code**. Blocked actions stay blocked.
+- For coding sessions, **Full access** is chosen per session, or as the default for new sessions under **Settings > Sessions > Permissions**. Blocked actions stay blocked.
 
 The risk is that a mistake, or instructions hidden in a web page or email the Bot read, is acted on with nobody looking. Use it in a folder you can restore, and keep [backups](cloud-sync.md) on.
 

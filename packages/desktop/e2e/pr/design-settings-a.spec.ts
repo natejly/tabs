@@ -66,7 +66,7 @@ test('a page opened from search shows its place in the list, and the panel itsel
 
 test('Coding: the row layout names are readable, its choices line up, and Linked servers is a group like the others', async ({ page }, info) => {
   await devOn(page)
-  await openSettingsPage(page, 'coding')
+  await openSettingsPage(page, 'coding/sessions')
   await page.locator('.row-layout [data-item]').first().scrollIntoViewIfNeeded()
   const rows = await page.locator('.row-layout [data-item]').evaluateAll((els) => els.map((e) => {
     const name = e.firstElementChild as HTMLElement, line = e.querySelector('[aria-label$=" line"]')!.getBoundingClientRect(), first = e.querySelector('[role=combobox]')!.getBoundingClientRect()
@@ -79,6 +79,7 @@ test('Coding: the row layout names are readable, its choices line up, and Linked
   expect(new Set(rows.map((r) => r.left)).size).toBe(1)
   expect(new Set(rows.map((r) => r.right)).size).toBe(1)
   await shot(page, 'coding-row-layout', info)
+  await openSettingsPage(page, 'backends')
   const linked = page.locator('.settings-page > .sec', { has: page.locator('> .sec-title', { hasText: 'Linked servers' }) })
   await expect(linked).toHaveCount(1)
   await linked.scrollIntoViewIfNeeded()
@@ -87,7 +88,7 @@ test('Coding: the row layout names are readable, its choices line up, and Linked
 
 test('Coding and Models: every closed choice is read whole', async ({ page }, info) => {
   await devOn(page)
-  for (const p of ['coding', 'models'] as const) {
+  for (const p of ['coding', 'coding/sessions', 'coding/git', 'coding/view', 'models'] as const) {
     await openSettingsPage(page, p)
     await page.waitForTimeout(800)
     expect(await cutChoices(page), p).toEqual([])
@@ -97,7 +98,7 @@ test('Coding and Models: every closed choice is read whole', async ({ page }, in
 
 test('Coding: git hosts say their state in a few words, under the switch that lets them use a token', async ({ page }, info) => {
   await devOn(page)
-  await openSettingsPage(page, 'coding')
+  await openSettingsPage(page, 'coding/git')
   const hosts = page.getByTestId('forge-status').locator('[data-testid^="forge-"]')
   await expect.poll(() => hosts.count(), { timeout: 20_000 }).toBeGreaterThan(3)
   await hosts.first().scrollIntoViewIfNeeded()
@@ -117,7 +118,7 @@ test('Delete now names the worktrees and asks; Cancel deletes nothing', async ({
   await stubApi(page, /\/cleanup\/run$/, ({ method }) => { calls.push(method); return { json: { at: Date.now(), dryRun: calls.length % 2 === 1, removed, kept: [], orphaned: [], failed: [], files: { captures: 0, logs: 0 }, bytes: 0 } } })
   await page.reload()
   await devOn(page)
-  await openSettingsPage(page, 'coding')
+  await openSettingsPage(page, 'coding/git')
   const button = page.getByTestId('wt-clean-now')
   await button.click()
   const ask = page.getByRole('alertdialog')
@@ -134,7 +135,7 @@ test('Delete now names the worktrees and asks; Cancel deletes nothing', async ({
 
 test('on and off are switches: bypass sessions and the browser rows', async ({ page }) => {
   await devOn(page)
-  await openSettingsPage(page, 'coding')
+  await openSettingsPage(page, 'coding/sessions')
   const bypass = page.getByRole('switch', { name: 'Allow bypass-permissions coding sessions' })
   await expect(bypass).not.toBeChecked()
   await bypass.click()
@@ -242,8 +243,8 @@ test('Keybindings: keys make one column, the rest waits for the pointer, a clash
   } finally { await put(env, { keybindings: [] }) }
 })
 
-test('General: the phone steps have air between a step and what it says', async ({ page }, info) => {
-  await openSettingsPage(page, 'general')
+test('Notifications: the phone steps have air between a step and what it says', async ({ page }, info) => {
+  await openSettingsPage(page, 'notifications')
   const steps = page.locator('.notify-setup .steps > li')
   await steps.first().scrollIntoViewIfNeeded()
   const m = await steps.evaluateAll((els) => els.map((li) => {

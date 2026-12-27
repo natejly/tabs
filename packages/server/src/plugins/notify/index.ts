@@ -51,7 +51,7 @@ const notify: PluginManifest = {
   defaultEnabled: true,
   collections: ['notify_config', 'notify_held', 'notify_quiet'],
   guide: GUIDE,
-  status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
+  status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: `Pair your phone with ntfy in ${SETTINGS_PATHS.phoneAlerts}.` }),
   // A Bot that speaks unprompted (a wake reply to a background result or notice, a heartbeat) buzzes the phone with a fixed line, never its text. Routines push for themselves.
   turnDone: (ctx, e) => { if (e.source === 'task' && stripNoReply(e.text).trim()) ringFor(ctx, e.agentId) },
   halt: () => 0, // start() only clears already-sent pushes; nothing in flight acts for the owner
