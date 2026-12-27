@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { balanced } from './balance.js'
 import { isServerMachine, listCodeMachines } from './machines.js'
-import { peerById, peerForMachine, peerSessions, startOnPeer, type PeerRow } from './peers.js'
+import { peerById, peerForMachine, peerSession, peerSessions, startOnPeer, type PeerRow } from './peers.js'
 import { repoMachine } from './repos.js'
 import { liveRec, resume, steer } from './runner.js'
 import { config, sessions } from './store.js'
@@ -84,7 +84,9 @@ export async function remoteTick(ctx: Ctx): Promise<void> {
       const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId)
       if (!p || p.discardedAt || p.state === 'stopped') continue
       try {
-        const text = wakeText(c as never).replace(/^Delegated task/, `Delegated task (on ${c.peer?.label ?? 'a linked computer'})`)
+        const peer = peerById(ctx, r.peerId), full = peer && (await peerSession(ctx, peer, r.id)) // the list row has no last message
+        if (!full) { keep.push(r); continue } // not reachable now: next tick
+        const text = wakeText(full as never).replace(/^Delegated task/, `Delegated task (on ${c.peer?.label ?? 'a linked computer'})`)
         if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, { from: 'system' })
         else if (p.state === 'idle') { const m = await resume(ctx, p.id, text, undefined, undefined, { from: 'system' }); if (m) { keep.push(r); continue } }
         else { keep.push(r); continue }

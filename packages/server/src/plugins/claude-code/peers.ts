@@ -8,7 +8,7 @@ import { age, allowedRoutes, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { instanceName } from '../../instance.js'
-import { repoOf, sessions } from './store.js'
+import { listRow, repoOf, sessions } from './store.js'
 import { machineLabel } from './machines.js'
 
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
@@ -108,7 +108,7 @@ async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
     if (r.status === 401 || r.status === 403) throw new NoRoute(`${p.name} no longer accepts this link. Link it again.`, true)
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const list = (await r.json()) as CodeSession[]
-    const s: Seen = { at: Date.now(), online: true, sessions: Array.isArray(list) ? list.filter((x) => !x.peer) : [] }
+    const s: Seen = { at: Date.now(), online: true, sessions: Array.isArray(list) ? list.filter((x) => !x.peer).map(listRow) : [] } // light here too: an older server still sends whole records
     if (!patchRow(ctx, p.id, { lastOkAt: Date.now() })) return s // unlinked meanwhile
     cache(ctx).set(p.id, s)
     for (const x of s.sessions) ownerMap(ctx).set(x.id, p.id)
@@ -156,11 +156,20 @@ function wake(ctx: Ctx, id: string): void {
   linkOf(ctx, id).route = undefined
 }
 
-/** Every linked server's sessions, tagged with who owns them. */
+/** Every linked server's sessions as light list rows (store.ts listRow), tagged with who owns them. `peerSession` reads one in full. */
 export async function peerSessions(ctx: Ctx): Promise<CodeSession[]> {
   const out: CodeSession[] = []
   for (const { p, s } of await fresh(ctx, SOFT_MS, FIRST_LIST_MS)) for (const x of s.sessions) out.push({ ...x, peer: { id: p.id, label: p.name, online: s.online }, machineLabel: x.machineLabel ?? p.machine?.label ?? p.name })
   return out
+}
+
+/** The whole record of one session a linked server owns (its prompt and last message, which list rows leave out), or undefined when it cannot be read. */
+export async function peerSession(ctx: Ctx, p: PeerRow, id: string): Promise<CodeSession | undefined> {
+  try {
+    const r = await call(ctx, p, `/api/claude-code/sessions/${encodeURIComponent(id)}`)
+    const j = r.ok ? ((await r.json()) as CodeSession) : undefined
+    return j?.id === id ? j : undefined
+  } catch { return undefined }
 }
 
 /** The stored events of a session a linked server owns (up to 1000), or undefined when it cannot be read. */

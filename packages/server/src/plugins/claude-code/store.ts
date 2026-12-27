@@ -28,6 +28,17 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 /** The brief as the owner typed it: file contents that rode along (`<attachment>` and `<file>` fences) never leave the server, and it is cut short. */
 export const briefOf = (b: string): string => b.replace(/<\s*(attachment|file)\b[\s\S]*?(?:<\s*\/\s*\1\s*>|$)/gi, '').replace(/\([^)]{1,80} attached these\.[^)]*\)/gi, '').trim().slice(0, 1000)
 export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, taskWoke: _w, wakeOwed: _o, held: _q, goalSent: _gs, bashCtx: _bc, nextCtx: _nc, cliQueue: _cq, unread: _ur, cutOff: _co, ...s }: Rec & { handedTo?: unknown }, machine?: (id?: string) => { id: string; label: string }): CodeSession => ({ ...s, ...(machine ? (({ id, label }) => ({ machineId: id, machineLabel: label }))(machine(s.machineId)) : {}), ...(s.lastBrief ? { lastBrief: briefOf(s.lastBrief) } : {}), origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
+/**
+ * A session as the lists send it. They are read every few seconds (every window, the phone, each linked computer), so what only an open session shows comes with `GET /sessions/:id`.
+ * A list that needs a field dropped here has to stop dropping it. The start of the prompt stays: it names a session that has no title.
+ */
+export const listRow = (s: CodeSession): CodeSession => {
+  const { caps: _ca, agentCommands: _ac, agentOptions: _ao, outputSchema: _os, cc: _cc, context: _cx, tasks: _t, taskRepos: _tr, asides: _as, elicit: _el, suggestion: _su, statusLine: _sl, goal: _g, lastGoal: _lg, lastText: _lt, lastBrief: _lb,
+    rewindPts: _rp, allow: _al, once: _on, decidedCards: _dc, cursorRuns: _cr, taintSources: _ts, prompt, result, ...row } = s as Rec
+  const { message: _m, files: _f, ...facts } = result ?? {}
+  // Never half an emoji: the phone's JSON reader refuses the whole list for one.
+  return { ...row, ...(typeof prompt === 'string' ? { prompt: prompt.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '') } : {}), ...(result ? { result: facts } : {}) } as CodeSession
+}
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: false }
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
