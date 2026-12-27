@@ -12,13 +12,15 @@ Plugin `packages/server/src/plugins/failures/`. It keeps a failed reply, backgro
 
 A chat's issue is settled by a later good turn of that chat itself (`turnDone` names the session, `TurnDone.sessionId`):
 
-- **The owner's message failed** (`Issue.asked`): only a turn that read a later message of theirs settles it, the one that started the turn or one typed into it while it ran (`TurnDone.read`). The wake for a finished worker or job, a hidden reaction turn and another Bot's message run in the same chat but are about something else, so they leave it open, also when the background turn itself failed and was run again. Words a plugin sends for the owner (a home widget's button) settle only such words.
+- **The owner's message failed** (`Issue.asked`): only a turn that read a later message of theirs settles it, the one that started the turn or one typed into it while it ran (`TurnDone.read`). The wake for a finished worker or job, a hidden reaction turn and another Bot's message run in the same chat but are about something else, so they leave it open. Words a plugin sends for the owner (a home widget's button) settle only such words.
 - "Later" is after the failed message, because the chat's next turn has its words in front of it. A parallel request ("Send as new request") was seen by no other turn, so there it is after the failure.
 - **A background turn failed**: any later good turn settles it.
+- **Both failed, the background turn last** (an outage does this): running it again puts both messages in front of the model, and nothing tells whether its reply answers the first one. A reply that says something settles the issue when the owner tapped Try again (they are there and see it), and after Tabs' own retry when the Bot had not said anything between the two (`rerunSettles`). Otherwise the issue stays open. A reply of only `NO_REPLY` settles nothing.
+- **A turn picked up after a restart** reports no `turnDone`, so each pass also looks in the chat's history for the reply to a later message, by the same rules (`answeredLater`).
 
 A turn in another thread of the same Bot (a mission or workflow step), and a request that ran in parallel with the failed message, settle nothing. Neither does a turn that itself ended on an error card, though the loop reports that end too.
 
-Once something else ran in the chat, the loop would refuse to run the failed message again. A planned retry is then dropped, and the card has no Try again and says to send the message again.
+Once something else ran in the chat, the loop would refuse to run the failed message again. A planned retry is then dropped, and the card has no Try again and says to send the message again. When the Bot has said something in the chat since, that may have been the answer, so the card says to check the last reply first and to send the message again only if it was not answered (`Issue.replied`).
 
 One issue per failing thing: a repeat adds to its count. The same event twice changes nothing (`seen`). Issues live in the `failure_issues` collection, so a restart keeps them.
 
@@ -51,7 +53,7 @@ With it on, only where the model call is the only thing repeated:
 What prevents an automatic retry (checked when it is planned, on every pass and when it is due: `mayAuto` here, `unattendedProblem` in the coding plugin):
 
 - the switch is off, or was turned off after the retry was planned;
-- Stop all is on, or was used after the failure; Stop on that Bot; Stop on that coding session, even when it had already failed (`noAuto` stays set, so turning things on again does not bring the retry back);
+- Stop all is on, or was used after the failure; Stop on that Bot; Stop on that coding session, even when it had already failed (`noAuto` stays set, so turning things on again does not bring the retry back; a new message of the owner's that fails starts without it);
 - Ask first, for everything, for the Bot, or for the coding session;
 - the message came from another Bot (its hop count is gone, so two Bots could keep each other going);
 - the Bot's model cannot run unattended, or its plan is out of usage;
@@ -77,7 +79,7 @@ The owner's Try again on a coding session works on the home device only, like th
 - **Try again closes the card, and the card comes back if that did not work.** A reply or a coding session that fails again adds to the count. A coding session that cannot even start (its folder or account is gone) reports nothing, so its own state is read after a minute and the card says its current error. A job is started by its Bot: the issue follows the new run (a worker has a new handle, so it is known by its name) and closes when that is done, not when the Bot says so. When the Bot is idle and no run is going (its turn failed, was stopped, or did not start the job), the issue goes back to the owner, without a second Try again: a failed job has one Retry (`Tasks.retry`). Under Stop all, Try again and Have the Bot look into it are refused ("Everything is stopped. Resume first.") and the card stays as it was.
 - Reminders after 1 h, 4 h, 24 h and 72 h (a fresh card and a push each), then none; the card stays open.
 - Snooze holds reminders until its time. Dismiss closes it; the same thing failing again later is a new issue.
-- Resolved (a later message of the owner's that was answered, the job finishing, the session's turn ending): the card closes and the push is cleared.
+- Resolved (Try again that got a reply, a later message of the owner's that was answered, the job finishing, the session's turn ending): the card closes and the push is cleared.
 
 **The phone push** (`pushOf`) is fixed words only: "A reply failed", "A background job failed" or "A coding session failed", then the cause, the count and the next step. No Bot, job or session name, no output, no error text: push topics are readable by anyone who knows them. A coding session's first push comes from the coding plugin, so only its reminders are sent from here, and only when Settings > Coding > Notifications includes failures.
 

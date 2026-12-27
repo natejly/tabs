@@ -411,6 +411,7 @@ async function background(x: X, how: Background): Promise<void> {
   await idle(x.ctx, x.main)
   assert.equal(x.counted.ended.at(-1), x.sid) // in the same chat
 }
+const CHECK = /\. Check the last reply\. Send the message again if it was not answered\.$/, AGAIN = /\. Send the message again when you are ready\.$/
 const failedButtons = (x: X): string[] => (cards(x).at(-1)!.body as { data: { actions: { id: string }[] } }).data.actions.map((a) => a.id)
 
 for (const auto of [false, true]) for (const how of BACKGROUND) t(`the owner's failed message stays open when ${how} in the same chat, switch ${auto ? 'on' : 'off'}: the card, its reminders, then their next message closes it`, async (x) => {
@@ -426,7 +427,7 @@ for (const auto of [false, true]) for (const how of BACKGROUND) t(`the owner's f
   // Nothing can run that message again now, so no retry is waited for and the card offers none.
   assert.deepEqual([get(x)!.status, get(x)!.failures, get(x)!.retryAt, openCards(x), x.pushes.length], ['open', 1, undefined, [cardId(i.id)], 1])
   assert.deepEqual(failedButtons(x), ['snooze', 'snooze-day', 'dismiss'])
-  assert.match(summaryOn(x, i.id), /Send the message again when you are ready\./)
+  assert.match(summaryOn(x, i.id), how === 'a worker is done' ? CHECK : AGAIN) // a reply may have dealt with it; silence has not
   await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
   assert.deepEqual([x.pushes.length, openCards(x), x.claude.calls.length], [2, [cardId(i.id)], calls])
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
@@ -434,25 +435,120 @@ for (const auto of [false, true]) for (const how of BACKGROUND) t(`the owner's f
   assert.deepEqual(openCards(x), [])
 })
 
-for (const by of ['the owner', 'Tabs'] as const) t(`a background turn that fails on top of the owner's failed message and is run again by ${by} does not settle that message`, async (x) => {
+/** The owner's message fails, then a background turn on top of it. `between`: the Bot said something in the chat before that second one. */
+async function bothFail(x: X, how: Background, between = false): Promise<void> {
   await failTurn(x, overloaded())
-  if (by === 'Tabs') on(x)
-  await background(x, 'a worker is done') // the provider is still down
-  assert.deepEqual([get(x)!.failures, get(x)!.source], [2, 'task'])
-  x.st.fail = undefined
-  x.st.script = [[text('The prices: 4 dollars.')]]
+  if (between) { x.st.fail = undefined; x.st.script = [[text('The build is done.')]]; await background(x, 'a job is done'); x.st.fail = overloaded() }
+  await background(x, how)
   await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, get(x)!.failures, get(x)!.asked?.messageId], ['open', 2, 'm1'])
+  x.st.fail = undefined
+}
+/** Runs the failed turn again; the model says `reply`. */
+async function again(x: X, by: 'the owner' | 'Tabs', reply: string): Promise<void> {
+  x.st.script = [[text(reply)]]
   if (by === 'Tabs') await retryNow(x)
-  else await act(x.ctx, get(x)!.id, 'retry')
+  else assert.equal(await x.ctx.inbox.act(cardId(get(x)!.id), 'retry'), true)
   await waitFor(() => x.ctx.msgs.last(x.sid)?.role === 'assistant')
   await idle(x.ctx, x.main)
   await tick(x.ctx, x.clock.t)
+}
+
+for (const by of ['the owner', 'Tabs'] as const) for (const how of ['a job is done', 'they react to a message'] as const) t(`the owner's message fails and so does the turn when ${how}: ${by} runs it again, the model has both in front of it, and its reply closes the card for good`, async (x) => {
+  on(x, by === 'Tabs')
+  await bothFail(x, how)
+  await again(x, by, 'The flight is booked, seat 4A. The build is done too.')
+  const seen = JSON.stringify(x.claude.calls.at(-1)!.messages.slice(-2))
+  assert.ok(seen.includes('do the thing') && seen.includes(how === 'a job is done' ? 'look up prices' : 'reaction'))
+  assert.deepEqual([get(x)!.status, get(x)!.retries, openCards(x)], ['resolved', by === 'Tabs' ? 1 : 0, []])
+  for (const ms of POLICY.followUpMs) { x.clock.t += ms; await tick(x.ctx, x.clock.t) }
+  assert.equal(x.pushes.length, by === 'Tabs' ? 0 : 1) // the card the owner tapped, and nothing after it
+})
+
+for (const by of ['the owner', 'Tabs'] as const) t(`the same, but the Bot has nothing to say when ${by} runs it again: the owner's message is still open`, async (x) => {
+  on(x, by === 'Tabs')
+  await bothFail(x, 'they react to a message')
+  await again(x, by, 'NO_REPLY')
   assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  assert.match(summaryOn(x, get(x)!.id), AGAIN)
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
+  await waitFor(() => get(x)?.status === 'resolved')
+})
+
+t('the Bot had already gone on to something else when the second turn failed: Tabs\' own retry leaves the card to the owner, who is told to look at the reply first', async (x) => {
+  await bothFail(x, 'a worker is done', true)
+  on(x)
+  issues(x.ctx).put({ ...get(x)!, noAuto: undefined, retryAt: x.clock.t }) // the first message's retry was dropped by the turn in between
+  await again(x, 'Tabs', 'The prices: 4 dollars.')
+  assert.deepEqual([get(x)!.status, openCards(x), failedButtons(x)], ['open', [cardId(get(x)!.id)], ['snooze', 'snooze-day', 'dismiss']])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
   await background(x, 'a job is done')
   await tick(x.ctx, x.clock.t)
   assert.equal(get(x)!.status, 'open')
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
   await waitFor(() => get(x)?.status === 'resolved')
+})
+
+t('the same, and the owner taps Try again: they see the reply, so the card is done', async (x) => {
+  await bothFail(x, 'a worker is done', true)
+  await again(x, 'the owner', 'The prices: 4 dollars.')
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+for (const why of ['a job\'s turn ran after it', 'Stop all was used and lifted'] as const) t(`a new message gets its own automatic retries, also when those of an older failed one were dropped (${why})`, async (x) => {
+  on(x)
+  await failTurn(x, overloaded())
+  if (why === 'Stop all was used and lifted') { x.ctx.settings.setHalted(true); failures.halt!(x.ctx); await tick(x.ctx, x.clock.t); x.ctx.settings.setHalted(false) }
+  else { x.st.fail = undefined; await background(x, 'a job is done'); await tick(x.ctx, x.clock.t) }
+  assert.deepEqual([get(x)!.status, get(x)!.noAuto, get(x)!.retryAt], ['open', true, undefined])
+  // A background turn that fails now is no word from the owner: nothing comes back because of it.
+  x.st.fail = overloaded()
+  await background(x, 'a job is done')
+  assert.deepEqual([get(x)!.failures, get(x)!.noAuto, get(x)!.retryAt], [2, true, undefined])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'what is on my calendar?' })
+  await waitFor(() => get(x)!.failures === 3)
+  await idle(x.ctx, x.main)
+  assert.deepEqual([get(x)!.noAuto, get(x)!.retryAt], [undefined, x.clock.t + POLICY.turnRetryMs[0]!])
+  x.st.fail = undefined
+  await retryNow(x)
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.equal(get(x)!.retries, 1)
+})
+
+/** The owner's next message (m2) reached the model's history and the app went down before the answer. */
+function cutOff(x: X): void {
+  x.ctx.tx.add(x.main, x.sid, { kind: 'user_message', text: 'try again please', initiator: 'user' }, undefined, 'm2')
+  x.ctx.msgs.append(x.sid, { role: 'user', content: [{ type: 'text', text: '<msg id="m2"/>' }, { type: 'text', text: 'try again please' }] })
+}
+
+for (const first of ['their message', 'a background turn'] as const) t(`${first} failed, the owner writes again and the app restarts during that turn: the answer picked up after it closes the card`, async (x) => {
+  if (first === 'their message') await failTurn(x, overloaded())
+  else { x.st.fail = overloaded(); await background(x, 'a job is done') }
+  await tick(x.ctx, x.clock.t)
+  assert.equal(openCards(x).length, 1)
+  cutOff(x)
+  kvSet(x.ctx.db, `inflight:${x.main}`, JSON.stringify({ session: x.sid, source: 'user' }))
+  x.st.fail = undefined
+  x.st.script = [[toolUse('c1', 'count_it', {})], [text('Booked: seat 4A.')]]
+  const ended = x.counted.ended.length
+  x.ctx.loop.resume()
+  await waitFor(() => JSON.stringify(x.ctx.msgs.last(x.sid)).includes('seat 4A'))
+  await idle(x.ctx, x.main)
+  assert.equal(x.counted.ended.length, ended) // no plugin hears of such a turn's end
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+  await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+  assert.equal(x.pushes.length, 1)
+})
+
+t('a later message that was cut off by a restart and never picked up settles nothing, though the Bot said something else after it', async (x) => {
+  await failTurn(x, overloaded())
+  cutOff(x)
+  x.st.fail = undefined
+  x.st.script = [[text('The build is done.')]]
+  await background(x, 'a job is done')
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
 })
 
 t('a background turn that fails right after the retry that answered the owner\'s message is a failure of its own: the next good turn closes it', async (x) => {
@@ -1225,6 +1321,16 @@ t('a failed session that was handed on is not closed while the new one is still 
   await tick(x.ctx, x.clock.t)
   assert.equal(get(x, taskId(job))!.status, 'cancelled')
   assert.deepEqual([issues(x.ctx).list().length, openCards(x)], [1, []])
+})
+
+t('a failed session continued in one that ran and failed too before the next pass: that failure is counted once and keeps its own cause', async (x) => {
+  Object.assign(env, { codeSession: async (_c: Ctx, id: string) => (id === 'next' ? facts(x) : facts(x, { handedOn: true, handedTo: 'next' })) })
+  const session = (id: string) => failTask(x, { kind: 'cli', title: 'Add route', result: 'Provider kept failing after 5 tries' }, { handle: `claude-code:${id}` })
+  const old = taskId(session('s1')), id = taskId(session('next'))
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x, old)!.status, get(x, id)!.status, get(x, id)!.failures, get(x, id)!.cause], ['cancelled', 'open', 1, 'transient'])
+  assert.doesNotMatch(summaryOn(x, id), /could not start/)
+  assert.ok(buttons(x, id).includes('retry'))
 })
 
 for (const late of [false, true]) t(`the real runner: Try again that fails while the session is starting brings the card back with the new error${late ? ', after the last reminder too' : ''}`, async (x) => {

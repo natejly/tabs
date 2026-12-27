@@ -62,9 +62,13 @@ export interface Issue {
   scripted?: boolean
   /**
    * The owner's message in this chat that has no answer yet. It stays when a background turn fails on top of it. `after`: only a message of theirs from this place in the
-   * transcript on settles it. No id: the message was picked up after a restart.
+   * transcript on settles it. No id: the message was picked up after a restart. `at`: the length of the chat's history when it failed; a parallel request is not in that history.
    */
-  asked?: { messageId?: string; after: number; scripted?: true }
+  asked?: { messageId?: string; after: number; at?: number; scripted?: true }
+  /** The run started for this issue: the history's length at its start, and whether its reply settles the owner's message as well as the turn it runs again. */
+  rerun?: { from: number; covers: boolean }
+  /** The Bot has said something in the chat since that message, which may or may not answer it. */
+  replied?: boolean
   // task / coding
   taskId?: string
   taskTitle?: string

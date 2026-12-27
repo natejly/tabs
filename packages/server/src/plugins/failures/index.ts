@@ -1,21 +1,14 @@
-import type { Entry } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, TaskEvent, TurnDone, TurnFailed } from '../types.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
-import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, jobIssue, POLICY, record, resolve, running, summaryOf, tick, titleOf, triedAgain } from './engine.js'
+import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, jobIssue, ownerEntry, POLICY, record, rerunSettles, resolve, running, settledBy, summaryOf, tick, titleOf, triedAgain } from './engine.js'
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
 
 /** Messages whose turn just ended on an error card, in any thread: the loop reports that end to `turnDone` too, and it settles nothing. */
 const failedTurns = new WeakMap<Ctx, Set<string>>()
-
-/** The chat's entry of a message the owner sent (typed, or written for them by a plugin). A wake, a reaction and another Bot's message have none. */
-function ownerEntry(ctx: Ctx, id?: string): Pick<Entry, 'seq'> & { scripted: boolean } | undefined {
-  const e = id ? ctx.tx.get(id) : undefined
-  return e?.body.kind === 'user_message' && e.body.initiator === 'user' && !e.body.from ? { seq: e.seq, scripted: !!e.body.scripted } : undefined
-}
 
 /** A turn ended on an error card. Only a Bot's own open chat is tracked: a thread a plugin drives is that plugin's to follow up. */
 function turnFailed(ctx: Ctx, e: TurnFailed): void {
@@ -31,23 +24,23 @@ function turnFailed(ctx: Ctx, e: TurnFailed): void {
   if (e.code === 'halted') { if (cur && (theirs || !cur.asked)) cancel(ctx, cur, 'Stopped'); return } // Stop all is the owner's stop, not a failure; a background turn it ended says nothing about their message
   let asked = cur?.asked
   // After a failed turn of the chat itself the next one has the same words in front of it, so any later message counts. No other turn saw a parallel request's: only what the owner sends once it failed does.
-  if (said || (theirs && !again)) asked = { ...(said ? { messageId } : {}), after: e.own ? said?.seq ?? 0 : ctx.tx.lastSeq(e.agentId), ...(e.scripted ? { scripted: true } : {}) }
-  else if (cur?.status === 'retrying' && e.own && !again) asked = undefined // the retry ended well, and then the next turn of the same run failed
+  if (said || (theirs && !again)) asked = { ...(said ? { messageId } : {}), after: e.own ? said?.seq ?? 0 : ctx.tx.lastSeq(e.agentId), ...(e.own ? { at: e.history } : {}), ...(e.scripted ? { scripted: true } : {}) }
+  else if (cur?.status === 'retrying' && e.own && !again && rerunSettles(ctx, cur)) asked = undefined // the retry ended well, and then the next turn of the same run failed
   let unanswered = false
   try { unanswered = e.own && ctx.msgs.last(e.sessionId)?.role === 'user' } catch { /* a closing database */ }
   record(ctx, {
     id, agentId: e.agentId, kind: 'turn', subject: `${agent.name}'s reply`, diag: diagnoseTurn(e.code, e.message), message: e.message, ...(e.code ? { code: e.code } : {}),
-    eventId: `${e.messageId ?? ''}:${e.history}:${e.code ?? ''}`,
+    eventId: `${e.messageId ?? ''}:${e.history}:${e.code ?? ''}`, fresh: !!said && !!e.messageId,
     extra: { sessionId: e.sessionId, own: e.own, source: e.source, history: e.history, unanswered, ...(messageId ? { messageId } : {}), ...(asked ? { asked } : {}), ...(e.scripted ? { scripted: true } : {}) },
   })
 }
 
 /**
  * Does this good turn of the same chat settle its failed reply? When the owner's message has no answer, only a turn that read a later message of theirs does: a finished job's wake or a
- * reaction is about something else (and a plugin's words for the owner settle only such words). A background turn's own failure is settled by any later turn.
+ * reaction is about something else. A background turn's own failure is settled by any later turn.
  */
 function settles(ctx: Ctx, i: Issue, e: TurnDone): boolean {
-  if (i.asked) return [e.messageId, ...(e.read ?? [])].some((id) => { const m = ownerEntry(ctx, id); return !!m && m.seq >= i.asked!.after && (!m.scripted || !!i.asked!.scripted) })
+  if (i.asked) return [e.messageId, ...(e.read ?? [])].some((id) => settledBy(ctx, i.asked!, id))
   const sent = (id?: string): number | undefined => (id ? ctx.tx.get(id)?.seq : undefined)
   return !(sent(e.messageId)! < sent(i.messageId)!) // a hidden message has no place in the chat: taken as later
 }

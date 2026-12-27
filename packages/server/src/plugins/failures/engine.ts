@@ -1,5 +1,6 @@
 // The life of a failure: recorded once, retried only when the owner switched that on and it is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
-import type { InboxAction, InboxPublish, Task } from '@boathouse/protocol'
+import { stripNoReply, type Entry, type InboxAction, type InboxPublish, type Task } from '@boathouse/protocol'
+import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
 import { clean } from '../../inbox.js'
@@ -56,6 +57,8 @@ export interface Failure {
   code?: string
   /** How long the owner's card waits (someone else is already dealing with it). */
   grace?: number
+  /** It is about a new message of the owner's: what stopped the retries of an older one does not hold for it. */
+  fresh?: boolean
   extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'scripted' | 'asked' | 'taskId' | 'taskTitle' | 'redo' | 'sources' | 'ref'>>
 }
 
@@ -102,7 +105,7 @@ export function record(ctx: Ctx, f: Failure, now = env.now()): Issue {
     message: clean(redactSecrets(f.message), 300),
     failures: (prev?.failures ?? 0) + 1, retries: prev?.retries ?? 0, seen: [...(prev?.seen ?? []), f.eventId].slice(-20),
     firstAt: prev?.firstAt ?? now, lastAt: now, followUps: prev?.followUps ?? 0,
-    ...(prev?.noAuto ? { noAuto: true } : {}), ...(prev?.notifyAt !== undefined ? { notifyAt: prev.notifyAt } : {}), ...(prev?.notifiedAt !== undefined ? { notifiedAt: prev.notifiedAt } : {}),
+    ...(prev?.noAuto && !f.fresh ? { noAuto: true } : {}), ...(prev?.notifyAt !== undefined ? { notifyAt: prev.notifyAt } : {}), ...(prev?.notifiedAt !== undefined ? { notifiedAt: prev.notifiedAt } : {}),
     ...(prev?.followUpAt !== undefined ? { followUpAt: prev.followUpAt } : {}), ...(prev?.snoozedUntil !== undefined ? { snoozedUntil: prev.snoozedUntil } : {}),
     ...(prev?.joined ? { joined: true } : {}), ...(prev?.notes ? { notes: true } : {}),
     ...f.extra,
@@ -120,8 +123,9 @@ function wordsOf(i: Issue): string {
   const auto = i.retries ? ` (${i.retries} automatic ${i.retries === 1 ? 'retry' : 'retries'})` : ''
   const next = i.retryAt ? `Tabs tries again at ${new Date(i.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
     : i.retryRule === 'auto' && ownerCanRetry(i) ? `${i.retries ? 'Tabs stopped retrying by itself.' : i.next} Try again when you are ready.`
-      : i.retryRule === 'auto' ? 'Send the message again when you are ready.'
-        : i.kind === 'turn' && i.retryRule === 'owner' && !ownerCanRetry(i) ? `${i.next} To try again, send the message again.` : i.next
+      : i.replied && i.retryRule !== 'never' && !ownerCanRetry(i) ? 'Check the last reply. Send the message again if it was not answered.' // it may have been: asking for it twice could do it twice
+        : i.retryRule === 'auto' ? 'Send the message again when you are ready.'
+          : i.kind === 'turn' && i.retryRule === 'owner' && !ownerCanRetry(i) ? `${i.next} To try again, send the message again.` : i.next
   return `${i.followUps ? 'Still not resolved. ' : ''}${i.why} ${count}${auto}. ${next}`
 }
 export function summaryOf(i: Issue): string {
@@ -234,15 +238,64 @@ export function dropRetries(ctx: Ctx, agentId?: string, now = env.now()): number
   return n
 }
 
+/** The chat's entry of a message the owner sent (typed, or written for them by a plugin). A wake, a reaction and another Bot's message have none. */
+export function ownerEntry(ctx: Ctx, id?: string): Pick<Entry, 'seq'> & { scripted: boolean } | undefined {
+  const e = id ? ctx.tx.get(id) : undefined
+  return e?.body.kind === 'user_message' && e.body.initiator === 'user' && !e.body.from ? { seq: e.seq, scripted: !!e.body.scripted } : undefined
+}
+/** Is this a message of the owner's whose answer settles the one that failed? A plugin's words for the owner settle only such words. */
+export function settledBy(ctx: Ctx, asked: NonNullable<Issue['asked']>, id?: string): boolean {
+  const m = ownerEntry(ctx, id)
+  return !!m && m.seq >= asked.after && (!m.scripted || !!asked.scripted)
+}
+
+const blocks = (m: Msg) => (Array.isArray(m.content) ? m.content : [{ type: 'text' as const, text: m.content }])
+/** The Bot's message that ends a turn, not a step that calls a tool. */
+const isReply = (m: Msg): boolean => m.role === 'assistant' && !blocks(m).some((b) => b.type === 'tool_use')
+/** It says something to the owner (not just NO_REPLY). */
+const speaks = (m: Msg): boolean => blocks(m).some((b) => b.type === 'text' && !!stripNoReply(b.text).trim())
+/** A parallel request was answered apart from the chat and only then put into its history. */
+const isParallel = (m?: Msg): boolean => !!m && m.role === 'user' && blocks(m).some((b) => b.type === 'text' && b.text.startsWith('<parallel>'))
+const replies = (msgs: Msg[], from: number): Msg[] => msgs.slice(from).filter((m, k, all) => isReply(m) && !isParallel(all[k - 1]))
+const spokeSince = (i: Issue, msgs: Msg[]): boolean => i.asked?.at !== undefined && replies(msgs, i.asked.at).some(speaks)
+
+/** The history shows a later turn that settles this one, by the rules of `settles` (index.ts). For a turn that ended without `turnDone`: one picked up after a restart. */
+function answeredLater(ctx: Ctx, i: Issue, msgs: Msg[]): boolean {
+  if (!i.asked) return i.history !== undefined && replies(msgs, i.history).length > 0
+  for (let k = i.asked.at ?? 0; k < msgs.length; k++) {
+    if (msgs[k]!.role !== 'user' || isParallel(msgs[k])) continue
+    const id = blocks(msgs[k]!).map((b) => (b.type === 'text' ? /^<msg id="([^"]+)"\/>$/.exec(b.text)?.[1] : undefined)).find(Boolean)
+    if (!id || !settledBy(ctx, i.asked, id)) continue
+    for (const m of msgs.slice(k + 1)) {
+      if (isReply(m)) return true
+      if (m.role === 'user' && !blocks(m).some((b) => b.type === 'tool_result')) break // the next turn began: this one was cut off
+    }
+  }
+  return false
+}
+
 /** The turn that failed last was a background one, on top of an owner's message that has no answer: its own good end leaves that message open. */
 const owes = (i: Issue): boolean => !!i.asked && !(i.source === 'user' && i.asked.messageId === i.messageId)
+
+/**
+ * Does the good end of the run started for this issue settle it? The owner's message under a failed background turn is in front of the model too, but nothing tells whether the reply answers it.
+ * It counts when it says something and either the owner started the run (they are there and read it) or no reply stands between that message and the run.
+ */
+export function rerunSettles(ctx: Ctx, i: Issue): boolean {
+  if (!owes(i)) return true
+  if (!i.rerun?.covers) return false
+  const msgs = ctx.msgs.load(i.sessionId!)
+  const reply = msgs.slice(i.rerun.from).find(isReply) ?? msgs.filter(isReply).pop() // the run may have gone on to other turns, or shortened the history
+  return !!reply && speaks(reply)
+}
 
 /** A retried turn's run ended without a new failure being reported: answered means fixed, anything else goes back to the owner. */
 function settleTurn(ctx: Ctx, id: string): void {
   try {
     const i = issues(ctx).get(id)
     if (!i || i.status !== 'retrying') return // it failed again (already counted), or was stopped
-    if (ctx.msgs.last(i.sessionId!)?.role === 'assistant' && !owes(i)) return resolve(ctx, i)
+    if (ctx.msgs.last(i.sessionId!)?.role === 'assistant' && rerunSettles(ctx, i)) return resolve(ctx, i)
+    i.replied = spokeSince(i, ctx.msgs.load(i.sessionId!))
     delete i.history
     giveUp(ctx, i, env.now())
   } catch { /* the database closed under a late run */ }
@@ -252,6 +305,8 @@ function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
   const done = ctx.loop.retryUnanswered({ agentId: i.agentId, sessionId: i.sessionId!, source: i.source ?? 'task', history: i.history!, ...(i.scripted ? { scripted: true } : {}), ...(by ? { by } : {}) })
   if (!done) return false
   if (!by) i.retries++
+  const since = i.asked?.at === undefined ? [] : ctx.msgs.load(i.sessionId!).slice(i.asked.at, i.history) // none: a parallel request, or the history was shortened
+  i.rerun = { from: i.history!, covers: by === 'owner' || (since.length > 0 && !since.some(isReply)) }
   delete i.history // used: only a new failure report makes it runnable again
   running(ctx, i, now)
   const n = retryDelays(i).length
@@ -284,7 +339,7 @@ async function autoRetry(ctx: Ctx, i: Issue, now: number): Promise<void> {
 }
 
 /** The very next message after the unanswered one is the Bot's. A parallel request that was folded into the history behind it is another message with its own answer. */
-const answered = (ctx: Ctx, i: Issue): boolean => i.history !== undefined && ctx.msgs.load(i.sessionId!)[i.history]?.role === 'assistant'
+const answered = (i: Issue, msgs: Msg[]): boolean => i.history !== undefined && msgs[i.history]?.role === 'assistant'
 
 /** The work went on in another session, which has its own issue when it fails. One that could not start reports nothing to anyone, so it gets its issue here. */
 async function handedOn(ctx: Ctx, i: Issue, next: string | undefined, now: number): Promise<false> {
@@ -310,8 +365,9 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     if (!ctx.agents.get(i.agentId)) { cancel(ctx, i, 'The Bot is gone', now); return false }
     if (ctx.loop.isBusy(i.agentId)) return false // on a turn right now: its end says more than a card would
     if (i.status === 'retrying') { settleTurn(ctx, i.id); return issues(ctx).get(i.id)?.status === 'open' }
-    if (i.unanswered && i.sessionId && ctx.msgs.last(i.sessionId)?.role === 'assistant' && answered(ctx, i) && !owes(i)) { resolve(ctx, i, 'Resolved', now); return false } // by a run that reports no turn end (a resume)
-    if (turnRunnable(i) && ctx.msgs.load(i.sessionId!).length !== i.history) { delete i.history; giveUp(ctx, i, now) } // something else ran since: the loop would refuse to run it again, so no retry is planned and the card stops offering one
+    const msgs = i.sessionId ? ctx.msgs.load(i.sessionId) : []
+    if ((i.unanswered && msgs.at(-1)?.role === 'assistant' && answered(i, msgs) && !owes(i)) || answeredLater(ctx, i, msgs)) { resolve(ctx, i, 'Resolved', now); return false } // by a run that reports no turn end (a resume)
+    if (turnRunnable(i) && msgs.length !== i.history) { i.replied = spokeSince(i, msgs); delete i.history; giveUp(ctx, i, now) } // something else ran since: the loop would refuse to run it again, so no retry is planned and the card stops offering one
     return true
   }
   if (i.kind === 'coding') {
