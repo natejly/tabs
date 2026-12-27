@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
-import { gotoUrl, openNewTab, openStagePanel, showChat } from '../stage'
+import { PANEL, gotoUrl, openNewTab, openStagePanel, showChat } from '../stage'
 
 // A normal web tab keeps its address bar and Back / Forward in view: after a navigation, a tab switch, a window resize and in macOS full screen (where it used to slide away).
 // A pinned site still shows no bar (Cmd+L brings it, with Back and Forward in it); Back and Forward are also in its sidebar tile's menu and follow the menu bar's History items.
@@ -211,7 +211,10 @@ test('with a pinned site in front the menu bar drives it: Reload is on, Back and
   await expect(page.locator('.bs-tab', { hasText: 'Page /menu' })).toHaveCount(0)
 
   // Behind the site: two of the Bot's own tabs, neither a page, so the app's own Back has somewhere to go.
-  await openStagePanel(page, 'Details'); await openStagePanel(page, 'Library')
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press('ControlOrMeta+Shift+i') // Details by its key: openStagePanel also clicks its folds, which the chat covers at 900px
+  await page.locator(PANEL).getByRole('region', { name: 'Details', exact: true }).waitFor()
+  await openStagePanel(page, 'Library')
   const front = page.locator('.chat-stage .stage-item:not(.kept)[data-tab]')
   await expect(front).toHaveCount(1)
   const behind = await front.getAttribute('data-tab')
