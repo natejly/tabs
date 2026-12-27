@@ -14,6 +14,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
+import { folderRoutes, folderView, noteRestored, publishFailed, readFailed, type Restored } from './folder.js'
 import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type LeftOut, type Mode, type Secrets } from './engine.js'
 
 /** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
@@ -34,7 +35,7 @@ const FULL_VERIFY_MS = 24 * 3600_000
 const RETRY_MS = 3600_000 // as the daily database copies
 interface Runs { id: 'runs'; at: number; /** The database could not be copied or checked, which may pass: due after RETRY_MS, not a whole interval. */ retry?: boolean; targets: Partial<Record<TargetId, Run>> }
 
-const store = (ctx: Ctx) => ctx.store<Config | Runs>('backup_config')
+const store = (ctx: Ctx) => ctx.store<Config | Runs | Restored>('backup_config')
 const MAC_LOCAL = path.join('Library', 'Application Support', 'Boathouse Backups')
 const localPath = () => mac() ? path.join(deps.home, MAC_LOCAL) : path.join(deps.home, '.local', 'share', 'boathouse-backups')
 const config = (ctx: Ctx): Config => {
@@ -235,9 +236,13 @@ async function open(ctx: Ctx, t: TargetId, passphrase?: string, name?: string) {
   try { return { repo, key: await openRepo(repo, { create: false, mode: c.mode, passphrase, keys: keysOf(ctx), account: id, foreign: id !== mine }) } } catch (e) { throw new HttpError(400, errMsg(e)) }
 }
 
+/** When a snapshot was made, from its id. */
+const madeAt = (id: string) => Date.parse(id.replace(/T(\d\d)-(\d\d)-(\d\d)/, 'T$1:$2:$3'))
+
 function routes(app: Hono, ctx: Ctx): void {
   const json = async (c: { req: { json(): Promise<unknown> } }) => c.req.json().catch(() => ({}))
-  app.get('/api/apps/backup', (c) => c.json(view(ctx)))
+  app.get('/api/apps/backup', (c) => c.json({ ...view(ctx), folder: folderView(ctx, c) }))
+  folderRoutes(app, ctx)
 
   app.put('/api/apps/backup', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -281,7 +286,7 @@ function routes(app: Hono, ctx: Ctx): void {
       } else if (!(await keysOf(ctx).get(mid))) await keysOf(ctx).set(mid, crypto.randomBytes(32))
     }
     store(ctx).put(next)
-    return c.json(view(ctx))
+    return c.json({ ...view(ctx), folder: folderView(ctx, c) })
   })
 
   app.post('/api/apps/backup/run', async (c) => {
@@ -310,11 +315,10 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps/backup/snapshots', (c) => {
     const t = targetId.parse(c.req.query('target') ?? 'local')
     const base = baseOf(config(ctx), t)
-    const at = (id: string) => Date.parse(id.replace(/T(\d\d)-(\d\d)-(\d\d)/, 'T$1:$2:$3'))
     const dir = base && path.join(base, REPO_DIR)
     const mine = config(ctx).repoId
     // Every repo under the target, so a fresh install (new repo id) can find the snapshots of the Mac it replaces.
-    const list = dir && isDir(dir) ? fs.readdirSync(dir).filter((r) => /^[\w-]{1,64}$/.test(r) && isDir(path.join(dir, r))).flatMap((r) => snapshots(path.join(dir, r)).map((id) => ({ id, at: at(id), repo: r, current: r === mine }))).sort((a, b) => b.at - a.at) : []
+    const list = dir && isDir(dir) ? fs.readdirSync(dir).filter((r) => /^[\w-]{1,64}$/.test(r) && isDir(path.join(dir, r))).flatMap((r) => snapshots(path.join(dir, r)).map((id) => ({ id, at: madeAt(id), repo: r, current: r === mine }))).sort((a, b) => b.at - a.at) : []
     return c.json(list)
   })
 
@@ -331,6 +335,7 @@ function routes(app: Hono, ctx: Ctx): void {
       fs.mkdirSync(dest, { recursive: true })
       const res = restore(repo, key, b.snapshot, dest)
       const warnings = await returnSecrets(ctx, dest, res.secrets)
+      noteRestored(ctx, { root: dest, at: Date.now(), ...(madeAt(b.snapshot) && { made: madeAt(b.snapshot) }) })
       ctx.audit.log('backup_restore', undefined, { files: res.files, warnings: warnings.length })
       return c.json({ dest, files: res.files, warnings })
     } catch (e) { throw new HttpError(400, errMsg(e)) }
@@ -345,6 +350,8 @@ const manifest: PluginManifest = {
   collections: ['backup_config'],
   status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
   routes,
+  booted: publishFailed,
+  inbox: { act: async (_ctx, _item, action) => readFailed(action) },
   halt: () => 0, // a running backup is a local data copy that never acts for the owner; Stop all lets it finish
   start: (ctx) => {
     sweepStaleTmp(ctx.cfg.dataRoot)

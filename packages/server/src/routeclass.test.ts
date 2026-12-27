@@ -108,6 +108,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/apps/backup': 'owner',
   'POST /api/apps/backup/restore': 'owner',
   'POST /api/apps/backup/run': 'owner',
+  'POST /api/apps/backup/use': 'owner', // and only from this computer (plugins/backup/folder.test.ts)
+  'DELETE /api/apps/backup/use': 'owner',
   'POST /api/apps/backup/verify': 'owner',
   'PUT /api/apps/cloudsync': 'owner',
   'DELETE /api/apps/cloudsync/devices/:id': 'owner',
