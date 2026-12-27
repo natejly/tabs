@@ -187,6 +187,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/host-folders': 'owner', // approves a folder outside the workspace for the Files view, read only (hostfolders.ts)
   'DELETE /api/claude-code/host-folders/:rid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
+  'POST /api/claude-plan/models/refresh': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin/code': 'owner',
