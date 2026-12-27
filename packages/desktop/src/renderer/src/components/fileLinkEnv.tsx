@@ -7,8 +7,8 @@ import { t } from '../../../shared/i18n'
 export interface FileLinkEnv {
   /** The session's folder (absolute). */
   cwd: string
-  /** Show a path (relative to `cwd`) in the Files view, at a line. */
-  openFile(rel: string, line?: number): void
+  /** Show a path (relative to `cwd`) at a line. `panel`: in the side panel, whatever a plain click does. `from`: the link, which gets the focus back when what opened closes. */
+  openFile(rel: string, line?: number, o?: { panel?: boolean; from?: HTMLElement | null }): void
   /** Open a path as its own tab (a viewer that previews pictures, PDFs and pages). */
   openTab(rel: string): void
   /** Show a path in the Diff view; absent when the session has none. */

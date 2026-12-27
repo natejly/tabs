@@ -2916,6 +2916,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .fr-ed { overflow: hidden; }
 .fr-gutter, .fr-src, .fr-hl { margin: 0; padding: var(--s-2) 0; font: inherit; tab-size: inherit; }
 .fr-gutter { flex: none; min-width: 4ch; padding-inline: var(--s-2); text-align: right; color: var(--text-3); user-select: none; overflow: hidden; border-right: var(--hairline) solid var(--border); background: var(--surface); position: sticky; left: 0; }
+.fr-code > .fr-gutter { align-self: flex-start; min-height: 100%; } /* as tall as the text: stretched, it was cut at the first screenful and the numbers were gone further down */
 .fr-ed > .fr-gutter { position: static; }
 .fr-src { padding-inline: var(--s-3); white-space: pre; }
 .fr-stage { position: relative; flex: 1; min-width: 0; }
