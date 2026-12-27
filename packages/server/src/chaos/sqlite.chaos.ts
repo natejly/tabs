@@ -87,8 +87,7 @@ test('corrupt server.db: newer server-auto backup beats an older server-pre one'
   db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('k','new')").run()
   const auto = backupDb(db, root, 'auto')
   db.close()
-  const past = new Date(Date.now() - 86_400_000)
-  fs.utimesSync(pre, past, past) // 'pre' sorts after 'auto' by name; only mtime says which is fresher
+  fs.renameSync(pre, path.join(path.dirname(pre), 'server-pre-v9-2026-01-01T00-00-00-000Z.db')) // 'pre' sorts after 'auto' by name; only the time in it says which is fresher
   fs.writeFileSync(path.join(root, 'server.db'), Buffer.alloc(8192, 0xab))
   fs.rmSync(path.join(root, 'server.db-wal'), { force: true })
   fs.rmSync(path.join(root, 'server.db-shm'), { force: true })
@@ -99,13 +98,17 @@ test('corrupt server.db: newer server-auto backup beats an older server-pre one'
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-test('corrupt server.db with no backup: boot fails loudly, file moved aside, never replaced by an empty db', () => {
-  const root = tmp()
-  fs.writeFileSync(path.join(root, 'server.db'), Buffer.alloc(8192, 0xcd))
-  assert.throws(() => openDb(root), /SQLITE_NOTADB|not a database|malformed/i)
-  assert.equal(fs.existsSync(path.join(root, 'server.db')), false)
-  assert.equal(fs.readdirSync(root).filter((n) => n.startsWith('server.db.corrupt-')).length, 1)
-  fs.rmSync(root, { recursive: true, force: true })
+test('corrupt server.db with no backup: three starts fail loudly, file moved aside once, never replaced by an empty db', () => {
+  for (const byte of [0xcd, 0]) { // garbage, and the zeros a power cut leaves
+    const root = tmp()
+    fs.writeFileSync(path.join(root, 'server.db'), Buffer.alloc(8192, byte))
+    for (let i = 1; i <= 3; i++) {
+      assert.throws(() => openDb(root), /Tabs did not start: its database is damaged/, `start ${i}`)
+      assert.equal(fs.existsSync(path.join(root, 'server.db')), false, `start ${i}`)
+    }
+    assert.equal(fs.readdirSync(root).filter((n) => n.startsWith('server.db.corrupt-')).length, 1)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('mid-file garbage opens fine (only integrity_check sees it); truncation is recovered from backup', () => {

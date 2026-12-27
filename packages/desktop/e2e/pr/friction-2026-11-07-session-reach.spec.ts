@@ -13,7 +13,7 @@ const session = (agentId: string, over: Record<string, unknown> = {}) => ({
   id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting', prompt: 'p', source: 'agent', sdkSessionId: 'sdk-1', state: 'stopped', live: false,
   files: [], costUsd: 0.12, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() - DAY, endedAt: Date.now() - DAY + 60_000, ...over,
 })
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 
 /** Installs the stub before the page loads. State lives in the page; the scenario comes from localStorage so a reload keeps it. */
 test.beforeEach(async ({ page }) => {
@@ -80,7 +80,7 @@ test('a Bot that never coded, or not lately, keeps the quiet pane', async ({ pag
   await openBot(page, env.throwaway)
   await page.waitForTimeout(1500) // past a poll
   await expect(codingTab(page)).toHaveCount(0)
-  await expect(page.locator(PANE)).toHaveText(/Nothing running/) // an idle Bot's Details tab shows only its empty state (under the "This thread" section, 98febe61)
+  await expect(page.locator(PANE)).toHaveText(/Nothing running/) // an idle Bot's Details tab shows only its empty state (under the "This thread" section, 236f302c)
   await load(page, { sessions: [session(env.throwaway, { createdAt: Date.now() - 30 * DAY, endedAt: Date.now() - 30 * DAY + 60_000 })], tasks: [] })
   await openBot(page, env.throwaway)
   await page.waitForTimeout(1500)

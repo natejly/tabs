@@ -17,8 +17,8 @@ export function statusOf(ctx: Parameters<NonNullable<ToolDef['when']>>[0], agent
   return {
     host: rm ? { name: rm.host, error: rm.error ?? null } : null,
     home: rm?.home || home, autonomy: s.autonomy, autonomyLabel: AUTONOMY[s.autonomy].label, isolation: rm ? rm.isolation : sandboxAvailable() ? 'sandbox' : 'policy',
-    diskMb: rm ? rm.diskMb : Math.round(u.bytes / MB), quotaMb: s.quotaMb, minutesToday: Math.round(msUsedToday(ctx, agentId) / 60_000), dailyMinutes: s.dailyMinutes, dailyUsd: s.dailyUsd,
-    spentUsd: Number((ctx.usage.spentToday().perBot[agentId] ?? 0).toFixed(4)), paused: s.paused ?? null,
+    diskMb: rm ? rm.diskMb : Math.round(u.bytes / MB), quotaMb: s.quotaMb, minutesToday: Math.round(msUsedToday(ctx, agentId) / 60_000), dailyMinutes: s.dailyMinutes,
+    paused: s.paused ?? null,
     processes: running(ctx, agentId).map((r) => procView(ctx, r)), pending: actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending').length,
   }
 }

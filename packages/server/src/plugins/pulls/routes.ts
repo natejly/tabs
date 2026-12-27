@@ -6,6 +6,7 @@ import { HttpError } from '../../util.js'
 import { ownerOrReviewPhone } from '../claude-code/ownerphone.js'
 import { getConfig, REACTIONS, setConfig, type PullsConfig } from './ghrun.js'
 import { diffOf, headOf, reviewOf, submitReview, threadAct } from './review.js'
+import { guideRoutes } from './guide.js'
 import { stackAct, viewStack } from './stack.js'
 import { act, edit, prArtifacts, editComment, listPrs, options, previewPr, PR_URL, reactTo, viewPr } from './pulls.js'
 
@@ -48,6 +49,7 @@ export function pullRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/pulls/comment', owner(async (c) => { const b = z.object({ id: Node, body: z.string().min(1).max(60_000) }).parse(await c.req.json()); await editComment(ctx, b.id, b.body).catch(fail); return c.json({ ok: true }) }))
   app.get('/api/pulls/diff', reader(async (c) => c.json({ files: await diffOf(ctx, Url.parse(c.req.query('url')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().parse(c.req.query('commit'))).catch(fail) })))
   app.get('/api/pulls/review', reader(async (c) => c.json(await reviewOf(ctx, Url.parse(c.req.query('url'))).catch(fail))))
+  guideRoutes(app, ctx, denyNonOwner)
   app.get('/api/pulls/artifacts', reader(async (c) => c.json(await prArtifacts(ctx, Url.parse(c.req.query('url')), z.coerce.number().int().min(1).max(999).catch(1).parse(c.req.query('page')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().catch(undefined).parse(c.req.query('commit')), z.coerce.number().int().min(1).optional().catch(undefined).parse(c.req.query('html'))).catch(fail))))
   app.get('/api/pulls/head', owner(async (c) => c.json({ sha: await headOf(ctx, Url.parse(c.req.query('url'))).catch(fail) })))
   app.post('/api/pulls/thread', owner(async (c) => { await threadAct(ctx, ThreadBody.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))

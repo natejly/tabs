@@ -27,3 +27,18 @@ export function keptTabs(o: { tabs: readonly { id: string; kind: string; opener?
   const other = new Set(o.tabs.filter((t) => !KEEP_KINDS.has(t.kind)).map((t) => t.id))
   return [...pins.filter((id) => !o.shown.includes(id)), ...web, ...o.mru.filter((id) => other.has(id) && !o.shown.includes(id))]
 }
+
+/** Views swapped out of their tab in place (replaceItem), kept mounted so swapping back is instant. Each is a whole view's DOM, hence few. */
+export const PARK_MAX = 3
+type Slot = { id: string; kind: string }
+/** The parked views after the tabs went from `prev` to `next`, newest first: one is added when a tab's item was swapped for another in the same place (a close is not a swap) and its kind `keeps` it; one that is a tab again leaves. */
+export function parkReplaced<T extends Slot>(parked: readonly T[], prev: readonly T[], next: readonly T[], keeps: (i: T) => boolean): T[] {
+  const open = new Set(next.map((i) => i.id)), had = new Set(prev.map((i) => i.id))
+  const out = prev.length === next.length ? prev.filter((p, at) => !open.has(p.id) && !had.has(next[at]!.id) && keeps(p)) : []
+  return [...out, ...parked.filter((p) => !open.has(p.id) && !out.some((o) => o.id === p.id))].slice(0, PARK_MAX)
+}
+/** `ids` in the order they were first drawn: React then never moves a mounted view's node, which would reset its scroll (and reload a page). */
+export function stableOrder(prev: readonly string[], ids: readonly string[]): string[] {
+  const want = new Set(ids), had = new Set(prev)
+  return [...prev.filter((id) => want.has(id)), ...ids.filter((id) => !had.has(id))]
+}

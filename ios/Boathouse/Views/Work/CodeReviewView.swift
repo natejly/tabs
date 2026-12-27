@@ -43,7 +43,7 @@ struct CodeReviewView: View {
                 ForEach(files) { f in
                     NavigationLink { PatchView(file: f, comments: $comments) } label: {
                         HStack {
-                            Text(f.status).font(.caption.monospaced().weight(.bold)).foregroundStyle(f.status == "D" ? Theme.bad : f.status == "M" ? Theme.warn : Theme.ok).frame(width: 18)
+                            Text(f.status).font(.caption.monospaced().weight(.bold)).foregroundStyle(f.status == "D" ? Theme.bad : f.status == "M" ? Theme.warn : Theme.ok).frame(minWidth: 18)
                             Text(f.path).font(.footnote.monospaced()).lineLimit(1).truncationMode(.head)
                             Spacer()
                             let n = comments.filter { $0.path == f.path }.count
@@ -107,7 +107,7 @@ struct PatchView: View {
                 else if let e = file.error { Text(e).foregroundStyle(Theme.warn).padding() }
                 else if lines.isEmpty { Text("No patch.").foregroundStyle(Theme.text3).padding() }
                 ForEach(lines) { l in
-                    Text(l.text.isEmpty ? " " : l.text).font(.system(size: 12, design: .monospaced)).foregroundStyle(color(l)).lineLimit(1)
+                    Text(l.text.isEmpty ? " " : l.text).font(.system(.caption, design: .monospaced)).foregroundStyle(color(l)).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 1).frame(maxWidth: .infinity, alignment: .leading).background(tint(l))
                         .overlay(alignment: .trailing) { if comments.contains(where: { $0.path == file.path && $0.line.id == l.id }) { Image(systemName: "text.bubble.fill").foregroundStyle(Theme.accent).padding(.trailing, 4) } }
                         .contentShape(Rectangle()).onTapGesture { if l.commentable && !readOnly { draft = ""; picked = l } }
@@ -158,7 +158,7 @@ struct CodeFileView: View {
         ScrollView([.vertical, .horizontal]) {
             if let f = file {
                 if f.binary { Text("Binary file, \(f.size) bytes").foregroundStyle(Theme.text3).padding() }
-                else { Text(f.text + (f.truncated ? "\n... cut" : "")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).padding(8) }
+                else { Text(f.text + (f.truncated ? "\n... cut" : "")).font(.system(.caption, design: .monospaced)).textSelection(.enabled).padding(8) }
             } else if let note { Text(note).foregroundStyle(Theme.warn).padding() }
         }
         .navigationTitle(path.split(separator: "/").last.map(String.init) ?? path).navigationBarTitleDisplayMode(.inline)

@@ -18,6 +18,21 @@ export function takeAim(botId: string): SettingsAim | null {
   pending = null
   return a
 }
+/** Puts `el` at the top of its panel and keeps it there while the rest is still loading (four seconds at most), until the owner scrolls, clicks or types. Returns the stop. */
+export function landOn(el: HTMLElement, panel: HTMLElement): () => void {
+  const end = performance.now() + 4000, taps = ['wheel', 'pointerdown', 'keydown'] as const
+  let was = '', raf = 0
+  const tick = () => {
+    const now = `${el.offsetTop} ${panel.scrollHeight}`
+    if (now !== was) { was = now; el.scrollIntoView({ block: 'start' }) } // only when something moved: a panel that has settled is left alone
+    if (performance.now() < end) raf = requestAnimationFrame(tick)
+    else stop()
+  }
+  const stop = () => { cancelAnimationFrame(raf); for (const k of taps) window.removeEventListener(k, stop, true) }
+  for (const k of taps) window.addEventListener(k, stop, { capture: true, passive: true })
+  tick()
+  return stop
+}
 export function onAim(f: () => void): () => void {
   subs.add(f)
   return () => { subs.delete(f) }

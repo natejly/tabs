@@ -19,6 +19,8 @@ export interface SettingsSchema {
   ) & { device?: boolean }>
   /** Keys hidden unless Dev mode is on. */
   devOnly?: string[]
+  /** Keys this plugin no longer has. A stored value or an older client that still sends one is dropped, not refused. */
+  gone?: string[]
 }
 
 /** Portable card: a generalisation of iOS WidgetCardModel (title/chip/lines/rows/actions). */

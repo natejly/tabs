@@ -2,5 +2,8 @@
 .waiting-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-2) 0; border-top: var(--hairline) solid var(--border); }
 .waiting-row:first-child { border-top: 0; }
 .waiting-txt { display: flex; flex-direction: column; min-width: 12ch; flex: 1; }
-.waiting-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* The ask and the action itself: whole where Approve is offered, two lines each where the row can only be opened. */
+.waiting-what, .waiting-detail { overflow-wrap: anywhere; }
+.waiting-detail { color: var(--text-2); line-height: var(--lh-1); white-space: pre-wrap; }
+.waiting-txt .cut { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .waiting-actions { display: flex; gap: var(--s-1); flex: none; flex-wrap: wrap; justify-content: flex-end; }

@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { controls, NEED_ACTIONS, progress, sortMissions } from '../renderer/src/plugins/missions/lib'
 
-test('controls follow the server rules: pause only while running, resume only from paused or failed/interrupted/budget', () => {
+test('controls follow the server rules: pause only while running, resume only from paused or failed/interrupted', () => {
   assert.deepEqual(controls({ status: 'running' }), { pause: true, resume: false, stop: true })
   assert.deepEqual(controls({ status: 'paused' }), { pause: false, resume: true, stop: true })
-  assert.equal(controls({ status: 'needs_you', need: { kind: 'budget', text: '' } }).resume, true)
+  assert.equal(controls({ status: 'needs_you', need: { kind: 'failed', text: '' } }).resume, true)
   assert.equal(controls({ status: 'needs_you', need: { kind: 'review', text: '' } }).resume, false)
   assert.equal(controls({ status: 'done' }).stop, false)
 })
 test('every need kind has an answer the /answer route accepts', () => {
-  const ok = new Set(['start', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet'])
+  const ok = new Set(['start', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'resume', 'stop', 'done', 'not_yet'])
   for (const l of Object.values(NEED_ACTIONS)) for (const a of l) assert.ok(ok.has(a.id), a.id)
 })
 test('progress and order: open needs first, finished last', () => {

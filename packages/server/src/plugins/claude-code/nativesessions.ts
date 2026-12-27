@@ -147,7 +147,7 @@ const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v 
 /** Text the CLI itself injected as a "user" turn (slash-command echoes, reminders, the context Codex prepends): not something the owner typed. */
 const INJECTED = /^\s*(?:<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder|task-notification|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook|environment_context|user_instructions|user_action|turn_aborted|ide_[a-z_]+)\b|\[Request interrupted by user|Caveat: The messages below|# AGENTS\.md instructions for)/i
 
-interface Acc { cwd?: string; branch?: string; first?: number; last?: number; custom?: string; ai?: string; summary?: string; messages: NativeMessage[]; count: number }
+interface Acc { cwd?: string; branch?: string; first?: number; last?: number; custom?: string; ai?: string; summary?: string; /** The first thing the owner typed, kept even when only the last messages are. */ opening?: string; messages: NativeMessage[]; count: number }
 
 const textOf = (content: unknown, kinds: readonly string[]): string => {
   if (typeof content === 'string') return content
@@ -158,6 +158,7 @@ const push = (a: Acc, role: NativeMessage['role'], raw: string, at: number | und
   const t = raw.trim()
   if (!t || (role === 'user' && INJECTED.test(t))) return
   a.count++
+  if (role === 'user' && a.opening === undefined) a.opening = clean(t, LIMITS.msgChars)
   if (keep > 0) { a.messages.push({ role, text: clean(t, LIMITS.msgChars), ...(at ? { at } : {}) }); if (a.messages.length > keep) a.messages.shift() }
   else if (!a.messages.length && role === 'user') a.messages.push({ role, text: oneLine(t, LIMITS.title) }) // the list keeps only the first prompt, for a title
 }
@@ -253,7 +254,7 @@ async function mapLimit<T, R>(xs: T[], n: number, f: (x: T) => Promise<R>): Prom
 }
 
 /** Claude Code sessions whose working folder is the repo or inside it (or one of its worktrees). */
-async function listClaude(bases: string[]): Promise<NativeSession[]> {
+async function listClaude(bases: string[], limit: number): Promise<NativeSession[]> {
   const root = roots().claude
   if (!root) return []
   const want = bases.map(claudeFolder)
@@ -267,7 +268,7 @@ async function listClaude(bases: string[]): Promise<NativeSession[]> {
     }
   }
   files.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)
-  const found = await mapLimit(files.slice(0, LIMITS.perEngine * 2), 4, (f) => summarise(f.file, 'claude-code', f.id, f.st))
+  const found = await mapLimit(files.slice(0, limit * 2), 4, (f) => summarise(f.file, 'claude-code', f.id, f.st))
   return found.filter((s): s is NativeSession => !!s && inside(s.cwd, bases))
 }
 
@@ -301,7 +302,7 @@ export const codexFiles = function* (): Generator<{ file: string; id: string }> 
 
 const cwdCache = new Map<string, string | null>()
 /** Codex sessions whose working folder is the repo or inside it. Only a rollout's first line is read to decide; matches are then summarised. */
-async function listCodex(bases: string[]): Promise<NativeSession[]> {
+async function listCodex(bases: string[], limit: number): Promise<NativeSession[]> {
   const hits: { file: string; id: string; st: fs.Stats }[] = []
   for (const f of codexFiles()) {
     let st: fs.Stats
@@ -312,16 +313,16 @@ async function listCodex(bases: string[]): Promise<NativeSession[]> {
       try { cwd = (await parse(f.file, 'codex', LIMITS.head, 0, true)).a.cwd ?? null } catch { cwd = null }
       remember(cwdCache, k, cwd)
     }
-    if (cwd && inside(cwd, bases)) { hits.push({ ...f, st }); if (hits.length >= LIMITS.perEngine) break }
+    if (cwd && inside(cwd, bases)) { hits.push({ ...f, st }); if (hits.length >= limit) break }
   }
   const found = await mapLimit(hits, 4, (f) => summarise(f.file, 'codex', f.id, f.st))
   return found.filter((s): s is NativeSession => !!s)
 }
 
 /** The native sessions of a repo: its main folder and the worktree folders given, newest first. Never throws; an engine whose folder is missing just has none. */
-export async function listNative(repoPath: string, worktreePaths: string[] = []): Promise<NativeSession[]> {
+export async function listNative(repoPath: string, worktreePaths: string[] = [], limit = LIMITS.perEngine): Promise<NativeSession[]> {
   const bases = [...new Set([repoPath, ...worktreePaths].map((p) => real(p) ?? path.resolve(p)))]
-  const [a, b] = await Promise.all([listClaude(bases).catch(() => []), listCodex(bases).catch(() => [])])
+  const [a, b] = await Promise.all([listClaude(bases, limit).catch(() => []), listCodex(bases, limit).catch(() => [])])
   return [...a, ...b].sort((x, y) => y.updatedAt - x.updatedAt)
 }
 
@@ -340,12 +341,12 @@ export function findTranscript(engine: NativeEngine, id: string): string | undef
 }
 
 /** One session's summary plus its last messages, as plain data (never markup, never instructions). A very large file is read at the start for its folder and title, and at the end for its last messages. */
-export async function readNative(engine: NativeEngine, id: string): Promise<NativeTranscript | undefined> {
+export async function readNative(engine: NativeEngine, id: string): Promise<(NativeTranscript & { opening?: string }) | undefined> {
   const file = findTranscript(engine, id)
   const ok = file ? allowedTranscript(file) : undefined
   if (!file || !ok) return undefined
   const st = fs.lstatSync(file)
-  let a: Acc, truncated: boolean, bytes: number, first: string | undefined
+  let a: Acc, truncated: boolean, bytes: number, first: string | undefined, opening: string | undefined
   if (st.size <= LIMITS.viewScan) ({ a, truncated, bytes } = await parse(file, engine, LIMITS.viewScan, LIMITS.viewMsgs))
   else {
     const head = await parse(file, engine, LIMITS.head, 0)
@@ -354,11 +355,14 @@ export async function readNative(engine: NativeEngine, id: string): Promise<Nati
     a.cwd = head.a.cwd ?? a.cwd; a.first = head.a.first ?? a.first; a.branch ??= head.a.branch
     a.custom ??= head.a.custom; a.ai ??= head.a.ai; a.summary ??= head.a.summary
     first = head.a.messages[0]?.text
+    opening = head.a.opening
   }
   if (!a.cwd) return undefined
   const session: NativeSession = {
     engine, id: ok.id, title: titleOf(a, first ?? a.messages.find((m) => m.role === 'user')?.text), cwd: clean(a.cwd, 500), ...(a.branch ? { branch: clean(a.branch, 120) } : {}),
     ...(a.first ? { startedAt: a.first } : {}), updatedAt: Math.round(st.mtimeMs), messages: a.count, ...(truncated ? { approx: true as const } : {}), bytes,
   }
-  return { session, messages: a.messages, hidden: Math.max(0, a.count - a.messages.length), ...(truncated ? { truncated: true as const } : {}) }
+  opening ??= a.opening
+  const hidden = Math.max(0, a.count - a.messages.length)
+  return { session, messages: a.messages, hidden, ...(truncated ? { truncated: true as const } : {}), ...((hidden || truncated) && opening ? { opening } : {}) }
 }

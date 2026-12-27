@@ -73,8 +73,13 @@ test('the Stage leaves and returns on transform/opacity; a hidden Stage is inert
   await expect.poll(() => page.evaluate(() => { const s = getComputedStyle(document.querySelector('.stage')!); return [s.opacity, s.translate, s.visibility] }), { timeout: 3000 }).toEqual(['1', 'none', 'visible'])
 })
 
-test('tabs: a new chip enters, switching fades the incoming page, no layout properties animate', async ({ page }) => {
+test('tabs: a new chip enters; a tab fades in the first time and is instant when you go back; no layout properties animate', async ({ page }) => {
+  const tabFade = () => page.locator('.stage-item:not(.kept)').evaluate((el) => getComputedStyle(el).animationName)
+  await page.keyboard.press('ControlOrMeta+i') // showing the Stage puts a New tab in it
+  await expect(page.getByTestId('newtab')).toBeVisible()
+  expect(await tabFade(), 'New tab, first time').toBe('tab-in')
   await openStagePanel(page, 'Details')
+  expect(await tabFade(), 'Details, first time').toBe('tab-in')
   await openNewTab(page)
   const chips = page.locator('.top-rail .bs-tab')
   await expect(chips).toHaveCount(2)
@@ -83,16 +88,19 @@ test('tabs: a new chip enters, switching fades the incoming page, no layout prop
   expect(tp).toContain('opacity')
   expect(tp).toContain('translate')
 
+  let returned = 0
   for (let n = 0; n < 5; n++) {
     await chips.nth(n % 2).click()
     await expect(chips.nth(n % 2)).toHaveClass(/\bon\b/)
-    // exactly one page is in front; it carries the fade, the parked one does not
-    const front = await page.evaluate(() => [...document.querySelectorAll('.stage-item')].map((el) => ({ kept: el.classList.contains('kept'), anim: getComputedStyle(el).animationName })))
+    // one page is in front: it fades only if it was never behind another; a parked one never animates
+    const front = await page.evaluate(() => [...document.querySelectorAll('.stage-item')].map((el) => ({ kept: el.classList.contains('kept'), seen: el.hasAttribute('data-seen'), anim: getComputedStyle(el).animationName })))
     const shown = front.filter((f) => !f.kept)
     expect(shown.length).toBeGreaterThan(0)
-    expect(shown.every((f) => f.anim === 'tab-in')).toBe(true)
+    for (const f of shown) expect(f.anim).toBe(f.seen ? 'none' : 'tab-in')
+    returned += shown.filter((f) => f.anim === 'none').length
     expect(front.filter((f) => f.kept).every((f) => f.anim === 'none')).toBe(true)
   }
+  expect(returned, 'going back to a mounted tab is instant').toBeGreaterThan(0)
 })
 
 test('popovers and dialogs (shared primitives) scale in on opacity and scale only', async ({ page }) => {

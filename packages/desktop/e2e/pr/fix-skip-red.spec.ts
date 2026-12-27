@@ -1,8 +1,8 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Skip permissions is red (the --bad token) wherever it shows: the permissions text of the Bot composer and the coding composer.
+// Skip permissions is red (--bad) on the Bot composer; a coding session in Full access wears a calmer warning badge (--warn).
 deleteBotsItCreates()
 
 const stubSkipSession = (page: Page, agentId: string, sessionId: string) => page.addInitScript(({ agentId, sessionId }) => {
@@ -22,13 +22,13 @@ const stubSkipSession = (page: Page, agentId: string, sessionId: string) => page
   }
 }, { agentId, sessionId })
 
-/** The computed colour of the --bad token, resolved the way the browser does. */
-const bad = (page: Page) => page.evaluate(() => {
-  const p = document.createElement('span'); p.style.color = 'var(--bad)'; document.body.append(p)
+/** The computed colour of a token where `at` sits, resolved the way the browser does. Coding sessions have their own theme, so theirs can differ from the app's. */
+const token = (at: Locator, name: string) => at.evaluate((el, name) => {
+  const p = document.createElement('span'); p.style.color = `var(${name})`; el.parentElement!.append(p)
   const c = getComputedStyle(p).color; p.remove(); return c
-})
+}, name)
 
-test('Skip permissions reads --bad red in both composers', async ({ page, env, theme }) => {
+test('Skip permissions reads --bad on the Bot composer, Full access --warn on the coding composer', async ({ page, env, theme }) => {
   test.setTimeout(120_000)
   const dir = process.env.SKIP_RED_SHOTS
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -41,10 +41,10 @@ test('Skip permissions reads --bad red in both composers', async ({ page, env, t
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
 
-  const red = await bad(page)
-  expect(red, '--bad resolves to a colour').toMatch(/^rgb/)
   const botPerm = page.locator('form.composer .cshell-perm.skip')
   await expect(botPerm).toBeVisible()
+  const red = await token(botPerm, '--bad')
+  expect(red, '--bad resolves to a colour').toMatch(/^rgb/)
   await expect(botPerm, 'Bot composer: Skip text is --bad').toHaveCSS('color', red)
   await botPerm.hover()
   await expect(botPerm, 'Bot composer: Skip text stays --bad on hover').toHaveCSS('color', red)
@@ -55,10 +55,11 @@ test('Skip permissions reads --bad red in both composers', async ({ page, env, t
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const code = page.getByTestId('ct-composer')
   await expect(code).toBeVisible()
-  const codePerm = code.locator('.cshell-perm.skip')
-  await expect(codePerm).toBeVisible()
-  await expect(codePerm, 'coding composer: Skip text is --bad').toHaveCSS('color', red)
+  const codePerm = code.locator('.cshell-perm.full')
+  await expect(codePerm).toContainText('Full access')
+  const warn = await token(codePerm, '--warn')
+  await expect(codePerm, 'coding composer: Full access is --warn').toHaveCSS('color', warn)
   await codePerm.hover()
-  await expect(codePerm, 'coding composer: Skip text stays --bad on hover').toHaveCSS('color', red)
+  await expect(codePerm, 'coding composer: stays --warn on hover').toHaveCSS('color', warn)
   if (dir) await page.screenshot({ path: `${dir}/coding-${theme}.png` })
 })

@@ -17,6 +17,7 @@ test('pillOf: On when ready, Needs setup, Error, Review changes, Off', () => {
   assert.equal(pillOf(row({ enabledGlobally: false })).label, 'Off')
   assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Needs setup')
   assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Needs setup')
+  assert.equal(pillOf(row({ state: 'needs_connection', account: { label: 'sam@example.com' } })).label, 'Sign-in expired')
   assert.equal(pillOf(row({ state: 'error' })).tone, 'bad')
   assert.equal(pillOf(row({ state: 'needs_review', kind: 'mcp' })).label, 'Review changes')
 })

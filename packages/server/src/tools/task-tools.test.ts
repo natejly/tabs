@@ -332,7 +332,7 @@ test('task worker model: low tier on the Bot provider by default; an explicit ru
     const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
     const task = taskTools.find((t) => t.name === 'task')!
     await task.run({ description: 'a', prompt: 'p', background: false }, c())
-    assert.equal(models.at(-1), 'openai:gpt-6.1-terra') // OpenAI low tier is Terra (3c9fd040)
+    assert.equal(models.at(-1), 'openai:gpt-6.1-terra') // OpenAI low tier is Terra (7090b132)
     await taskTools.find((t) => t.name === 'run_in_background')!.run({ title: 'a', instructions: 'p', job: 'code' }, c())
     await waitFor(() => models.length === 2)
     assert.equal(models.at(-1), 'openai:gpt-6.1-sol') // explicit job tier wins

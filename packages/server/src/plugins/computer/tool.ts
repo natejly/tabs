@@ -219,16 +219,19 @@ async function shot(c: ToolCtx, d: SandboxDisplay, maxWidth = SCREEN.width): Pro
   const control = controlFor(c.ctx)
   const epoch = control.epoch(id)
   if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
-  const full = await d.screenshot(id, { maxWidth })
+  // The model sees where the pointer is. Change detection uses the second, pointerless one (a pointer that moved is not a change), at full size: a ticked box is lost in the thumbnail.
+  const full = await d.screenshot(id, { maxWidth, pointer: true })
   if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
   let thumb: Thumb | undefined
+  let still = full.jpegBase64
   try {
-    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
+    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH, pixels: true })
     if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
+    still = t.pixels || t.jpegBase64
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
-  return { width: full.width, height: full.height, kept: true, sig: sig(full.jpegBase64) }
+  return { width: full.width, height: full.height, kept: true, sig: sig(still) }
 }
 
 /** Page map for the focused Chromium window ('' when it is not a browser or the map fails), and what the step feedback compares. */
@@ -283,7 +286,7 @@ export const computerTool: ToolDef = {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
     start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
-    text: S('Text to type (action "type", "type_element" or "set_text"), key names such as "Return" or "ctrl+l" (action "key"), one key name such as "shift" (key_down, key_up, hold_key), or the text to copy (clipboard_write)'),
+    text: S('Text to type (type, type_element, set_text), key names such as "Return" or "ctrl+l" (key), one key name such as "shift" (key_down, key_up, hold_key), or the text to copy (clipboard_write)'),
     element: { type: 'integer', description: 'The [n] from the latest page map or window list, for the element actions (click_element, type_element, press_element, focus_element, set_text, select_element)' },
     label: S('For the element actions: the name of the element as you saw it in the list; if [n] now has another name the action is not done'),
     scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
@@ -413,7 +416,9 @@ export const computerTool: ToolDef = {
       if (!s.kept) return OWNER_HAS_IT
       const { map, obs } = await look(c, sb, s.sig)
       observe(c.turn, obs)
-      return `Screenshot attached (${s.width}x${s.height}).${map ? `\n${map}` : ''}`
+      // Clicks are not rescaled, so a smaller picture has to say so.
+      const small = s.width < SCREEN.width ? ` It is smaller than the screen: coordinates are screen pixels (${SCREEN.width}x${SCREEN.height}), so multiply positions in this picture by ${Number((SCREEN.width / s.width).toFixed(3))}.` : ''
+      return `Screenshot attached (${s.width}x${s.height}).${small}${map ? `\n${map}` : ''}`
     }
     if (isElementAction(action)) {
       const [x, y] = raw!

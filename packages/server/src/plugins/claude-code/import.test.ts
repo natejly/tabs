@@ -173,6 +173,11 @@ test('search: title beats file name beats transcript, prefixes match, FTS syntax
     assert.deepEqual(ids('invoice.ts'), ['f'])
     for (const q of ['"', 'NEAR(', 'a OR b', 'title:billing', '*', '(', 'billing)', "'; DROP TABLE x;--", '', '   ']) assert.doesNotThrow(() => searchSessions(ctx, q), q)
     assert.equal(matchOf('"; DROP'), '"DROP"*')
+    assert.equal(matchOf('"billing retry" now'), '"billing retry" "now"*')
+    assert.deepEqual(ids('"billing retry"'), ['y']); assert.deepEqual(ids('"retry billing"'), [], 'a quoted span is a phrase')
+    put('pr', 'Ship it', { branch: 'fix/login-loop', linkedPrs: [{ url: 'https://github.com/o/r/pull/4711' }] })
+    for (const q of ['#4711', 'https://github.com/o/r/pull/4711', 'login-loop']) assert.deepEqual(ids(q), ['pr'], q)
+    sessions(ctx).del('pr')
     const hit = searchSessions(ctx, 'retry')[0]!
     assert.match(hit.snippet, /\u0001retry\u0002/)
     addEvent(ctx, 'y', { kind: 'text', text: 'and later a quokka appeared' })
@@ -382,17 +387,18 @@ test('unread: set on, cleared off, unknown session 404', async () => {
   } finally { cleanup() }
 })
 
-test('importRecent: adopts the newest conversations up to the cap, skips running, imported and unreadable ones, and is repeatable', async () => {
+test('importRecent: adopts the newest conversations up to the cap, skips running and imported ones, and is repeatable', async () => {
   const { ctx, cleanup, agentId } = mk()
   try {
     const ids = [0, 1, 2, 3].map((n) => `4444444${n}-aaaa-4bbb-8ccc-00000000000${n}`)
     ids.forEach((id, n) => { claude(id, repo, turn(repo, `question ${n}`, `answer ${n}`)); const f = path.join(home, '.claude', 'projects', slug(repo), `${id}.jsonl`); const t = new Date(Date.now() - (n + 5) * 3_600_000); fs.utimesSync(f, t, t) })
     const first = await importRecent(ctx, 'r1', agentId, 2)
-    assert.deepEqual(first, { imported: 2, skipped: 2 })
+    assert.deepEqual([first.imported, first.waiting, first.already], [2, 2, 0])
     assert.deepEqual(sessions(ctx).list().map((s) => s.title).sort(), ['question 0', 'question 1']) // the newest two
     assert.ok(sessions(ctx).list().every((s) => s.state === 'stopped' && s.tainted && !s.bots?.length))
     const second = await importRecent(ctx, 'r1', agentId, 10)
     assert.equal(second.imported, 2); assert.equal(sessions(ctx).list().length, 4) // already imported ones are not copied again
-    assert.deepEqual(await importRecent(ctx, 'r1', agentId, 10), { imported: 0, skipped: 4 })
+    const third = await importRecent(ctx, 'r1', agentId, 10)
+    assert.deepEqual([third.imported, third.already], [0, 4])
   } finally { cleanup() }
 })

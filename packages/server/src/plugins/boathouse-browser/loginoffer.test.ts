@@ -106,11 +106,11 @@ test('offer decision: no offer for a sensitive site, an already-shared site or a
 
 test('card actions: the offer is the primary button and owner-only; without one the card is exactly today\'s', () => {
   const withOffer = cardOf('github.com', { site: 'github.com', from: 'tab' })
-  assert.deepEqual(withOffer.actions.map((a) => [a.id, a.label, a.style ?? null, a.ownerOnly ?? false]), [['login', 'Use my github.com login', 'primary', true], ['done', "I'm done", null, false], ['cancel', 'Cancel', null, false]])
+  assert.deepEqual(withOffer.actions.map((a) => [a.id, a.label, a.style ?? null, a.ownerOnly ?? false]), [['login', 'Use my github.com login', 'primary', true], ['done', "I'm done", null, false], ['skip', 'Skip', null, false]])
   assert.match(withOffer.summary, /signed in to github\.com in your Tabs browser/)
   assert.match(cardOf('github.com', { site: 'github.com', from: 'chrome' }).summary, /in Chrome/)
   const today = cardOf('github.com')
-  assert.deepEqual(today.actions, [{ id: 'done', label: "I'm done", style: 'primary' }, { id: 'cancel', label: 'Cancel' }])
+  assert.deepEqual(today.actions, [{ id: 'done', label: "I'm done", style: 'primary' }, { id: 'skip', label: 'Skip' }])
   assert.equal(today.summary, 'Finish it in the browser window on github.com, then press "I\'m done".')
   assert.match(cardOf('github.com', undefined, 'It broke.').summary, /^It broke\. Finish it/)
 })
@@ -119,7 +119,7 @@ test('click path (Browser tab): shares through the web-share route, records a we
   const t = setup({ tabCookies: 4 })
   const run = t.handoff()
   await waitFor(() => !!t.ctx.inbox.get(t.itemId))
-  assert.deepEqual(ids(t.ctx.inbox.get(t.itemId)), ['login', 'done', 'cancel'])
+  assert.deepEqual(ids(t.ctx.inbox.get(t.itemId)), ['login', 'done', 'skip'])
   await t.click('login')
   assert.equal(await run, 'The owner shared their github.com login. Call read_page before you act.')
   const g = t.grants()
@@ -154,13 +154,13 @@ test('a failed share says why on the card, withdraws the button, keeps the hando
   await waitFor(() => !!t.ctx.inbox.get(t.itemId))
   await assert.rejects(t.click('login'), /not shared/)
   const card = t.ctx.inbox.get(t.itemId)!
-  assert.deepEqual(ids(card), ['done', 'cancel'])
+  assert.deepEqual(ids(card), ['done', 'skip'])
   assert.match(card.summary, /Your login for github\.com was not shared\. .*did not take the login/)
   assert.match(card.summary, /Finish it in the browser window on github\.com/)
   assert.equal(t.grants().length, 0)
   await assert.rejects(t.click('login'), /no longer open/) // no second share: the handoff still waits but the offer is gone
   await t.click('done')
-  assert.match(await run, /^The owner handed the browser back\. Call read_page/)
+  assert.match(await run, /^The owner handed the browser back\. Their note: I'm done\. Call read_page/)
 })
 
 test('no login: the card and the result are exactly today\'s', async () => {
@@ -168,7 +168,7 @@ test('no login: the card and the result are exactly today\'s', async () => {
   const run = t.handoff()
   await waitFor(() => !!t.ctx.inbox.get(t.itemId))
   const card = t.ctx.inbox.get(t.itemId)!
-  assert.deepEqual(card.actions, [{ id: 'done', label: "I'm done", style: 'primary' }, { id: 'cancel', label: 'Cancel' }])
+  assert.deepEqual(card.actions, [{ id: 'done', label: "I'm done", style: 'primary' }, { id: 'skip', label: 'Skip' }])
   assert.equal(card.summary, 'Finish it in the browser window on github.com, then press "I\'m done".')
   await t.click('done')
   assert.match(await run, /^The owner handed the browser back\./)
@@ -179,7 +179,7 @@ test('a handoff for a captcha or 2FA never looks for a login', async () => {
   const t = setup({ tabCookies: 4, chrome: true })
   const run = browserTool.run({ action: 'handoff', reason: 'captcha' }, { ctx: t.ctx, t: { agent: { id: t.bot.id } }, turn: {} as any, signal: new AbortController().signal, attach() {} } as any) as Promise<string>
   await waitFor(() => !!t.ctx.inbox.get(t.itemId))
-  assert.deepEqual(ids(t.ctx.inbox.get(t.itemId)), ['done', 'cancel'])
+  assert.deepEqual(ids(t.ctx.inbox.get(t.itemId)), ['done', 'skip'])
   assert.equal(t.sent.length + t.chromeCalls.length, 0)
   await t.click('done'); await run
 })

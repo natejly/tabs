@@ -35,7 +35,7 @@ test('crews: plain mode creates, edits, deletes, and reorders a crew', async ({ 
     await row.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Crew settings…' }).click()
     const settings = page.getByRole('dialog', { name: 'Crew settings' })
-    await settings.getByRole('textbox', { name: 'Instructions' }).fill('Coordinate the work.')
+    await settings.getByRole('textbox', { name: 'Purpose' }).fill('Coordinate the work.')
     await settings.getByRole('button', { name: /Remove .+ from .+/ }).click()
     await settings.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => (await call(env, 'GET', '/api/crews')).crews.find((crew: { id: string }) => crew.id === created.id)?.instructions).toBe('Coordinate the work.')

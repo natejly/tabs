@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { instanceName } from '../../instance.js'
 import { hostProblem, hostTarget } from './host.js'
 import { boxTarget, type RunTarget } from './run.js'
+import { ComputerOff } from '../computer/off.js'
 
 /**
  * The ONLY file in the code plugin that touches the box. The shape matches the sandbox slot (docs/superpowers/specs/2026-10-22-capability-slots-design.md):
@@ -56,10 +57,19 @@ export function routeCode(o: { pref?: CodeRunsOn; platform: string; problem?: st
   throw new Error(`Code mode has nowhere to run on ${o.server}: its own sandbox is unavailable (${o.problem}) and this Bot has no computer. Turn on Bot computers for this Bot, or fix the sandbox on ${o.server}.`)
 }
 
+/** Is the Bot's computer there to use right now? Only looks. */
+export async function computerOff(ctx: Ctx, agent: Agent): Promise<boolean> {
+  if (!ctx.plugins.idsFor(agent).includes('computer')) return false
+  try { return (await ctx.slots.get('sandbox', { agent }).state(agent.id)) !== 'running' } catch { return false } // not set up: the run says so itself
+}
+
 /** Where this Bot's scripts run: the server's own sandbox or the Bot's own computer (box). */
-export function targetOf(ctx: Ctx, agent: Agent, o: { platform?: string; problem?: string | null } = {}): RunTarget {
+export function targetOf(ctx: Ctx, agent: Agent, o: { platform?: string; problem?: string | null; /** The computer is not running: an unpinned Bot uses the server sandbox instead. */ off?: boolean } = {}): RunTarget {
   const platform = o.platform ?? process.platform
   const server = instanceName(ctx.settings.get().instanceName)
-  const route = routeCode({ pref: agent.codeRunsOn, platform, problem: o.problem === undefined ? hostProblem(platform) : (o.problem ?? undefined), hasComputer: ctx.plugins.idsFor(agent).includes('computer'), server })
+  const problem = o.problem === undefined ? hostProblem(platform) : (o.problem ?? undefined)
+  const hasComputer = ctx.plugins.idsFor(agent).includes('computer') && !(o.off && !problem && agent.codeRunsOn !== 'box')
+  const route = routeCode({ pref: agent.codeRunsOn, platform, problem, hasComputer, server })
+  if (route === 'box' && o.off) throw new ComputerOff() // a run never starts a computer
   return route === 'host' ? hostTarget(ctx.cfg.dataRoot, { platform, serverName: server }) : boxTarget(sandboxOf(ctx, agent), agent.id)
 }

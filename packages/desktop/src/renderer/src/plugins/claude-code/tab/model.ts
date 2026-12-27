@@ -40,7 +40,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
 }
 
 export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** The subagent's own model, as its messages reported it. */ model?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
-export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string; model?: string }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; /** A subagent's spoken message (a text event), not its thinking: shown open, as markdown. */ reply?: true; agent?: string; parent?: string; model?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
@@ -60,17 +60,15 @@ export type Row =
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
   /** An MCP App view the session's server linked to a call. */
   | { kind: 'mcpapp'; seq: number; ref: string; title: string }
-  /** An HTML page the agent published (its html_render tool): a canvas, drawn inline like a Bot's page. */
-  | { kind: 'page'; seq: number; id: string; title: string; version: number; caption?: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
-  /** A system divider: context compacted, a fresh session after /clear, a handoff (timeline dividers). */
+  /** A system divider: context compacted, a fresh session after /clear, a handoff. */
   | ({ kind: 'divider'; seq: number } & Divider)
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
 /** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
-export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Cut off by a restart and not continued: Resume while the session is closed. */ resume?: true; /** The worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
 /** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
 export function dividerOf(text: string): Divider | undefined {
   let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
@@ -81,6 +79,8 @@ export function dividerOf(text: string): Divider | undefined {
   if ((m = /^Compacting the context (before its cache expires|after .+ idle)$/.exec(text))) return { text: 'Compacting\u2026', detail: m[1]!, pending: true }
   if ((m = /^Compaction failed(?:: ([\s\S]*))?$/.exec(text))) return { text: 'Compaction failed', ...(m[1] ? { detail: short(m[1], 120) } : {}) }
   if ((m = /^Usage limit reached\. (Retry after|Snoozed until) (.+)$/.exec(text))) return { text: 'Usage limit reached', detail: `${m[1]} ${m[2]}`, limit: true }
+  if ((m = /^Interrupted by a restart: ([\s\S]+)$/.exec(text))) return { text: 'Interrupted by a restart', ...(m[1] === 'Resume continues it' ? {} : { detail: m[1]! }) /* the button says it */, ...(/Resume/.test(m[1]!) ? { resume: true } : {}) }
+  if ((m = /^Background work stopped by a restart: (.+)$/.exec(text))) return { text: 'Background work stopped by a restart', detail: m[1]! }
   if ((m = /^Forked from "([\s\S]*)" \(session (\S+)\)/.exec(text))) return { text: 'Forked from conversation', detail: m[1]!, open: m[2]! }
   if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
   if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
@@ -120,7 +120,7 @@ export function boundaries(events: CodeEvent[]): { turnEnd: number; dead: number
   let turnEnd = -1, dead = -1
   for (const e of events) {
     if (e.kind === 'result') turnEnd = e.seq
-    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^Server restarted/.test(e.text))) dead = e.seq
+    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^(?:Server restarted|Interrupted by a restart|Background work stopped by a restart)/.test(e.text))) dead = e.seq
   }
   return { turnEnd, dead }
 }
@@ -148,7 +148,7 @@ const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.
 /** A held message takes its chronological place when it is delivered (where the log says so), not where it was typed. */
 const toEnd = (rows: Row[], r: Row): void => { const i = rows.indexOf(r); if (i >= 0) { rows.splice(i, 1); rows.push(r) } } // held ones are pinned last later, by the timeline
 
-export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
+export function buildRows(events: CodeEvent[], o: { engine?: string; /** The owner stopped: what waits keeps waiting although nothing runs. */ paused?: boolean } = {}): Row[] {
   const rows: Row[] = []
   const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
   const byId = new Map<string, ToolRow>()
@@ -161,7 +161,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, reply: true, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text, at: e.at }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
@@ -225,7 +225,6 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break
-      case 'page': rows.push({ kind: 'page', seq: e.seq, id: e.id, title: e.title, version: e.version, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false
@@ -247,7 +246,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       }
     }
   }
-  if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
+  if (seenStatus && !busy && !o.paused) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
   if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }

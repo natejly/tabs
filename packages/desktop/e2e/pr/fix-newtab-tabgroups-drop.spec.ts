@@ -1,11 +1,11 @@
 import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { shotsDir } from '../shots'
 import { gotoUrl } from '../stage'
 import { createServer, type Server } from 'node:http'
-import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 
 // New tab has no "This page" starters; a file dragged over the chat lights the composer ring and drop clears it.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/fix-newtab-tabgroups-drop'
+const SHOTS = shotsDir('fix-newtab-tabgroups-drop')
 let srv: Server, port = 0
 test.beforeAll(async () => {
   srv = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><body>x') })
@@ -42,7 +42,7 @@ test('dragging a file over the chat highlights the composer, drop clears it', as
   await expect(composer).not.toHaveClass(/dragging/)
 })
 
-test('Computer: Start coding session row above New terminal; Library heading is the button', async ({ page, env }) => {
+test('the Bot\'s one tile is its computer; Show all opens the Library', async ({ page, env }) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.evaluate((agentId) => { // a running box for the Bot, as feat-computer-tab does
     const orig = window.fetch.bind(window)
@@ -62,26 +62,19 @@ test('Computer: Start coding session row above New terminal; Library heading is 
   await expect(body.locator('.ntp-head button', { hasText: /Start coding/ })).toHaveCount(0)
   const lib = body.getByTestId('ntp-more-library')
   await expect(lib).toBeVisible()
-  const rows = body.locator('section[aria-label="Computer"] .ntp-row')
-  const labels = await rows.allTextContents()
-  const c = labels.findIndex((t) => /Start coding session/.test(t)), t = labels.findIndex((x) => /New terminal/.test(x))
-  if (c >= 0 && t >= 0) expect(c).toBeLessThan(t)
-  // The Bot's computer row (when its box exists) sits right under New terminal and opens the computer tab.
-  const k = labels.findIndex((x) => /'s computer/.test(x))
-  expect(k).toBeGreaterThanOrEqual(0)
-  if (k >= 0) {
-    expect(k).toBe(t + 1)
-    await rows.nth(k).click()
-    await expect(page.locator('.stage-item[data-kind="computer"]:not(.kept)')).toBeVisible()
-    await page.keyboard.press(`${MOD}+t`)
-  }
+  // The Bot's one tile: its computer, when its box exists.
+  const tiles = body.locator('section[aria-label="Computer"] .ntp-tile')
+  await expect(tiles).toHaveText(['Computer'])
+  await expect(tiles.nth(0)).toHaveAccessibleName(/'s computer/)
+  await tiles.nth(0).click()
+  await expect(page.locator('.stage-item[data-kind="computer"]:not(.kept)')).toBeVisible()
+  await page.keyboard.press(`${MOD}+t`)
   await lib.click()
   await expect(page.getByTestId('newtab')).toHaveCount(0)
 })
 
 test('New tab and split group screenshots', async ({ page, theme }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)

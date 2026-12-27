@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canMove, cleanUrl, planImport, type Bookmark } from './model.js'
+import { canMove, cleanUrl, planImport, importedIds, type Bookmark } from './model.js'
 
 let n = 0
 const id = () => `id${++n}`
@@ -36,4 +36,12 @@ test('import: folders are made once, duplicates in the same place skipped, bad a
   assert.equal(dev.parent, 'bar'); assert.equal(tools.parent, dev.id)
   assert.equal(made.find((m) => m.title === 'News')!.parent, 'other')
   assert.equal(planImport(made, [{ title: 'A', url: 'https://a.com/' }], id, 6).length, 0) // a second import adds nothing
+})
+
+test('removing imported data takes the copied bookmarks and their empty folders, not the owner\'s own', () => {
+  const made = planImport([], [{ title: 'A', url: 'https://a.com/', path: 'bar/Dev/Tools' }, { title: 'B', url: 'https://b.com/', path: 'other/News' }], id, 1)
+  const news = made.find((r) => r.title === 'News')!
+  const rows = [...made, row({ id: 'mine', parent: news.id }), row({ id: 'alone' })]
+  const left = rows.filter((r) => !importedIds(rows).includes(r.id)).map((r) => r.title).sort()
+  assert.deepEqual(left, ['News', 'alone', 'mine'])
 })

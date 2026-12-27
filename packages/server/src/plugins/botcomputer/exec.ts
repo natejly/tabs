@@ -21,17 +21,15 @@ const minKey = (ctx: Ctx, id: string): string => `bc_ms:${id}:${dayKey(ctx)}`
 export const msUsedToday = (ctx: Ctx, id: string): number => Number(kvGet(ctx.db, minKey(ctx, id)) ?? 0)
 export function addMs(ctx: Ctx, id: string, ms: number): void { kvSet(ctx.db, minKey(ctx, id), String(msUsedToday(ctx, id) + Math.max(0, Math.round(ms)))) }
 
-/** Why this Bot may not act right now (budget or disk), or undefined. A hit pauses it, notifies the owner once, and stops its processes. */
+/** Why this Bot may not act right now (computer time or disk), or undefined. A hit pauses it, notifies the owner once, and stops its processes. */
 export function limitHit(ctx: Ctx, agentId: string, now = Date.now()): string | undefined {
   const s = settingsOf(ctx, agentId)
   const day = dayKey(ctx)
-  if (s.paused && s.paused.day !== day && s.paused.reason !== 'disk') saveSettings(ctx, { ...s, paused: undefined }) // a new day lifts a budget pause; a full disk stays until it is fixed
+  if (s.paused && s.paused.day !== day && s.paused.reason !== 'disk') saveSettings(ctx, { ...s, paused: undefined }) // a new day lifts a pause for time; a full disk stays until it is fixed
   const cur = settingsOf(ctx, agentId)
   let reason: NonNullable<BotComputer['paused']>['reason'] | undefined
   let line = ''
-  const spent = ctx.usage.spentToday().perBot[agentId] ?? 0
-  if (cur.dailyUsd > 0 && spent >= cur.dailyUsd) { reason = 'usd'; line = `reached its daily limit of $${cur.dailyUsd.toFixed(2)} ($${spent.toFixed(2)} spent)` }
-  else if (cur.dailyMinutes > 0 && msUsedToday(ctx, agentId) >= cur.dailyMinutes * 60_000) { reason = 'minutes'; line = `used its ${cur.dailyMinutes} minutes of computer time for today` }
+  if (cur.dailyMinutes > 0 && msUsedToday(ctx, agentId) >= cur.dailyMinutes * 60_000) { reason = 'minutes'; line = `used its ${cur.dailyMinutes} minutes of computer time for today` }
   else {
     const home = homeOf(ctx, agentId)
     const rm = remoteInfoOf(agentId)
@@ -66,7 +64,7 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
   logActivity(ctx, a.agentId, 'queued', `Waiting for your OK: ${a.title} (${a.why})`, true)
   publishAction(ctx, rec)
   const name = ctx.agents.get(a.agentId)?.name ?? 'A Bot'
-  void push(ctx, a.agentId, { title: `${name} needs you`, message: a.title.slice(0, 120), urgent: a.risk === 'push_protected' || a.risk === 'spend', click: `boathouse://chat/${a.agentId}`, id: `botaction:${rec.id}` }).catch(() => {})
+  void push(ctx, a.agentId, { title: `${name} needs you`, message: a.title.slice(0, 120), urgent: a.risk === 'push_protected' || a.risk === 'spend', click: `boathouse://chat/${a.agentId}`, id: `botaction:${rec.id}`, evenQuiet: true }).catch(() => {})
   return rec
 }
 export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(ctx, a))

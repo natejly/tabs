@@ -1,9 +1,11 @@
-import type { WorkflowFileCheck, WorkflowFileView, WorkflowsView } from '@boathouse/protocol'
+import type { WorkflowFileCheck, WorkflowFileView, WorkflowRun, WorkflowsView } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Banner, Button } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'
+import { RunStart } from './RunStart'
+import { Triggers, useTriggers } from './Triggers'
 import { t, tn } from '../../../../shared/i18n'
 
 const NEW_FILE = `export default {
@@ -19,7 +21,7 @@ const NEW_FILE = `export default {
 const FILE_NAME = /^[A-Za-z0-9][\w.-]{0,80}\.(?:m?ts|m?js)$/
 
 /** Definitions: the files of the workflows folder, an editor that checks on save, and load errors by file and line. */
-export function Definitions({ view, onChanged }: { view: WorkflowsView | null; onChanged(): void }) {
+export function Definitions({ view, onChanged, onStarted }: { view: WorkflowsView | null; onChanged(): void; onStarted(run: WorkflowRun): void }) {
   const [files, setFiles] = useState<WorkflowFileView[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [file, setFile] = useState<string | null>(null)
@@ -29,6 +31,7 @@ export function Definitions({ view, onChanged }: { view: WorkflowsView | null; o
   const [saved, setSaved] = useState('')
   const [result, setResult] = useState<WorkflowFileCheck | null>(null)
   const [busy, setBusy] = useState(false)
+  const triggers = useTriggers(view?.definitions.reduce((n, d) => n + d.loadedAt, 0) ?? 0)
   const load = useCallback(() => { req<{ files: WorkflowFileView[] }>('GET', '/api/workflows/files').then((r) => { setFiles(r.files); setErr(null) }).catch(setErr) }, [])
   useEffect(load, [load, view?.errors.length, view?.definitions.length])
   const open = (f: string) => {
@@ -78,7 +81,7 @@ export function Definitions({ view, onChanged }: { view: WorkflowsView | null; o
           {view && view.definitions.length > 0 && (
             <>
               <strong>{t('Loaded definitions')}</strong>
-              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">{t('Latest')}</Chip>}</Row><Meta>{tn(d.runs, '{v0}{n} run · {file}', '{v0}{n} runs · {file}', { v0: d.description ? `${d.description} · ` : '', file: d.file })}</Meta></li>)}</ul>
+              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><div className="wf-def"><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">{t('Latest')}</Chip>}</Row><Meta>{tn(d.runs, '{v0}{n} run · {file}', '{v0}{n} runs · {file}', { v0: d.description ? `${d.description} · ` : '', file: d.file })}</Meta>{view.enabled && <RunStart def={d} onStarted={onStarted} />}{view.enabled && d.latest && <Triggers workflow={d.name} triggers={triggers} />}</div></li>)}</ul>
             </>
           )}
         </div>

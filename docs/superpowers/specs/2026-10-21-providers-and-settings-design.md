@@ -1,5 +1,7 @@
 # Providers, Models and a Simpler Settings
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Status: design, 2026-10-21. The UX model is Boathouse's: Settings has one "Model" row ("Choose which AI model Boathouse thinks with"), the server fills its choices, and Usage lives inside Settings (see `docs/reverse-engineering/boathouse/findings/renderer.md` §Settings and §3 Models).
 
 ## Why

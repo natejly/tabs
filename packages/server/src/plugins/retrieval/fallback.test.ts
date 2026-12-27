@@ -21,8 +21,8 @@ test('OpenAI chosen for embeddings: status reports the local stand-in, and an en
   } finally { cleanup() }
 })
 
-test('new ledger sources keep their budget feature and payer', () => {
-  for (const s of ['voice', 'triage', 'stt', 'tts', 'realtime']) assert.equal(featureOf(s), 'chat') // were 'user': the chat cap still counts them
+test('new ledger sources keep their usage feature and payer', () => {
+  for (const s of ['voice', 'triage', 'stt', 'tts', 'realtime']) assert.equal(featureOf(s), 'chat') // were 'user': still counted under chat
   for (const s of ['embeddings', 'rerank', 'meetings']) assert.equal(featureOf(s), 'background')
   assert.equal(featureOf('codex'), 'claude-code')
   assert.equal(payerOf('subscription', 'openai:codex', 'codex'), 'codex')

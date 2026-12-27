@@ -11,6 +11,7 @@ import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
 import { itemFor, itemId, currentItem, openItem, useStage, type OpenItem, type PanelName } from '../lib/stage'
 import { panelItemOf } from '../lib/library'
+import { reveal } from '../lib/reveal'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OItem, type OSession, type OThread, type Row } from '../lib/omnibox'
 import { codeApi } from '../plugins/claude-code/api'
 import { at as sessionAt, stateLabel } from '../plugins/claude-code/sessions/model'
@@ -30,17 +31,6 @@ type Mode = 'open' | 'split' | 'background'
 const HIT_LABEL: Record<string, string> = { chat: 'Chat', file: 'File', library: 'Library', memory: 'Memory', task: 'Task', routine: 'Routine' }
 const MOD = MAC ? '⌘' : 'Ctrl+'
 const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${l}` : undefined }
-
-/** Scroll to a task, routine, memory, or message once its view has mounted. */
-function reveal(id: string) {
-  let n = 0
-  const tick = () => {
-    const el = document.getElementById(id)
-    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); return }
-    if (++n < 12) setTimeout(tick, 50)
-  }
-  setTimeout(tick, 40)
-}
 
 /** A coding session as a row: title, project name, the list's state word. */
 const lite = (s: CodeSession, repos: Map<string, string>): OSession => ({ id: s.id, botId: s.agentId, title: s.title || s.prompt.slice(0, 60), repo: repos.get(s.repoId) ?? '', state: stateLabel(s), at: sessionAt(s), ...(s.pinnedAt ? { pinned: true } : {}) })
@@ -227,9 +217,7 @@ export function Omnibox() {
           {!rows.length && <li className="palette-none" role="presentation">{t('Nothing matches.')}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">⇧↵</kbd> {t('beside')}</span><span><kbd className="kbd">⌥↵</kbd> {t('background')}</span><span><kbd className="kbd">⇥</kbd> {t('change target')}</span><span>{t('{MOD}1-9 pick', { MOD })}</span>
-          <span className="spacer" />
-          <span className="hint"><kbd className="kbd">&gt;</kbd> {t('for commands')}</span>
+          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">{MAC ? '⇧↵' : 'Shift+↵'}</kbd> {t('beside')}</span><span><kbd className="kbd">{MAC ? '⌥↵' : 'Alt+↵'}</kbd> {t('background')}</span><span><kbd className="kbd">⇥</kbd> {t('change target')}</span><span>{t('{MOD}1-9 pick', { MOD })}</span>
         </div>
       </>
     </Dialog>

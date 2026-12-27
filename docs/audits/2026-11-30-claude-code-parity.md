@@ -205,7 +205,7 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 4. **Stop dropping SDK messages (S19, S24, S25, S15, S17).** In `cc/runner.ts` `handle()`, add `local_command_output`, `compact_boundary`, `api_retry`, `rate_limit_event` and `notification` as session notes. This also makes typed slash commands useful on the headless path, and stops retries from looking like a stall.
 5. **Model and effort (C10, C12, A13).** Add a model select (`supportedModels()` or a fixed list) and an effort select to the Claude Code page and to `claude_code_start`. Pass `--effort`/`effort`, and use `setModel()` on headless sessions.
 6. **Plan mode and per-session permission mode (C03, A14, A15).** Add `plan` to `CLI_MODE` and to the modes select. Offer a per-session mode switch through `setPermissionMode()` (headless), and add an "approve and auto-accept edits" option to the plan card.
-7. **Budget on the live TUI (C15).** At each Stop hook, price `s.tokens` and stop the session once it passes `maxBudgetUsd`. Until then, label the setting as headless-only.
+7. **Budget on the live TUI (C15).** Dropped: Tabs has no spending caps. The first idea was: at each Stop hook, price `s.tokens` and stop the session once it passes `maxBudgetUsd`. Until then, label the setting as headless-only.
 8. **Cost, tokens and context outside Dev mode (S12-S14).** Show cost and tokens on the session header for everyone, and add context % from `getContextUsage()` (headless) or the transcript's last usage line (TUI).
 9. **Attachments (A36).** Accept images and files in `SessionInput` (paste or drop), and send them as SDK content blocks. For the TUI, write them to the worktree and mention the path.
 10. **Rewind and fork (A10, A09).** Set `enableFileCheckpointing` and add "Rewind to here" on owner messages via `rewindFiles()`, plus "Branch from here" via `forkSession`/`--fork-session`.
@@ -364,7 +364,7 @@ What is left, and why:
 | C22 | Partial | Partial | **Full** | `parity C22` (parity.test.ts:1148); start option and controls menu |
 | C24 | Partial | Partial | **Full** | `parity C24` (parity.test.ts:1153); per-session env; credential-like and Tabs's own names refused |
 | C26 | Full | Partial | **Full** | `parity C26` (parity.test.ts:1167); the CLI path field is outside Dev mode now |
-| C27 | Full | Partial | **Partial** | `parity C27` (parity.test.ts:1176); the Claude login only, with extra accounts: API-key auth was removed from build on purpose (7a1a93e3b) |
+| C27 | Full | Partial | **Partial** | `parity C27` (parity.test.ts:1176); the Claude login only, with extra accounts: API-key auth was removed from build on purpose (acacccc37) |
 | C29 | Partial | Partial | **Full** | `parity C29` (parity.test.ts:1200); debug option and a debug log view in Details |
 | C30 | Missing | Partial | **Full** | `parity C30` (parity.test.ts:1210); start option and controls menu |
 | C39 | Full | Partial | **Full** | `parity C39` (parity.test.ts:1271); the Session terminal select and its hint are outside Dev mode |
@@ -380,19 +380,17 @@ What is left, and why:
 | C38 | Missing | Missing | **Full** | `parity C38` (parity.test.ts:1263); and SendUserMessage shows as a message |
 | S00 | — | — | **Full** | `parity S00` (parity.test.ts:621); any SDK message type this build does not know becomes a visible note |
 
-## Agent SDK comparison
+## Feature summary
 
-One approach drives Claude Code through the Agent SDK. It keeps one long-lived `query()` per thread, probes capabilities with `initializationResult()`, and always installs `canUseTool`.
-
-| Other A | Boathouse now |
+| Feature | Boathouse now |
 |---|---|
 | Token and thinking streaming | Streaming over the event stream; thinking rows (build) |
 | `api_retry` items, `rate_limit_event` windows | Notes and chips |
 | Model list from init plus a manifest | Discovery from Claude Code itself (supportedModels, probe) |
-| Live `setModel`, effort through `applyFlagSettings` | Same (build), plus mode, thinking, output style, fast mode, auto-compact |
-| Images and PDFs as blocks, files as paths | Same (build) |
+| Live `setModel`, effort through `applyFlagSettings` | Live `setModel`, effort through `applyFlagSettings` (build), plus mode, thinking, output style, fast mode, auto-compact |
+| Images and PDFs as blocks, files as paths | Built |
 | Fork with `forkSession`; "edit from here" with `resumeSessionAt` | Fork into a worktree and rewind with `resumeSessionAt` (build); continue the latest conversation as a fork |
-| TodoWrite list; `task_*` subagents; `stopTask`, `backgroundTasks` | Same (build todos; background tasks for owner sessions) |
+| TodoWrite list; `task_*` subagents; `stopTask`, `backgroundTasks` | Built (todos; background tasks for owner sessions) |
 | Context meter | Context chip |
 | A slash menu merging init commands | The "/" menu adds Claude Code's own commands |
 | MCP OAuth sign-in, elicitation | `claude mcp login`, followed to the end; an elicitation card |

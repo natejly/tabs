@@ -37,3 +37,9 @@ test('countPages: the top rail badge counts only this Bot', () => {
   assert.equal(countPages([{ agentId: 'a' }, { agentId: 'b' }, { agentId: 'a' }], 'a'), 2)
   assert.equal(countPages([], 'a'), 0)
 })
+
+test('pageState: a waiting handoff reads Needs you (or You\'re driving once taken) on its own page, whatever the Bot last did', () => {
+  assert.equal(pageState({ ...base, asked: true, working: true }), 'needs')
+  assert.equal(pageState({ ...base, asked: true, acted: false }), 'needs')
+  assert.equal(pageState({ ...base, asked: true, held: true, acted: false }), 'yours')
+})

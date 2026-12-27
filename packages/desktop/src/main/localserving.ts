@@ -30,7 +30,8 @@ export async function servingStatus(d: ServingDeps): Promise<LocalServing> {
   const live = !!(bind.tailnetIp && bind.hosts.includes(bind.tailnetIp))
   if (!live) return { state: bind.restartRequired || bind.tailnetIp ? 'restart' : 'off', ip: ts.ip }
   const address = `http://${bind.tailnetIp}:${port(d)}`
-  return { state: 'on', ip: ts.ip, address, reachable: await d.reachable(bind.tailnetIp!) }
+  const auto = await call<{ on?: boolean }>(d, 'GET', '/api/devices/pair/tailnet').catch(() => null)
+  return { state: 'on', ip: ts.ip, address, reachable: await d.reachable(bind.tailnetIp!), ...(typeof auto?.on === 'boolean' ? { autoPair: auto.on } : {}) }
 }
 
 /** Sets the local server's Tailscale listener to this computer's tailnet address (adds a listener on the tailnet only; loopback stays). */
@@ -38,6 +39,12 @@ export async function enableServing(d: ServingDeps): Promise<LocalServing> {
   const ts = await d.tailscaleIp()
   if (!ts.installed || !ts.ip || !isTailnetBindHost(ts.ip)) return servingStatus(d)
   await call<BindStatus>(d, 'PUT', '/api/bind', { host: ts.ip })
+  return servingStatus(d)
+}
+
+/** Pairing without a code for the owner's own Tailscale computers (the server checks whose they are). */
+export async function setAutoPair(d: ServingDeps, on: boolean): Promise<LocalServing> {
+  await call(d, 'PUT', '/api/devices/pair/tailnet', { on })
   return servingStatus(d)
 }
 

@@ -4,7 +4,7 @@ import { api, CliError, flags, out, printJson, sleep, type Conn, type Global } f
 
 export const WORKFLOW_USAGE = `tabs workflow list [--status <s>] [--workflow <name>] [--definitions]   runs (newest first), or the loaded definitions
 tabs workflow show <run>                      one run: status, what it waits on, steps
-tabs workflow run <name> ['<json input>'] [--version <v>]   start a run (the app's owner powers: not for a Bot's shell)
+tabs workflow run <name> ['<json input>'] [--version <v>]   refused for this command: start runs in the app (a Bot's shell can run it)
 tabs workflow answer <run> <choice> [--name <ask>] [--reason <text>] [--withdraw]   answer the question a run waits on
 tabs workflow resume <run>  |  cancel <run>
 tabs workflow logs <run> [--follow]           the journal: steps, agent threads, waits, answers with their reasons

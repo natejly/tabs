@@ -64,12 +64,27 @@ function scalar(v: unknown): string {
   return sanitizeText(v, 200)
 }
 
+const DIFF_SIDE = 950
+/** An edit's "old" and "new" as one diff. Each side is cut on its own, so a long old text never pushes the new one off the card. */
+function diffOf(old: string, next: string): { value: string; cut: boolean } {
+  let cut = false
+  const side = (s: string, sign: string) => {
+    const lines = s.slice(0, DIFF_SIDE).split('\n').map((l) => `${sign} ${l}`)
+    if (s.length > DIFF_SIDE) { cut = true; lines.push(`${sign} … (${s.length - DIFF_SIDE} more characters)`) }
+    return lines.join('\n')
+  }
+  return { value: [old && side(old, '-'), next && side(next, '+')].filter(Boolean).join('\n'), cut }
+}
+
 /** Generic card from raw input: labelled fields; arrays also listed as items. Never shows secret-looking keys' values. */
 export function fallbackPresentation(toolName: string, input: Record<string, unknown>, title = toolName): Presentation {
   const fields: { label: string; value: string }[] = []
   const items: NonNullable<Presentation['items']> = []
+  const [old, next] = typeof input?.old === 'string' ? [input.old, input.new] : [input?.old_string, input?.new_string]
+  const diff = typeof old === 'string' && typeof next === 'string' ? diffOf(old, next) : undefined
   for (const [k, v] of Object.entries(input ?? {})) {
     if (v === null || v === undefined) continue
+    if (diff && /^(old|new|old_string|new_string)$/.test(k)) continue
     const label = humanizeKey(k)
     if (SECRET_KEY.test(k)) fields.push({ label, value: '(hidden)' })
     else if (Array.isArray(v)) {
@@ -78,7 +93,8 @@ export function fallbackPresentation(toolName: string, input: Record<string, unk
     } else if (typeof v === 'object') fields.push({ label, value: `${Object.keys(v).length} fields` })
     else fields.push({ label, value: typeof v === 'string' ? sanitizeText(v, NEWLINE_LABELS.test(label) ? 2000 : 200, true) : scalar(v) })
   }
-  return { title, ...(fields.length ? { fields } : {}), ...(items.length ? { items } : {}) }
+  if (diff) fields.push({ label: 'Change', value: sanitizeText(diff.value, 2000, true) })
+  return { title, ...(diff?.cut ? { warning: 'The change is too long to show whole. Deny it unless you know what it does.' } : {}), ...(fields.length ? { fields } : {}), ...(items.length ? { items } : {}) }
 }
 
 /** For plugin lookups: rejects if `p` takes longer than `ms`. */

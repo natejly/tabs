@@ -56,7 +56,7 @@ export function OtlpExport({ save }: { save: Save }) {
   return (
     <Sec title={t('OpenTelemetry export')} setting="diagnostics.otlp">
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <p className="hint">{t('Sends to your own collector over OTLP/HTTP with JSON bodies. The OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS and OTEL_EXPORTER_OTLP_PROTOCOL environment variables override these addresses and add headers or protobuf encoding. Changes apply after the server restarts.')}</p>
+      <p className="hint">{t('Sends to your own collector. Changes apply after the server restarts.')}</p>
       {pending && <p className="hint">{t('Saved addresses differ from what the server is using. Restart the server to apply them.')}</p>}
       {ROWS.map((r) => <Endpoint key={r.signal} row={r} info={info} save={save} />)}
     </Sec>

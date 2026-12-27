@@ -3,13 +3,13 @@ import { certInfoOf, type CertInfo } from '../shared/certInfo'
 
 /**
  * Display-only details of the certificate the interstitial refused (issuer, validity dates, SHA-256 fingerprint), as Chrome shows them.
- * The verify procedure in certProceed.ts calls `noteCert` for every failed check; nothing here decides trust.
+ * The verify procedure in certProceed.ts calls `noteCert` for every check; nothing here decides trust.
  */
 const seen = new WeakMap<Session, Map<string, CertInfo>>()
 const MAX_HOSTS = 50
 
 export function noteCert(ses: Session, host: string, pem: unknown, verdict: string): void {
-  if (verdict === 'net::OK') return
+  if (verdict === 'net::OK') { seen.get(ses)?.delete(host.toLowerCase()); return } // the site's certificate is fine now
   const info = certInfoOf(pem)
   if (!info) return
   let m = seen.get(ses)

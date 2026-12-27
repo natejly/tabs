@@ -31,7 +31,7 @@ const LIST_PAGE = 500
 type Cat = 'all' | LibraryCategory
 
 /** This Bot's Trash: Restore or Delete forever. */
-function TrashPane({ agent }: { agent: Agent }) {
+function TrashPane({ agent, onBack }: { agent: Agent; onBack(): void }) {
   const { subscribeCanvas } = useApp()
   const [rows, setRows] = useState<TrashRow[] | null>(null)
   const load = useCallback(() => {
@@ -40,12 +40,12 @@ function TrashPane({ agent }: { agent: Agent }) {
   useEffect(load, [load])
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
   const run = (p: Promise<unknown>) => void p.then(load).catch((e) => showError(errText(e)))
-  return <TrashList items={rows} onRestore={(t) => run(api.restoreTrash(agent.id, t.tid))} onForever={(t) => run(Promise.all((t ? [t] : rows ?? []).map((x) => api.emptyTrash(agent.id, x.tid))))} />
+  return <TrashList head={<><Button autoFocus size="sm" variant="ghost" icon="chevronLeft" onClick={onBack}>{t('Back to files')}</Button><h2 className="lib-trash-title grow">{t('Trash')}</h2></>} items={rows} onRestore={(t) => run(api.restoreTrash(agent.id, t.tid))} onForever={(t) => run(Promise.all((t ? [t] : rows ?? []).map((x) => api.emptyTrash(agent.id, x.tid))))} />
 }
 
 /**
- * The Library tab's body: search, category chips with counts, and everything this Bot (or, with the toggle, every Bot) holds in one of two layouts: Canvas (thumbnail cards) or List (folders and files, Finder-style; the old folder tree under the grid lives on as this view). The choice is remembered.
- * In Canvas a click is Quick Look (Space too; ←/→ step, Esc closes); double-click or Enter opens the item as a tab; Delete moves a file or canvas to Trash (the toast has Undo).
+ * The Library tab's body: search, category chips with counts, and everything this Bot (or, with the toggle, every Bot) holds in one of two layouts: Grid (thumbnail cards) or List (folders and files, Finder-style; the old folder tree under the grid lives on as this view). The choice is remembered.
+ * In Grid a click is Quick Look (Space too; ←/→ step, Esc closes); double-click or Enter opens the item as a tab; Delete moves a file or canvas to Trash (the toast has Undo).
  */
 export function LibraryPane({ agent }: { agent: Agent }) {
   const { subscribeCanvas, openTab, select } = useApp()
@@ -56,7 +56,10 @@ export function LibraryPane({ agent }: { agent: Agent }) {
   const [cat, setCat] = useState<Cat>('all')
   const [limit, setLimit] = useState(PAGE)
   const [err, setErr] = useState<unknown>(null)
+  const [down, setDown] = useState<unknown>(null) // the list itself would not load
   const [trash, setTrash] = useState(false)
+  const trashBtn = useRef<HTMLButtonElement>(null)
+  const leaveTrash = () => { setTrash(false); requestAnimationFrame(() => trashBtn.current?.focus()) }
   const [view, setViewState] = useState<LibraryView>(loadLibraryView)
   const setView = (v: LibraryView) => { setViewState(v); saveLibraryView(v) }
   const [dir, setDir] = useState('') // List mode: the folder being shown ('' = top)
@@ -76,8 +79,8 @@ export function LibraryPane({ agent }: { agent: Agent }) {
   const load = useCallback(() => {
     const mine = ++seq.current // a slow answer to an older filter must not overwrite a newer one
     api.library({ q: term || undefined, limit: isList ? Math.max(limit, LIST_PAGE) : limit, category: cat === 'all' ? undefined : cat, ...(all ? {} : { agentId: agent.id }) })
-      .then((p) => { if (mine === seq.current) { setErr(null); setPage(p) } })
-      .catch((e) => { if (mine === seq.current) { setErr(e); setPage((p) => p ?? { items: [], total: 0 }) } })
+      .then((p) => { if (mine === seq.current) { setErr(null); setDown(null); setPage(p) } })
+      .catch((e) => { if (mine === seq.current) { setDown(e); setPage((p) => p ?? { items: [], total: 0 }) } })
   }, [term, limit, cat, all, agent.id, isList])
   useEffect(load, [load])
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
@@ -232,17 +235,17 @@ export function LibraryPane({ agent }: { agent: Agent }) {
 
   return (
     <section className={`pane-section lib-pane${drop.over ? ' drop-over' : ''}`} aria-label={t('Library files')} {...drop.handlers}>
-      <div className="lib-bars">
+      {!trash && <div className="lib-bars">
       <div className="row gap lib-pane-bar">
         <input className="input grow" type="search" placeholder={t('Search library')} aria-label={t('Search library')} value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="row gap" role="group" aria-label={t('Whose files')}>
           <button type="button" className="lib-chip" aria-pressed={!all} onClick={() => setAll(false)}>{t('This Bot')}</button>
           <button type="button" className="lib-chip" aria-pressed={all} onClick={() => setAll(true)}>{t('All Bots')}</button>
         </div>
-        <SegmentedControl<LibraryView> label={t('Library layout')} icons value={view} onChange={setView} options={[{ value: 'canvas', label: t('Canvas'), icon: 'apps', tip: 'Canvas: thumbnail cards' }, { value: 'list', label: t('List'), icon: 'tasks', tip: 'List: folders and files' }]} />
+        <SegmentedControl<LibraryView> label={t('Library layout')} icons value={view} onChange={setView} options={[{ value: 'canvas', label: t('Grid'), icon: 'apps', tip: 'Grid: thumbnail cards' }, { value: 'list', label: t('List'), icon: 'tasks', tip: 'List: folders and files' }]} />
       </div>
       <div className="row gap lib-pane-bar lib-pane-actions"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
-        {shown.length > 1 && !trash ? <div className="lib-chips grow" role="group" aria-label={t('Category')}>
+        {shown.length > 1 ? <div className="lib-chips grow" role="group" aria-label={t('Category')}>
           {(['all', ...shown] as const).map((c) => (
             <button key={c} type="button" className="lib-chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
               {c === 'all' ? t('All') : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
@@ -253,12 +256,13 @@ export function LibraryPane({ agent }: { agent: Agent }) {
         <Tip label={t('New note')}><Button type="button" onClick={() => void newNote()} size="sm" className="lib-new-note" aria-label={t('New note')}><Icon name="file" size={14} /><span className="lib-btn-label">{t('New note')}</span></Button></Tip>
         <Tip label={t('New folder')}><Button type="button" onClick={() => void newFolder()} size="sm" className="lib-new-folder" aria-label={t('New folder')}><Icon name="folder" size={14} /><span className="lib-btn-label">{t('New folder')}</span></Button></Tip>
         <Tip label={t('Upload files')}><Button type="button" onClick={() => pick.current?.click()} size="sm" className="lib-new-note" aria-label={t('Upload')}><Icon name="upload" size={14} /><span className="lib-btn-label">{t('Upload')}</span></Button></Tip>
-        <Tip label={trash ? t('Back to files') : t('Trash')}><Button type="button" aria-pressed={trash} aria-label={trash ? t('Files') : t('Trash')} onClick={() => setTrash(!trash)} size="sm" className="icon"><Icon name={trash ? 'file' : 'trash'} size={14} /></Button></Tip>
+        <Tip label={t('Trash')}><Button ref={trashBtn} type="button" aria-label={t('Trash')} onClick={() => setTrash(true)} size="sm"><Icon name="trash" size={14} /></Button></Tip>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files), inDir); e.target.value = '' }} />
       </div>
-      </div>
+      </div>}
       {drop.over && <p className="hint pane-drop-hint">{t('Drop to add to {name}\'s library', { name: agent.name })}</p>}
-      {trash ? <TrashPane agent={agent} /> : <>
+      {trash ? <TrashPane agent={agent} onBack={leaveTrash} /> : <>
+        <ErrorBanner error={down} title={t('Could not load the Library.')} onRetry={load} onDismiss={() => setDown(null)} />
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {page === null ? <SkeletonList rows={4} /> : isList && (entries.length > 0 || (dir && !flat)) ? <>
           <LibraryList entries={entries} dir={dir} flat={flat} agentId={agent.id} bot={(i) => (all && i.agentId ? label(i.agentId) : undefined)} fresh={fresh} canMove={!all} setDir={setDir}
@@ -268,7 +272,7 @@ export function LibraryPane({ agent }: { agent: Agent }) {
           <ul className="lib-grid" aria-label={t('Files')} data-intro={intro || undefined}>
             {visibleItems.map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} naming={!!i.open && naming?.key === i.open.id} onNameCommit={commitName} onNameCancel={cancelName} onStartRename={startRename} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} onTrashing={trashing} />)}
           </ul>
-        ) : !err && <EmptyState title={term ? t('No matches') : t('No files yet')} desc={term ? undefined : t('Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.')} />}
+        ) : !err && !down && <EmptyState title={term ? t('No matches') : t('No files yet')} desc={term ? undefined : t('Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.')} />}
         {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">{t('Show more ({v0} left)', { v0: page.total - page.items.length })}</Button>}
       </>}
       {askDir && (

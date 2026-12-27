@@ -109,7 +109,7 @@ function mockContainer() {
 
 test('apple box: starts from the same volumes and image, execs through `container`, and does not publish the screen', async () => {
   const f = mockContainer()
-  const box = createDockerBox('img', { backend: appleBackend, docker: f.docker, maxRunning: 2 })
+  const box = createDockerBox('img', { lazyStart: true, backend: appleBackend, docker: f.docker, maxRunning: 2 })
   await box.exec('a1', 'true')
   const run = f.calls.find((c) => c[0] === 'run')!
   assert.ok(run)
@@ -171,7 +171,7 @@ test('apple wake: a provision failure is surfaced to the caller, not swallowed i
     if (args[0] === 'exec' && args.some((a) => a.includes('box-provision'))) return { ...ok, code: 1, stderr: "chown: changing ownership of '/home/box/files': Operation not permitted" }
     return ok
   }
-  const box = createDockerBox('img', { backend: appleBackend, docker, maxRunning: 2 })
+  const box = createDockerBox('img', { lazyStart: true, backend: appleBackend, docker, maxRunning: 2 })
   const d = createDockerDisplay({ box, run: docker, name: (i) => `boathouse-box-${i}` })
   await assert.rejects(() => d.ensure('a1'), /Could not prepare the computer: chown: changing ownership/)
   assert.deepEqual(calls.find((c) => c[0] === 'start'), ['start', 'boathouse-box-a1'])

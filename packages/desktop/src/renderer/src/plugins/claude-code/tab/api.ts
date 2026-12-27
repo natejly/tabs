@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeWithdrawn, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
@@ -33,19 +33,22 @@ export const tabApi = {
   /** Is the folder still there? (Check again.) */
   folder: (id: string) => req<{ gone: boolean; cwd: string }>('GET', `${B}/${encodeURIComponent(id)}/folder`),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
+  /** Give the session to another Bot: it joins and becomes the home, the sender leaves. */
+  rehome: (id: string, botId: string, from: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/rehome`, { botId, from }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
   /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
   plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),
   question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
-  setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
-  /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
+  setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
+  /** Owner only: change the mode a session runs at (its `startMode`), whoever started it. */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
-  send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras, clientId?: string) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { ...(clientId ? { clientId } : {}), text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
+  send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras, clientId?: string) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { ...(clientId ? { clientId } : {}), text, ...(steer ? { steer } : {}), ...(extras?.hold ? { hold: true } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
   /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */
   /** Take one waiting message back (Edit or Remove): its words, or 409 "Already sent". `seq` = the log position of its row. */
-  withdraw: (id: string, seq: number) => req<{ ok: true; text: string }>('POST', `${B}/${encodeURIComponent(id)}/queued/${seq}`, {}),
+  withdraw: (id: string, seq: number) => req<{ ok: true } & CodeWithdrawn>('POST', `${B}/${encodeURIComponent(id)}/queued/${seq}`, {}),
+  aside: (id: string, askId: string, answers?: string[]) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/aside`, { askId, ...(answers ? { answers } : {}) }),
   sendHeld: (id: string) => req<{ ok: true; sent: boolean }>('POST', `${B}/${encodeURIComponent(id)}/send-held`, {}),
   /** The file's own bytes, typed by what they are on the server. */
   upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, timeoutMs: LONG_TIMEOUT_MS }))).json(),
