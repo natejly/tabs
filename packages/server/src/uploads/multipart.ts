@@ -1,21 +1,33 @@
-import { discardStaged, openSink, type Staged } from './blobs.js'
+import { assertRoom, discardStaged, openSink, stageStream, type Staged } from './blobs.js'
 import { HttpError } from '../util.js'
 
 export interface Upload { fields: Record<string, string>; file?: { name: string; staged: Staged } }
 const FIELD_MAX = 64 * 1024
-export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3 // the whole upload, streamed to disk: a ceiling against a disk-filling client, far above any real attachment
 
 const streamedUploadPaths = new Set<string>()
+const streamedBodies = new Map<string, { method: string; path: RegExp }>()
 /** A route that streams its body through `readUpload` registers its path, so the shared API body cap lets multipart through there only. */
 export const allowStreamedUpload = (path: string): void => { streamedUploadPaths.add(path) }
-export const isStreamedUploadPath = (path: string): boolean => streamedUploadPaths.has(path)
+/** The same for a route whose whole body is one file: it must read it with `readBody` (or `stageStream`) and never hold it. */
+export const allowStreamedBody = (method: string, path: RegExp): void => { streamedBodies.set(`${method} ${path.source}`, { method, path }) }
+/** Whether the body of this request goes to disk as it arrives, so the shared in-memory cap does not apply. */
+export const isStreamedUpload = (method: string, path: string, contentType = ''): boolean =>
+  (streamedUploadPaths.has(path) && /^multipart\/form-data/i.test(contentType)) || [...streamedBodies.values()].some((s) => s.method === method && s.path.test(path))
+
+/** A request body that is one file, streamed to a temp file in the blob dir with the disk checked before and while it arrives. The caller must `discardStaged` it. */
+export async function readBody(req: Request, root: string): Promise<Staged> {
+  if (!req.body) throw new HttpError(400, 'No file in the request')
+  assertRoom(root, Number(req.headers.get('content-length')) || 0)
+  return stageStream(root, req.body as unknown as AsyncIterable<Uint8Array>)
+}
 
 /**
  * Streaming multipart/form-data: the one `file` part goes straight to a temp file in the blob dir (hashed on the fly), so memory
- * stays at one chunk whatever the size and there is no body limit. Other parts are small text fields. The temp file is removed on
+ * stays at one chunk whatever the size. The only limit is the disk, checked while it arrives (`openSink`); `maxBytes` is for a caller
+ * that wants a lower one. Other parts are small text fields. The temp file is removed on
  * any error (malformed body, aborted request, full disk). Hand-rolled because the body must never be buffered whole.
  */
-export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefined, contentType: string | undefined, root: string, maxBytes = MAX_UPLOAD_BYTES): Promise<Upload> {
+export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefined, contentType: string | undefined, root: string, maxBytes = Infinity): Promise<Upload> {
   const m = /^multipart\/form-data;.*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType ?? '')
   if (!m || !body) throw new HttpError(400, 'No file in the upload')
   const delim = Buffer.from(`--${m[1] ?? m[2]}`)

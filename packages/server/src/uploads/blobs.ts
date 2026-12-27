@@ -28,6 +28,11 @@ export const readBlob = (root: string, id: string): Buffer | undefined => {
   if (!ID.test(id)) return undefined
   try { return fs.readFileSync(path.join(dir(root), id)) } catch { return undefined }
 }
+/** Its size in bytes; undefined when it is not stored. For a caller that holds the whole original: uploads have no size limit, so look before `readBlob`. */
+export const blobSize = (root: string, id: string): number | undefined => {
+  const f = blobPath(root, id)
+  try { return f ? fs.statSync(f).size : undefined } catch { return undefined }
+}
 /** Delete every blob not in `referenced`; returns how many went. */
 export function sweepBlobs(root: string, referenced: Set<string>): number {
   let n = 0
@@ -48,17 +53,38 @@ export function sweepBlobs(root: string, referenced: Set<string>): number {
 export const disk = { free: (dir: string): number => { const s = fs.statfsSync(dir); return s.bavail * s.bsize } }
 /** Free bytes, or Infinity when statfs can't tell (let the write fail on its own). */
 export const freeBytes = (dir: string): number => { try { return disk.free(dir) } catch { return Infinity } }
+const noRoom = (free: number, need = DISK_MIN_FREE) => new HttpError(507, need > 2 * DISK_MIN_FREE && free >= DISK_MIN_FREE
+  ? `There is not enough free disk space for this file (${Math.floor(free / MB)} MB free, ${Math.ceil(need / MB)} MB needed). Free some space and try again.`
+  : `The disk is nearly full (${Math.floor(free / MB)} MB free, ${Math.ceil(need / MB)} MB needed). Free some space and try again.`)
 /** The only size-related refusal: the disk is actually nearly full (free < max(500 MB, 2x what is coming)). */
 export function assertRoom(root: string, incoming = 0): void {
   fs.mkdirSync(dir(root), { recursive: true, mode: 0o700 })
   const need = Math.max(DISK_MIN_FREE, 2 * incoming)
   const free = freeBytes(dir(root))
-  if (free < need) throw new HttpError(507, `The disk is nearly full (${Math.floor(free / MB)} MB free, ${Math.ceil(need / MB)} MB needed). Free some space and try again.`)
+  if (free < need) throw noRoom(free, need)
 }
+/** Before one copy of `size` bytes into `at` (an existing folder): the disk must keep DISK_MIN_FREE after it. */
+export function assertRoomFor(at: string, size: number): void {
+  const free = freeBytes(at)
+  if (free < DISK_MIN_FREE + size) throw noRoom(free, DISK_MIN_FREE + size)
+}
+const CHECK_EVERY = 16 * MB
+/** For a write whose length is unknown, or only claimed: call it with each chunk's length. Throws when the disk is down to DISK_MIN_FREE. */
+export function roomWatch(at: string): (n: number) => void {
+  let since = 0
+  return (n) => {
+    if ((since += n) < CHECK_EVERY) return
+    since = 0
+    const free = freeBytes(at)
+    if (free < DISK_MIN_FREE) throw noRoom(free)
+  }
+}
+/** A write that failed because the disk filled up, in words the owner can act on; any other error as it is. */
+export const diskError = (e: unknown, at: string): unknown => (['ENOSPC', 'EDQUOT'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? noRoom(Math.min(freeBytes(at), DISK_MIN_FREE)) : e)
 
 /** An upload written to a temp file in the blob dir, hashed on the way; `commitBlob` renames it to its content address. */
 export interface Staged { path: string; size: number; sha256: string }
-/** Stream `src` to disk (backpressure via awaited writes, so memory stays at one chunk). The temp file is removed on any error or abort. */
+/** Stream `src` to disk (free space is checked as it goes; backpressure via awaited writes, so memory stays at one chunk). The temp file is removed on any error or abort. */
 export async function stageStream(root: string, src: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<Staged> {
   fs.mkdirSync(dir(root), { recursive: true, mode: 0o700 })
   const sink = await openSink(root)
@@ -73,11 +99,15 @@ export async function openSink(root: string) {
   fs.mkdirSync(dir(root), { recursive: true, mode: 0o700 })
   const p = path.join(dir(root), `.up-${crypto.randomUUID()}.tmp`)
   const fh = await fs.promises.open(p, 'w', 0o600)
-  const h = crypto.createHash('sha256')
+  const h = crypto.createHash('sha256'), room = roomWatch(dir(root))
   let size = 0
   return {
-    async write(c: Uint8Array) { h.update(c); size += c.length; await fh.write(c) },
-    async finish(): Promise<Staged> { await fh.close(); return { path: p, size, sha256: h.digest('hex') } },
+    async write(c: Uint8Array) {
+      room(c.length)
+      h.update(c); size += c.length
+      try { for (let at = 0; at < c.length;) at += (await fh.write(c, at)).bytesWritten } catch (e) { throw diskError(e, dir(root)) } // a disk that fills up can write short before it fails
+    },
+    async finish(): Promise<Staged> { try { await fh.close() } catch (e) { throw diskError(e, dir(root)) } return { path: p, size, sha256: h.digest('hex') } },
     async abort() { await fh.close().catch(() => {}); fs.rmSync(p, { force: true }) },
   }
 }

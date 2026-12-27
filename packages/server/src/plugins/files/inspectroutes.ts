@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
-import { blobPath, readBlob, readRange } from '../../uploads/blobs.js'
+import { blobPath, blobSize, readBlob, readRange } from '../../uploads/blobs.js'
 import { HttpError } from '../../util.js'
 import { attachments } from './attach.js'
 import { diskFiles } from './disk.js'
@@ -53,6 +53,7 @@ export const inspectTarget = async (t: Target, q: Q, key: string) => {
   const kind = inspectKind(t.name)
   if (!kind || kind === 'font' || kind === 'audio') throw new HttpError(400, 'Nothing to inspect in this file')
   const dmg = /\.dmg$/i.test(t.name)
+  if (!dmg && !t.bytes && t.path && (fs.statSync(t.path, { throwIfNoEntry: false })?.size ?? 0) > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
   if (dmg ? !t.path && !t.bytes : !t.bytes) throw new HttpError(404, 'The original is gone')
   if (!dmg && t.bytes!.length > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
   try {
@@ -67,21 +68,25 @@ export const inspectTarget = async (t: Target, q: Q, key: string) => {
 }
 
 export function inspectRoutes(app: Hono, ctx: Ctx): void {
+  /** The stored original, held whole only when it is small enough to be looked into (else its path alone says how big it is). */
+  const original = (name: string, blobId: string | undefined): Buffer | undefined =>
+    blobId && !/\.dmg$/i.test(name) && (blobSize(ctx.cfg.dataRoot, blobId) ?? 0) <= INSPECT_MAX ? readBlob(ctx.cfg.dataRoot, blobId) : undefined
   const fileTarget = (id: string): Target => {
     const f = files(ctx).get(id)
     if (!f) throw new HttpError(404, 'No such file')
     const fresh = diskFiles(ctx).freshBytes(f.id)
-    return { name: f.name, bytes: fresh ?? (f.blobId && !/\.dmg$/i.test(f.name) ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined), path: !fresh && f.blobId ? blobPath(ctx.cfg.dataRoot, f.blobId) : undefined }
+    return { name: f.name, bytes: fresh ?? original(f.name, f.blobId), path: !fresh && f.blobId ? blobPath(ctx.cfg.dataRoot, f.blobId) : undefined }
   }
   const attTarget = (id: string): Target => {
     const a = attachments(ctx).get(id)
     if (!a) throw new HttpError(404, 'No such attachment')
-    return { name: a.name, bytes: a.blobId && !/\.dmg$/i.test(a.name) ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined, path: a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined }
+    return { name: a.name, bytes: original(a.name, a.blobId), path: a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined }
   }
   const whole = (t: Target): Buffer => {
-    const b = t.bytes ?? (t.path ? fs.readFileSync(t.path) : undefined)
+    const size = t.bytes?.length ?? (t.path ? fs.statSync(t.path, { throwIfNoEntry: false })?.size ?? 0 : 0)
+    if (size > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
+    const b = t.bytes ?? (t.path && size ? fs.readFileSync(t.path) : undefined)
     if (!b) throw new HttpError(404, 'The original is gone')
-    if (b.length > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
     return b
   }
   const body = async (c: { req: { json(): Promise<unknown> } }) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, string | number | undefined>
