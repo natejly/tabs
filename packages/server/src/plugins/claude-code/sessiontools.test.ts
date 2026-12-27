@@ -11,10 +11,10 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { findBrowser } from '../boathouse-browser/binary.js'
 import { launcher } from '../boathouse-browser/session.js'
 import { canvases } from '../canvas/tools.js'
-import { htmlPreviewTool } from '../genui/htmlpreview.js'
+import { htmlPreviewTool, renderHtml } from '../genui/htmlpreview.js'
 import { ORCH_ALL, ORCH_READS, orchTools } from './delegate.js'
 import { newRec } from './fakesdk.js'
-import { dropTemp, ensureTemp, readMedia, SECRETS_DIR, tempOf } from './sendmedia.js'
+import { dropTemp, ensureTemp, pageText, readMedia, SECRETS_DIR, tempOf } from './sendmedia.js'
 import { callExtra } from './sessiontools.js'
 import { events, sessions, type Rec } from './store.js'
 
@@ -56,6 +56,30 @@ test('html_render puts the pictures a page names inside it: from the session fol
     const p = x.pages()[0]!
     assert.deepEqual([p.name, p.kind, p.mime, p.text], ['Report.html', 'text', 'text/plain', 'Q4 after the pictures'], 'still a plain-text media page, and find in thread reads its words')
     assert.equal(canvases(x.ctx).list().length, 0, 'no canvas is made')
+  } finally { x.done() }
+})
+
+test('a picture named without quotes, in srcset or by an SVG image goes in too, and one that cannot is in the answer', async () => {
+  const x = rig()
+  try {
+    fs.writeFileSync(path.join(x.cwd, 'a.png'), PNG)
+    const page = (n: string) => `<svg><image href="${n}" width="9"/></svg><img src=${n}><img srcset="${n} 2x">`
+    const r = await x.call('html_render', { html: page('a.png') })
+    assert.match(r.text, /3 pictures embedded\.$/); assert.equal(x.kept(), page(DATA))
+    for (const [i, html] of ['<svg><image href="gone0.png"/></svg>', '<img src=gone1.png>', '<img srcset="gone2.png 2x">'].entries()) assert.match((await x.call('html_render', { html })).text, new RegExp(`Not embedded, so not shown:\\ngone${i}\\.png: No such file`))
+  } finally { x.done() }
+})
+
+test('a hostile page does not hold up the server', async () => {
+  const x = rig()
+  try {
+    for (const part of ['url(', '<script', '<img "']) {
+      const from = process.cpuUsage()
+      const r = await x.call('html_render', { html: part.repeat(Math.floor(200_000 / part.length)) })
+      const { user, system } = process.cpuUsage(from)
+      assert.ok(!r.isError, r.text); assert.ok(user + system < 1_000_000, `${part} took ${Math.round((user + system) / 1000)} ms`)
+    }
+    assert.equal(pageText('<h1>Q4</h1><script type="module">let a</script><style media="print">p{}</style>numbers'), 'Q4 numbers')
   } finally { x.done() }
 })
 
@@ -169,4 +193,26 @@ test('html_preview in a real browser: the picture draws and every request is ref
     assert.deepEqual(hits, [])
     assert.ok(r.r.content.some((p) => p.type === 'image' && p.data.length > 100))
   } finally { trap.close(); x.done() }
+})
+
+test('html_preview in a real browser: a frame in the page has WebRTC, and still no name is looked up', { skip: browser ? false : 'no Chromium here' }, async () => {
+  // The browser's own network log says what it asked the resolver: a TURN server's name could carry data out in the lookup, before any connection.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-net-')), log = path.join(dir, 'net.json'), bin = path.join(dir, 'browser'), had = process.env.BOATHOUSE_BROWSER_BIN
+  fs.writeFileSync(bin, `#!/bin/sh\nexec "${findBrowser()}" --log-net-log="${log}" --net-log-capture-mode=Everything "$@"\n`, { mode: 0o755 })
+  try {
+    process.env.BOATHOUSE_BROWSER_BIN = bin
+    const r = await renderHtml(`<!doctype html><iframe id="f" srcdoc="<p>x</p>"></iframe><script>onload=async()=>{const c=new f.contentWindow.RTCPeerConnection({iceServers:[{urls:'turn:turn-name.invalid:3478?transport=tcp',username:'a',credential:'b'}]});c.createDataChannel('x');await c.setLocalDescription();console.error('asked')}</script>`, { width: 400, dark: false, settle: 2500 })
+    assert.deepEqual(r.lines, ['error: asked'])
+    // One event to a line, after a first line of constants; the end differs with how the browser quit.
+    const [first, ...lines] = fs.readFileSync(log, 'utf8').split('\n')
+    const { constants } = JSON.parse(`${first!.replace(/,\s*$/, '')}}`) as { constants: { logEventTypes: Record<string, number> } }
+    const type = new Map(Object.entries(constants.logEventTypes).map(([k, v]) => [String(v), k]))
+    const seen = lines.filter((l) => l.includes('turn-name.invalid')).map((l) => type.get(/"type":(\d+)\}[\],}]*$/.exec(l)?.[1] ?? '') ?? `unread: ${l}`)
+    assert.ok(!seen.some((t) => t.startsWith('unread')), seen.join('\n'))
+    assert.ok(seen.some((t) => t.startsWith('HTTP_TRANSACTION')), 'it did try the server, through the proxy that refuses all')
+    assert.deepEqual(seen.filter((t) => /^(DNS|HOST_RESOLVER)_/.test(t)), [])
+  } finally {
+    if (had === undefined) delete process.env.BOATHOUSE_BROWSER_BIN; else process.env.BOATHOUSE_BROWSER_BIN = had
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

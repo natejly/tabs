@@ -184,15 +184,15 @@ export function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknow
 
 /** The words a page shows, for find in thread: no tags, scripts or styles, capped. A match aid, not a sanitizer: it is only ever compared and never drawn. */
 export function pageText(html: string, cap = 8000): string {
-  return html.slice(0, 500_000).replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?(<\/\1\s*>|$)/gi, ' ').replace(/<!--[\s\S]*?(-->|$)/g, ' ').replace(/<[^<>]*>/g, ' ')
+  return html.slice(0, 500_000).replace(/<(script|style|template|noscript)\b[^<>]*>[\s\S]*?(<\/\1\s*>|$)/gi, ' ').replace(/<!--[\s\S]*?(-->|$)/g, ' ').replace(/<[^<>]*>/g, ' ')
     .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" })[e]!).replace(/\s+/g, ' ').trim().slice(0, cap)
 }
 
 /** A page may name this many different files, found or not: each one is a look on disk. */
 const PAGE_FILES = 100
 /**
- * The pictures a page names (src="chart.png", url(...)) put inside it as data:, since its frame can fetch nothing. The rules are send_to_owner's: a real picture in the session's folder or its temp
- * folder, never a secret, never past a link that leaves them. Anything else stays as written and is named in `note`, for the agent.
+ * The pictures a page names (src, srcset, url(...): embedImages) put inside it as data:, since its frame can fetch nothing. The rules are send_to_owner's: a real picture in the session's folder or its
+ * temp folder, never a secret, never past a link that leaves them. A name that is not embedded stays as written and is in `note`, for the agent; one that only a script puts together is not seen.
  */
 export function embedPictures(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd' | 'remote'>, html: string): { html: string; note: string } {
   type Picture = { mime: string; bytes: Buffer }
