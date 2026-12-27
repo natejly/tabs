@@ -15,7 +15,7 @@ import { ComputerOff, OFF } from '../computer/off.js'
 import { sandboxFor } from '../computer/sandbox.js'
 import { forgetHeldKey, judgeEveryPress, movedSinceLook, refusedForOwner } from '../computer/tool.js'
 import { MAX_SAY_CHARS } from './grammar.js'
-import { DEFAULT_LIMITS, RunEnd, runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
+import { DEFAULT_LIMITS, MAYBE, RunEnd, runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
 import { VERIFY_SYSTEM, verifyPrompt } from './prompt.js'
 
 export const PLUGIN = 'screenagent'
@@ -68,8 +68,8 @@ function close(r: Run, status: RunStatus, summary: string): void {
 /** Why a task is too long to run. It is refused, never cut and never shortened by the Bot (tool.ts): a limit the owner put at its end must not be lost. */
 export const taskTooLong = (task: string): string | undefined => (task.length > MAX_TASK_CHARS ? `a screen agent task is limited to ${MAX_TASK_CHARS.toLocaleString('en-US')} characters, and this one has ${task.length.toLocaleString('en-US')}. Shorten it and send it again.` : undefined)
 /**
- * The owner typed a command: remember it until the Bot's turn for `messageId` starts it. The Bot's own `screenagent_run` call then runs this task
- * as the owner wrote it, whatever the model passed. A task over MAX_TASK_CHARS never gets here (index.ts, routes.ts).
+ * The owner typed a command: remember it until the Bot's turn for `messageId` starts it (tool.ts, which runs the owner's text whatever the model passed).
+ * A task over MAX_TASK_CHARS never gets here (index.ts, routes.ts).
  */
 export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: string): RunView {
   const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task, by: 'owner', status: 'starting', calls: 0, maxCalls: DEFAULT_LIMITS.maxCalls, actions: 0, steps: [], startedAt: Date.now() }
@@ -284,10 +284,12 @@ export const botAct = (c: ToolCtx): Deps['act'] => async (input, signal): Promis
 
 export interface StartOpts {
   t: Target
-  /** The Bot's turn the run lives in: the owner message it answers (a `/screenagent` one is picked up here), and whether anybody can see its cards. */
+  /** The Bot's turn the run lives in, and whether anybody can see its cards. */
   turn: TurnState
   task: string
   by: 'owner' | 'bot'
+  /** The owner's `/screenagent` message this run answers. The run their client was given for it, if any, becomes this one. */
+  messageId?: string
   source: Initiator
   act: Deps['act']
   /** Aborts the run from outside (the turn's signal, the Bot's Stop). */
@@ -326,7 +328,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const maxCalls = o.limits?.maxCalls ?? DEFAULT_LIMITS.maxCalls
   const leaving = [...runs(ctx).values()].filter((r) => r.view.agentId === agent.id && r.view.status === 'running' && r.signal.aborted).map((r) => r.done)
   // The owner's pending command becomes this run: same id (the one their client holds), their task as typed.
-  const mine = expected(ctx, agent.id, o.turn.messageId)
+  const mine = expected(ctx, agent.id, o.messageId)
   const view: RunView = mine ? Object.assign(mine.view, { status: 'running' as const, maxCalls }) : { id: uid(), agentId: agent.id, bot: agent.name, task: o.task, by: o.by, status: 'running', calls: 0, maxCalls, actions: 0, steps: [], startedAt: Date.now() }
   const model = plannerModel(ctx, agent, o.source, o.t.mSessionId)
   const entryId = o.turn.quiet ? undefined : ctx.tx.add(o.t.tAgentId, o.t.tSessionId, { kind: 'widget', pluginId: PLUGIN, type: WIDGET, data: { ...view }, fallback: fallbackOf(view), state: 'active' }, o.t.author).entryId
@@ -442,7 +444,7 @@ export function report(v: RunView, r: RunResult): string {
   if (r.status === 'off') return `The computer is off, so the screen agent stopped. ${used} Only the owner can start it: with the "Start the computer" button, or by asking for it in this chat. Do not retry; tell them.`
   const head = r.status === 'done' ? `Done${r.verified === true ? ', and the screen confirms it' : r.verified === false ? ', but the screen did not confirm it' : ''}.` : `${BOT_WORDS[r.status] ?? statusWords(r.status)}.`
   const next = r.bot ?? BOT_NEXT[r.status]
-  const steps = v.steps.filter((s) => s.status === 'done').slice(-12).map((s) => `- ${s.label}`).join('\n')
+  const steps = v.steps.flatMap((s) => (s.status === 'done' ? [`- ${s.label}`] : s.note?.startsWith(MAYBE) ? [`- ${s.label} (it ${MAYBE}: look at the screen before doing it again)`] : [])).slice(-12).join('\n')
   // The summary of a run ended from outside is our own sentence to the owner ("you wrote in the chat"): the Bot has `next` instead.
   const said = r.status === 'stopped' || r.status === 'denied' || r.status === 'blocked' ? '' : r.summary
   const body = [said, steps && `Last steps:\n${steps}`].filter(Boolean).join('\n').replace(new RegExp(`<(?=\\s*/?\\s*${REPORT})`, 'gi'), '‹')

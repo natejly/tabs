@@ -300,6 +300,36 @@ test('loop: Stop in the middle of a press still lets go of it; a press that was 
   assert.deepEqual(no.released, [])
 })
 
+test('loop: an action whose call ended with an error may have run: the planner is told so, done is checked, and a press stays held to be let go', async () => {
+  const cut = (r: ReturnType<typeof rig>, action: string): void => {
+    const base = r.deps.act
+    r.deps.act = async (i, s) => { const out = await base(i, s); return i.action === action ? { text: 'Screenshot failed: exit code 1\nTry another way.', isError: true } : out }
+  }
+  let checks = 0
+  const click = rig(['click 100 200\ntype "x"\n', 'done "sent"'], { verify: async () => (checks++, true) })
+  cut(click, 'left_click')
+  assert.equal((await runLoop(click.deps)).verified, true)
+  assert.deepEqual([acting(click.acts), checks], [['left_click'], 1]) // nothing after it in that reply
+  assert.match(click.reqs[1]!.context, /"click 100 200" may have run, though it ended with an error \(Screenshot failed: exit code 1\)\. Check the new screenshot before you repeat it\./)
+  assert.doesNotMatch(click.reqs[1]!.context, /"click 100 200" did not run/)
+  assert.deepEqual(click.events.filter((e) => e.type === 'step').at(-1), { type: 'step', id: 1, label: 'Click (100, 200)', status: 'failed', note: 'may have run: Screenshot failed: exit code 1' })
+  for (const [line, action, held] of [['hold mouse left', 'mouse_down', 'mouse:left'], ['hold ctrl', 'key_down', 'key:ctrl']] as const) {
+    const r = rig([`${line}\n`, 'done "ok"'])
+    cut(r, action)
+    await runLoop(r.deps)
+    assert.match(r.reqs[1]!.context, new RegExp(`Held: ${held}`))
+    assert.deepEqual(r.released, [[held]], line)
+  }
+  // Letting go that ended with an error is done once more at the end. A No is a No: that press never went down.
+  const up = rig(['hold mouse left\nrelease mouse\n', 'done "ok"'])
+  cut(up, 'mouse_up')
+  await runLoop(up.deps)
+  assert.deepEqual(up.released, [['mouse:left']])
+  const no = rig(['hold mouse left\n'], { act: async (i) => (i.action === 'screenshot' ? { text: 'Screenshot attached (1x1).', isError: false } : { text: 'Denied by the owner', isError: true, end: new RunEnd('denied', 'Denied by the owner') }) })
+  await runLoop(no.deps)
+  assert.deepEqual(no.released, [])
+})
+
 test('loop: a reply that never stops is read only so far', async () => {
   let sent = 0, closed = false
   const r = rig([])

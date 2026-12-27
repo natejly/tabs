@@ -562,6 +562,45 @@ test('a picture that fails is a computer that stopped only when it did, also whe
   } finally { Object.assign(polls, was) }
 })
 
+/** A computer that stays on, whose pictures fail once an input ran: the next one only, or as many as `times`. */
+function blinkBox(times = 1) {
+  const box = fakeBox(moving())
+  const shot = box.sb.display!.screenshot
+  let left = times
+  box.sb.display!.screenshot = async (i, o) => { if (box.inputs.length && left-- > 0) throw new Error('Screenshot failed: exit code 1'); return shot(i, o) }
+  return box
+}
+
+test('a picture that fails right after a click or a press, on a computer that stays on: it is not called undone, and the mouse button comes up', async () => {
+  const was = { ...polls }
+  Object.assign(polls, { againMs: 5 })
+  try {
+    const s = setup([RUN(), [text('click 100 200\n')], [text('done "sent"')], [text('YES')], [text('Done.')]], { box: blinkBox() })
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent press Create' })
+      await s.done()
+      assert.deepEqual(s.box.inputs, [{ type: 'click', x: 100, y: 200 }])
+      assert.match(planText(s.plans()[1]!), /"click 100 200" may have run, though it ended with an error \(Screenshot failed: exit code 1\)/)
+      assert.deepEqual([s.card()!.status, s.card()!.steps.map((x) => [x.status, x.note])], ['done', [['failed', 'may have run: Screenshot failed: exit code 1']]])
+      assert.match(report(s), /^Done, and the screen confirms it\.[\s\S]*\n- Click \(100, 200\) \(it may have run: look at the screen before doing it again\)\n/)
+    } finally { await s.end() }
+    const h = setup([RUN(), [text('hold mouse left\n')], [text('done "ok"')], [text('YES')], [text('Done.')]], { box: blinkBox() })
+    try {
+      await h.ctx.loop.sendPrompt({ agentId: h.bot.id, messageId: 'm1', text: '/screenagent hold it' })
+      await h.done()
+      assert.deepEqual(h.box.inputs.map((i) => i.type), ['mousedown', 'mouseup'])
+    } finally { await h.end() }
+    // No picture comes any more: the run fails, and the Bot still hears of the click before it tries again.
+    const d = setup([RUN(), [text('click 100 200\n')], [text('It failed.')]], { box: blinkBox(Infinity) })
+    try {
+      await d.ctx.loop.sendPrompt({ agentId: d.bot.id, messageId: 'm1', text: '/screenagent press Create' })
+      await d.done()
+      assert.deepEqual([d.card()!.status, d.box.inputs.length], ['error', 1])
+      assert.match(report(d), /^Failed\.[\s\S]*Click \(100, 200\) \(it may have run/)
+    } finally { await d.end() }
+  } finally { Object.assign(polls, was) }
+})
+
 test('one question about the computer that nobody answered does not end a run', async () => {
   const was = { ...polls }
   polls.stateMs = 10
@@ -822,6 +861,43 @@ test('a task over the limit holds back only the turn that reads it, and only unt
     await y.done()
     assert.deepEqual(listRuns(y.ctx).map((r) => [r.task, r.status]), [['fill in the form, do not submit it', 'done']])
   } finally { await y.end() }
+})
+
+test('a command sent while the Bot is working, into the turn or behind it: a run the Bot starts for it runs the owner\'s text, not the Bot\'s version', async () => {
+  const task = 'fill in the form, but do NOT submit it'
+  for (const queue of [false, true]) {
+    const send = { messageId: 'm2', text: `/screenagent ${task}`, ...(queue ? { queue: true } : {}) }
+    const s = setup([() => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, ...send }); return LOOK() }, ...(queue ? [[text('The pointer is in the middle.')]] : []), RUN('fill in the form'), [text('done "filled in"')], RUN('look at the form again'), [text('done "looked"')], [text('Filled in.')]])
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+      await s.done()
+      // The next run of that turn is the Bot's own.
+      assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], ['look at the form again', 'bot', 'done']], String(queue))
+      assert.match(planText(s.plans()[0]!), /^Task: fill in the form, but do NOT submit it\n/)
+      assert.match(report(s, 0), /The task it ran was the text of the owner's \/screenagent message, not your version of it\.$/)
+      assert.doesNotMatch(report(s, 1), /not your version/)
+    } finally { await s.end() }
+  }
+})
+
+test('two commands read in one turn: the Bot has to say which, word for word, and a guess runs nothing', async () => {
+  const s = setup([() => { for (const [i, t] of ['delete the draft', 'open the draft, delete nothing'].entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: `/screenagent ${t}`, queue: true }); return [text('In the middle.')] },
+    RUN('open it'), RUN('open the draft,  delete nothing'), [text('done "opened"')], RUN('close it'), [text('done "closed"')], [text('Done.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await s.done()
+    assert.match(report(s, 0), /^Not started: the owner sent more than one \/screenagent command/)
+    // The one the owner replaced is never run in place of something else.
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by]).sort(), [['close it', 'bot'], ['open the draft, delete nothing', 'owner']])
+  } finally { await s.end() }
+  // The turn's own command was waiting to start, and the Bot takes the newer one first: each runs its own text.
+  const t = setup([() => { void t.ctx.loop.sendPrompt({ agentId: t.bot.id, messageId: 'm2', text: '/screenagent second' }); return LOOK() }, RUN('second'), [text('done "2"')], RUN('first'), [text('done "1"')], [text('Done.')]])
+  try {
+    const first = await startOwnerRun(t.ctx, t.bot.id, 'first')
+    await t.done()
+    assert.deepEqual(listRuns(t.ctx).map((r) => [r.task, r.by, r.status]).sort(), [['first', 'owner', 'done'], ['second', 'owner', 'done']])
+    assert.equal(getRun(t.ctx, first.id)!.summary, '1')
+  } finally { await t.end() }
 })
 
 test('text the planner wrote with a lone backslash is not typed as something else: it is told, and what it writes next is typed as meant', async () => {

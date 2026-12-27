@@ -86,6 +86,8 @@ const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> => new Pro
 /** How an answer of the `computer` tool starts when the action really ran. Anything else is a refusal the planner must read; one that ends the run comes with `ActResult.end`. */
 const RAN = /^(Done: |Moved the pointer|Screenshot attached|Waited )/
 const ACTION_LIMIT = /^Action limit reached/
+/** How the note of a step starts whose call failed: the input goes out before the picture is taken, so nobody knows whether it ran. */
+export const MAYBE = 'may have run'
 const firstLine = (s: string): string => (s.split('\n')[0] ?? '').slice(0, 300)
 
 /** `kind` is the role and the name (or, for a field with no name, its text), which is all that tells one element from another. `name` only when the line surely has one. */
@@ -262,10 +264,10 @@ export async function runLoop(d: Deps): Promise<RunResult> {
         const label = describe(cmd)
         const step = (status: StepStatus, note?: string): void => emit({ type: 'step', id, label, status, ...(note ? { note } : {}) })
         step('running')
-        const fail = (why: string): void => {
-          feedback.push(`"${confirmedLine(cmd)}" did not run: ${why}`)
+        const fail = (why: string, maybe = false): void => {
+          feedback.push(maybe ? `"${confirmedLine(cmd)}" ${MAYBE}, though it ended with an error (${why}). Check the new screenshot before you repeat it.` : `"${confirmedLine(cmd)}" did not run: ${why}`)
           rejected = true
-          step('failed', why.slice(0, 200))
+          step('failed', `${maybe ? `${MAYBE}: ` : ''}${why}`.slice(0, 200))
         }
         if (cmd.verb === 'wait') {
           await sleep(cmd.ms, signal)
@@ -306,10 +308,13 @@ export async function runLoop(d: Deps): Promise<RunResult> {
           const r = await until(d.act(input, d.signal), d.signal)
           waited += Math.max(0, now() - t0 - ACT_BUDGET_MS)
           if (r === STOPPED || d.signal.aborted) { step('failed', 'stopped'); return }
-          if (press && fresh && (r.isError || !RAN.test(r.text))) held.delete(press)
+          // An error that is no refusal (those come with `end`) says nothing about the input: the click or key may be out and only the picture after it failed. So a press stays held, to be let go.
+          const maybe = r.isError && !r.end
+          if (press && fresh && !maybe && (r.isError || !RAN.test(r.text))) held.delete(press)
           if (r.end) { ending = ended(r.end); step('failed', r.end.status === 'denied' ? 'denied' : r.end.status === 'blocked' ? 'the owner has the screen' : 'stopped'); return }
           if (ACTION_LIMIT.test(r.text)) { ending = end('limit', firstLine(r.text)); step('failed', 'action limit'); return }
-          if (r.isError || !RAN.test(r.text)) return fail(firstLine(r.text) || 'the action failed')
+          if (maybe && MUTATING.has(cmd.verb)) mutated = mutatedEver = true
+          if (r.isError || !RAN.test(r.text)) return fail(firstLine(r.text) || 'the action failed', maybe)
           if (input.action === 'key_up') held.delete(`key:${String(input.text)}`)
           else if (input.action === 'mouse_up') held.delete(`mouse:${String(input.button ?? 'left')}`)
           // An acting result carries the element list of the screen after it; older numbers are stale either way.
