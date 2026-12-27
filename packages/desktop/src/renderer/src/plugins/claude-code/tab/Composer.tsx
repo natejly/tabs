@@ -125,8 +125,8 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
   useLayoutEffect(() => onDraftReplaced(draftKey, (from, to) => setText((t) => (t === from ? to : t))), [draftKey]) // layout: registered before a list mounting with it expires drafts
-  // Words the session accepted are no longer a draft. Stored directly: the box may have left the page while the send was in flight, and then setText does nothing.
-  const sent = () => { replaceDraft(draftKey, text, ''); setText('') }
+  // Words the session accepted are no longer a draft. Cleared in the store, which clears the box: it may have left the page while the send was in flight, or hold newer words by now.
+  const sent = () => replaceDraft(draftKey, text, '')
   const restoreFiles = useRef<(refs: CodeAttachmentRef[]) => void>(() => {})
   // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
   const [editing, setEditing] = useState<CodeWithdrawn | null>(null)

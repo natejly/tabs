@@ -6,14 +6,14 @@ import { requestOpenFile } from './openFile'
 import { addReview, copyReview, noteReview, refOf, removeReview, REPLY_OPENING, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
 import { t } from '../../../../../shared/i18n'
 
-/** Where a chip came from: a file chip opens that file at its line (a removed line opens the diff); a quote from a reply scrolls the transcript back to it. */
-export function jumpTo(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, i: ReviewItem): void {
+/** Where a chip came from: a file chip opens that file at its line (a removed line opens the diff); a quote from a reply scrolls the transcript back to it, in the chip's own tab: other sessions stay in the page, with the same reply numbers. */
+export function jumpTo(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, i: ReviewItem, from: Element): void {
   if (i.path) {
     if (i.old) return openView(s, 'diff', 'Diff')
     requestOpenFile(s.id, i.path, i.start)
     return openView(s, 'files', 'Files')
   }
-  const row = i.msg ? document.querySelector<HTMLElement>(`.ct-text[data-seq="${CSS.escape(i.msg)}"]`) : null
+  const row = i.msg ? (from.closest('.stage-item') ?? document).querySelector<HTMLElement>(`.ct-text[data-seq="${CSS.escape(i.msg)}"]`) : null
   if (!row) return
   row.scrollIntoView({ block: 'center', behavior: 'smooth' })
   row.classList.add('rc-flash'); setTimeout(() => row.classList.remove('rc-flash'), 1400)
@@ -26,7 +26,7 @@ function Chip({ s, r }: { s: CodeSession; r: ReviewItem }) {
     <li className="ct-att-chip rc-chip" data-kind={r.kind} tabIndex={0} title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}
       onCopy={(e) => { e.preventDefault(); copyReview(e, r) }}>
       {edit === null ? <>
-        <Button size="sm" variant="ghost" className="ct-att-name truncate rc-open" aria-label={`Show ${refOf(r)}`} onClick={() => jumpTo(s, r)}><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</Button>
+        <Button size="sm" variant="ghost" className="ct-att-name truncate rc-open" aria-label={`Show ${refOf(r)}`} onClick={(e) => jumpTo(s, r, e.currentTarget)}><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</Button>
         <Button size="sm" variant="ghost" icon="edit" aria-label={`${r.comment ? 'Edit' : 'Add'} comment on ${refOf(r)}`} tip={r.comment ? 'Edit comment' : 'Add a comment'} onClick={() => setEdit(r.comment ?? '')} />
       </> : <textarea className="ui-field rc-note rc-inline" autoFocus rows={2} maxLength={REVIEW_TEXT_MAX} value={edit} aria-label={`Comment on ${refOf(r)}`} placeholder={t('Say what to change')}
         onChange={(e) => setEdit(e.target.value)} onBlur={() => done(true)}

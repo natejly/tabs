@@ -169,6 +169,21 @@ test('grouped tabs: half width, flush, banded, distinct from loose tabs', async 
   await expect(inGroup(page, 'Beta one')).toHaveCount(0)
 })
 
+test('grouped tabs: a tab dropped past the end of the strip leaves the last group', async ({ page }) => {
+  test.setTimeout(200_000)
+  await open(page, ['Loose one', 'Alpha one', 'Alpha two'])
+  await group(page, ['Alpha one', 'Alpha two'], 'Research')
+  await expect(inGroup(page, 'Alpha')).toHaveCount(2)
+  await named(page, 'Alpha one').click(); await rest(page)
+  const s = (await named(page, 'Alpha one').boundingBox())!, end = (await page.locator('.top-rail .bs-scroll').boundingBox())!, y = s.y + s.height / 2
+  await page.mouse.move(s.x + 16, y); await page.mouse.down()
+  await page.mouse.move(s.x + 24, y, { steps: 3 })
+  await page.mouse.move(end.x + end.width - 1, y, { steps: 12 }); await page.waitForTimeout(400)
+  await page.mouse.up(); await rest(page)
+  await expect(inGroup(page, 'Alpha one')).toHaveCount(0)
+  await expect(inGroup(page, 'Alpha two')).toHaveCount(1)
+})
+
 test('grouped tabs: in a roomy strip a grouped tab is about half a loose one', async ({ page }, info) => {
   test.setTimeout(200_000)
   await open(page, ['Alpha one', 'Alpha two', 'Loose one'])
