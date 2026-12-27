@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
@@ -7,8 +7,14 @@ export const DATA_DIR = '.boathouse'
 /** Previous data directory. Used when it already has data and the new directory does not. */
 export const LEGACY_DATA_DIR = '.grokbot-clone'
 
-/** The DB is the data. server.json and settings.json are written on every boot, so a stray start would fake "data". */
-const hasData = (dir: string) => existsSync(join(dir, 'server.db'))
+const names = (dir: string, re: RegExp): string[] => { try { return readdirSync(dir).filter((n) => re.test(n)).sort() } catch { return [] } }
+/** Damaged databases the server moved aside, oldest first (without their -wal/-shm). */
+export const damagedDbs = (root: string): string[] => names(root, /^server\.db\.corrupt-.*(?<!-wal|-shm)$/)
+/** Complete copies of server.db in `backups/`. */
+export const dbCopies = (root: string): string[] => names(join(root, 'backups'), /^server-.*\.db$/)
+
+/** The DB is the data. server.json and settings.json are written on every boot, so a stray start would fake "data". A damaged DB that was moved aside is still this folder's data. */
+const hasData = (dir: string) => existsSync(join(dir, 'server.db')) || damagedDbs(dir).length > 0
 /** Written into the new dir by the owner's (future) migration; until it exists the legacy dir stays the data root. */
 export const MIGRATED_MARKER = '.migrated-from-grokbot-clone'
 const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARKER))
@@ -21,8 +27,10 @@ const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARK
 export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const explicit = env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT
   if (explicit) return explicit
-  if (hasData(join(home, LEGACY_DATA_DIR)) && !migrated(home)) return join(home, LEGACY_DATA_DIR)
-  return join(home, DATA_DIR)
+  const next = join(home, DATA_DIR), prev = join(home, LEGACY_DATA_DIR)
+  // Copies alone (the DB itself is gone) count only while the new folder has no DB: after a move by hand they are leftovers.
+  if (!migrated(home) && (hasData(prev) || (dbCopies(prev).length > 0 && !hasData(next)))) return prev
+  return next
 }
 
 /** Short stable id of a data root (hash of the path, not secret). The server serves it on /health so the desktop can tell its own server from a stray one on the same port. */

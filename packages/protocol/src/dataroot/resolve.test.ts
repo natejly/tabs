@@ -50,6 +50,27 @@ test('resolveDataRoot: migration marker in new -> new, no warning', () => {
   assert.equal(dataRootWarning({}, home), null)
 })
 
+test('resolveDataRoot: a damaged DB that was moved aside keeps the legacy folder, even beside a stray new DB', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db.corrupt-2026-12-03T08-10-00-000Z')
+  assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
+  touch(home, '.boathouse', 'server.db')
+  assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
+  touch(home, '.boathouse', '.migrated-from-grokbot-clone')
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
+})
+
+test('resolveDataRoot: copies without a DB keep the legacy folder until the new one has a DB (moved by hand)', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone/backups', 'server-auto-2026-12-03T08-10-00-000Z.db.part', 'notes.txt')
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse')) // neither is a complete copy
+  touch(home, '.grokbot-clone/backups', 'server-auto-2026-12-03T08-10-00-000Z.db')
+  assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
+  touch(home, '.boathouse', 'server.db')
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
+  assert.equal(dataRootWarning({}, home), null)
+})
+
 test('leaveAppBundle: only a cwd inside the bundle moves to the data root (and sets PYTHONDONTWRITEBYTECODE)', async () => {
   const { inAppBundle, leaveAppBundle } = await import('../dataroot.js')
   const root = mkdtempSync(join(tmpdir(), 'lab-')) + '/data'
