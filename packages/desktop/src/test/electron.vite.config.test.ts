@@ -9,6 +9,8 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'vite'
 import config from '../../electron.vite.config'
 
+// With two addresses for localhost, as on a Mac, Node gives each 250 ms to connect. The server runs in this same process and blocks for longer while it compiles.
+net.setDefaultAutoSelectFamily(false)
 const status = (url: string, headers: Record<string, string> = {}): Promise<number | undefined> =>
   new Promise((done, fail) => { get(url, { agent: false, headers }, (r) => { r.resume().on('end', () => done(r.statusCode)) }).on('error', fail) })
 // vite reads port 0 as "not set" and takes its default, the port `pnpm dev` uses
