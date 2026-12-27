@@ -1,0 +1,86 @@
+import path from 'node:path'
+
+// What an approved command does with git, read from its text: only for a command that is plain enough to be sure.
+
+/**
+ * The simple commands of a line, each as the words its program gets; redirects to nowhere (`2>&1`, `>/dev/null`) are left out.
+ * Undefined when only the shell can say what runs, and when: a variable, a pattern, a group, `$(...)`, a here-document, a comment, output to a file, or a command in the background.
+ */
+export function plainSteps(command: string): string[][] | undefined {
+  const steps: string[][] = []
+  let words: string[] = [], word: string | undefined, quoted = false, q = '', target = false // target: the next word is where a redirect goes
+  const endWord = (): boolean => {
+    if (word === undefined) return true
+    const ok = !target || /^(?:\d|\/dev\/null)$/.test(word)
+    if (!target) words.push(word)
+    word = undefined; quoted = target = false
+    return ok
+  }
+  const endStep = (): boolean => { const ok = endWord() && !target; if (words.length) steps.push(words); words = []; return ok }
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!, next = command[i + 1]
+    if (q === "'") { if (c === q) q = ''; else word += c; continue }
+    if (c === '\\') {
+      if (next === undefined || next === '\n') return undefined
+      if (q && !'"\\$`'.includes(next)) { word += c; continue }
+      word = (word ?? '') + next; quoted = true; i++; continue
+    }
+    if (c === '$' || c === '`') return undefined
+    if (q) { if (c === q) q = ''; else word += c; continue }
+    if (c === "'" || c === '"') { q = c; word ??= ''; quoted = true; continue }
+    if (c === ' ' || c === '\t') { if (!endWord()) return undefined; continue }
+    if (c === '>' || c === '<') {
+      const op = /^(?:>>|>\||>&|<&|<>|[<>](?!<))/.exec(command.slice(i, i + 3))?.[0]
+      if (!op || target) return undefined
+      if (word !== undefined && /^\d+$/.test(word) && !quoted) { if (word.length > 1) return undefined; word = undefined } // the number of what is redirected
+      else if (!endWord()) return undefined
+      target = true; i += op.length - 1; continue
+    }
+    if (c === '&' && next !== '&') return undefined // `&>` is one command in some shells and two in others; after `x &` the order is not the written one
+    if (c === '\n' || c === ';' || c === '&' || c === '|') { if (c === '&') i++; if (!endStep()) return undefined; continue }
+    if ('(){}*?['.includes(c) || (c === '#' && word === undefined) || (c === '~' && (word === undefined || /[=:]$/.test(word)))) return undefined
+    word = (word ?? '') + c
+  }
+  return !q && endStep() ? steps : undefined
+}
+
+/** One `git push`, `git fetch` or `git pull`: `to` is the remote or address it names, `from` every folder it may run in. */
+export interface Trip { push: boolean; to?: string; from: string[] }
+const SENDS = ['push', 'fetch', 'pull']
+/** Git commands that stay in the repository, and leave its settings alone. */
+const STAYS = ['add', 'blame', 'branch', 'commit', 'describe', 'diff', 'log', 'ls-files', 'rev-parse', 'shortlog', 'show', 'status', 'tag']
+/** The same, but files and folders can be others afterwards. */
+const CHANGES = ['checkout', 'cherry-pick', 'clean', 'merge', 'mv', 'pull', 'rebase', 'reset', 'restore', 'revert', 'rm', 'stash', 'switch']
+/** Programs that only read, and gh commands that leave the repository's settings alone. */
+const READS = ['cat', 'echo', 'grep', 'head', 'ls', 'pwd', 'sleep', 'tail', 'test', 'true', 'wc']
+const GH = /^(?:pr|issue|run) (?:checks|comment|create|list|status|view)$/
+/** Options that change neither where a push, fetch or pull goes nor what runs for it. */
+const PUSH_OPT = /^(?:-[dfnquv]+|--(?:all|atomic|branches|delete|dry-run|follow-tags|force|force-if-includes|force-with-lease(?:=.*)?|no-verify|porcelain|progress|prune|quiet|set-upstream|tags|verbose))$/s
+const FETCH_OPT = /^(?:-[fnpqrtv]+|--(?:autostash|depth=\d+|ff|ff-only|force|no-autostash|no-commit|no-edit|no-ff|no-rebase|no-stat|no-tags|progress|prune|quiet|rebase(?:=(?:true|merges))?|squash|stat|tags|unshallow|verbose))$/
+const FOLDERS_MAX = 40
+
+/** Every push, fetch and pull in a command that starts in `cwd`. Undefined when something in it is not known here: it could push as well, or change where a push goes. */
+export function tripsOf(steps: string[][] | undefined, cwd: string): Trip[] | undefined {
+  if (!steps) return undefined
+  const trips: Trip[] = []
+  let at = [cwd], changed = false, tracked = false // changed: a folder can be another one by now; tracked: a branch can have another remote
+  const into = (from: string[], dir: string | undefined): string[] | undefined => (!dir || changed || /^-|(?:^|\/)\.\.(?:\/|$)/.test(dir) ? undefined : from.map((d) => path.resolve(d, dir)))
+  for (const [program, ...args] of steps) {
+    if (program === 'cd') {
+      const to = args.length === 1 ? into(at, args[0]) : undefined
+      if (!to || (at = [...new Set([...at, ...to])]).length > FOLDERS_MAX) return undefined // it may also stay where it was
+    } else if (program === 'git') {
+      let from: string[] | undefined = at, i = 0
+      for (; from && ['-C', '-P', '--no-pager'].includes(args[i]!); i++) if (args[i] === '-C') from = into(from, args[++i])
+      const sub = args[i] ?? '', rest = args.slice(i + 1), options = rest.filter((a) => a.startsWith('-'))
+      if (!from || rest.some((a) => /^--ou|(?:^|\/)\.git(?:\/|$)/i.test(a))) return undefined // `--output=f` writes a file
+      if (SENDS.includes(sub)) {
+        if (!options.every((a) => (sub === 'push' ? PUSH_OPT : FETCH_OPT).test(a))) return undefined
+        trips.push({ push: sub === 'push', to: rest.find((a) => !a.startsWith('-')), from })
+      } else if (![...STAYS, ...CHANGES].includes(sub) || (sub === 'rebase' && options.some((a) => /^-[^-]*[xi]|^--[ei]/.test(a)))) return undefined
+      changed ||= CHANGES.includes(sub)
+      tracked ||= ['branch', 'checkout', 'switch'].includes(sub)
+    } else if (program === 'gh' ? !GH.test(args.slice(0, 2).join(' ')) : !READS.includes(program!)) return undefined
+  }
+  return tracked && trips.some((t) => t.to === undefined) ? undefined : trips
+}

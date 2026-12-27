@@ -64,7 +64,8 @@ const PIN_FIRST = /^(core\.(sshcommand|gitproxy|askpass)|credential\.helper)$/i 
 const LIST_ARGS = ['config', '--show-scope', '--null', '--name-only', '--list']
 const listOpts = (cwd: string) => ({ cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })
 const refuse = (e: unknown): never => { throw e instanceof GitRefused ? e : new GitRefused(`git config could not be read: ${(e as Error).message}`.slice(0, 200)) }
-function execPairsOf(out: string, hooks: boolean): [string, string][] {
+/** What `repoExecPairs` makes of a listing (scope, key, scope, key, ...), for a caller that has read the settings already. */
+export function execPairsOf(out: string, hooks = false): [string, string][] {
   const f = out.split('\0')
   if (f.pop() !== '' || f.length % 2) throw new GitRefused('git config listing has an unexpected shape')
   const r = new Map<string, string>()
