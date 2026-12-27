@@ -2,12 +2,13 @@
 // The last test builds the real release (npm, a download of Node the first time) and starts it. It needs Linux x64, as the release does.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { sha256 } from './local-bins.mjs'
-import { NODE, build, check, checkPackages, hostCommands, sign, tooNew, tryOut } from './server-release.mjs'
+import { NODE, build, check, checkPackages, hostCommands, sign, tooNew, tryOut, withServer } from './server-release.mjs'
+import { bundle } from './stage-server.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), 'tabs-release-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d }
@@ -31,6 +32,22 @@ test('only an unchanged release signed with the right key passes the check', (t)
   rmSync(at('manifest.json.sig')); execFileSync('ssh-keygen', ['-q', '-Y', 'sign', '-f', key, '-n', 'file', at('manifest.json')], { stdio: 'ignore' }); refused('a signature for another purpose', /was not signed/)
   sign(rel, other); refused('signed again with another key', /was not signed/)
   assert.equal(check(rel, `${key}.pub`).version, '1.2.3', 'and it is good again when put back')
+})
+
+test('an archive that is not the one in the manifest is not signed, also when only the private key is there', (t) => {
+  const d = temp(t), key = makeKey(d, 'key'), rel = join(d, 'rel'), at = (f) => join(rel, f)
+  rmSync(`${key}.pub`)
+  mkdirSync(rel)
+  writeFileSync(at('a.tar.gz'), 'an archive')
+  writeFileSync(at('manifest.json'), JSON.stringify({ version: '1.2.3', archive: { name: 'a.tar.gz', sha256: sha256(at('a.tar.gz')) } }))
+  const signIt = () => spawnSync(process.execPath, [join(root, 'scripts/server-release.mjs'), 'sign', rel, '--key', key], { encoding: 'utf8' })
+  assert.match(signIt().stdout, /^Signed: /m)
+  rmSync(at('manifest.json.sig'))
+  writeFileSync(at('a.tar.gz'), 'an archive!')
+  const r = signIt()
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a\.tar\.gz is not the archive/)
+  assert.equal(existsSync(at('manifest.json.sig')), false)
 })
 
 test('every file in the hosted commands folder becomes a host command, beside pair', (t) => {
@@ -57,10 +74,23 @@ test('a package that is not the one in pnpm-lock.yaml stops the build', (t) => {
 })
 
 test('a release that does not start is not a release, and says why', async (t) => {
+  const d = temp(t), archive = join(d, 'a.tar.gz')
+  mkdirSync(join(d, 'rel/node/bin'), { recursive: true })
+  writeFileSync(join(d, 'rel/node/bin/node'), '#!/bin/sh\necho "Cannot find package x"\nexit 1\n'); chmodSync(join(d, 'rel/node/bin/node'), 0o755)
+  execFileSync('tar', ['-czf', archive, '-C', join(d, 'rel'), 'node'])
+  await assert.rejects(tryOut(archive, { version: '1', commit: 'c' }), /does not start: no answer from \/health\.\nCannot find package x/)
+})
+
+test('the pairing and daemon commands also run through a link to their folder, as /opt/tabs/current is', async (t) => {
   const d = temp(t)
-  mkdirSync(join(d, 'node/bin'), { recursive: true })
-  writeFileSync(join(d, 'node/bin/node'), '#!/bin/sh\necho "Cannot find package x"\nexit 1\n'); chmodSync(join(d, 'node/bin/node'), 0o755)
-  await assert.rejects(tryOut(d, join(d, 'home'), { version: '1', commit: 'c' }), /does not start: no answer from \/health\.\nCannot find package x/)
+  await bundle({ pair: 'scripts/pair.ts', cli: 'packages/daemon/src/cli.ts' }, join(d, 'v1'))
+  symlinkSync('v1', join(d, 'current'))
+  const start = (f, arg) => spawnSync(process.execPath, [join(d, 'current', f), arg], { cwd: d, env: { HOME: d, PATH: d, BOATHOUSE_DATA_ROOT: join(d, 'data') }, encoding: 'utf8' })
+  const pair = start('pair.mjs', '--nonsense'), cli = start('cli.mjs', 'nonsense')
+  assert.match(pair.stderr, /Unknown option --nonsense/)
+  assert.equal(pair.status, 2)
+  assert.match(cli.stderr, /Unknown command "nonsense"/)
+  assert.equal(cli.status, 2)
 })
 
 test('the Node in the release is the one the repo is tested with', () => assert.equal(NODE.version, readFileSync(join(root, '.nvmrc'), 'utf8').trim()))
@@ -77,8 +107,9 @@ let paired
 try { paired = execFileSync(node, [dir + '/host/pair.mjs', '--owner', '--bind', '--yes'], { cwd: home, env, encoding: 'utf8' }) } finally { server.kill() }
 console.log(JSON.stringify({ health, paired }))`
 
-test('a built release starts with nothing else installed and mints a pairing code', { skip: `${process.platform}-${process.arch}` === 'linux-x64' ? false : 'a release is built on Linux x64' }, async (t) => {
+test('a built release starts with nothing else installed, and so do its daemon and its pairing command', { skip: `${process.platform}-${process.arch}` === 'linux-x64' ? false : 'a release is built on Linux x64' }, async (t) => {
   const d = temp(t), key = makeKey(d, 'key'), now = new Date('2026-01-02T03:04:05Z')
+  execFileSync('mkfifo', [join(d, '.env')]) // where a developer keeps one: beside the folder for releases. Whoever reads this one waits for ever, so the release is not tried with it.
   const out = await build(join(d, 'out'), now)
   sign(out, key)
   const m = check(out, `${key}.pub`)
@@ -89,8 +120,9 @@ test('a built release starts with nothing else installed and mints a pairing cod
   assert.equal(about.buildTime, now.toISOString())
   assert.ok(about.data.database > 1)
 
-  const dir = join(d, 'release'), node = join(dir, 'node/bin/node')
-  mkdirSync(dir)
+  const dir = join(d, 'opt/tabs/releases/new'), current = join(d, 'opt/tabs/current'), node = join(dir, 'node/bin/node') // as on a server
+  mkdirSync(dir, { recursive: true })
+  symlinkSync('releases/new', current)
   const listing = execFileSync('tar', ['-tvzf', join(out, archive.name)], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim().split('\n')
   assert.deepEqual(listing.filter((l) => !/^[-dl]rw[x-]r-[x-]r-[x-] 0\/0 /.test(l) && !l.startsWith('l')), [], 'root owns all of it, anyone can read it, nobody else can change it')
   execFileSync('tar', ['-xzf', join(out, archive.name), '-C', dir])
@@ -104,15 +136,31 @@ test('a built release starts with nothing else installed and mints a pairing cod
   assert.equal(load('host', "import D from 'better-sqlite3'; console.log(new D(':memory:').prepare('select 1 + 1 as n').get().n)"), '2')
   assert.equal(load('daemon', "import p from 'node-pty'; p.spawn('/bin/echo', ['hi'], {}).onData((s) => console.log(s.trim()))"), 'hi')
 
+  await withServer(dir, join(d, 'home'), m, (env) => {
+    // The server's address for the daemon: without one it looks on port 4000, where this computer's own server may be.
+    const go = (...args) => spawnSync(join(current, 'node/bin/node'), args, { cwd: env.HOME, env: { ...env, PATH: '/usr/bin:/bin', BOATHOUSE_SERVER_URL: `http://127.0.0.1:${env.PORT}` }, encoding: 'utf8', timeout: 60_000 })
+    const pair = go(join(current, 'host/pair.mjs'), '--owner', '--yes')
+    assert.match(pair.stderr, /This server has no Tailscale address set/, 'it asked the server, and went no further without an address')
+    assert.equal(pair.status, 1)
+    const cli = join(current, 'daemon/cli.mjs'), said = (r) => r.stdout + r.stderr
+    let started, stopped
+    try { started = go(cli, 'start') } finally { stopped = go(cli, 'stop') }
+    const log = join(env.BOATHOUSE_DATA_ROOT, 'logs/daemon.log')
+    assert.equal(started.status, 0, `${said(started)}\n${existsSync(log) ? readFileSync(log, 'utf8') : ''}`)
+    assert.match(said(stopped), /Stopped the daemon/)
+  })
+
   const net = 'ip link set lo up && ip link add tailscale0 type dummy && ip addr add 100.64.0.1/32 dev tailscale0 && ip link set tailscale0 up'
-  if (spawnSync('unshare', ['-Urn', 'sh', '-c', net]).status !== 0) return t.diagnostic('no pairing code was minted: this terminal may not make a network of its own (AppArmor)')
-  const home = join(d, 'home')
-  mkdirSync(join(home, 'bin'), { recursive: true })
-  writeFileSync(join(home, 'bin/tailscale'), '#!/bin/sh\necho 100.64.0.1\n'); chmodSync(join(home, 'bin/tailscale'), 0o755)
-  const r = spawnSync('unshare', ['-Urn', 'sh', '-c', `${net} && exec "$@"`, 'sh', node, '--input-type=module', '-e', PAIR, dir, home], { encoding: 'utf8', timeout: 120_000 })
-  assert.equal(r.status, 0, r.stderr)
-  const { health, paired } = JSON.parse(r.stdout.trim().split('\n').at(-1))
-  assert.equal(health.version, m.version)
-  assert.equal(health.commit, m.commit)
-  assert.match(paired, /Address: +http:\/\/100\.64\.0\.1:4310\n +Code: +\d{8}\n/)
+  const mayNet = spawnSync('unshare', ['-Urn', 'sh', '-c', net]).status === 0
+  await t.test('and it mints a pairing code', { skip: mayNet ? false : 'this terminal may not make a network of its own (AppArmor)' }, () => {
+    const home = join(d, 'home-net')
+    mkdirSync(join(home, 'bin'), { recursive: true })
+    writeFileSync(join(home, 'bin/tailscale'), '#!/bin/sh\necho 100.64.0.1\n'); chmodSync(join(home, 'bin/tailscale'), 0o755)
+    const r = spawnSync('unshare', ['-Urn', 'sh', '-c', `${net} && exec "$@"`, 'sh', node, '--input-type=module', '-e', PAIR, dir, home], { encoding: 'utf8', timeout: 120_000 })
+    assert.equal(r.status, 0, r.stderr)
+    const { health, paired } = JSON.parse(r.stdout.trim().split('\n').at(-1))
+    assert.equal(health.version, m.version)
+    assert.equal(health.commit, m.commit)
+    assert.match(paired, /Address: +http:\/\/100\.64\.0\.1:4310\n +Code: +\d{8}\n/)
+  })
 })

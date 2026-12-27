@@ -4,7 +4,7 @@
 //   manifest.json.sig                        the manifest signed with `ssh-keygen -Y sign`, which a fresh Ubuntu can check
 // The archive also carries packaging/hosted/ (the setup of such a server) when the repo has it. The key, and what to do for each release: docs/shipping.md.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -23,10 +23,19 @@ export const NODE = { version: '22.23.5', sha256: 'cdeb8670a0c81f51b4dc4ac61919f
 
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`
 
-/** Signs the manifest in `dir`. `key` is a private key, or the public half of one that ssh-agent holds. */
+/** The manifest `bytes` of the release in `dir`. Throws unless the archive there is the one it names. */
+function parseManifest(dir, bytes) {
+  const m = JSON.parse(bytes)
+  if (sha256(join(dir, m.archive.name)) !== m.archive.sha256) throw new Error(`${m.archive.name} is not the archive the manifest in ${dir} describes.`)
+  return m
+}
+
+/** Signs the manifest in `dir`, if it describes the archive there. `key` is a private key, or the public half of one that ssh-agent holds. */
 export function sign(dir, key) {
-  rmSync(join(dir, 'manifest.json.sig'), { force: true }) // or ssh-keygen asks before it writes over it
-  execFileSync('ssh-keygen', ['-Y', 'sign', '-f', key, '-n', NAME, join(dir, 'manifest.json')], { stdio: 'inherit' })
+  const file = join(dir, 'manifest.json')
+  parseManifest(dir, readFileSync(file))
+  rmSync(`${file}.sig`, { force: true }) // or ssh-keygen asks before it writes over it
+  try { execFileSync('ssh-keygen', ['-Y', 'sign', '-f', key, '-n', NAME, file], { stdio: 'inherit' }) } catch { throw new Error(`${dir} is not signed. Try again: pnpm server-release sign ${dir} --key ${key}`) }
 }
 
 /** The manifest of the release in `dir`. Throws unless the public key `pub` signed it and the archive is the one it names. */
@@ -39,9 +48,7 @@ export function check(dir, pub) {
     if (r.error) throw r.error
     if (r.status !== 0) throw new Error(`The manifest in ${dir} was changed, or was not signed with ${pub}.`)
   } finally { rmSync(tmp, { recursive: true, force: true }) }
-  const m = JSON.parse(manifest)
-  if (sha256(join(dir, m.archive.name)) !== m.archive.sha256) throw new Error(`${m.archive.name} is not the archive the signed manifest describes.`)
-  return m
+  return parseManifest(dir, manifest)
 }
 
 /** Host command -> source: `tabs-server <name>` runs host/<name>.mjs. */
@@ -92,24 +99,36 @@ process.stdout.write(JSON.stringify({ database: MIGRATIONS.length, plugins }), (
 
 const freePort = () => new Promise((done, fail) => { const s = createServer().once('error', fail).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
 
-/** Starts the unpacked release in `dir` the way a new server does: no other Node on the path, an empty data folder, and the fake model. */
-export async function tryOut(dir, home, m) {
+/** Starts the unpacked release in `dir` the way a new server does: no other Node on the path, an empty data folder in `home`, and the fake model. Fails unless it says it is release `m`; stops it after `use(env)`. */
+export async function withServer(dir, home, m, use) {
   mkdirSync(home)
   const port = await freePort(), log = join(home, 'log')
   const fd = openSync(log, 'w')
-  const child = spawn(join(dir, 'node/bin/node'), [join(dir, 'server/server.mjs')], { cwd: home, stdio: ['ignore', fd, fd], env: { HOME: home, PATH: home, PORT: String(port), BOATHOUSE_DATA_ROOT: join(home, 'data'), BOATHOUSE_RESOURCES: dir, BOATHOUSE_FAKE_PROVIDER: '1' } })
+  const env = { HOME: home, PATH: home, PORT: String(port), BOATHOUSE_DATA_ROOT: join(home, 'data'), BOATHOUSE_RESOURCES: dir, BOATHOUSE_FAKE_PROVIDER: '1' }
+  const child = spawn(join(dir, 'node/bin/node'), [join(dir, 'server/server.mjs')], { cwd: home, stdio: ['ignore', fd, fd], env })
   const ended = new Promise((done) => child.once('close', done))
   try {
     let health
     for (const until = Date.now() + 60_000; !health && Date.now() < until && child.exitCode === null; await new Promise((r) => setTimeout(r, 200)))
       try { health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2_000) })).json() } catch { /* not up yet */ }
     if (health?.version !== m.version || health.commit !== m.commit) throw new Error(`The release does not start: ${health ? `/health says ${JSON.stringify(health)}` : 'no answer from /health'}.\n${readFileSync(log, 'utf8').slice(-2000)}`)
+    await use?.(env)
   } finally {
     child.kill('SIGTERM')
     const hard = setTimeout(() => child.kill('SIGKILL'), 10_000)
     await ended
     clearTimeout(hard)
   }
+}
+
+/** Unpacks the archive and starts it once. Outside the checkout, where Node would find packages the release lacks, and as deep as on a server: the server also reads a .env three and four folders above its own. */
+export async function tryOut(archive, m) {
+  const tmp = mkdtempSync(join(tmpdir(), 'tabs-try-')), dir = join(tmp, 'opt/tabs/releases/new')
+  try {
+    mkdirSync(dir, { recursive: true })
+    run('tar', ['-xzf', archive, '-C', dir])
+    await withServer(dir, join(tmp, 'home'), m)
+  } finally { rmSync(tmp, { recursive: true, force: true }) }
 }
 
 /** Builds an unsigned release in <into>/tabs-server-<version> and returns that folder. */
@@ -125,6 +144,7 @@ export async function build(into, now = new Date()) {
     const newer = tooNew(readFileSync(join(dir, 'server/node_modules/node-pty/build/Release/pty.node')))
     if (newer.length) throw new Error(`node-pty was compiled for a newer system than Ubuntu 24.04 (it asks for ${newer.join(', ')}). Build the release on Ubuntu 24.04.`)
     await bundle({ cli: 'packages/daemon/src/cli.ts' }, join(dir, 'daemon')) // pairs the account that coding sessions run under
+    symlinkSync('daemon.mjs', join(dir, 'daemon/main.mjs')) // the name cli.mjs starts it by (daemonCommand)
     await bundle(hostCommands(), join(dir, 'host'))
     const startCheck = 'packages/server/src/check.ts'
     if (existsSync(resolve(root, startCheck))) await bundle({ check: startCheck }, join(dir, 'server'))
@@ -142,11 +162,7 @@ export async function build(into, now = new Date()) {
     // Whoever builds it, and with whatever umask: owned by root, readable by all, writable by the owner alone.
     run('tar', ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', '--mode=u+w,go+rX,go-w', `--mtime=@${Math.floor(now / 1000)}`, '-czf', archive, '-C', dir, ...readdirSync(dir).sort()])
     writeFileSync(join(files, 'manifest.json'), json({ ...about, archive: { name, sha256: sha256(archive) } }))
-
-    const tried = join(work, 'tried')
-    mkdirSync(tried)
-    run('tar', ['-xzf', archive, '-C', tried])
-    await tryOut(tried, join(work, 'home'), about)
+    await tryOut(archive, about)
     renameSync(files, out)
     return out
   } finally { rmSync(work, { recursive: true, force: true }) }
@@ -166,10 +182,10 @@ async function main(argv) {
   if (command === 'check') { const m = check(resolve(folder), key); return console.log(`Good: Tabs server ${m.version}, built ${m.buildTime} from ${m.commit}.`) }
   if (!command && execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim()) throw new Error('This checkout has changes that are not committed. The signed manifest names a commit, so build from a clean checkout.')
   const dir = command ? resolve(folder) : await build(resolve(opts.out ?? resolve(root, 'release')))
-  try { sign(dir, key) } catch { throw new Error(`${dir} is not signed. Try again: pnpm server-release sign ${dir} --key ${key}`) }
+  sign(dir, key)
   const pub = key.endsWith('.pub') ? key : `${key}.pub`
   if (existsSync(pub)) { check(dir, pub); run('ssh-keygen', ['-lf', pub]) }
   console.log(`Signed: ${dir}`)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(`server-release: ${e.message}`); process.exit(1) })
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(`server-release: ${e.message}`); process.exit(1) })

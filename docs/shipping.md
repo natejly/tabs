@@ -39,7 +39,7 @@ It writes `release/tabs-server-<version>/`, the folder to copy to the server:
 
 Every build has its own version, the app's version plus the UTC build time (`0.1.0+20260102030405`), because a server keeps each release in a folder named after it. `buildTime` says which of two is newer.
 
-Before it signs, it checks Node's hash, checks the npm packages against `pnpm-lock.yaml`, refuses a module that needs a newer system than Ubuntu 24.04, and starts the unpacked archive once on an empty data folder. If signing fails (a hardware key not touched in time), the build is kept: `pnpm server-release sign <folder> --key <key>`.
+Before it signs, it checks Node's hash, checks the npm packages against `pnpm-lock.yaml`, refuses a module that needs a newer system than Ubuntu 24.04, and starts the unpacked archive once on an empty data folder, in a temporary folder outside the checkout, so that your `.env` and installed packages play no part. If signing fails (a hardware key not touched in time), the build is kept: `pnpm server-release sign <folder> --key <key>`. It signs only a folder whose archive is the one in its manifest.
 
 To check one: `pnpm server-release check <folder> --key tabs-release-key.pub`. On a computer without the repo, in that folder:
 
@@ -49,7 +49,7 @@ ssh-keygen -Y verify -f signers -I tabs-release -n tabs-release -s manifest.json
 sha256sum tabs-server-*.tar.gz # the hash in manifest.json
 ```
 
-A new Node: change the version and hash in `scripts/server-release.mjs` together with `.nvmrc`. `scripts/server-release.test.mjs` builds, starts and pairs a real release on Linux x64, which takes about 40 seconds. CI runs on macOS, where that test is skipped.
+A new Node: change the version and hash in `scripts/server-release.mjs` together with `.nvmrc`. `scripts/server-release.test.mjs` builds a real release on Linux x64 and starts its server, daemon and pairing command, which takes about a minute. CI runs on macOS, where that test is skipped. Minting a code needs a network namespace, which Ubuntu 24.04 does not give an ordinary terminal by default; that part is then reported as skipped.
 
 ## Apple setup (one time, owner)
 
