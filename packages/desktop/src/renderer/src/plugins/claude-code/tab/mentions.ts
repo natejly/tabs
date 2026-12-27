@@ -1,4 +1,4 @@
-import type { CodeMentionMachine, CodeMentionModel, CodeMentionPr, CodeMentionProject, CodeMentionSession } from '@boathouse/protocol'
+import type { CodeMentionMachine, CodeMentionModel, CodeMentionPr, CodeMentionProject, CodeMentionSession } from '@tabs/protocol'
 
 /** One row of the `@` list. `group` names the section it starts (the picker draws a heading where it changes). `session` is set on a row that mentions another session. */
 export interface MentionRow { key: string; label: string; desc?: string; group?: string; session?: string }

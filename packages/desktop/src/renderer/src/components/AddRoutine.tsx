@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { PluginInfo, RoutineTrigger } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { PluginInfo, RoutineTrigger } from '@tabs/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -116,7 +116,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
         </div>
       )}
       {kind === 'once' && <Field label={t('Date and time')}>{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
-      {kind === 'webhook' && <p className="hint">{t('You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {advanced} for it to work.', { advanced: SETTINGS_PATHS.advanced })}</p>}
+      {kind === 'webhook' && <p className="hint">{t('You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {routines} for it to work.', { routines: SETTINGS_PATHS.routines })}</p>}
       {ev && ev.keys.length > 0 && (
         <Field label={t('Only for')}>{(id) => <Select id={id} label={t('Only for')} value={key} onChange={setKey} options={[{ value: '', label: t('Anything') }, ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
       )}

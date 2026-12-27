@@ -67,7 +67,7 @@ async function run(page: Page, env: { url: string; token: string }, tag: string)
     expect(bad).toEqual([])
   }
   const open = async () => {
-    await openSettingsPage(page, 'Coding')
+    await openSettingsPage(page, 'coding/git')
   }
   await open()
   await expect(field()).toBeVisible({ timeout: 20_000 })

@@ -1,4 +1,4 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -94,11 +94,11 @@ export function PermissionList({ config, save, error }: { config: CodeConfig; sa
   return (
     <>
       <PermissionDefaultField initial={config.defaultMode} />
-      <SettingRow label={t('When a session wants to act')} desc={`${t(MODES.find((m) => m.value === p.mode)!.hint)}. ${t('Force-push and hard reset always ask.')}`}>
-        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>}
+      <SettingRow setting="coding.permission-act" label={t('When a session wants to act')} desc={`${t(MODES.find((m) => m.value === p.mode)!.hint)}. ${t('Force-push and hard reset always ask.')}`}>
+        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{t(m.label)}</option>)}</select>}
       </SettingRow>
       {p.mode === 'allowed' && (
-        <SettingRow label={t('Allowed tools')} desc={t('Run without asking.')} block>
+        <SettingRow setting="coding.allowed-tools" label={t('Allowed tools')} desc={t('Run without asking.')} block>
           {(id) => (
             <div className="stack gap-2">
               <div className="row gap wrap">
@@ -114,13 +114,13 @@ export function PermissionList({ config, save, error }: { config: CodeConfig; sa
           )}
         </SettingRow>
       )}
-      <SettingRow label={t('Extra deny rules')} desc={t('One Claude Code rule per line, up to {DENY_RULES_MAX}. Always refused.', { DENY_RULES_MAX })} block>
+      <SettingRow setting="coding.deny-rules" label={t('Extra deny rules')} desc={t('One Claude Code rule per line, up to {DENY_RULES_MAX}. Always refused.', { DENY_RULES_MAX })} block>
         {(id) => <SavedText area id={id} className="mono" rows={3} spellCheck={false} placeholder={t('Bash(rm -rf *)\nRead(./secrets/**)')} value={(config.denyRules ?? []).join('\n')} onSave={(text) => void save((c) => ({ ...c, denyRules: parseDenyRules(text) }))} />}
       </SettingRow>
-      <SettingRow label={t('Terminal approvals')} desc={p.agentDecides ? t('Live terminal sessions. You are asked only for real decisions; the rest is logged.') : t('Live terminal sessions. You are asked for every approval.')}>
+      <SettingRow setting="coding.terminal-approvals" label={t('Terminal approvals')} desc={p.agentDecides ? t('Live terminal sessions. You are asked only for real decisions; the rest is logged.') : t('Live terminal sessions. You are asked for every approval.')}>
         {(id) => <select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => (e.target.value === 'agent' ? void loosen(t('Let the agent decide?'), t('Terminal sessions stop asking you for routine approvals.'), () => set({ agentDecides: true })) : void set({ agentDecides: false }))}><option value="agent">{t('Agent decides')}</option><option value="ask">{t('Ask me')}</option></select>}
       </SettingRow>
-      <SettingRow label={t('Allow bypass-permissions coding sessions')} desc={t('Lets a Bot ask for a session that runs without approval cards.')}>
+      <SettingRow setting="coding.allow-bypass" label={t('Allow bypass-permissions coding sessions')} desc={t('Lets a Bot ask for a session that runs without approval cards.')}>
         <Switch label={t('Allow bypass-permissions coding sessions')} checked={config.allowBypass === true} onChange={(on) => (on
           ? void loosen(t('Allow bypass-permissions sessions?'), t('A Bot may ask for a session that runs commands and edits without approval cards. The deny list still applies. A turn that read outside content can never ask.'), () => save((c) => ({ ...c, allowBypass: true })))
           : void save((c) => ({ ...c, allowBypass: false })))} />
@@ -138,24 +138,39 @@ export function EngineSetupRows() {
 }
 
 export function EngineSetupList({ config, save, error }: { config: CodeConfig; save: Save; error?: string | null }) {
+  return (
+    <>
+      <SettingRow setting="coding.codex-tools" label={t('Codex tools')} desc={config.codexGlobalSetup ? t('Your own Codex plugins are not covered by approval cards.') : t('No plugins, apps or MCP servers: approval cards do not cover them.')}>
+        {(id) => <select id={id} value={config.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => (e.target.value === 'global'
+          ? void loosen(t('Use your own Codex setup?'), t('Your Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards.'), () => save((c) => ({ ...c, codexGlobalSetup: true })))
+          : void save((c) => ({ ...c, codexGlobalSetup: false })))}><option value="own">{t('Tabs only')}</option><option value="global">{t('Use my global Codex setup')}</option></select>}
+      </SettingRow>
+      <SettingRow setting="coding.cli-path" label={t('Claude CLI path')} desc={t('Set only if Tabs cannot find Claude Code.')}>
+        {(id) => <SavedText id={id} className="mono" value={config.cliPath ?? ''} placeholder={t('Auto-detect')} onSave={(v) => void save(withText('cliPath', v))} />}
+      </SettingRow>
+      {error && <Banner kind="error">{error}</Banner>}
+    </>
+  )
+}
+
+/** How a session you start here runs, and which Bot hosts it. */
+export function SessionHostRows() {
+  const { config, err, save } = useSavedConfig()
+  if (!config) return null
+  return <SessionHostList config={config} save={save} error={err} />
+}
+
+export function SessionHostList({ config, save, error }: { config: CodeConfig; save: Save; error?: string | null }) {
   const { agents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const terminal = SESSION_TERMINALS.find((x) => x.value === (config.interactive ? 'live' : 'headless'))!
   return (
     <>
       {/* `save` runs its callback after a round trip, when React has already put the select back: read the pick first. */}
-      <SettingRow label={t('Session terminal')} desc={terminal.hint}>
+      <SettingRow setting="coding.session-terminal" label={t('Session terminal')} desc={terminal.hint}>
         {(id) => <select id={id} value={terminal.value} onChange={(e) => { const interactive = e.target.value === 'live'; void save((c) => ({ ...c, interactive })) }}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
       </SettingRow>
-      <SettingRow label={t('Codex tools')} desc={config.codexGlobalSetup ? t('Your own Codex plugins are not covered by approval cards.') : t('No plugins, apps or MCP servers: approval cards do not cover them.')}>
-        {(id) => <select id={id} value={config.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => (e.target.value === 'global'
-          ? void loosen(t('Use your own Codex setup?'), t('Your Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards.'), () => save((c) => ({ ...c, codexGlobalSetup: true })))
-          : void save((c) => ({ ...c, codexGlobalSetup: false })))}><option value="own">{t('Tabs only')}</option><option value="global">{t('Use my global Codex setup')}</option></select>}
-      </SettingRow>
-      <SettingRow label={t('Claude CLI path')} desc={t('Set only if Tabs cannot find Claude Code.')}>
-        {(id) => <SavedText id={id} className="mono" value={config.cliPath ?? ''} placeholder={t('Auto-detect')} onSave={(v) => void save(withText('cliPath', v))} />}
-      </SettingRow>
-      <SettingRow label={t('Default Bot for sessions')} desc={t('Hosts the sessions you start here.')}>
+      <SettingRow setting="coding.default-bot" label={t('Default Bot for sessions')} desc={t('Hosts the sessions you start here.')}>
         {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => { const defaultAgentId = e.target.value || undefined; void save((c) => ({ ...c, defaultAgentId })) }}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </SettingRow>
       {error && <Banner kind="error">{error}</Banner>}

@@ -1,4 +1,4 @@
-import type { ChatRule } from '@boathouse/protocol'
+import type { ChatRule } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { t } from '../../../shared/i18n'
@@ -10,7 +10,7 @@ export function ChatRulesChips({ agentId, approved }: { agentId: string; approve
   useEffect(load, [load, approved])
   if (!rules.length) return null
   return (
-    <div className="chip-row chat-rules">
+    <div className="chip-row chat-rules" data-chat-dock>
       <span className="muted">{t('Auto-approving:')}</span>
       {rules.map((r) => <button key={r.id} className="chip" aria-label={`Stop auto-approving ${r.label}`} onClick={() => void api.revokeChatRule(agentId, r.id).then(load, load)}>{r.label} ×</button>)}
     </div>

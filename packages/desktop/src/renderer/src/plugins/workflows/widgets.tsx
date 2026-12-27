@@ -1,4 +1,4 @@
-import { FULL_ACCESS_WARNING } from '@boathouse/protocol'
+import { FULL_ACCESS_WARNING } from '@tabs/protocol'
 import type { FC } from 'react'
 import { Button } from '../../ui'
 import { FreeAnswer } from './FreeAnswer'

@@ -3,17 +3,20 @@ import { itemId, type StageItem } from './stage'
 
 /** The live page card's state line. One per Bot page; see components of plugins/boathouse-browser/PageCard.tsx. */
 export type PageState = 'driving' | 'yours' | 'needs' | 'done' | 'idle'
-/** The same words in the chat card and the tab's bar. */
-export const pageStateLabel = (s: PageState, name: string): string => (s === 'driving' ? `${name} is driving` : { yours: "You're driving", needs: 'Needs you', done: 'Done', idle: 'Idle' }[s])
-/** Driving, Your turn and Needs you show the live thumbnail; Done and Idle fold to one line. */
+/** The same words in the chat card and the tab's bar, in two parts: what may be cut (a long Bot name), then what says the state after it. */
+export const pageStateLabel = (s: PageState, name: string): [cut: string, end: string] => (s === 'driving' ? [name, ' is driving'] : [{ yours: "You're driving", needs: 'Needs you', done: 'Done', idle: 'Idle' }[s], ''])
+/** Driving, Your turn and Needs you show the live thumbnail; Done folds to one line. */
 export const pageExpanded = (s: PageState): boolean => s === 'driving' || s === 'yours' || s === 'needs'
+/** An Idle page has nothing to say in the chat: no card. Display only, the page and its tab stay; the card is back as soon as the state changes. */
+export const pageShown = (s: PageState): boolean => s !== 'idle'
 
 /**
  * What a page is doing. Control and approvals are per Bot today (Control in the relay, `PendingApproval` has no tab), so they land on the page the Bot last acted on
  * (`acted`); every other page of that Bot is Done (its run ended there) or Idle. PR 2.2 / 2.3 make these per tab.
+ * `held` is already per page (the tab's own hold, or the Bot's one hold on the acted page while its tab id is unknown), so Your turn does not need `acted`: a page the owner holds never reads Idle.
  */
 export function pageState(i: { held: boolean; needs: boolean; working: boolean; done: boolean; acted: boolean; /** A handoff waits on this very tab. */ asked?: boolean }): PageState {
-  if (i.held && (i.acted || i.asked)) return 'yours'
+  if (i.held) return 'yours'
   if (i.asked) return 'needs'
   if (i.needs && i.acted) return 'needs'
   if (i.working && !i.held && i.acted) return 'driving'
@@ -21,7 +24,7 @@ export function pageState(i: { held: boolean; needs: boolean; working: boolean; 
 }
 
 /**
- * The one page this Bot is on (its card may say Driving, Your turn or Needs you): the page whose relay tab id (`t<guest id>`) is the feed's `tabId`. When no page is known to be that tab
+ * The one page this Bot is on (its card may say Driving, or Needs you for an approval): the page whose relay tab id (`t<guest id>`) is the feed's `tabId`. When no page is known to be that tab
  * (no feed yet, or a page whose guest id is not known yet), the newest page that could be it: the one clicked or typed on last, else the last opened. Never more than one, so a page
  * left from an earlier task does not say Driving beside the one the Bot is on.
  */

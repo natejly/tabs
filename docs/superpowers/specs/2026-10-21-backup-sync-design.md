@@ -1,20 +1,20 @@
 # Backup sync — design (2026-10-21)
 
-Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore and verify. Off by default.
+Encrypted, versioned snapshots of the home Mac's Tabs data, with restore and verify. Off by default.
 
 ## Scope
 
-- **What is backed up**: the whole data root (`BOATHOUSE_DATA_ROOT`, default `~/.boathouse`): chats, memory, vault and settings live in `server.db` (copied with SQLite's online `db.backup()`, never by copying the live file); Bot files, blobs, outputs, skills, `settings.json`; and `secrets.key`, which vault values need to open after a restore. It skips `server.db-wal/-shm`, `logs/`, `backups/`, and any target folder that sits inside the data root.
+- **What is backed up**: the whole data root (`TABS_DATA_ROOT`, default `~/.boathouse`): chats, memory, vault and settings live in `server.db` (copied with SQLite's online `db.backup()`, never by copying the live file); Bot files, blobs, outputs, skills, `settings.json`; and `secrets.key`, which vault values need to open after a restore. It skips `server.db-wal/-shm`, `logs/`, `backups/`, and any target folder that sits inside the data root.
 - **Targets** (any mix; each one is a folder):
   - `local`: always on when backups are on. Defaults to `~/Library/Application Support/Boathouse Backups`.
   - `external`: a mounted volume picked from `/Volumes/*` (a select, never free text). If the drive is not mounted, the run skips it and records why.
-  - `cloud`: a synced folder the owner picks from what is detected: iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs`) or `~/Library/CloudStorage/*` (Dropbox, Google Drive, OneDrive). The sync client uploads it, so Boathouse stores **no cloud credentials**.
+  - `cloud`: a synced folder the owner picks from what is detected: iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs`) or `~/Library/CloudStorage/*` (Dropbox, Google Drive, OneDrive). The sync client uploads it, so Tabs stores **no cloud credentials**.
 - **A plugin**: `backup`, in `packages/server/src/plugins/backup/`. It is not Bot-facing (no tools) and is reached only through manifest hooks (`collections`, `routes`, `start`). Its desktop view is registered in `components/apps/views.ts` and lives in Settings › Apps › Backup. No feature code goes in core files.
 
 ## Format (per target)
 
 ```
-<target>/Boathouse Backups/<repo-id>/   (repo-id is minted once and kept in backup_config, so a restored install keeps its repo)
+<target>/Tabs Backups/<repo-id>/   (repo-id is minted once and kept in backup_config, so a restored install keeps its repo)
   repo.json                      plaintext, no secrets: { v:1, mode:'keychain'|'passphrase', kdf?:{ n,r,p,salt }, check }
   objects/<hh>/<hmac>.bin        one encrypted file per unique content (deduplicated across snapshots)
   snapshots/<iso-time>.bin       encrypted manifest: [{ path, size, mode, mtime, sha256, object }]
@@ -22,7 +22,7 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 
 - **Encryption**: AES-256-GCM (`node:crypto`) per object and per manifest: `iv(12) | tag(16) | ciphertext`. Each object's name is HMAC-SHA256(key, sha256(plain)), so object names do not leak content hashes. `check` = HMAC(key, "boathouse-backup") tells a wrong key or passphrase apart from damaged data.
 - **Keys**:
-  - `keychain` mode: a random 32-byte key in the macOS login keychain (service `Boathouse Backup`, account `<repo-id>`; passphrase mode caches under `<repo-id>.passphrase`, so switching modes never overwrites a key an old repo needs). It is written via `security -i` on stdin, so the key never appears in argv, and read with `security find-generic-password -w`.
+  - `keychain` mode: a random 32-byte key in the macOS login keychain (service `Tabs Backup`, account `<repo-id>`; passphrase mode caches under `<repo-id>.passphrase`, so switching modes never overwrites a key an old repo needs). It is written via `security -i` on stdin, so the key never appears in argv, and read with `security find-generic-password -w`.
   - `passphrase` mode: scrypt(passphrase, salt; N=2^17, r=8, p=1). The derived key (never the passphrase) is cached in the keychain so scheduled runs work, and a restore on a new Mac needs only the passphrase.
   - Nothing key-like is ever written to disk in plaintext. The keychain access is injectable so tests use an in-memory store.
 - **What plugins keep outside the data folder** (manifest hooks `backupSecrets` / `restoreSecrets`; the vault's Keychain key): one manifest entry, `backup-secrets.sealed`, whose object is JSON sealed twice: under HMAC(key, "boathouse-backup-secrets") and then like any object. A restore hands the values to their plugins and never writes the entry out. A version from before the hooks treats it as an ordinary file and restores unreadable bytes.
@@ -34,7 +34,7 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 - **Database check**: the copy of `server.db` goes through the check of the daily copies (`damageIn` in `db.ts`) before it is stored. If it is damaged, or cannot be made or checked, every target records `error`, no snapshot is written and nothing is pruned. When the copy could not be made or checked and no damage was found, the next run is due in an hour, as with the daily copies, not after the interval. A run that is not `ok` keeps the time of the last good one, so the health check says that backups stopped only after twice the interval without one.
 - **Files left out**: a file over 2 GB (`readFileSync`'s limit), one without read permission, or a folder that cannot be listed (for any reason, such as a dead mount) does not fail the run. The run keeps their number and up to 20 names, each with the reason (large files first, and some for each reason when there are more); the page lists them under Last run and the health check says it once per reason. A file deleted while the run was going does not count.
 - **Verify**: decrypt the newest (or a chosen) snapshot and every object it references, and check each GCM tag and sha256. "Verify" also runs after each backup, limited to new objects.
-- **Restore**: into a new, empty folder only, never over the live data root. Default: `~/Boathouse Restore <date>`. The Settings view then explains how to switch to it: quit, then point `BOATHOUSE_DATA_ROOT` at it or swap folders. Restoring into a non-empty folder is refused, and path traversal in manifest paths is refused.
+- **Restore**: into a new, empty folder only, never over the live data root. Default: `~/Tabs Restore <date>`. The Settings view then explains how to switch to it: quit, then point `TABS_DATA_ROOT` at it or swap folders. Restoring into a non-empty folder is refused, and path traversal in manifest paths is refused.
 - **Settings** (collection `backup_config`, key `main`): `{ enabled:false, mode, intervalHours, keep, targets:{ local:{path}, external?:{volume}, cloud?:{path} } }`. Routes (owner auth, under `/api/apps/backup`): `GET` (config + detected volumes and cloud folders + last runs), `PUT`, `POST /run`, `POST /verify`, `GET /snapshots?target=` (every repo under the target, so a new Mac can restore an old one; `/verify` and `/restore` take `repo`), `POST /restore {target, snapshot, dest}`. The passphrase only arrives in a request body; it is never stored or logged, and it is registered with `rememberSecret` so redaction catches it.
 - **Audit**: `backup_run`, `backup_verify`, `backup_restore` are logged through `ctx.audit.log`, with counts only and no paths of user files.
 

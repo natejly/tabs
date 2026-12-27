@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain } from '@tabs/protocol'
 import { BUILTIN_SITES, cleanUrl, fetchNeedsAsk, searchChats } from './gate.js'
 import { webSearchTool } from './tools.js'
 

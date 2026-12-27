@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Puts Tabs Cloud on your own Cloudflare account. Safe to run again: it updates the code and keeps the data.
-//   pnpm --filter @boathouse/cloud run setup --email=<google email> --client=<oauth client id>[,<id>]
+//   pnpm --filter @tabs/cloud run setup --email=<google email> --client=<oauth client id>[,<id>]
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 export const DB_NAME = 'tabs-cloud'
 export const CONFIG_FILE = 'wrangler.local.json'
 const here = fileURLToPath(new URL('.', import.meta.url))
-const USAGE = `Usage: pnpm --filter @boathouse/cloud run setup --email=<google email> --client=<oauth client id>[,<id>] [--account=<cloudflare account id>] [--dry-run]
-Tabs shows this command, filled in, under Settings > Connections > Tabs Cloud.`
+const USAGE = `Usage: pnpm --filter @tabs/cloud run setup --email=<google email> --client=<oauth client id>[,<id>] [--account=<cloudflare account id>] [--dry-run]
+Tabs shows this command, filled in, under Settings > Backup & storage > Tabs Cloud.`
 
 /** `saved` is the last config written, so an update needs no arguments. */
 export function parseArgs(argv, saved) {
@@ -137,7 +137,7 @@ function main() {
   }
 
   console.log(`\nTabs Cloud is up${url ? ` at ${url}` : '. Its address is in the lines above (it ends in workers.dev)'}.
-Next, on each of your computers: open Tabs, go to Settings > Connections > Tabs Cloud, paste ${url ?? 'the address'}, pick your Google account and choose a passphrase.
+Next, on each of your computers: open Tabs, go to Settings > Backup & storage > Tabs Cloud, paste ${url ?? 'the address'}, pick your Google account and choose a passphrase.
 Use the same passphrase everywhere. It cannot be recovered. A new address can take a minute to answer.`)
 }
 

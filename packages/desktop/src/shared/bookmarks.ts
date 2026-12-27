@@ -1,5 +1,5 @@
 // The owner's bookmarks, pure: lookups, the folder list, the omnibox match, how many bar buttons fit, and the menu-bar tree. Read by the renderer and by main (the Bookmarks menu).
-import type { Bookmark, OwnerSite } from '@boathouse/protocol'
+import type { Bookmark, OwnerSite } from '@tabs/protocol'
 
 /** An address without its scheme, "www.", fragment or trailing slash, lower case: the star is filled for any spelling of the page. */
 export const sameKey = (u: string): string => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/#.*$/, '').replace(/\/$/, '').toLowerCase()

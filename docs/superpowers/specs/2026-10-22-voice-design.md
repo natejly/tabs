@@ -1,6 +1,6 @@
 # Voice: Dictation, Quick Entry, Talk Mode
 
-Status: design, 2026-10-22. Boathouse and Claude Desktop both ship dictation and a global quick-entry (`docs/reverse-engineering/boathouse/findings/renderer.md` §Voice and §Settings "Microphone"; `claude-desktop/findings/native.md` Info.plist `Microphone`/`SpeechRecognition`, `Dictation*`). This fills out the `voice` plugin stub in `packages/server/src/plugins/voice/index.ts`.
+Status: design, 2026-10-22. Tabs and Claude Desktop both ship dictation and a global quick-entry (`docs/reverse-engineering/boathouse/findings/renderer.md` §Voice and §Settings "Microphone"; `claude-desktop/findings/native.md` Info.plist `Microphone`/`SpeechRecognition`, `Dictation*`). This fills out the `voice` plugin stub in `packages/server/src/plugins/voice/index.ts`.
 
 Size: medium-large, about 25 files and 2.5-3.5k lines including tests (server ~500, desktop main ~600, renderer ~900, tests ~700-900). Three sonnet-sized tasks: server, desktop main (+ protocol types), renderer. Hard parts: no packaging config exists yet, no renderer component harness (so renderer tests are pure logic), and the soft coupling to providers/apps.
 
@@ -20,9 +20,9 @@ Typing a thought to a Bot is slower than saying it, and the Bot should be one ke
 ## Non-goals
 
 - On-device speech recognition (SFSpeechRecognizer, Swift helper, whisper.cpp). Too heavy; revisit if owners want offline dictation.
-- Voice calls, phone calls, meeting join, wake word, hands-free "always listening" loop (Boathouse's `sand_voice_call`).
+- Voice calls, phone calls, meeting join, wake word, hands-free "always listening" loop (Tabs' `sand_voice_call`).
 - Voice-message attachments stored in the transcript. Audio is transcribed and thrown away.
-- Per-Bot voices (Boathouse's `setBoathouseAgentVoice`). One voice setting per device.
+- Per-Bot voices (Tabs' `setTabsAgentVoice`). One voice setting per device.
 - Windows/Linux. The shortcut and `say` paths are macOS; other platforms hide the TTS-local engine and still get dictation if `MediaRecorder` works.
 
 ## Anti-goals
@@ -62,7 +62,7 @@ Capability slots (`2026-10-22-capability-slots-design.md`, implemented): `transc
   - `systemPreferences.getMediaAccessStatus('microphone')` returns `granted | denied | not-determined | restricted`. `askForMediaAccess('microphone')` shows the macOS prompt (only works from `not-determined`).
   - `window.ts` `lockDownSession` uses one shared `allow(permission)` predicate for both handlers. Rewrite both, as one pure exported function `mediaAllowed(permission, wcId, mediaTypes, ids)` plus thin adapters: `setPermissionRequestHandler(wc, permission, cb, details)` passes `details.mediaTypes`; `setPermissionCheckHandler(wc, permission, origin, details)` passes `[details.mediaType]` and `wc` may be null (deny). Allow `media` only when the types are exactly `['audio']` and `wc.id` is the main or quick-entry window id (webContents id is the only discriminator, since the main origin is `file://`/the dev URL). The check handler must allow it too, or `getUserMedia`/`enumerateDevices` fail. Clipboard stays allowed; video, screen capture and everything else stay denied.
   - CSP (`remote.ts` `pageCsp`) gains `media-src blob:` (needed to play `/speak` audio). Nothing else loosens. Update the exact-shape assertions in `main.test.ts` (lines ~64-70).
-  - Packaging: the repo has no electron-builder config today (`packages/desktop/build/` holds only icons). Add `packages/desktop/build/entitlements.mac.plist` (`com.apple.security.device.audio-input`) and a minimal `packages/desktop/electron-builder.yml` with `mac.extendInfo.NSMicrophoneUsageDescription = "Boathouse uses the microphone only while you dictate."`, `mac.entitlementsInherit`/`entitlements` pointing at the plist, and no `NSSpeechRecognitionUsageDescription`. No build script is added or wired; this only makes the config exist. In dev (stock Electron) the mic prompt appears under Electron's identity; the manual checklist notes this.
+  - Packaging: the repo has no electron-builder config today (`packages/desktop/build/` holds only icons). Add `packages/desktop/build/entitlements.mac.plist` (`com.apple.security.device.audio-input`) and a minimal `packages/desktop/electron-builder.yml` with `mac.extendInfo.NSMicrophoneUsageDescription = "Tabs uses the microphone only while you dictate."`, `mac.entitlementsInherit`/`entitlements` pointing at the plist, and no `NSSpeechRecognitionUsageDescription`. No build script is added or wired; this only makes the config exist. In dev (stock Electron) the mic prompt appears under Electron's identity; the manual checklist notes this.
 - **Local speech.** `say(text, voice?)` runs `execFile('/usr/bin/say', ['-v', voice, '-f', '-'])` with the text on **stdin** (no shell, no text in argv, so a reply starting with `-` can't become a flag). `voice` must be in the cached output of `say -v '?'` or it is dropped. `stopSaying()` kills the child. One utterance at a time; a new `say` stops the previous. `listVoices()` returns `{name, lang}` for the Settings picker, filtered to the owner's language plus English and capped at 40.
 - **Protocol types** (`packages/protocol/src/index.ts`): add `LocalSettings.voice` and `DesktopApi.voice` (the shapes listed here).
 - **IPC** (`ipc.ts`, `window.desktop.voice`, preload): `getSettings()`, `setSettings(patch)` (validates; shortcut change goes through `registerQuickEntry`, returns `{ok, error?}`), `micStatus()`, `askMic()`, `openMicSettings()` (opens the fixed Privacy > Microphone pane URL; it is its own IPC because `openExternalSafe` only allows http/https/mailto), `say(text)`, `stopSaying()`, `listVoices()`, `quickEntry.hide()`, `quickEntry.openMain(agentId)`.
@@ -77,7 +77,7 @@ Capability slots (`2026-10-22-capability-slots-design.md`, implemented): `transc
 - **`lib/speech.ts`**: `cleanForSpeech(markdown) -> string`. Removes code blocks (replaced by "code omitted"), inline-code backticks, URLs (kept as the link text, else "link"), tables, images, headings/emphasis markers and emoji; collapses whitespace; truncates to 1200 chars at a sentence boundary and appends "and more in the chat" when cut.
 - **Composer.** Mic button next to attach.
   - Idle: mic icon. Recording: red pulsing dot, level bar, elapsed time, Esc cancels. Transcribing: spinner. The transcript is inserted at the caret, with a leading space if needed, and the field is focused. Empty result: toast "Didn't catch that".
-  - Unavailable states keep the button visible but inert, with a tooltip/one-line hint, never a modal: `no_key` -> "Dictation needs an OpenAI key. Add one in Settings > Voice"; mic `denied` -> "Microphone is off for Boathouse" + "Open System Settings" button; `restricted` -> "Microphone is blocked by your Mac's settings".
+  - Unavailable states keep the button visible but inert, with a tooltip/one-line hint, never a modal: `no_key` -> "Dictation needs an OpenAI key. Add one in Settings > Voice"; mic `denied` -> "Microphone is off for Tabs" + "Open System Settings" button; `restricted` -> "Microphone is blocked by your Mac's settings".
   - A speaker toggle beside it turns **talk mode** on or off (per device). While audio is playing the icon animates; clicking it again stops the speech.
 - **Talk mode trigger.** A hook watching the same SSE events the chat uses: when talk mode is on and a turn **the owner sent from this app** finishes for the Bot being viewed, speak that turn's final assistant text (after `cleanForSpeech`). "Sent from this app" is tracked in the renderer, since the protocol has no such marker: the main `Composer` send path records `{agentId, at}` in a small module (`lib/ownSend.ts`) when it sends; quick-entry never records. The hook speaks when that agent's busy state falls and the final `assistant_text` has initiator `user` and no `proactive`, then clears the record. A pure `shouldSpeak(ownSend, event, viewedAgentId, talkOn)` carries the decision. It stops on: new send by the owner, Esc, Bot switch, talk off, or window quit. Routines, proactive messages, sub-agent turns and background Bots never speak. Engine: local `say` unless `engine:'openai'` and a key exists, then `POST /api/voice/speak` played through an `Audio` element on a blob URL (revoked after).
 - **Quick-entry view (`#/quick`).** One row: Bot picker (avatar + name; defaults to the last Bot used from here, else the first Bot; `⌘↑/⌘↓` cycles), the text field (auto-focused, Enter sends, Shift+Enter newline, grows to 4 lines), mic button (same recorder; hold or toggle). Empty state hint: "Ask {Bot} anything".
@@ -96,8 +96,8 @@ Capability slots (`2026-10-22-capability-slots-design.md`, implemented): `transc
 ### Microphone permission flow
 
 1. First tap of any mic control calls `micStatus()`.
-2. `not-determined`: show a one-line inline note ("Boathouse will ask your Mac for the microphone") and call `askMic()`; if granted, start recording at once.
-3. `denied`: do not start; show "Microphone is off for Boathouse" and **Open System Settings** (`openMicSettings()`). When the window regains focus, re-check, and clear the hint if now granted.
+2. `not-determined`: show a one-line inline note ("Tabs will ask your Mac for the microphone") and call `askMic()`; if granted, start recording at once.
+3. `denied`: do not start; show "Microphone is off for Tabs" and **Open System Settings** (`openMicSettings()`). When the window regains focus, re-check, and clear the hint if now granted.
 4. `granted`: `getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}})`, record.
 5. If `getUserMedia` itself throws (no input device), show "No microphone found".
 
@@ -163,7 +163,7 @@ Renderer (pure-logic tests only, in `packages/desktop/src/test/`; there is no co
 - Quick-entry helper: key map (Enter send, Shift+Enter newline, ⌘Enter send+open main); draft kept 60 s after blur then dropped.
 - `micHint(state)`: right hint for `no_key`, `denied`, `restricted`, none when ready; `insertAtCaret` adds a leading space only when needed.
 
-Manual / screenshot checklist (`/run`; in dev the mic prompt carries Electron's identity, a packaged build carries Boathouse's):
+Manual / screenshot checklist (`/run`; in dev the mic prompt carries Electron's identity, a packaged build carries Tabs'):
 1. Fresh profile with no OpenAI key: mic is greyed with the hint; Settings > Voice shows "needs an OpenAI key"; Add key validates and enables the mic without a restart.
 2. First mic tap: macOS prompt appears; Allow records; screenshot of the recording UI (meter, timer).
 3. Deny in System Settings and retry: the denied hint and Open System Settings work; granting it clears the hint on refocus.

@@ -1,4 +1,4 @@
-import { scrubSecrets, toolLabel, toolNoun, toolWhereText, type EntryBody } from '@boathouse/protocol'
+import { scrubSecrets, toolLabel, toolNoun, toolWhereText, type EntryBody } from '@tabs/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'

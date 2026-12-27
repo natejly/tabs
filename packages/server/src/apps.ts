@@ -1,6 +1,6 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { AppRow, AppTool } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { CORE_PLUGIN } from '@tabs/protocol'
+import type { AppRow, AppTool } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from './auth.js'
@@ -80,7 +80,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
     if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
-    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? `from ${SETTINGS_PATHS.apps}` : `in ${SETTINGS_PATHS.builtIn}`} first.`)
+    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? `from ${SETTINGS_PATHS.connections}` : `in ${SETTINGS_PATHS.builtIn}`} first.`)
     const cur = ctx.plugins.idsFor(a)
     const b = m.bundle?.(ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]

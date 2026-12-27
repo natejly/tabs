@@ -56,15 +56,15 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
 api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 // sidePanel.open needs the user gesture the command carries, so no await before it.
 api.commands.onCommand.addListener((name, tab) => {
-  if (name === 'open-side-panel' && tab) api.sidePanel.open({ windowId: tab.windowId }).catch((e) => console.error('Boathouse side panel:', bhRedact(e.message)));
+  if (name === 'open-side-panel' && tab) api.sidePanel.open({ windowId: tab.windowId }).catch((e) => console.error('Tabs side panel:', bhRedact(e.message)));
 });
 
 api.runtime.onInstalled.addListener((d) => {
   if (d.reason === 'install') api.tabs.create({ url: api.runtime.getURL('onboarding.html') }); // first run: the one Allow click (Chrome needs a gesture for all-sites access)
   for (const [id, title, contexts] of [
-    ['page', 'Send page to Boathouse', ['page']],
-    ['selection', 'Send selection to Boathouse', ['selection']],
-    ['link', 'Send link to Boathouse', ['link']],
+    ['page', 'Send page to Tabs', ['page']],
+    ['selection', 'Send selection to Tabs', ['selection']],
+    ['link', 'Send link to Tabs', ['link']],
   ]) api.contextMenus.create({ id, title, contexts });
 });
 
@@ -75,7 +75,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
     api.action.setBadgeText({ text: 'OK' });
   } catch (e) {
     api.action.setBadgeText({ text: '!' });
-    console.error('Boathouse capture:', bhRedact(e.message));
+    console.error('Tabs capture:', bhRedact(e.message));
   }
   setTimeout(updateBadge, 3000);
 });

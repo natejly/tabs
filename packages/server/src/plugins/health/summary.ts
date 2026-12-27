@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errorStats, eventCount, recentErrors, startedAt, type ErrorRecord } from '../../errors.js'
 import { redact } from '../../redact.js'

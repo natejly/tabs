@@ -5,7 +5,7 @@ import { register } from 'node:module'
 import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { ChaosServer, waitUntil } from './harness.js'
 import { ChaosProxy } from './proxy.js'
 
@@ -31,14 +31,14 @@ const reply = (id: string) => got.find((e) => e.body.kind === 'assistant_text' &
 const send = (messageId: string, text: string) => s.api('POST', '/api/sendPrompt', { agentId, messageId, text })
 
 before(async () => {
-  process.env.BOATHOUSE_SSE_STALL_MS = '1500'
+  process.env.TABS_SSE_STALL_MS = '1500'
   await s.start()
   proxy = await new ChaosProxy(s.port).start()
   // The desktop reads its server from settings.json under its own data root: point it at the proxy as a "remote" server.
   const desk = join(s.root, 'desktop')
   mkdirSync(desk, { recursive: true })
   writeFileSync(join(desk, 'settings.json'), JSON.stringify({ remoteServer: { url: proxy.url, token: s.token } }))
-  process.env.BOATHOUSE_DATA_ROOT = desk
+  process.env.TABS_DATA_ROOT = desk
   agentId = (await s.api('POST', '/api/agents', { name: 'Chaos' })).body.id
   const { startEvents } = await import('../../../desktop/src/main/events.js')
   startEvents((e) => { got.push(e) })

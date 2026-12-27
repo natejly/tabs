@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { allProviders, firstUsableModel } from '../../providers/keys.js'
 import { readFlag } from '../chatgpt/session.js'

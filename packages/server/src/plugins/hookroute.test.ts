@@ -1,7 +1,7 @@
 // Core calls plugin code through hooks (engineCold, performSuggestion) instead of importing it; same results with the plugin, a clean refusal without.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Suggestion } from '@boathouse/protocol'
+import type { Agent, Suggestion } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { engineCold } from '../slots.js'
 import { mem, OWNER } from './optmem/optmem.js'

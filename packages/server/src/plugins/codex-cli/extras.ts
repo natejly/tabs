@@ -1,6 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { keepImage, tempOf } from '../claude-code/sendmedia.js'

@@ -53,7 +53,7 @@ export const cliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, PATH: [process
 
 /** Spawn a CLI by its resolved absolute path (falls back to the bare name) with `cliEnv()`. */
 export const spawnCli = (bin: string, args: string[], o: SpawnOptions = {}): ChildProcessWithoutNullStreams => {
-  if (offline()) throw new Error(`Can't run ${bin}: this server is sealed (BOATHOUSE_FAKE_PROVIDER=1) and starts no container runtime.`)
+  if (offline()) throw new Error(`Can't run ${bin}: this server is sealed (TABS_FAKE_PROVIDER=1) and starts no container runtime.`)
   return spawn(findCli(bin) ?? bin, args, { ...o, env: cliEnv() }) as ChildProcessWithoutNullStreams // ponytail: typed for the usual all-pipes call; a caller that ignores stdin must not touch child.stdin
 }
 

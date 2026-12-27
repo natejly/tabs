@@ -1,5 +1,5 @@
 // Electron-free rules for automatic password fill in the owner's Browser tab. The renderer never sees a password; these decide who may be filled where.
-import { isSensitiveSite } from '@boathouse/protocol'
+import { isSensitiveSite } from '@tabs/protocol'
 import { siteHost, type OwnerLogin } from './chromeOwnerLogic'
 
 /** The page's origin when a saved login may be used there automatically (https, or plain http on this Mac). */

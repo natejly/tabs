@@ -1,5 +1,5 @@
 import { WALL_JS, type Wall } from './wall.js'
-import { clipboardChord } from '@boathouse/protocol'
+import { clipboardChord } from '@tabs/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'

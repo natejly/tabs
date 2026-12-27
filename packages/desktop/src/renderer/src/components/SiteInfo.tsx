@@ -1,4 +1,4 @@
-import type { SitePermissions, SitePermKind } from '@boathouse/protocol'
+import type { SitePermissions, SitePermKind } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { KIND_LABEL } from '../../../shared/sitePermLabels'
 import { blockedKinds, siteInfo, type SiteTrouble } from '../../../shared/siteInfo'

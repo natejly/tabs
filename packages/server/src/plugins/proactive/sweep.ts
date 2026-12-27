@@ -1,5 +1,5 @@
 import { log } from '../../log.js'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

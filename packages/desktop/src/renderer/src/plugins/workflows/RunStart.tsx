@@ -1,4 +1,4 @@
-import type { WorkflowDefinitionView, WorkflowRun } from '@boathouse/protocol'
+import type { WorkflowDefinitionView, WorkflowRun } from '@tabs/protocol'
 import { useState } from 'react'
 import { errText, req } from '../../api'
 import { Banner, Button } from '../../ui'

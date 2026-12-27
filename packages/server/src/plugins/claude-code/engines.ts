@@ -1,5 +1,5 @@
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { knownEngine, type CodeEngineId } from '@boathouse/protocol'
+import { SETTINGS_PATHS, knownEngine, type CodeEngineId } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'
@@ -19,7 +19,7 @@ export interface CodeEngine {
   attendedOnly?: boolean | ((ctx: Ctx, rec?: Pick<Rec, 'profile' | 'engine'>) => boolean | Promise<boolean>)
   /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Tabs itself (shipself.ts). Absent = true. */
   shipsItself?: boolean
-  /** The agent can make its own git worktree and Boathouse follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Boathouse (runner.defaultWorkspace). */
+  /** The agent can make its own git worktree and Tabs follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Tabs (runner.defaultWorkspace). */
   makesOwnWorktree?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides. */
   enforcesAsk: boolean
@@ -72,7 +72,7 @@ export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }):
   const id = knownEngine(ctx.agents.get(agentId)?.codingEngine) ?? defaultEngine(ctx) ?? 'claude-code'
   if (id === 'claude-code') return id
   const e = engines.get(id)
-  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Coding.`)
+  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in ${SETTINGS_PATHS.codingAgents}.`)
   e.admit(ctx, o) // `remote`: the session will run on another computer, where the CLI is checked instead
   return id
 }

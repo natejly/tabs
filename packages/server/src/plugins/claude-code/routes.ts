@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { attachRoutes } from './routes.attach.js'
@@ -39,7 +39,7 @@ import { permissionDefaultRoutes } from './routes.permdefault.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
-  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.connections}` }, 404) : next()
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
   peerRoutes(app, ctx) // very first: a session another server owns never reaches the handlers below

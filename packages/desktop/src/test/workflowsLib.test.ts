@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkflowRun } from '@boathouse/protocol'
+import type { WorkflowRun } from '@tabs/protocol'
 import { answerBody, keyOf, linkOf, needKind, NO_FILTERS, parseRunRef, reasonTarget, runRef, selectAfter, serverQuery, visibleRuns } from '../renderer/src/plugins/workflows/lib'
 
 const run = (id: string, o: Partial<WorkflowRun>): WorkflowRun => ({ id, workflow: 'w', version: '1', status: 'done', tags: [], startedAt: 1, updatedAt: 1, ...o })

@@ -1,4 +1,4 @@
-import type { Agent, ManifestItem } from '@boathouse/protocol'
+import type { Agent, ManifestItem } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { log } from './log.js'
 import { errMsg } from './util.js'

@@ -1,5 +1,5 @@
 import { isMac } from '../ShortcutList'
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@tabs/protocol'
 import { tMsg } from '../../lib/msgText'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'

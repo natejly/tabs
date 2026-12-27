@@ -1,4 +1,4 @@
-import type { BindStatus } from '@boathouse/protocol'
+import type { BindStatus } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { TAILSCALE_DOWNLOAD } from './cards'

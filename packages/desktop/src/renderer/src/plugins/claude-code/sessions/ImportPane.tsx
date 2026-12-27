@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { Agent, CodeSession, CodeStartReq, NativeListing, NativeSession, NativeTranscript } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { Agent, CodeSession, CodeStartReq, NativeListing, NativeSession, NativeTranscript } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { notifyError, useApp } from '../../../context'
@@ -17,7 +17,7 @@ export const continueLatestReq = (repoId: string, confirm = false): CodeStartReq
 
 /**
  * Import: the owner's own Claude Code and Codex sessions for an approved repo, listed read-only. A preview shows the transcript as plain text (everything in it is
- * untrusted data, already cleaned by the server, and drawn as text only). Adopt makes a Boathouse session that resumes it in its own history; nothing runs until you write to it.
+ * untrusted data, already cleaned by the server, and drawn as text only). Adopt makes a Tabs session that resumes it in its own history; nothing runs until you write to it.
  */
 export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): void; onOpen(s: Pick<CodeSession, 'id' | 'title'>): void }) {
   const now = useNow(60_000)
@@ -110,7 +110,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
             onClick={() => void continueLatest()}>{t('Continue the most recent conversation')}</Button>
         )}
       </div>
-      {repos && !repos.length && <EmptyState title={t('No approved project yet')} desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.claudeCode}), then its earlier sessions show up here.`} />}
+      {repos && !repos.length && <EmptyState title={t('No approved project yet')} desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.projects}), then its earlier sessions show up here.`} />}
       {err && <p className="hint" role="alert">{err}</p>}
       {repo && !list && !err && <Skeleton lines={4} />}
       {list && !sessions.length && <EmptyState title={t('No earlier sessions found')} desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}

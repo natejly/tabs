@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { boundaries, buildRows, dividerOf } from '../renderer/src/plugins/claude-code/tab/model'
 import { limitUntil } from '../renderer/src/plugins/claude-code/status'
 import { activeMark, markAt, turnMarks } from '../renderer/src/plugins/claude-code/tab/turnMarks'

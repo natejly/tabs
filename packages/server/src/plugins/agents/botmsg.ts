@@ -1,4 +1,4 @@
-import type { BotExchange, Crew } from '@boathouse/protocol'
+import type { BotExchange, Crew } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { errMsg, uid } from '../../util.js'

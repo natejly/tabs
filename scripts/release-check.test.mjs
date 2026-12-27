@@ -31,7 +31,7 @@ async function release(dir, version) {
   const { createUpdateInfoTasks, writeUpdateInfoFiles } = builder('app-builder-lib/out/publish/updateInfoBuilder.js')
   const { AppInfo } = builder('app-builder-lib/out/appInfo.js')
   const config = (await import(resolve(root, 'packages/desktop/electron-builder.config.mjs'))).default
-  const metadata = { name: '@boathouse/desktop', version }
+  const metadata = { name: '@tabs/desktop', version }
   const appInfo = new AppInfo({ metadata, config, devMetadata: {}, platformSpecificBuildOptions: {} }, null, config.mac)
   assert.equal(appInfo.channel, version.includes('-beta') ? 'beta' : null)
   const packager = { platform: Platform.MAC, config, platformSpecificBuildOptions: config.mac, appInfo, metadata, info: { metadata, config, appInfo, repositoryInfo: Promise.resolve(null) }, getResource: async () => null, expandMacro: (s) => s, dispatchArtifactCreated() {} }

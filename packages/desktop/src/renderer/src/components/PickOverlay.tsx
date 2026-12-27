@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ImageInput } from '@boathouse/protocol'
+import type { ImageInput } from '@tabs/protocol'
 import type { PickBox, PickedElement } from '../../../shared/pickElement'
 import { ANNOTATE_MAX, annotationEmpty, cropOf, eraseAt, strokeBox, type Annotation, type Pt } from '../../../shared/annotate'
 import { dictateShortcut, getDictation, insertAt } from '../lib/dictation'

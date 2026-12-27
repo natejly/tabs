@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-// `boathouse-daemon update`: bring this checkout up to date (fast-forward only), install what changed, restart the daemon, and go back if the daemon does not come up.
+// `tabs-daemon update`: bring this checkout up to date (fast-forward only), install what changed, restart the daemon, and go back if the daemon does not come up.
 // A bundled runtime on an SSH host is updated from the Tabs app instead (plugins/sshenv).
 
 const pexec = promisify(execFile)

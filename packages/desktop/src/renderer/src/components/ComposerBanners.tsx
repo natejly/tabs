@@ -29,7 +29,7 @@ export function ComposerBannerStack({ agentId }: { agentId: string }) {
   const { shown, more } = bannerView(agentId, items, open)
   if (!shown.length) return null
   return (
-    <div className="composer-banners" data-testid="composer-banners">
+    <div className="composer-banners" data-testid="composer-banners" data-chat-dock>
       {shown.map((b) => (
         <Banner key={b.id} kind={b.kind} {...(b.action ? { onRetry: b.action.run, retryLabel: b.action.label } : {})} onDismiss={() => { dismissBanner(agentId, b.id); bump((n) => n + 1) }}>{b.text}</Banner>
       ))}

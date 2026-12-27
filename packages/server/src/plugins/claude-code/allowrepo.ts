@@ -1,4 +1,4 @@
-import { CODE_ENGINES, PROFILE_ID, type CodeEngineId, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, PROFILE_ID, type CodeEngineId, type Initiator } from '@tabs/protocol'
 import type { WidgetType } from '../types.js'
 import { HttpError } from '../../util.js'
 import { cloneProject, cloneUrl } from './addproject.js'

@@ -1,5 +1,5 @@
-import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, isCodeRunsOn, isRunOn, MODES, SURFACES } from '@boathouse/protocol'
-import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
+import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, isCodeRunsOn, isRunOn, MODES, SURFACES } from '@tabs/protocol'
+import type { Agent, AgentInput, AgentStatus, Proactivity } from '@tabs/protocol'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'

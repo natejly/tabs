@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { t } from '../../../../shared/i18n'
 import type { MenuLeaf } from '../../ui'
 import { openBotFile } from './open'

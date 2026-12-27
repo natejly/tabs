@@ -1,4 +1,4 @@
-import type { BotFrom, Entry, MentionChip } from '@boathouse/protocol'
+import type { BotFrom, Entry, MentionChip } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { ThreadDriver } from '../types.js'
 import { isStop } from './mentions.js'

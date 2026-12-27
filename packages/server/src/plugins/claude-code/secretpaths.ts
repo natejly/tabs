@@ -1,6 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
-import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
 import { real } from './realpath.js'
 
 /** Secret-path knowledge with no gate or runner imports: policy.ts (the hook gate) and scratch.ts (codex-cli's closure) both read it. */

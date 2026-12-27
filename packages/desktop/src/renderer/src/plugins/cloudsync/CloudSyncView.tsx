@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { NeedGoogle } from '../../components/apps/NeedGoogle'
@@ -87,7 +87,7 @@ function OtherBackups() {
         return (
           <SettingRow key={b.repo} label={t('Backup')} desc={`${when} · ${tn(b.snapshots.length, '{n} snapshot', '{n} snapshots')} · ${sizeText(b.bytes)}`}>
             {done.has(b.repo)
-              ? <Button size="sm" variant="ghost" onClick={() => navigate('settings:safety')}>{t('Open Backups')}</Button>
+              ? <Button size="sm" variant="ghost" onClick={() => navigate('settings:data#apps.view.backup')}>{t('Open Backups')}</Button>
               : <Button size="sm" disabled={!!busy} loading={busy === b.repo} onClick={() => void download(b.repo)}>{t('Download')}</Button>}
           </SettingRow>
         )
@@ -125,7 +125,7 @@ function Connected({ st, setting, act, busy, err }: { st: CloudState; setting?: 
           <Switch label={t('Sync coding sessions')} checked={st.sessions.on} onChange={(v) => void act(() => cloudApi.save({ sessions: v }))} />
         </SettingRow>
         <SettingRow label={t('Copy backups')} desc={st.backup.ready ? status(st.backup) : t('Backups must be on, with a passphrase.')}>
-          {!st.backup.ready && <Button size="sm" variant="ghost" onClick={() => navigate('settings:safety')}>{t('Open Backups')}</Button>}
+          {!st.backup.ready && <Button size="sm" variant="ghost" onClick={() => navigate('settings:data#apps.view.backup')}>{t('Open Backups')}</Button>}
           <Switch label={t('Copy backups')} checked={st.backup.on} disabled={!st.backup.ready && !st.backup.on} onChange={(v) => void act(() => cloudApi.save({ backup: v }))} />
         </SettingRow>
         <SettingRow label={t('Space used')}>
@@ -154,7 +154,7 @@ function Connected({ st, setting, act, busy, err }: { st: CloudState; setting?: 
   )
 }
 
-/** Settings > Connections > Tabs Cloud (also the plugin's app page in Dev mode): three steps to connect, then what syncs, the computers and the way out. */
+/** Settings > Backup & storage > Tabs Cloud: three steps to connect, then what syncs, the computers and the way out. */
 export function CloudSyncView({ setting }: { plugin?: AppRow; onChanged?(): void; setting?: string }) {
   const [st, setSt] = useState<CloudState | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)

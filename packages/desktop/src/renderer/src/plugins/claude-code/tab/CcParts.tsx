@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { memo } from 'react'
 import { streamBlocks } from './streamBlocks'
 import { Icon } from '../../../components/icons'

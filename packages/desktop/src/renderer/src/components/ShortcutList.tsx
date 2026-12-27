@@ -1,4 +1,4 @@
-import { CHEAT_SHEET, cheatKeys, cheatText, STARTER_SHORTCUTS } from '@boathouse/protocol'
+import { CHEAT_SHEET, cheatKeys, cheatText, STARTER_SHORTCUTS } from '@tabs/protocol'
 import { Kbd } from '../ui'
 
 export const isMac = () => typeof window !== 'undefined' && (window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))

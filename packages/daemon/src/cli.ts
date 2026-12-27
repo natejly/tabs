@@ -1,12 +1,14 @@
-// boathouse-daemon: pair this computer with Boathouse servers and keep its daemon running. Run through bin/boathouse-daemon (any directory, no pnpm).
+// tabs-daemon: pair this computer with Tabs servers and keep its daemon running. Run through bin/tabs-daemon (any directory, no pnpm).
 //   join <url> <code> | join <boathouse://join link>   list   remove <url|number>   status   start   stop   restart   service install|uninstall|status   install-cli
+import '@tabs/protocol/envcompat' // first: later modules read env as they load
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
-import { normalizePairUrl } from '@boathouse/protocol/joinlink'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
+import { normalizePairUrl } from '@tabs/protocol/joinlink'
 import { runningDaemon, startDaemon, stopDaemon, waitForDaemon, type RunningDaemon } from './control.js'
 import { explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected, type JoinResult } from './join.js'
@@ -16,19 +18,19 @@ import { installService, serviceInstalled, serviceSpec, uninstallService } from 
 import { checkoutIO, updateCheckout } from './update.js'
 import { readStatus, serverStatus } from './status.js'
 
-export const USAGE = `boathouse-daemon: connect this computer to your Boathouse servers.
+export const USAGE = `tabs-daemon: connect this computer to your Tabs servers.
 
-  boathouse-daemon join <server> <code>     pair with a server, start the daemon if needed, and confirm it connected
-  boathouse-daemon join <boathouse://join link>
-  boathouse-daemon list                     servers this computer has joined, and whether each is connected
-  boathouse-daemon remove <server|number>   leave a server (the server forgets this computer too)
-  boathouse-daemon status                   is the daemon running, is the service installed, what each server says
-  boathouse-daemon start | stop | restart   the background daemon (until the next reboot; see service)
-  boathouse-daemon service install          run the daemon as a login service (launchd on macOS, systemd on Linux)
-  boathouse-daemon service uninstall | status
-  boathouse-daemon service protect [--tailscale] [--ssh] [--undo]   Linux: keep the OOM killer off the daemon (sudo)
-  boathouse-daemon update                   fast-forward this checkout to origin/build, install, restart; goes back if the daemon does not come up
-  boathouse-daemon install-cli              put boathouse-daemon on your PATH (~/.local/bin)
+  tabs-daemon join <server> <code>     pair with a server, start the daemon if needed, and confirm it connected
+  tabs-daemon join <boathouse://join link>
+  tabs-daemon list                     servers this computer has joined, and whether each is connected
+  tabs-daemon remove <server|number>   leave a server (the server forgets this computer too)
+  tabs-daemon status                   is the daemon running, is the service installed, what each server says
+  tabs-daemon start | stop | restart   the background daemon (until the next reboot; see service)
+  tabs-daemon service install          run the daemon as a login service (launchd on macOS, systemd on Linux)
+  tabs-daemon service uninstall | status
+  tabs-daemon service protect [--tailscale] [--ssh] [--undo]   Linux: keep the OOM killer off the daemon (sudo)
+  tabs-daemon update                   fast-forward this checkout to origin/build, install, restart; goes back if the daemon does not come up
+  tabs-daemon install-cli              put tabs-daemon on your PATH (~/.local/bin)
 
   <server>  e.g. http://100.99.2.50:4000 (a Tailscale address; "100.99.2.50:4000" works too) or https://host.tailnet.ts.net
   <code>    on the server: Settings > Serving > Let other computers use this server > Add a computer
@@ -40,12 +42,12 @@ Options for join:
   --timeout <s>  how long to wait for the connection (default 30)
   --label <name> what the server calls this computer (default: its host name)
 Everywhere:
-  --data-root <dir>   another data folder (default ~/.boathouse, or BOATHOUSE_DATA_ROOT)`
+  --data-root <dir>   another data folder (default ~/.boathouse, or TABS_DATA_ROOT)`
 
 export interface Flags { dataRoot: string; explicitRoot: boolean; label: string; timeoutS: number; start?: 'service' | 'start' | 'none'; tailscale?: boolean; ssh?: boolean; undo?: boolean; pos: string[] }
 
 export function parseFlags(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Flags | { error: string } {
-  const f: Flags = { dataRoot: resolveDataRoot(env), explicitRoot: !!(env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT), label: hostname(), timeoutS: 30, pos: [] }
+  const f: Flags = { dataRoot: resolveDataRoot(env), explicitRoot: !!(env.TABS_DATA_ROOT || env.GROKBOT_DATA_ROOT), label: hostname(), timeoutS: 30, pos: [] }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     if (a === '--') continue
@@ -98,8 +100,8 @@ async function chooseStart(f: Flags): Promise<'service' | 'start' | 'none'> {
 function howToStart(f: Flags): void {
   const root = f.explicitRoot ? ` --data-root ${f.dataRoot}` : ''
   out('\nThe daemon is not running, so this computer is not connected yet. Start it with one of:')
-  out(`  boathouse-daemon service install${root}   (starts at login, survives reboots)`)
-  out(`  boathouse-daemon start${root}             (until the next reboot)`)
+  out(`  tabs-daemon service install${root}   (starts at login, survives reboots)`)
+  out(`  tabs-daemon start${root}             (until the next reboot)`)
   if (tabsApp() && !f.explicitRoot) out('  or open the Tabs app')
 }
 
@@ -121,7 +123,7 @@ async function ensureDaemon(f: Flags, how: 'service' | 'start'): Promise<Running
 
 async function cmdJoin(f: Flags): Promise<number> {
   const targets = parseTargets(f.pos.slice(1))
-  if ('error' in targets) { err(`${targets.error}\nUsage: boathouse-daemon join <server> <code>   (boathouse-daemon help for more)`); return 2 }
+  if ('error' in targets) { err(`${targets.error}\nUsage: tabs-daemon join <server> <code>   (tabs-daemon help for more)`); return 2 }
   out(`Pairing ${targets.length === 1 ? targets[0]!.url : `${targets.length} servers`} as "${f.label}"…`)
   const results = await enroll({ targets, label: f.label, dataRoot: f.dataRoot })
   results.forEach(printJoin)
@@ -172,7 +174,7 @@ function describeLine(f: Flags, e: ServerEntry, d: RunningDaemon | null): string
 
 async function cmdList(f: Flags): Promise<number> {
   const all = loadServers(f.dataRoot)
-  if (!all.length) { out(`No servers joined yet (${serversFile(f.dataRoot)}).\nJoin one: boathouse-daemon join <server> <code>`); return 0 }
+  if (!all.length) { out(`No servers joined yet (${serversFile(f.dataRoot)}).\nJoin one: tabs-daemon join <server> <code>`); return 0 }
   const d = runningDaemon(f.dataRoot)
   const st = d ? readStatus(f.dataRoot) : null
   // A daemon that writes no status (the Tabs app's, before an update) says nothing here; the server still knows whether it connected.
@@ -187,11 +189,11 @@ async function cmdList(f: Flags): Promise<number> {
 
 async function cmdRemove(f: Flags): Promise<number> {
   const which = f.pos[1]
-  if (!which || f.pos.length > 2) { err('remove needs one server address or its number from `boathouse-daemon list`.'); return 2 }
+  if (!which || f.pos.length > 2) { err('remove needs one server address or its number from `tabs-daemon list`.'); return 2 }
   const all = loadServers(f.dataRoot)
   const e = /^\d+$/.test(which) ? all[Number(which) - 1] : all.find((x) => urlKey(x.url) === urlKey(normalizePairUrl(which) ?? which))
-  if (!e) { err(`No joined server matches "${which}". See: boathouse-daemon list`); return 1 }
-  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (Settings > Server).`); return 1 }
+  if (!e) { err(`No joined server matches "${which}". See: tabs-daemon list`); return 1 }
+  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (${SETTINGS_PATHS.serving}).`); return 1 }
   removeServer(f.dataRoot, e.url) // first: the daemon drops the connection within a few seconds
   out(`Removed ${e.url} from ${serversFile(f.dataRoot)}.`)
   try {
@@ -207,7 +209,7 @@ async function cmdStatus(f: Flags): Promise<number> {
   const spec = serviceSpec(f.dataRoot)
   out(`Data folder: ${f.dataRoot}`)
   out(`Daemon:      ${d ? `running (${whoRuns(d)}, up ${ago(d.startedAt)})` : 'not running'}`)
-  out(`Service:     ${serviceInstalled(spec) ? `installed (${spec.label}); log ${spec.logFile}` : 'not installed (boathouse-daemon service install)'}`)
+  out(`Service:     ${serviceInstalled(spec) ? `installed (${spec.label}); log ${spec.logFile}` : 'not installed (tabs-daemon service install)'}`)
   const all = loadServers(f.dataRoot)
   if (!all.length) { out('Servers:     none joined yet'); return d ? 0 : 1 }
   out('Servers:')
@@ -244,7 +246,7 @@ async function cmdService(f: Flags): Promise<number> {
 
 /** A daemon with no server to serve exits at once (a service would restart it forever): say so instead. */
 const nothingToServe = (f: Flags): boolean => !loadServers(f.dataRoot).length && !existsSync(join(f.dataRoot, 'server.json'))
-const NOTHING = 'Nothing to serve yet: no server is joined. Join one first: boathouse-daemon join <server> <code>'
+const NOTHING = 'Nothing to serve yet: no server is joined. Join one first: tabs-daemon join <server> <code>'
 
 async function cmdStart(f: Flags): Promise<number> {
   const d = runningDaemon(f.dataRoot)
@@ -274,10 +276,10 @@ async function cmdUpdate(f: Flags): Promise<number> {
   return r.kind === 'current' || r.kind === 'updated' ? 0 : 1
 }
 
-/** Links bin/boathouse-daemon into ~/.local/bin so it runs from any folder. */
+/** Links bin/tabs-daemon into ~/.local/bin so it runs from any folder. */
 export function installCli(home = homedir(), pathEnv = process.env.PATH ?? ''): { ok: boolean; message: string } {
-  const target = fileURLToPath(new URL('../../../bin/boathouse-daemon', import.meta.url))
-  const dir = join(home, '.local', 'bin'), link = join(dir, 'boathouse-daemon')
+  const target = fileURLToPath(new URL('../../../bin/tabs-daemon', import.meta.url))
+  const dir = join(home, '.local', 'bin'), link = join(dir, 'tabs-daemon')
   mkdirSync(dir, { recursive: true })
   let cur: string | undefined // undefined: nothing there; '': a real file
   try { cur = lstatSync(link).isSymbolicLink() ? readlinkSync(link) : '' } catch { /* none */ }
@@ -288,7 +290,7 @@ export function installCli(home = homedir(), pathEnv = process.env.PATH ?? ''): 
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
-  if (Number(process.versions.node.split('.')[0]) < 22) { err(`boathouse-daemon needs Node 22 or newer (this is ${process.version}).`); return 2 }
+  if (Number(process.versions.node.split('.')[0]) < 22) { err(`tabs-daemon needs Node 22 or newer (this is ${process.version}).`); return 2 }
   const f = parseFlags(argv)
   if ('error' in f) { err(`${f.error}\n\n${USAGE}`); return 2 }
   const cmd = f.pos[0] ?? 'help'
@@ -298,14 +300,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'remove': case 'rm': case 'leave': return cmdRemove(f)
     case 'status': return cmdStatus(f)
     case 'start': return cmdStart(f)
-    case 'stop': { const r = await stopDaemon(f.dataRoot); (r.ok ? out : err)(r.message); if (r.ok && serviceInstalled(serviceSpec(f.dataRoot))) out('The login service starts it again at the next login; `boathouse-daemon service uninstall` removes it.'); return r.ok ? 0 : 1 }
+    case 'stop': { const r = await stopDaemon(f.dataRoot); (r.ok ? out : err)(r.message); if (r.ok && serviceInstalled(serviceSpec(f.dataRoot))) out('The login service starts it again at the next login; `tabs-daemon service uninstall` removes it.'); return r.ok ? 0 : 1 }
     case 'restart': return cmdRestart(f)
     case 'service': return cmdService(f)
     case 'update': return cmdUpdate(f)
     case 'install-cli': { const r = installCli(); (r.ok ? out : err)(r.message); return r.ok ? 0 : 1 }
     case 'help': out(USAGE); return 0
     default:
-      // `boathouse-daemon <url> <code>`: join is the common case
+      // `tabs-daemon <url> <code>`: join is the common case
       if ((f.pos.length === 2 && normalizePairUrl(f.pos[0]!)) || f.pos[0]?.startsWith('boathouse://')) return cmdJoin({ ...f, pos: ['join', ...f.pos] })
       err(`Unknown command "${cmd}".\n\n${USAGE}`)
       return 2
@@ -314,5 +316,5 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 const isMain = (): boolean => { try { return !!process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } } // realpath: a server runs it through a link, /opt/tabs/current
 if (isMain()) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { err(`boathouse-daemon: ${(e as Error).message}`); process.exit(1) })
+  main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { err(`tabs-daemon: ${(e as Error).message}`); process.exit(1) })
 }

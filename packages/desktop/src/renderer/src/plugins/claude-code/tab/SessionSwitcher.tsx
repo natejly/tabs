@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, replaceItem, type StageItem } from '../../../lib/stage'
 import { Button, MenuTrigger, type MenuEntry } from '../../../ui'

@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { note } from './runner.js'
@@ -33,7 +34,7 @@ export function onSettle(ctx: Ctx, s: Rec): void {
 export async function runProjectAction(ctx: Ctx, s: Rec, a: ProjectAction, trigger: Trigger, signal?: AbortSignal): Promise<ActionResult> {
   const repo = repoOf(ctx, s.repoId)
   const key = repo?.id ?? s.repoId
-  const vars = { TABS_PROJECT_ROOT: repo?.path ?? s.cwd, TABS_WORKTREE_PATH: s.cwd, T3CODE_PROJECT_ROOT: repo?.path ?? s.cwd, T3CODE_WORKTREE_PATH: s.cwd, BOATHOUSE_CC_SESSION: s.id, TABS_BRANCH: s.branch ?? '', TABS_SESSION_ID: s.id, TABS_TRIGGER: trigger, ...portEnv(ctx, s) }
+  const vars = { TABS_PROJECT_ROOT: repo?.path ?? s.cwd, TABS_WORKTREE_PATH: s.cwd, T3CODE_PROJECT_ROOT: repo?.path ?? s.cwd, T3CODE_WORKTREE_PATH: s.cwd, TABS_CC_SESSION: s.id, TABS_BRANCH: s.branch ?? '', TABS_SESSION_ID: s.id, TABS_TRIGGER: trigger, ...portEnv(ctx, s) }
   const lk = `${s.id}:${a.id}`
   const prior = live.get(lk)
   if (prior) return { ok: true, code: null, output: '', previewUrl: prior.url, running: true }
@@ -81,5 +82,5 @@ export async function runAutomatic(ctx: Ctx, s: Rec, trigger: 'worktree-create' 
     if (!ok) { changed.push(a.name); continue }
     await runProjectAction(ctx, s, a, trigger, o.signal)
   }
-  if (changed.length) note(ctx, s, `The project's automatic command changed (${changed.join(', ')}); approve it in Settings > Projects.`)
+  if (changed.length) note(ctx, s, `The project's automatic command changed (${changed.join(', ')}); approve it in ${SETTINGS_PATHS.projects}.`)
 }

@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -190,7 +190,7 @@ const manifest: PluginManifest = {
   description: "Back up each Bot's Library to your Google Drive and restore it",
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   collections: [COLL],
-  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on Library backup on this app\'s page.' }),
+  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: `Turn it on in ${SETTINGS_PATHS.libraryBackup}.` }),
   routes,
   // A Bot that is deleted no longer has a Library here; its Drive copy stays until the owner removes it.
   jobs: [{ id: 'library-backup', every: 10 * 60_000, run: (ctx, signal) => tick(ctx, signal) }],

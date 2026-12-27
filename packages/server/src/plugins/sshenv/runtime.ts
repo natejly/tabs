@@ -9,22 +9,22 @@ import { exec, sshError, type RunOpts, type Runner } from './ssh.js'
 
 const pexec = promisify(execFile)
 
-// The Boathouse runtime that runs on an SSH host: the daemon bundled into two files (cli.mjs, main.mjs) plus a launcher, so the host needs only Node 22. It lives in ~/.boathouse/runtime/current; the version before it stays in prev for rollback.
+// The Tabs runtime that runs on an SSH host: the daemon bundled into two files (cli.mjs, main.mjs) plus a launcher, so the host needs only Node 22. It lives in ~/.boathouse/runtime/current; the version before it stays in prev for rollback.
 
 export interface Built { dir: string; version: string }
 const REMOTE = '$HOME/.boathouse/runtime'
 export const LAUNCHER = `#!/bin/sh\nexec node "$(dirname "$0")/cli.mjs" "$@"\n`
 
-/** Bundles packages/daemon with esbuild into <out>/<version>/. BOATHOUSE_SSH_RUNTIME points at a prebuilt directory (cli.mjs, main.mjs) for installs without esbuild. */
+/** Bundles packages/daemon with esbuild into <out>/<version>/. TABS_SSH_RUNTIME points at a prebuilt directory (cli.mjs, main.mjs) for installs without esbuild. */
 export async function buildRuntime(out: string, env: NodeJS.ProcessEnv = process.env): Promise<Built> {
-  const pre = env.BOATHOUSE_SSH_RUNTIME
+  const pre = env.TABS_SSH_RUNTIME
   if (pre) {
-    if (!existsSync(join(pre, 'cli.mjs')) || !existsSync(join(pre, 'main.mjs'))) throw new Error('BOATHOUSE_SSH_RUNTIME must hold cli.mjs and main.mjs.')
+    if (!existsSync(join(pre, 'cli.mjs')) || !existsSync(join(pre, 'main.mjs'))) throw new Error('TABS_SSH_RUNTIME must hold cli.mjs and main.mjs.')
     return { dir: resolve(pre), version: versionOf(resolve(pre)) }
   }
   const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../daemon/src')
   const bin = findEsbuild(src)
-  if (!bin || !existsSync(join(src, 'cli.ts'))) throw new Error('This install cannot build the remote runtime (no esbuild or daemon source). Set BOATHOUSE_SSH_RUNTIME to a prebuilt folder.')
+  if (!bin || !existsSync(join(src, 'cli.ts'))) throw new Error('This install cannot build the remote runtime (no esbuild or daemon source). Set TABS_SSH_RUNTIME to a prebuilt folder.')
   const tmp = join(out, `build-${process.pid}`)
   mkdirSync(tmp, { recursive: true, mode: 0o700 })
   await pexec(bin, [join(src, 'cli.ts'), join(src, 'main.ts'), '--bundle', '--platform=node', '--format=esm', '--target=node22', '--external:node-pty', `--outdir=${tmp}`, '--out-extension:.js=.mjs', '--log-level=error',

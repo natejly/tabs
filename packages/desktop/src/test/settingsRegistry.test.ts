@@ -4,7 +4,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { SETTINGS_CONTEXT_FIELDS, SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
+import { SETTINGS_CONTEXT_FIELDS, SETTINGS_REGISTRY, settingsEntry } from '@tabs/protocol'
 import { FIELDS } from '../renderer/src/lib/context'
 import { ADVANCED_PAGES, SETTINGS_PAGES } from '../renderer/src/lib/nav'
 import { SettingRow, rowShown } from '../renderer/src/pages/settingRow'
@@ -53,8 +53,9 @@ test('registry labels match the labels the rows render', () => {
 
 /** Files that only ever mount rows for known pages: a registry row tagged there must name one of them (a row moved without its registry entry fails here). */
 const FILE_PAGES: Record<string, string[]> = {
-  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
-  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['general'], 'pages/Apps.tsx': ['connections', 'advanced/engines'],
+  'pages/SettingsSafety.tsx': ['safety', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
+  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['notifications'], 'pages/SettingsNotifications.tsx': ['notifications'], 'pages/SettingsGeneral.tsx': ['general'], 'pages/SettingsChat.tsx': ['chat'], 'pages/SettingsData.tsx': ['data'], 'pages/SettingsAbout.tsx': ['about'], 'pages/SettingsCliUpdates.tsx': ['coding'], 'pages/Diagnostics.tsx': ['advanced/server'],
+  'plugins/routines/settings.tsx': ['general'], 'plugins/claude-code/OutsideAgents.tsx': ['coding'], 'plugins/claude-code/ThreadsSettings.tsx': ['coding/sessions'], 'plugins/claude-code/SessionListSettings.tsx': ['coding/sessions'], 'plugins/claude-code/ProjectDefaults.tsx': ['coding/sessions'], 'plugins/pulls/PullsSettings.tsx': ['coding/git'], 'plugins/issues/settings.tsx': ['coding/git'], 'pages/Apps.tsx': ['connections', 'advanced/engines'],
   'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/computer'],
 }
 test('rows mounted in a single-page file are registered for that page', () => {

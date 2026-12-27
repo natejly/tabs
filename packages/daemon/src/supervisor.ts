@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'nod
 import net from 'node:net'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { SPAWN_RETAIN } from '@boathouse/protocol'
+import { SPAWN_RETAIN } from '@tabs/protocol'
 import type { SpawnRegistry } from './spawnreg.js'
 
 /**
@@ -156,7 +156,7 @@ export interface SupervisorHost {
 }
 
 /** Whether supervisors can run here (not Windows: unix sockets and process groups). */
-export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.BOATHOUSE_DAEMON_NO_SUPERVISOR !== '1'
+export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.TABS_DAEMON_NO_SUPERVISOR !== '1'
 
 export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}): SupervisorHost {
   const dir = join(root, 'sup')

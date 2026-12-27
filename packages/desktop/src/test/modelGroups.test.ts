@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import { groupModels, modelName, modelOptions, routeOf } from '../renderer/src/components/ModelSelect'
 import { pickerState } from '../renderer/src/components/ModelPicker'
 import { shownError } from '../renderer/src/lib/visibility'

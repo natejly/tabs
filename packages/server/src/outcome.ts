@@ -1,4 +1,4 @@
-import type { ToolStatus } from '@boathouse/protocol'
+import type { ToolStatus } from '@tabs/protocol'
 import { WRITERS, isCheckCommand, looksVerified } from './feel.js'
 
 /** How a turn that ran tools ended, in words the owner can act on. Plain chat has none. */

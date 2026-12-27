@@ -1,4 +1,4 @@
-import { CODE_ENGINES } from '@boathouse/protocol'
+import { SETTINGS_PATHS, CODE_ENGINES } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'
@@ -30,7 +30,7 @@ const codeSchema = z.object({
 /** The owner's code target and gate script: the project must exist, and a gate needs its Settings switch (it runs a shell command). */
 function checkCodeGate(ctx: Parameters<typeof repoOf>[0], b: { code?: z.infer<typeof codeSchema> | null; gate?: string | null }): void {
   if (b.code && !repoOf(ctx, b.code.repoId)) throw new HttpError(404, 'No such project')
-  if (b.gate && !ctx.settings.get().routineGateScripts) throw new HttpError(403, 'Gate scripts are off. Turn them on in Settings › Advanced first.')
+  if (b.gate && !ctx.settings.get().routineGateScripts) throw new HttpError(403, `Gate scripts are off. Turn them on in ${SETTINGS_PATHS.routines} first.`)
 }
 
 const routines: PluginManifest = {

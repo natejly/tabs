@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { addPending, dropPending, failPending, pendingOf, reconcilePending, retryPending, withPending } from '../renderer/src/lib/pendingSends'
 import { chatOrder } from '../renderer/src/lib/queueOrder'
 import { isQueuedSend, isWaitingSend } from '../renderer/src/lib/sendState'

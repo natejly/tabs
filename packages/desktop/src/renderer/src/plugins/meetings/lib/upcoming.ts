@@ -1,4 +1,4 @@
-import type { UpcomingMeeting } from '@boathouse/protocol'
+import type { UpcomingMeeting } from '@tabs/protocol'
 
 export const WINDOW_MS = 10 * 60_000
 export const POLL_MS = 60_000

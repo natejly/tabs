@@ -1,8 +1,9 @@
-import { SECRET_PROVIDER_MODES, type SecretProviderMode, type SecretProviderView } from '@boathouse/protocol'
+import { SECRET_PROVIDER_MODES, type SecretProviderMode, type SecretProviderView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { notifyError } from '../../context'
 import { ErrorBanner, Sec } from '../../pages/common'
+import { ServiceRow } from '../../pages/SettingsPlugins'
 import { SettingRow } from '../../pages/settingRow'
 import { Button, Field, Modal, Select, askConfirm } from '../../ui'
 import { reloadProviders } from './SecretSourceInput'
@@ -50,6 +51,7 @@ export function SecretProviders() {
   }
   return (
     <Sec title={t('Secret providers')}>
+      <ServiceRow slot="credential-store" setting="services.secrets" label={t('Secret storage')} />
       <SettingRow setting="safety.secret-providers" label={t('1Password accounts')} desc={t('Let saved keys be read from 1Password instead.')}>
         <Button type="button" size="sm" onClick={() => setAdding(true)}>{t('Add account')}</Button>
       </SettingRow>

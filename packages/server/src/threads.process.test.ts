@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Block, StreamHandlers, TurnRequest } from './claude.js'
 import { ensure, view } from './plugins/botthreads/threads.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'

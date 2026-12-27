@@ -1,5 +1,5 @@
 import { clock, dayText } from './timeFormat'
-import type { Agent, LedgerFeature, Proactivity, UsageRow } from '@boathouse/protocol'
+import type { Agent, LedgerFeature, Proactivity, UsageRow } from '@tabs/protocol'
 import { t } from '../../../shared/i18n'
 
 /** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */

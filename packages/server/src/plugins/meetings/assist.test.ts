@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@boathouse/protocol'
+import { type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@tabs/protocol'
 import crypto from 'node:crypto'
 import { sessionCount } from '../../auth.js'
 import { createApp } from '../../http.js'
@@ -222,7 +222,7 @@ test('classify route: question, regex fallback when the embedder is cold, local 
 
 test('a finished assist call from a paired device leaves no tracked session (and so no re-check timer) behind', async () => {
   const s = setup([[text('a')], [text('b')]])
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '20'
+  process.env.TABS_SSE_HEARTBEAT_MS = '20'
   try {
     const m = await s.start()
     setRetrieval(s.ctx, { search: async () => [] })
@@ -235,5 +235,5 @@ test('a finished assist call from a paired device leaves no tracked session (and
     assert.equal(sessionCount(s.ctx, 'm-dev'), 0)
     await s.events(await call())
     assert.equal(sessionCount(s.ctx, 'm-dev'), 0)
-  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.cleanup() }
+  } finally { delete process.env.TABS_SSE_HEARTBEAT_MS; s.cleanup() }
 })

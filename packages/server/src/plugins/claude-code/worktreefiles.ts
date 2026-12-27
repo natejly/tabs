@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { fileStream } from '../../uploads/filestream.js'
 import { readEnv, repoExecPairs } from './git.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
@@ -219,10 +220,21 @@ function toPng(bytes: Buffer, ext: string): Buffer {
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
-/** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
-export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+const rawMime = (rel: string, anyType: boolean): string => {
   const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()] ?? (anyType ? 'application/octet-stream' : undefined) // anyType: a download of any file the tree may read
   if (!mime) throw new FileRefused(400, 'No preview for this kind of file')
+  return mime
+}
+/** The same as `readRaw` for a response: a file of any size, a piece at a time. Only the pictures that have to be converted are read whole. */
+export function streamRaw(c: Confine, rel: string, anyType = false): { body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>; mime: string; size: number } {
+  const mime = rawMime(rel, anyType)
+  if (!anyType && /^image\/(heic|heif|tiff)$/.test(mime)) { const r = readRaw(c, rel); return { body: new Uint8Array(r.bytes), mime: r.mime, size: r.bytes.length } }
+  return { ...fileStream(() => openChecked(c, rel, fs.constants.O_RDONLY))!, mime }
+}
+
+/** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
+export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+  const mime = rawMime(rel, anyType)
   const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
   try {
     if (size > MAX_RAW) throw new FileRefused(413, `Too large to preview (over ${MAX_RAW / 1024 / 1024} MB)`)

@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
+import { SCRATCH_BRANCH, type CodeScratchUsage } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
+import { freeBytes } from '../../uploads/blobs.js'
 import { HttpError, errMsg } from '../../util.js'
 import { env as gitEnv, gitHasAttrSource } from './git.js'
 import { secretDest } from './secretpaths.js'
@@ -13,7 +14,16 @@ import { childEnv } from './term.js'
  * Scratch sessions (docs/coding-orchestration.md row 12): a fresh git folder under the scratch root (default ~/boathouse-scratch, outside the data root), no remote. The folder's `.git` is only a gitfile: the repository itself
  * (config, hooks, objects) lives in <dataRoot>/code-scratch-git/<id>.git, where the worker cannot write without a card, so a filter or hook it plants in `.git/config` never exists.
  */
-export const scratchEnv = { capBytes: 2 * 1024 ** 3, /** One session's folder and repo together; checked when a turn ends and every few seconds while it runs. */ sessionCapBytes: 1024 ** 3, /** Test seam: a walk past this many entries counts as over any cap. */ maxEntries: 200_000 }
+/** Test seam. `maxEntries`: a walk past this many entries counts as over any cap. The two sizes, when set, replace what `capOf` and `sessionCapOf` work out. */
+export const scratchEnv: { capBytes?: number; sessionCapBytes?: number; maxEntries: number } = { maxEntries: 200_000 }
+const GB = 1024 ** 3
+/** A share of the disk that is free now, so scratch work can be big on a big disk and never fills one. */
+const share = (ctx: Ctx, part: number, least: number, most: number): number => { const free = freeBytes(scratchRoot(ctx)); return Number.isFinite(free) ? Math.max(least, Math.min(most, Math.floor(free * part))) : least }
+/** All scratch folders together. */
+export const capOf = (ctx: Ctx): number => scratchEnv.capBytes ?? share(ctx, 0.25, 2 * GB, 200 * GB)
+/** One session's folder and repo together; checked when a turn ends and every few seconds while it runs. */
+export const sessionCapOf = (ctx: Ctx): number => scratchEnv.sessionCapBytes ?? share(ctx, 0.1, GB, 50 * GB)
+export const sizeOf = (n: number): string => (n >= 10 * GB ? `${Math.round(n / GB)} GB` : `${Math.round(n / 1024 / 1024)} MB`)
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
@@ -72,22 +82,22 @@ export const footprint = async (ctx: Ctx, id: string, limit = Infinity): Promise
   return a > limit ? a : a + await dirBytes(gitDirOf(ctx, id), limit - a)
 }
 export async function scratchUsed(ctx: Ctx): Promise<number> {
+  const cap = capOf(ctx)
   let n = 0
-  for (const id of await ids(ctx)) { n += await footprint(ctx, id, scratchEnv.capBytes); if (n >= scratchEnv.capBytes) return n }
+  for (const id of await ids(ctx)) { n += await footprint(ctx, id, cap); if (n >= cap) return n }
   return n
 }
 
 /** The cap on all scratch folders together: a new scratch session is refused over it (a running one is stopped by the per-session check). */
 export async function assertRoom(ctx: Ctx): Promise<void> {
-  const used = await scratchUsed(ctx)
-  if (used >= scratchEnv.capBytes) throw new HttpError(409, `Scratch folders use ${mb(used)} MB of the ${mb(scratchEnv.capBytes)} MB allowed. Delete old scratch sessions first.`)
+  const used = await scratchUsed(ctx), cap = capOf(ctx)
+  if (used >= cap) throw new HttpError(409, `Scratch folders use ${Number.isFinite(used) ? `${sizeOf(used)} of` : 'more than'} the ${sizeOf(cap)} allowed. Delete old scratch sessions first.`)
 }
-const mb = (n: number): string | number => (Number.isFinite(n) ? Math.round(n / 1024 / 1024) : 'more than')
 
 export async function usage(ctx: Ctx): Promise<CodeScratchUsage> {
-  const folders = []
-  for (const s of sessions(ctx).list().filter((x) => x.scratch)) folders.push({ id: s.id, title: s.title, state: s.state, bytes: await footprint(ctx, s.id, scratchEnv.capBytes), settled: !s.live && s.state !== 'queued' })
-  return { usedBytes: await scratchUsed(ctx), capBytes: scratchEnv.capBytes, folders }
+  const folders = [], cap = capOf(ctx)
+  for (const s of sessions(ctx).list().filter((x) => x.scratch)) folders.push({ id: s.id, title: s.title, state: s.state, bytes: await footprint(ctx, s.id, cap), settled: !s.live && s.state !== 'queued' })
+  return { usedBytes: await scratchUsed(ctx), capBytes: cap, folders }
 }
 
 /** Git for a scratch folder: no global or system config (no templates or hooks of the owner's), no prompts. */

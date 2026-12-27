@@ -10,14 +10,14 @@ import { test } from 'node:test'
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 test('a throwaway e2e server does not survive the SIGKILL of the process that started it', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'boathouse-leak-'))
+  const root = mkdtempSync(join(tmpdir(), 'tabs-leak-'))
   const port = 48000 + Math.floor(Math.random() * 990)
   const e2e = join(import.meta.dirname, '../../e2e/serverProc.ts')
   const server = join(import.meta.dirname, '../../../server')
   // The "worker": starts the server, reports its pid, then idles like a test that is still running.
   const worker = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
     import { spawnServer } from ${JSON.stringify(e2e)}
-    const s = spawnServer(${JSON.stringify(server)}, { PORT: '${port}', BOATHOUSE_E2E_CLEANUP: ${JSON.stringify(root)}, BOATHOUSE_DATA_ROOT: ${JSON.stringify(join(root, 'data'))}, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' })
+    const s = spawnServer(${JSON.stringify(server)}, { PORT: '${port}', TABS_E2E_CLEANUP: ${JSON.stringify(root)}, TABS_DATA_ROOT: ${JSON.stringify(join(root, 'data'))}, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' })
     console.log('PID ' + s.pid)
     setInterval(() => {}, 1000)
   `], { cwd: join(import.meta.dirname, '../..'), stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, NODE_TEST_CONTEXT: undefined, TSX_TSCONFIG_PATH: undefined } }) // the runner's own settings (test-protocol mode, the web tsconfig) must not leak into the server

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { readBlob } from '../../uploads/blobs.js'
@@ -138,4 +138,22 @@ test('converter: scrubbed env, own temp dir removed, serialized, cached, LRU-cap
     await assert.rejects(none.convert('q', 'x.docx', Buffer.from('zip')), /not installed/)
     assert.ok(!fs.readdirSync(os.tmpdir()).some((n) => n.startsWith('bh-office-')), 'no temp dirs left behind')
   } finally { delete process.env.SECRET_TOKEN; fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a save past the limit is refused in plain words, stops there when its length is not told, and leaves nothing behind', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain().id, app = createApp(ctx, 'tok'), blobs = path.join(ctx.cfg.dataRoot, 'blobs')
+    const f = await up(app, a, 'book.xlsx', xlsx(5)), before = fs.readdirSync(blobs).sort()
+    const MB = 1_048_576, chunk = new Uint8Array(MB)
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({ pull(c) { if (sent >= 400 * MB) c.close(); else { sent += MB; c.enqueue(chunk) } } }, { highWaterMark: 0 })
+    const r = await app.request(`/api/files/${f.id}/office?baseVersion=${f.version}`, { method: 'PUT', headers: A, body: endless, duplex: 'half' } as RequestInit)
+    assert.equal(r.status, 413)
+    assert.match((await r.json() as { error: string }).error, /over 100 MB cannot be saved from here\. Nothing was changed/)
+    assert.ok(sent <= 110 * MB, `stopped at the limit, not at the end (${sent / MB} MB read)`)
+    const claimed = await app.request(`/api/files/${f.id}/office?baseVersion=${f.version}`, { method: 'PUT', headers: { ...A, 'content-length': String(101 * MB) }, body: 'x' })
+    assert.equal(claimed.status, 413)
+    assert.deepEqual(fs.readdirSync(blobs).sort(), before)
+  } finally { cleanup() }
 })

@@ -36,7 +36,7 @@ async function rig() {
   writeFileSync(join(dataRoot, 'settings.json'), JSON.stringify({ localToolPermission: 'always', localRoot: dataRoot }))
   const children: ChildProcess[] = []
   const startDaemon = () => {
-    const d = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, BOATHOUSE_SERVER_URL: proxy.url, BOATHOUSE_UC_CREDENTIAL: cred, BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_MACHINE_ID: machineId } })
+    const d = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, TABS_SERVER_URL: proxy.url, TABS_UC_CREDENTIAL: cred, TABS_DATA_ROOT: dataRoot, TABS_MACHINE_ID: machineId } })
     children.push(d)
     return d
   }

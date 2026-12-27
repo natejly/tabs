@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { UsageResetCredits, UsageResetOutcome } from '@boathouse/protocol'
+import type { UsageResetCredits, UsageResetOutcome } from '@tabs/protocol'
 import { resolveCodex, startServer } from './cli.js'
 import { handshake, Rpc } from './rpc.js'
 

@@ -1,4 +1,4 @@
-import type { BackgroundModelInfo } from '@boathouse/protocol'
+import type { BackgroundModelInfo } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useAppOptional } from '../context'

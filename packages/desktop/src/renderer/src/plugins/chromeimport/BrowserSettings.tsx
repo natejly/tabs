@@ -1,4 +1,4 @@
-import { isSensitiveSite, MEMORY_SAVER_MINUTES, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, MEMORY_SAVER_MINUTES, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -25,7 +25,7 @@ import { t } from '../../../../shared/i18n'
 const MORE = 8
 const SITE_CHOICES: SelectOption[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'block', get label() { return t('Block') } }, { value: 'ask', get label() { return t('Ask') } }]
 
-/** Settings > Browser: Boathouse as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
+/** Settings > Browser: Tabs as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
 export function BrowserSettings() {
   const { settings, patchSettings, toast } = useApp()
   const d = useOwnerData()
@@ -259,19 +259,26 @@ export function BrowserSettings() {
       <SettingRow setting="general.browser-recording-overlays" label={t('Show keys and clicks in recordings')} desc={t('Password typing is never drawn.')}>
         {(id) => <Switch id={id} checked={settings.browserRecordingOverlays === true} onChange={(on) => void patchSettings({ browserRecordingOverlays: on }).catch(notifyError)} label={t('Show keys and clicks in recordings')} />}
       </SettingRow>
-      <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures for')} desc={t('Older page screenshots are deleted.')}>
-        {(id) => (
-          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
-            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
-          </select>
-        )}
-      </SettingRow>
       </Sec>
       <BotsBrowserMore />
       </MoreBlocks>
       {copying && <CopyLoginsSheet onClose={() => setCopying(null)} onDone={loadCopied} {...(copying === 'new' ? {} : { preset: copying })} />}
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </>
+  )
+}
+
+/** How long page screenshots and tab recordings stay (Settings > Backup & storage). They share one folder, so a Bot's recordings go with yours; a Bot's screenshots and logs are the server's (coding.retention). */
+export function CapturesRow() {
+  const { settings, patchSettings } = useApp()
+  return (
+    <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures and recordings for')} desc={t('Older page screenshots and tab recordings are deleted, a Bot\'s recordings too.')}>
+      {(id) => (
+        <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+          {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
+        </select>
+      )}
+    </SettingRow>
   )
 }
 

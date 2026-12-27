@@ -1,5 +1,6 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { execFileSync } from 'node:child_process'
-import type { AcpAgentView, AcpAgentsRes, CodeEngineId } from '@boathouse/protocol'
+import type { AcpAgentView, AcpAgentsRes, CodeEngineId } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
@@ -21,7 +22,7 @@ registerEngine({
   admit(ctx) {
     if (ctx.plugins.isOff('acp-engine')) throw new HttpError(409, 'Other agents are off. Turn them on from the Plugins page, or change the coding engine.')
     const on = readAgents(ctx).filter((a) => a.enabled)
-    if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Coding > Other agents, or change the coding engine.')
+    if (!on.length) throw new HttpError(409, `No other agent is set up. Add one in ${SETTINGS_PATHS.engineSetup}, or change the coding engine.`)
     if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Tabs never installs agents.`)
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },

@@ -202,7 +202,7 @@ test('the guide documents the context index in Dev mode', () => {
   assert.match(g, /## Context index/)
   const sec = g.split('## Context index')[1]!.split('\n## ')[0]!
   assert.match(sec, /Dev mode/)
-  for (const w of ['ctx_search', 'conversation_read', 'BOATHOUSE_EVAL_ANTHROPIC_KEY', 'off by default']) assert.ok(sec.includes(w), w)
+  for (const w of ['ctx_search', 'conversation_read', 'TABS_EVAL_ANTHROPIC_KEY', 'off by default']) assert.ok(sec.includes(w), w)
 })
 
 test('ctxtoc: a chat that read untrusted content is listed bare, never summarized, and reading it taints the turn', async () => {

@@ -1,4 +1,4 @@
-import type { CodeScratchProjectRes, CodeScratchStartReq, CodeScratchStartRes, CodeScratchUsage } from '@boathouse/protocol'
+import type { CodeScratchProjectRes, CodeScratchStartReq, CodeScratchStartRes, CodeScratchUsage } from '@tabs/protocol'
 import { req } from '../../api'
 
 /** Coding sessions without a project (docs/coding-orchestration.md row 12). The New tab composer's project select adds `scratchProject()` to its options; picking it starts through `startScratch`. */

@@ -1,8 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { inWebTab, keyInput, modOnly } from '../lib/keynav'
 import { webMeaning } from '../../../shared/appChords'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
-import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@tabs/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
 import { errCode, failHost, isCertCode, typedUnsafe } from '../../../shared/pageDialogs'
 import { CertDetails } from './CertDetails'
@@ -50,7 +50,7 @@ import { pickedText, type PickedElement } from '../../../shared/pickElement'
 import { codeSessionOf } from '../../../shared/codeTarget'
 import { addPageChip } from '../plugins/claude-code/tab/reviewComments'
 import { annotationText, type Annotation } from '../../../shared/annotate'
-import type { ImageInput } from '@boathouse/protocol'
+import type { ImageInput } from '@tabs/protocol'
 import { Favicon } from './Favicon'
 import { isPinned, leavesSite, patchPin, pinnedSites, usePinnedSites } from '../lib/pinnedSites'
 import { lastBotId } from '../lib/pinnedWorkspace'
@@ -626,7 +626,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         void stopRecording(g).then((r) => {
           setRecording(false)
           if (!r.ok) return toast(r.error)
-          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          showToast(r.truncated ? 'Recording saved. It stopped early: it reached 2 GB, or the disk is nearly full.' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
           void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
         })
         return

@@ -1,4 +1,4 @@
-import type { Entry, EntryBody, Task } from '@boathouse/protocol'
+import type { Entry, EntryBody, Task } from '@tabs/protocol'
 import { toolLabel } from './groupEntries'
 import { visibleTasks } from './tasks'
 

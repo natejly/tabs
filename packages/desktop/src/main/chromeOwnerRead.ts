@@ -1,9 +1,9 @@
 // Reads the owner's Chrome profile (cookies, Login Data, Bookmarks, History) for the owner's own Browser tab. Electron-free; the sqlite runner and the
 // Keychain (Linux: the system keyring) are injectable so tests use fixture files and a fake key. Same technique as the daemon's Bot import (daemon/src/chrome.ts), same shared decryptor.
 import { execFile } from 'node:child_process'
-import { deriveKey, linuxCookieKeys, PROFILE_RE, type CookieKey } from '@boathouse/protocol/chromecrypto'
-import { keyringNote, lookupSecret, needsKeyring, sqliteRows, type SecretLookup } from '@boathouse/protocol/linuxbrowser'
-import { browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerPeek, type OwnerProfile, type OwnerSite, type SearchEngineId } from '@boathouse/protocol'
+import { deriveKey, linuxCookieKeys, PROFILE_RE, type CookieKey } from '@tabs/protocol/chromecrypto'
+import { keyringNote, lookupSecret, needsKeyring, sqliteRows, type SecretLookup } from '@tabs/protocol/linuxbrowser'
+import { browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerPeek, type OwnerProfile, type OwnerSite, type SearchEngineId } from '@tabs/protocol'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,9 +36,9 @@ const keychainFor = (k: NonNullable<BrowserSource['keychain']> = { service: 'Chr
   try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', k.service, '-a', k.account])).replace(/\n$/, '') } catch { throw new Error(KEYCHAIN_DENIED) }
 }
 
-/** BOATHOUSE_CHROME_ROOT names another Chrome folder. Under BOATHOUSE_E2E=1 the real one is never used: with no override the root is an empty temp path. undefined = the real default. */
+/** TABS_CHROME_ROOT names another Chrome folder. Under TABS_E2E=1 the real one is never used: with no override the root is an empty temp path. undefined = the real default. */
 export const resolveChromeRoot = (env: NodeJS.ProcessEnv = process.env): string | undefined =>
-  env.BOATHOUSE_CHROME_ROOT || (env.BOATHOUSE_E2E === '1' ? join(tmpdir(), 'boathouse-e2e-no-chrome') : undefined)
+  env.TABS_CHROME_ROOT || (env.TABS_E2E === '1' ? join(tmpdir(), 'tabs-e2e-no-chrome') : undefined)
 
 export const readProfiles = (root = chromeRoot(), source?: BrowserSourceId): OwnerProfile[] => {
   const src = browserSource(source)
@@ -51,7 +51,7 @@ export const readProfiles = (root = chromeRoot(), source?: BrowserSourceId): Own
 async function withCopy<T>(srcs: string[], tmp: string, fn: (db: string) => Promise<T>): Promise<T | undefined> {
   const src = srcs.find((p) => existsSync(p))
   if (!src) return undefined
-  const dir = mkdtempSync(join(tmp, 'boathouse-owner-chrome-'))
+  const dir = mkdtempSync(join(tmp, 'tabs-owner-chrome-'))
   try {
     chmodSync(dir, 0o700)
     const db = join(dir, 'db')

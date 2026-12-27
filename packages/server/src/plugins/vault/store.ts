@@ -1,4 +1,4 @@
-import { canHide } from '@boathouse/protocol/redact'
+import { canHide } from '@tabs/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MEETING_PREFS } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS } from '@tabs/protocol'
 import { ZodError } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

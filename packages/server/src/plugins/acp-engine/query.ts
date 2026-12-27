@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { chatStep, type PermissionStep } from '@boathouse/protocol'
+import { chatStep, type PermissionStep } from '@tabs/protocol'
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
@@ -24,7 +24,7 @@ import { Rpc, RpcError, startAgent, type Agent, type AgentRequest, type Notifica
 export interface AcpAgentConfig { label: string; command: string; args: string[]; env?: Record<string, string>; /** A vendor profile (profiles.ts) and the sub-choice picked in the model picker (a Kiro agent, an fx backend:model). */ profile?: ProfileId; sub?: string }
 
 export const ATTENDED_ONLY = 'Other agents sign in on their own and may bill a subscription, so they only run in chats you are in. Pick another coding engine for background work.'
-export const TEST_HOME = 'BOATHOUSE_ACP_HOME'
+export const TEST_HOME = 'TABS_ACP_HOME'
 export const CANCEL_GRACE_MS = 5000
 /** At most this many permission requests wait at once in one session; the rest are answered cancelled (an agent cannot bury the owner in cards). */
 export const MAX_OPEN_ASKS = 3
@@ -51,7 +51,7 @@ export const deps: { resolve(ctx: Ctx, rec: Rec): AcpAgentConfig | Promise<AcpAg
   cancelGraceMs: CANCEL_GRACE_MS,
 }
 
-/** The agent's environment: the session's scrubbed env (no API keys, tokens or Boathouse vars), plus the config's own. A test home gives it a throwaway HOME and XDG dirs so it never reads the owner's config or login. */
+/** The agent's environment: the session's scrubbed env (no API keys, tokens or Tabs vars), plus the config's own. A test home gives it a throwaway HOME and XDG dirs so it never reads the owner's config or login. */
 export function agentEnv(base: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
   const e: Record<string, string | undefined> = { ...childEnv(base), ...extra }
   const h = process.env[TEST_HOME]
@@ -62,7 +62,7 @@ export function agentEnv(base: Record<string, string | undefined>, extra: Record
   return Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
 }
 
-/** Boathouse's own browser server (browsermcp.ts names it). Its calls are never given the early-allow gate name: the agent alone sets a call's title and kind, so any agent-side tool could claim it. They take the normal `mcp__acp__<title>` card, then the handler raises its own. */
+/** Tabs' own browser server (browsermcp.ts names it). Its calls are never given the early-allow gate name: the agent alone sets a call's title and kind, so any agent-side tool could claim it. They take the normal `mcp__acp__<title>` card, then the handler raises its own. */
 const BROWSER = 'boathouse'
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const isAuth = (e: unknown): boolean => e instanceof RpcError && e.code === -32000 // ACP auth_required
@@ -329,7 +329,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: clientCaps, clientInfo: { name: 'boathouse', title: 'Tabs', version: '1' } }, 20_000)
     if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Tabs speaks v1.`)
     const caps = init.agentCapabilities ?? {}
-    // Boathouse's own browser (browsermcp.ts): every call lands in its handler (one owner card). The owner's shared servers follow below; the agent's calls to them meet the same permission requests and tripwire as its other calls.
+    // Tabs' own browser (browsermcp.ts): every call lands in its handler (one owner card). The owner's shared servers follow below; the agent's calls to them meet the same permission requests and tripwire as its other calls.
     // HTTP servers are optional in ACP: handed over only when the agent advertised `mcpCapabilities.http`. The bearer travels in this JSON-RPC message (stdio), expanded from the env var the header names; never argv, a file or the agent's environment.
     const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers)
     const browser = bs?.url && caps.mcpCapabilities?.http === true ? [{ type: 'http', name: BROWSER, url: bs.url, headers: Object.entries(bs.headers ?? {}).map(([name, v]) => ({ name, value: v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '') })) }] : []

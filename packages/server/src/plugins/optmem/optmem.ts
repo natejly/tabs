@@ -1,4 +1,4 @@
-import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@boathouse/protocol'
+import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'

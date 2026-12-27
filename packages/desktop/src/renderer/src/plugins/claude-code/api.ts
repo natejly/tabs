@@ -1,5 +1,5 @@
-import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
-import type { CodePermissionId, CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@tabs/protocol'
+import type { CodePermissionId, CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@tabs/protocol'
 import { req } from '../../api'
 import { forgetKept } from './tab/viewKeep'
 import { forgetSession } from './tab/readCache'
@@ -147,7 +147,7 @@ export const codeApi = {
   },
   /** Branches (local and remote) the Diff view can compare against. */
   refs: (id: string, repo?: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
-  /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
+  /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Tabs made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
   turnDiff: (id: string, turn: number, file?: string, ws = false) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}${ws ? '&ws=1' : ''}` : ws ? '?ws=1' : ''}`),
   /** A run of turns: the start of `from` to the end of `to`. */
@@ -173,7 +173,7 @@ export const codeApi = {
   snooze: (id: string, until: number | null) => req<CodeSession>('POST', `${B}/sessions/${id}/snooze`, { until }),
   archive: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/archive`, { on }),
   autoSettle: (id: string, never: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/auto-settle`, { never }),
-  /** Full-text search over Boathouse sessions (owner only). */
+  /** Full-text search over Tabs sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
   unread: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/unread`, { on }),
   /** Owner only: free-text tags (the Tags dialog). */
@@ -203,7 +203,7 @@ export const codeApi = {
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
-  /** CLI sessions outside Boathouse that are not imported: running `claude` in any folder, and recent ones in approved repos. */
+  /** CLI sessions outside Tabs that are not imported: running `claude` in any folder, and recent ones in approved repos. */
   terminalSessions: () => req<TerminalRow[]>('GET', `${B}/import/terminals`),
   allSessions: () => req<(TerminalRow & { adopted?: string; messages: number })[]>('GET', `${B}/import/all`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),

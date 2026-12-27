@@ -1,8 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import type { AuthorizedBy, DesktopHelperInfo, DesktopOp } from '@boathouse/protocol'
+import type { AuthorizedBy, DesktopHelperInfo, DesktopOp } from '@tabs/protocol'
 import { MAX_OUTPUT, cap, errMsg, uid } from '../../util.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { dropBase, forget, ingest, lookup } from './axtree.js'
@@ -163,7 +163,7 @@ export const desktopTool: ToolDef = {
   irreversible: sensitive,
   destructive: (i) => !!i._sensitive,
   when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('mac') && ctx.bridge.machines.list().some((m) => (m.platform ?? 'darwin') === 'darwin'), // any paired Mac, online or not; the server's own platform does not matter
-  whenNot: 'Native Mac control is off (' + SETTINGS_PATHS.engines + ') or the Mac plugin is not on for this Bot',
+  whenNot: 'Native Mac control is off (' + SETTINGS_PATHS.builtIn + ') or the Mac plugin is not on for this Bot',
   summary: label,
   detail: label,
   present: async (_ctx, i) => ({ title: 'Use your Mac?', fields: [{ label: 'Action', value: label(i) }] }),

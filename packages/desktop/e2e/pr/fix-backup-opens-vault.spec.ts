@@ -19,7 +19,7 @@ async function backups(page: Page, warnings?: string[]) {
   })
   await page.reload() // the stub is in place from the next load
   await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'Safety')
+  await openSettingsPage(page, 'Backup & storage')
   const sec = page.locator('.settings-page').getByRole('region', { name: 'Backups' })
   await sec.scrollIntoViewIfNeeded()
   return { sec, restores }

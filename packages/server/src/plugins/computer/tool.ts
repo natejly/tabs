@@ -1,4 +1,4 @@
-import type { Thumb } from '@boathouse/protocol'
+import type { Thumb } from '@tabs/protocol'
 import { cap } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
 import { log } from '../../log.js'

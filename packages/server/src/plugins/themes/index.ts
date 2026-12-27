@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { z } from 'zod'
-import { setCustomThemes, slugFromName, themeCssBlocked, toHex, THEME_FILE_VERSION, type CustomTheme } from '@boathouse/protocol'
+import { setCustomThemes, slugFromName, themeCssBlocked, toHex, THEME_FILE_VERSION, type CustomTheme } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { S, type ToolDef } from '../../tools/types.js'

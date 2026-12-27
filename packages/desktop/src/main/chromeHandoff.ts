@@ -24,9 +24,9 @@ export async function openInChrome(raw: unknown, platform: string, io: ChromeIo)
   return 'default'
 }
 
-/** `open -a "Google Chrome" <target>`: an argument vector, no shell. BOATHOUSE_OPEN_IN_CHROME_STUB=<file> logs the target there instead (tests never touch a real Chrome). */
+/** `open -a "Google Chrome" <target>`: an argument vector, no shell. TABS_OPEN_IN_CHROME_STUB=<file> logs the target there instead (tests never touch a real Chrome). */
 export function chromeLauncher(openDefault: (url: string) => Promise<void>): ChromeIo {
-  const stub = process.env.BOATHOUSE_OPEN_IN_CHROME_STUB
+  const stub = process.env.TABS_OPEN_IN_CHROME_STUB
   if (stub) return { chrome: async (t) => appendFileSync(stub, `chrome ${t}\n`), fallback: async (u) => appendFileSync(stub, `default ${u}\n`) }
   return {
     chrome: (t) => new Promise((res, rej) => execFile('/usr/bin/open', ['-a', 'Google Chrome', t], (e) => (e ? rej(e) : res()))),

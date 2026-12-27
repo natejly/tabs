@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 
 /**
  * Fold incoming events (a GET page or stream frames, in any overlap) into the transcript cursor.

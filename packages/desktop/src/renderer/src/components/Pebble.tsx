@@ -1,4 +1,4 @@
-import { cleanAvatar, type AgentStatus, type AvatarExpression, type AvatarShape, type AvatarSpec, type FullAvatar } from '@boathouse/protocol'
+import { cleanAvatar, type AgentStatus, type AvatarExpression, type AvatarShape, type AvatarSpec, type FullAvatar } from '@tabs/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'

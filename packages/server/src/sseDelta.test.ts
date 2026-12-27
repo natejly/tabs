@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyEntryDelta, SSE_ENTRY_DELTA, type Entry, type EntryDelta } from '@boathouse/protocol'
+import { applyEntryDelta, SSE_ENTRY_DELTA, type Entry, type EntryDelta } from '@tabs/protocol'
 import { enqueueSSE, entrySender } from './events.js'
 
 const e = (updatedSeq: number, text: string, over: Record<string, unknown> = {}, id = 'e1'): Entry =>

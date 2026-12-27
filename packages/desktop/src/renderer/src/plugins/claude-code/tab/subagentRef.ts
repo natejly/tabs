@@ -1,5 +1,5 @@
 import { openItem, stageGet } from '../../../lib/stage'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import type { Item, Work } from './timeline'
 
 /** A subagent as its own Stage tab beside the session: ref `sub:<session>:<Agent call id>`, a `codeview`. */

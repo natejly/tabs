@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BoxInfo, CapabilitySlot } from '@boathouse/protocol'
+import type { BoxInfo, CapabilitySlot } from '@tabs/protocol'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, resetCopy, UPDATE_COPY, type Danger } from './boxes'
@@ -45,11 +45,11 @@ export function ComputerSettings() {
   const apple = slot?.providers.find((p) => p.id === 'apple-container')
   const appleAvailable = apple?.state === 'available' || apple?.state === 'enabled'
   const value = slot?.global === 'apple-container' ? 'apple-container' : 'docker'
+  if (!isMac()) return null // Docker is the only choice (the server runs a saved Apple containers on it)
   return (
     <Sec title={t('Bot computers')}>
       {err && <p className="error-text" role="alert">{err}</p>}
-      {/* Off macOS Docker is the only choice (the server runs a saved Apple containers on it). */}
-      {slot && isMac() && (
+      {slot && (
         <ComputerRuntime
           value={value}
           appleAvailable={appleAvailable}
@@ -60,7 +60,6 @@ export function ComputerSettings() {
           }}
         />
       )}
-      <UnusedStorage />
     </Sec>
   )
 }
