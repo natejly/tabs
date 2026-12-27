@@ -1,5 +1,6 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else the local "Grain Local Signing" identity, else ad-hoc).
 // macOS builds Tabs.app (arm64). Linux builds an unpacked, unsigned app for this machine's arch in release/linux-unpacked.
+import './legacy-env.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,7 +18,7 @@ rmSync(stage, { recursive: true, force: true })
 await stageServer(stage)
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
-run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
+run('pnpm', ['--filter', '@tabs/desktop', 'build'])
 if (mac) run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // macOS arm64 only (Linux ships without the local speech and model binaries): whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
 stageHelpers(resolve(root, 'packages/desktop/resources/native'), `${stage}/bin`) // built by the desktop build; signed with the app via Resources/bin
 // The dev-only "same user is enough" switch must never ship: strip it from the staged helper before electron-builder signs it, and fail if it is still there.
@@ -35,7 +36,7 @@ const LOCAL_IDENTITY = 'Grain Local Signing' // self-signed, login keychain; giv
 if (mac && !env.CSC_LINK && !env.CSC_NAME) {
   let ids = ''
   try { ids = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }) } catch { /* treat as not found */ }
-  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; env.BOATHOUSE_LOCAL_SIGN = '1'; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
+  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; env.TABS_LOCAL_SIGN = '1'; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
   else {
     env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
     console.warn(`WARNING: no CSC_LINK/CSC_NAME and no "${LOCAL_IDENTITY}" identity: the app will be ad-hoc signed and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a local code-signing identity to fix it.`)

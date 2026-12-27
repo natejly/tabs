@@ -1,4 +1,4 @@
-import { CODE_ENGINES } from '@boathouse/protocol'
+import { CODE_ENGINES } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'
@@ -62,7 +62,8 @@ const routines: PluginManifest = {
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
   onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id); ctx.store('routinehold').delByAgent(id) },
   onRoutineRemove: (ctx, id) => { ctx.store('routinehold').del(id); clearFailures(ctx, id); ctx.store('routineruns').del(id); ctx.store('routinehooks').del(id) },
-  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx); releaseBudgetHolds(ctx) },
+  ownsRoutine: (ctx, id) => !!ctx.store('outcomes').get(id), // an outcome is keyed by its routine
+  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx); releaseBudgetHolds(ctx); for (const r of ctx.scheduler.list()) ctx.triggers.syncPaused(r.id) },
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   publicRoutes: hookRoutes, // POST /hooks/:id: gated by its own secret and a Settings switch

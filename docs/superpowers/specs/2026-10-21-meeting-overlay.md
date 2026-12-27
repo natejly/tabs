@@ -50,7 +50,7 @@ Targets from the research: under about 2 s to first token is what reviewers acce
 
 ### 1.4 How peers get audio and screen
 
-- **Audio.** Granola, Foresight and Cluely capture the mic plus system audio on the Mac (ScreenCaptureKit or a Core Audio tap, both behind the Screen Recording / System Audio Recording permission); Otter joins as a bot; Teams and Zoom already own the media stream. Boathouse already has this: the `boathouse-sck` Swift helper (ScreenCaptureKit, `them` track) and the mic (`me` track), with a virtual-device fallback. The overlay adds no capture.
+- **Audio.** Granola, Foresight and Cluely capture the mic plus system audio on the Mac (ScreenCaptureKit or a Core Audio tap, both behind the Screen Recording / System Audio Recording permission); Otter joins as a bot; Teams and Zoom already own the media stream. Tabs already has this: the `boathouse-sck` Swift helper (ScreenCaptureKit, `them` track) and the mic (`me` track), with a virtual-device fallback. The overlay adds no capture.
 - **Screen.** Cluely screenshots and OCRs. Electron `desktopCapturer.getSources({ types: ['screen'], thumbnailSize })` returns a full-display `NativeImage` (set `thumbnailSize` to the display's pixel size; the default is 150x150) under the same Screen Recording permission the audio helper already needs. Vision models read the image directly; OCR-first loses layout, code, charts and UI state and adds 200 to 500 ms, so OCR is only a fallback for a model without vision (the provider wire already replaces images with a note for those). A small Swift `VNRecognizeTextRequest` helper is the OCR upgrade path if ever needed.
 
 ### 1.5 Electron implementation facts (Electron 33 here; verified against current docs)
@@ -62,12 +62,12 @@ Targets from the research: under about 2 s to first token is what reviewers acce
 - **Multi-monitor.** `screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea` on show (the quick-entry window does this); Electron has no "display of the frontmost window", the cursor's display is the proxy. `screen.on('display-removed')` re-homes the window. Bounds are DIP; `display.scaleFactor` converts to pixels for the screenshot size.
 - **Compact mode.** `setBounds(rect, animate)` (`animate` is macOS-only); `resizable: false` still allows programmatic resizes. Grow the window before expanding the DOM, shrink the DOM before shrinking the window. Anchor on the bottom-right corner.
 - **Screen Recording permission (macOS).** `systemPreferences.getMediaAccessStatus('screen')` is `not-determined | granted | denied | restricted`. There is no ask API for screen: the first `desktopCapturer.getSources` call provokes the prompt, and capture is unreliable until the app relaunches. When denied, link to `x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture` (the app already has `desktop:openPrivacyPane`). macOS 15 re-asks about monthly even for ScreenCaptureKit apps; no opt-out exists; the UI must handle "was granted, now blank". In `pnpm dev` the grant belongs to the terminal or the dev Electron binary, so permission tests happen in the packaged app. The audio helper already shows this exact state (`-3801`), so the overlay reuses its wording.
-- **System audio.** Electron 39+ on macOS 14.2+ switched `getDisplayMedia` loopback to the Core Audio tap API (needs `NSAudioCaptureUsageDescription` and a separate "System Audio Recording" grant; a missing key yields a dead track and no error). Boathouse is on Electron 33 and uses its own ScreenCaptureKit helper, so nothing changes here; noted for the Electron upgrade.
+- **System audio.** Electron 39+ on macOS 14.2+ switched `getDisplayMedia` loopback to the Core Audio tap API (needs `NSAudioCaptureUsageDescription` and a separate "System Audio Recording" grant; a missing key yields a dead track and no error). Tabs is on Electron 33 and uses its own ScreenCaptureKit helper, so nothing changes here; noted for the Electron upgrade.
 - **Content protection.** `win.setContentProtection(true)` sets `NSWindowSharingNone` (macOS; ScreenCaptureKit-based apps capture the window regardless, per Electron's docs) or `WDA_EXCLUDEFROMCAPTURE` (Windows). Called only when the opt-in "Hide overlay from screen share" setting is on.
 
 ### 1.6 Policy: visible by default, hiding is opt-in
 
-The overlay is a personal assistant Nate can see. By default it does not hide from screen sharing, screen recording, or screenshots. There is one opt-in setting, "Hide overlay from screen share" (Settings > Meetings, per device, OFF by default): when on, the main process calls `overlayWindow.setContentProtection(true)` (on window creation and on every live change; `false` when turned off) and the panel footer reads "Hidden from screen share" instead of "Visible in screen shares." The setting's note says not to use it in interviews or exams that ban AI help. There is still no "stealth" or "undetectable" mode, no hotkey to blank the panel when a share starts, and no hint about evading proctoring tools; ScreenCaptureKit-based capture ignores `setContentProtection` on macOS, so the setting is best effort and the note says so. Reasons for the default: every vendor shipping to organisations (Microsoft, Zoom, Otter) makes AI participation visible; the stealth products' story ends in suspensions, rescinded offers and a breach that exposed 83,000 users' screenshots and transcripts. The panel says "Boathouse" in its header, the meetings dock icon shows it is on, and the meeting itself is still announced through the existing recording reminder when it starts.
+The overlay is a personal assistant Nate can see. By default it does not hide from screen sharing, screen recording, or screenshots. There is one opt-in setting, "Hide overlay from screen share" (Settings > Meetings, per device, OFF by default): when on, the main process calls `overlayWindow.setContentProtection(true)` (on window creation and on every live change; `false` when turned off) and the panel footer reads "Hidden from screen share" instead of "Visible in screen shares." The setting's note says not to use it in interviews or exams that ban AI help. There is still no "stealth" or "undetectable" mode, no hotkey to blank the panel when a share starts, and no hint about evading proctoring tools; ScreenCaptureKit-based capture ignores `setContentProtection` on macOS, so the setting is best effort and the note says so. Reasons for the default: every vendor shipping to organisations (Microsoft, Zoom, Otter) makes AI participation visible; the stealth products' story ends in suspensions, rescinded offers and a breach that exposed 83,000 users' screenshots and transcripts. The panel says "Tabs" in its header, the meetings dock icon shows it is on, and the meeting itself is still announced through the existing recording reminder when it starts.
 
 ## Part 2: Design
 
@@ -80,7 +80,7 @@ Out: joining calls, capturing audio in the overlay (the main window's recorder d
 ### 2.2 Protocol
 
 - `MeetingPrefs` gains `assistModel: string` (`''` = fastest available) and `autoAnswer: boolean` (default true). `DEFAULT_MEETING_PREFS` and the server's zod shape follow.
-- `looksLikeQuestion(text)` moves from `plugins/meetings/hints.ts` to `@boathouse/protocol` (the overlay renderer needs it); `hints.ts` imports and re-exports it.
+- `looksLikeQuestion(text)` moves from `plugins/meetings/hints.ts` to `@tabs/protocol` (the overlay renderer needs it); `hints.ts` imports and re-exports it.
 - `OverlaySettings { toggle: string; say: string; screen: string }` (accelerators) with `DEFAULT_OVERLAY_SETTINGS = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.' }`. Stored per device in the desktop's local settings, like `VoiceSettings`.
 - `DesktopApi.meetings` gains:
   - `overlay: { toggle(): Promise<void>; show(): Promise<void>; isVisible(): Promise<boolean>; onVisible(cb: (on: boolean) => void): () => void; getSettings(): Promise<OverlaySettings>; setSettings(patch: Partial<OverlaySettings>): Promise<{ ok: true; settings: OverlaySettings } | { ok: false; error: string }> }` for the main window.
@@ -117,8 +117,8 @@ IPC: `ipc.ts`'s `handle` wrapper gains an `OVERLAY_CHANNELS` set for the overlay
 
 - `main.tsx` mounts `<Overlay />` for `#/overlay` (no App, no SSE), like `#/quick`.
 - `components/overlay/Overlay.tsx`:
-  - Header (drag region): "Boathouse" + the meeting title, a compact toggle, a hide button (`no-drag`).
-  - Idle state when no meeting is recording: "Start a meeting in Boathouse to get live help" and a button that opens the main window.
+  - Header (drag region): "Tabs" + the meeting title, a compact toggle, a hide button (`no-drag`).
+  - Idle state when no meeting is recording: "Start a meeting in Tabs to get live help" and a button that opens the main window.
   - Feed: the newest card on top. A card is a question (`them` text) with its streamed answer rendered by `Markdown`, the sources line, and the follow-ups. "What should I say" and "Ask about my screen" cards look the same with their own titles.
   - Ask row: an input for a typed question (sends `kind: 'question'`), the two hotkey buttons with their accelerators as tooltips, and the model picker (`ModelField`, none = "Fastest").
   - History: a `<details>` with the last 10 cards of this meeting (in memory only).
@@ -146,6 +146,6 @@ Typecheck, then one test file at a time:
 - Question-to-first-line is 3 to 6 s with local whisper, not the 2 s peers aim for. Upgrade: rolling partials through `Transcriber.partial` on the `them` track and detection on partials.
 - Retrieval is keyword-only until `hybrid-rag` lands; the overlay goes through the same `getRetrieval` seam.
 - The screenshot is of the display the overlay is on; a meeting window on another display is not captured.
-- Shortcut defaults are global and steal those keys from other apps while Boathouse runs; conflicts are reported in Settings, not resolved.
+- Shortcut defaults are global and steal those keys from other apps while Tabs runs; conflicts are reported in Settings, not resolved.
 - macOS 15 re-asks for Screen Recording about monthly; the overlay shows the re-grant message but cannot avoid the prompt.
 - History is per device, in memory, and gone when the meeting ends.

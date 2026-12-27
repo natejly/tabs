@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
 import { on } from '../lib/bus'
@@ -9,15 +9,18 @@ import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type Box
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { useLiveStatus } from '../lib/useLiveStatus'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { codeApi } from '../plugins/claude-code/api'
 import { newTabSessions } from '../plugins/claude-code/sessions/newTab'
 import { terminalsApi } from '../plugins/coding/api'
+import { PEEK_MS, useScreenPeek } from '../plugins/computer/useScreenPeek'
 import { AddressBar, tabsPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
+import { useViewActive } from './KeepAlive'
 import { Avatar, Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
@@ -28,6 +31,8 @@ import './newtab.css'
 const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
 const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
+/** Each Bot's computer as last seen on a New tab, so the next one draws its tile at once and nothing under it moves when the server answers. */
+const seenBox = new Map<string, string>()
 const NO_HOME = { bookmarks: [] as OwnerSite[], recent: [] as OwnerSite[] }
 /** The last Library answer per New tab (its newest few also kept across restarts), so the next one draws its items at once. */
 const seenLibrary = new Map<string, LibFile[]>()
@@ -73,7 +78,6 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken, bar = (
   const [lib, setLib] = useState<{ key: string; items: LibFile[] }>({ key: '-', items: [] })
   const [hits, setHits] = useState<{ q: string; found: LibFile[]; chats: BoxChat[] }>({ q: '', found: [], chats: [] })
   const [codeSessions, setCodeSessions] = useState<BoxSession[]>([])
-  const [boxState, setBoxState] = useState<string>('')
   const [servers, setServers] = useState<LocalServer[]>([])
   const [remote, setRemote] = useState<RemoteServer[]>([])
   const [peers, setPeers] = useState<{ id: string; name: string; any?: boolean }[]>([])
@@ -104,7 +108,6 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken, bar = (
   }, [botId, own, focusToken]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let dead = false
-    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     // Kept current while the page is open: a session that starts to need you moves up without a reload.
     let names = new Map<string, string>()
     const loadCode = () => void codeApi.sessions().then((l) => { if (!dead) { const next = newTabSessions(l, Date.now(), names); setCodeSessions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next)) } }).catch(() => {})
@@ -121,6 +124,17 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken, bar = (
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     return () => { dead = true; clearInterval(poll); clearInterval(codePoll); offCode() }
   }, [botId, own]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Whether the Bot's computer is on, asked again while the page is showing so its tile and the preview in it follow it. This only reads the state: it never starts the computer.
+  const viewActive = useViewActive()
+  const hasBox = !selectedCrew && owner?.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer')) // a crew's page has no computer tile
+  const box: { id: string; state: string } | null = useLiveStatus(async () => {
+    if (!hasBox || !viewActive) throw new Error('not now')
+    const state: string = await api.box(botId).then((b) => b.state, () => (box?.id === botId ? box.state : '')) // no answer: what this page had, never what another page saw
+    seenBox.set(botId, state)
+    return { id: botId, state }
+  }, [botId, hasBox, viewActive], PEEK_MS)
+  const boxKnown = hasBox && box?.id === botId // this page has its own answer
+  const boxState = !hasBox ? '' : box?.id === botId ? box.state : seenBox.get(botId) ?? ''
   // What the server finds for the typed text: Library contents and chat messages. It lands after the instant matches and never holds up a keystroke.
   const textQ = /^[>/]|^(forward|fwd) /i.test(text.trim()) ? '' : text.trim()
   useEffect(() => {
@@ -159,6 +173,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken, bar = (
     ]
     return { screens: boxExists(boxState) ? [{ botId, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxState, botId])
+  const peek = useScreenPeek(botId, computer?.screens[0]?.state === 'running', boxKnown) // a still of that screen, in its tile
   const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
@@ -243,7 +258,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken, bar = (
         {s.more && <Button size="sm" variant="ghost" data-testid={s.id === 'coding' ? 'ntp-start-coding' : 'ntp-more-library'} tabIndex={live ? 0 : -1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}
       </span></header>}
       {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => (
-        <button key={r.id} type="button" className={`ntp-tile${live && at(r) === idx ? ' sel' : ''}`} aria-label={r.live ? `${r.label}, ${t('Live')}` : r.label} {...common(r, live)}>{icon(r, 16)}{t('Computer')}{r.live && <i className="ntp-live" aria-hidden="true" />}</button>
+        <button key={r.id} type="button" className={`ntp-tile${peek ? ' shot' : ''}${live && at(r) === idx ? ' sel' : ''}`} aria-label={r.live ? `${r.label}, ${t('Live')}` : r.label} {...common(r, live)}>{peek && (peek.url ? <img className="ntp-shot" data-testid="ntp-screen-preview" src={peek.url} style={{ aspectRatio: `${peek.width} / ${peek.height}` }} alt="" draggable={false} /> : <span className="ntp-shot" style={{ aspectRatio: `${peek.width} / ${peek.height}` }} />)}{icon(r, 16)}{t('Computer')}{r.live && <i className="ntp-live" aria-hidden="true" />}</button>
       ))}</div>}
       {s.layout === 'sessions' && !!s.rows.length && <div className="ntp-list">{s.rows.map((r) => (
         <div key={r.id} className={`ntp-row ntp-session${live && at(r) === idx ? ' sel' : ''}`} {...common(r, live)}>

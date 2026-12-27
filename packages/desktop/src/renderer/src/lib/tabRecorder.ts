@@ -7,10 +7,12 @@ import { REC_CURSOR, WHITE } from './artColors'
  * ponytail: frames come from capturePage in a loop, so a heavy page records below the chosen rate; a native screencast would need a second capture path.
  */
 export interface RecOpts { fps: 30 | 60; /** Settings > Keep page captures for. */ keepDays?: number; /** Draw pressed keys and mouse presses (the owner's option; main never sends keys typed in a password field). */ overlays: boolean; /** A Bot recording: always draw its gliding cursor. */ bot?: boolean }
-export interface RecResult { ok: true; path: string; bytes: number; secs: number; truncated: boolean; /** The recording as a file, to attach to a chat. */ file: File }
+export interface RecResult { ok: true; path: string; bytes: number; secs: number; truncated: boolean; /** What ended one that stopped by itself. */ why?: 'size' | 'disk'; /** The recording as a file, to attach to a chat. */ file: File }
 interface Run { guest: number; stop(): Promise<RecResult | { ok: false; error: string }>; point(x: number, y: number, press: boolean): void; key(label: string): void; done: Promise<RecResult | { ok: false; error: string }> }
 const runs = new Map<number, Run>()
-export const isRecording = (guest: number): boolean => runs.has(guest)
+/** Recordings that stopped by themselves (size, disk), until somebody asks for the file: only then can they be told why. */
+const ended = new Map<number, Run['done']>()
+export const isRecording = (guest: number): boolean => runs.has(guest) || ended.has(guest)
 const MAX_W = 1280
 
 export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -31,16 +33,27 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
   const t0 = Date.now()
   let finish!: (r: RecResult | { ok: false; error: string }) => void
   const done = new Promise<RecResult | { ok: false; error: string }>((r) => { finish = r })
+  let writing = Promise.resolve(), refused = false // pieces go to main's file in order; once one is refused the rest would leave a hole
+  const halt = () => { if (mr.state === 'recording') { truncated = true; live = false; ended.set(guest, done); mr.stop() } }
   mr.ondataavailable = (e) => {
-    if (e.data.size) { chunks.push(e.data); bytes += e.data.size }
-    if (bytes >= REC_MAX_BYTES * 0.95 && mr.state === 'recording') { truncated = true; live = false; mr.stop() }
+    const piece = e.data
+    if (piece.size) {
+      writing = writing.then(async () => {
+        if (refused) return
+        if (await d.recWrite(guest, new Uint8Array(await piece.arrayBuffer()), fmt.ext).catch(() => false)) { chunks.push(piece); bytes += piece.size } else { refused = true; halt() }
+      })
+    }
+    if (bytes >= REC_MAX_BYTES * 0.95) halt()
   }
   mr.onstop = () => {
-    live = false; runs.delete(guest); void d.recEnd(guest)
+    live = false; runs.delete(guest)
+    const secs = Math.round((Date.now() - t0) / 1000)
     void (async () => {
-      const buf = new Uint8Array(await new Blob(chunks).arrayBuffer())
-      const path = await d.recSave(buf, fmt.ext, o.keepDays)
-      finish(path ? { ok: true, path, bytes: buf.length, secs: Math.round((Date.now() - t0) / 1000), truncated, file: new File([buf], path.split('/').pop() ?? `recording.${fmt.ext}`, { type: fmt.mime.split(';')[0] }) } : { ok: false, error: 'The recording could not be saved' })
+      await writing
+      void d.recEnd(guest)
+      const path = await d.recSave(guest, o.keepDays).catch(() => null)
+      // The File wraps the pieces the browser already keeps (on disk when they are big): nothing is copied.
+      finish(path ? { ok: true, path, bytes, secs, truncated: truncated || refused, ...(refused ? { why: 'disk' as const } : truncated ? { why: 'size' as const } : {}), file: new File(chunks, path.split('/').pop() ?? `recording.${fmt.ext}`, { type: fmt.mime.split(';')[0] }) } : { ok: false, error: refused ? 'The recording could not be saved: the disk is nearly full' : 'The recording could not be saved' })
     })()
   }
   // Cursor (glides to each press), ripple on a press, key chips.
@@ -86,7 +99,7 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
     key: (label) => { if (o.overlays) keys.push({ label, at: Date.now() }) },
     stop: async () => { if (mr.state === 'recording') { live = false; mr.stop() } return done },
   }
-  runs.set(guest, run)
+  runs.set(guest, run); ended.delete(guest)
   draw(null)
   mr.start(1000)
   void loop()
@@ -94,7 +107,11 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
 }
 
 /** Stops the recording of this tab and resolves when its file is saved. */
-export const stopRecording = (guest: number): Promise<RecResult | { ok: false; error: string }> => runs.get(guest)?.stop() ?? Promise.resolve({ ok: false, error: 'This tab is not being recorded' })
+export const stopRecording = (guest: number): Run['done'] => {
+  const r = runs.get(guest)?.stop() ?? ended.get(guest)
+  ended.delete(guest)
+  return r ?? Promise.resolve({ ok: false, error: 'This tab is not being recorded' })
+}
 
 /** One subscription for the whole window: input main reports on a recorded tab, and a Bot's start/stop requests. `prefs` is read at each start. */
 export function listenRecording(prefs: () => { fps: 30 | 60; overlays: boolean; keepDays?: number }): () => void {
@@ -105,7 +122,7 @@ export function listenRecording(prefs: () => { fps: 30 | 60; overlays: boolean; 
     void (async () => {
       let out: Parameters<typeof d.recReply>[1]
       if (c.op === 'start') { const s = await startRecording(c.guestId, { ...prefs(), bot: true }); out = s.ok ? { ok: true } : s }
-      else { const r = await stopRecording(c.guestId); out = r.ok ? { ok: true, path: r.path, bytes: r.bytes, secs: r.secs, truncated: r.truncated } : r }
+      else { const r = await stopRecording(c.guestId); out = r.ok ? { ok: true, path: r.path, bytes: r.bytes, secs: r.secs, truncated: r.truncated, ...(r.why ? { why: r.why } : {}) } : r }
       await d.recReply(c.id, out)
     })()
   })

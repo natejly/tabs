@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
-import { deps as worker, fakeGoogle, serve, testDb } from '@boathouse/cloud/testing'
+import { deps as worker, fakeGoogle, serve, testDb } from '@tabs/cloud/testing'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
 import { uid } from '../../util.js'
@@ -107,7 +107,7 @@ test('connect, wrong passphrase on the second computer, sync, read, continue, de
   try {
     const before = await a.ok('GET')
     assert.equal(before.connected, false)
-    assert.equal(before.setupCommand, `pnpm --filter @boathouse/cloud run setup --email=${OWNER} --client=cid`)
+    assert.equal(before.setupCommand, `pnpm --filter @tabs/cloud run setup --email=${OWNER} --client=cid`)
     assert.equal(calls.length, 0, 'nothing is sent before it is connected')
 
     assert.match((await a.call('POST', '/connect', { url, accountId: 'acct', passphrase: 'short' })).json.error, /8 characters/)

@@ -1,4 +1,4 @@
-import { approvalTitle, type PlanItem, type WidgetState } from '@boathouse/protocol'
+import { approvalTitle, type PlanItem, type WidgetState } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { redactSecrets } from '../../redact.js'

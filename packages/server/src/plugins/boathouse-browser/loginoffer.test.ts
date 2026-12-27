@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { ChromeCookie, ChromeGrant, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { ChromeCookie, ChromeGrant, RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { cardOf, offerFor } from './loginoffer.js'
 import { relayOf } from './relay.js'
 import * as B from './session.js'
@@ -31,7 +31,7 @@ function setup(o: Opts = {}) {
   })
   const browser: Browser = { ensure: async () => 'ready', cdp: async () => botCdp(), onStart: () => () => {} }
   const fakeb: PluginManifest = { id: 'fakebrowser', name: 'F', icon: 'x', version: '1', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, provides: [{ slot: 'browser', id: 'fakeb', label: 'F', impl: browser }] }
-  const m = makeCtx(new FakeClaude([]), undefined, [fakeb, boathouseBrowser], { browser: 'fakeb' })
+  const m = makeCtx(new FakeClaude([]), undefined, [fakeb, tabsBrowser], { browser: 'fakeb' })
   cleanups.push(m.cleanup)
   const ctx = m.ctx
   ctx.bridge.hello('m1', { label: 'My Mac', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, chrome: true }, platform: 'darwin' })
@@ -69,7 +69,7 @@ function setup(o: Opts = {}) {
   const grants = () => ctx.store<ChromeGrant>('chromeimport_grants').list(bot.id)
   const itemId = `boathouse-browser-handoff:${bot.id}`
   const handoff = () => browserTool.run({ action: 'handoff', reason: 'login' }, { ctx, t: { agent: { id: bot.id } }, turn: {} as any, signal: new AbortController().signal, attach() {} } as any) as Promise<string>
-  const click = (id: string) => boathouseBrowser.inbox!.act!(ctx, ctx.inbox.get(itemId)!, { id, label: id })
+  const click = (id: string) => tabsBrowser.inbox!.act!(ctx, ctx.inbox.get(itemId)!, { id, label: id })
   return { ctx, app, bot, s, sent, reloaded, grants, chromeCalls, itemId, handoff, click, jar }
 }
 const ids = (x: { actions?: { id: string }[] } | undefined) => x?.actions?.map((a) => a.id)

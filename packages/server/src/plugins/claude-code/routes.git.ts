@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
-import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
+import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -56,7 +56,7 @@ const allowed = (a: string[]): boolean => SHAPES.some((p) => p.length === a.leng
 class Refused extends Error {}
 /**
  * Git with the credential-stripped environment of every agent child (childEnv), no filesystem monitor, and, unless the repo opted in, hooks off entirely (`core.hooksPath` at nothing, which also covers post-commit and
- * prepare-commit-msg that --no-verify leaves running): a hook a worker wrote must never run with Boathouse's keys.
+ * prepare-commit-msg that --no-verify leaves running): a hook a worker wrote must never run with Tabs' keys.
  */
 export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number; signal?: AbortSignal; onData?: (chunk: string) => void } = {}): Promise<string> {
   if (!allowed(args)) throw new Refused(`git ${args.join(' ')} is not allowed`.slice(0, 200))

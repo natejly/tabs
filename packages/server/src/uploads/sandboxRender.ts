@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,13 +27,13 @@ export const tsxPage = (js: string, kit: string): string =>
 
 /** The sandboxed WKWebView helper (no network, no profile), or undefined when absent / not macOS. */
 export const renderBin = (): string | undefined => {
-  const b = process.env.BOATHOUSE_RENDER_BIN
+  const b = process.env.TABS_RENDER_BIN
   return process.platform === 'darwin' && b && fs.existsSync(b) ? b : undefined
 }
 
 /** The canvas kit runtime source, read per call (a small cached file read); undefined when not configured. */
 export function kitSource(): string | undefined {
-  const p = process.env.BOATHOUSE_CANVAS_KIT
+  const p = process.env.TABS_CANVAS_KIT
   try { return p ? fs.readFileSync(p, 'utf8') : undefined } catch { return undefined }
 }
 

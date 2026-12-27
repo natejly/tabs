@@ -1,11 +1,11 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Effort } from '@boathouse/protocol'
+import type { Effort } from '@tabs/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
@@ -18,7 +18,7 @@ import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
 import { errResult, park, startMcpHost, toMcp, type CallExtra, type CallParams, type McpHost, type McpResult } from './mcphost.js'
 
-// This file drives the owner's own `claude` CLI as a model. It must never run a Boathouse tool: a tool call from the CLI is only
+// This file drives the owner's own `claude` CLI as a model. It must never run a Tabs tool: a tool call from the CLI is only
 // parked until the agent loop (which owns the gate, taint, budget and audit) hands back a result for that exact tool_use id.
 
 export interface CliDeps {
@@ -105,6 +105,13 @@ export function searchText(lines: string): string {
   const rest = [...links].filter(([u]) => !text.includes(u)).slice(0, 10)
   return `${text.trim().slice(0, 8000)}${rest.length ? `\n\nMore links:\n${rest.map(([u, t]) => `${t}\n${u}`).join('\n')}` : ''}`
 }
+
+/** A failed CLI result that means the connection or the provider is down, after the CLI's own retries. The fields are from newer CLIs; older ones only say it in the text. */
+const DOWN_RE = /^API Error: (Repeated )?5\d\d\b|unable to connect to API|connection error|^Request timed out|\b(ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH)\b/i
+const cliFailed = (r: { api_error_status?: number | null; api_error?: string } | undefined, raw: string): ProviderError =>
+  new ProviderError('Claude plan', undefined, safeProviderText(raw) || 'the Claude CLI reported an error', { // a code keeps isTransient false: the CLI already retried
+    code: 'cli_error', outage: (r?.api_error_status ?? 0) >= 500 || r?.api_error === 'connection_failed' || r?.api_error === 'request_timeout' || DOWN_RE.test(raw),
+  })
 
 /** A copy of the environment: no API keys or other billing routes, so the CLI can only use the owner's login. process.env is never touched. */
 export function cliEnv(): Record<string, string | undefined> {
@@ -359,7 +366,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const name = typeof a?.tool_name === 'string' ? a.tool_name : ''
     const ok = name.startsWith(PREFIX) && s.tools.some((t) => nameOf(t) === name.slice(PREFIX.length))
     const input = a?.input && typeof a.input === 'object' ? a.input : {}
-    // Allow only means "this is one of Boathouse's tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
+    // Allow only means "this is one of Tabs' tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
     return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Tabs tools can be used here.' }) }] }
   }
 
@@ -516,8 +523,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
-        const t = safeProviderText(raw)
-        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error', { code: 'cli_error' })) // a code keeps isTransient false: the CLI already retried
+        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : cliFailed(ev, raw))
       }
     } catch (e) { fail(s, e instanceof Error ? e : new Error(String(e))) }
   }
@@ -525,7 +531,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   // ---- spawn
 
   function work(system: string): { dir: string; sys: string; cwd: string } {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-cp-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-cp-'))
     fs.chmodSync(dir, 0o700)
     const sys = path.join(dir, 'sys.txt')
     const cwd = path.join(dir, 'cwd')
@@ -757,7 +763,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       try { j = JSON.parse(out) } catch { /* handled below */ }
       if (j?.is_error || (code !== 0 && !j)) {
         if (/not logged in|\/login|authentication/i.test(String(j?.result ?? err))) { deps.onAuth(false); throw new ConfigError(SIGNED_OUT) }
-        throw new ProviderError('Claude plan', undefined, safeProviderText(String(j?.result ?? err.trim().split('\n').pop() ?? '')) || 'the Claude CLI reported an error', { code: 'cli_error' })
+        throw cliFailed(j, String(j?.result ?? err.trim().split('\n').pop() ?? ''))
       }
       if (!j) throw new ProviderError('Claude plan', undefined, 'the Claude CLI returned no result')
       deps.onAuth(true)

@@ -9,11 +9,13 @@ import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { persist, prune, restore, wrap, type Cookie } from '../chromeimport/sealed.js'
 import { diskFiles } from '../files/disk.js'
+import { filesDir } from '../files/paths.js'
+import { disk } from '../../uploads/blobs.js'
 import { helperCall, MAX_NODES, parseSnapshot, SNAPSHOT_ARGS } from './a11y.js'
-import { deliverTool, MAX_FOLDER_FILES } from './deliver.js'
+import { deliveredIn, deliverTool, MAX_FOLDER_FILES } from './deliver.js'
 import { parseScan, scanScript } from './detect.js'
 import { createDockerDisplay } from './docker-display.js'
-import { boxName, createDockerBox, dockerCli } from './docker.js'
+import { boxName, COPY_FILE_MAX, createDockerBox, dockerCli } from './docker.js'
 import { boxTools } from './tools.js'
 
 /**
@@ -23,7 +25,7 @@ import { boxTools } from './tools.js'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fakedocker-'))
 const home = path.join(root, 'home'), bin = path.join(root, 'bin'), canned = path.join(root, 'canned')
 fs.mkdirSync(home); fs.mkdirSync(bin)
-// `docker exec` runs the command here with /home/box, /home/chrome and HOME moved into the temp folder; `timeout` is dropped (macOS has none). A `for p in` or scrot script and box-a11y answer with the canned file, when there is one.
+// `docker exec` runs the command here with /home/box, /home/chrome and HOME moved into the temp folder; `timeout` is dropped (macOS has none), and so is the shell a command that can be stopped starts under, but for the pid it writes. A `for p in` or scrot script and box-a11y answer with the canned file, when there is one.
 fs.writeFileSync(path.join(bin, 'docker'), String.raw`#!/bin/sh
 [ "$1" = inspect ] && { echo true; exit 0; }
 [ "$1" = exec ] || exit 0
@@ -32,6 +34,7 @@ while :; do case "$1" in -i) shift;; -u) shift 2;; *) break;; esac; done
 shift
 case "$*" in *box-provision*) echo isolated; exit 0;; *"for p in "*|*scrot*|*box-a11y*) [ -e "$FAKE_CANNED" ] && exec cat "$FAKE_CANNED";; esac
 [ "$1" = timeout ] && shift 4
+case "$4" in /tmp/bh-*.log) echo "$4 $$" >&2; set -- bash -lc "$6";; esac
 n=$#
 while [ "$n" -gt 0 ]; do a=$1; shift; case "$a" in /home/box*) a="$FAKE_HOME${"$"}{a#/home/box}";; */home/chrome/*) a=$(printf '%s' "$a" | sed "s#/home/chrome/#$FAKE_HOME/chrome/#g");; esac; set -- "$@" "$a"; n=$((n-1)); done
 exec env HOME="$FAKE_HOME" "$@"
@@ -237,6 +240,31 @@ test('deliver: a folder with a part that cannot be read is refused by name, and 
     await f.run()
     assert.deepEqual(f.seen.sort(), ['a.txt', 'b.txt', 'c.txt', 'shut/d.txt'])
   } finally { s.cleanup(); fs.chmodSync(shut, 0o700); fs.rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test('deliver: a file over the copy cap is put in the Bot folder by the box itself, and one that cannot be sent does not stop the rest', gnu, async () => {
+  const s = setup(), f = folder(s), into = filesDir(s.ctx.cfg.dataRoot, { id: s.main.id, shared: false }), was = disk.free
+  const exec = s.box.exec, big = path.join(f.dir, 'film.mov'), size = COPY_FILE_MAX + 1
+  s.box.exec = (a, cmd, o) => exec(a, cmd.replaceAll('/home/box/files', into), o) // the mount
+  const go = (...names: string[]) => deliverTool.run({ paths: names.map((n) => path.join(f.dir, n)) }, s.c)
+  try {
+    fs.mkdirSync(into, { recursive: true })
+    fs.writeFileSync(big, 'start'); fs.truncateSync(big, size) // sparse
+    assert.match(String(await go('a.txt', 'film.mov', 'c.txt')), /^Delivered to the owner: a\.txt \(5 B\), film\.mov \(100\.0 MB\), c\.txt \(5 B\)/)
+    assert.deepEqual(f.seen, ['a.txt', 'c.txt'], 'the big one never went through memory')
+    assert.deepEqual([fs.statSync(path.join(into, 'film.mov')).size, fs.statSync(big).size], [size, size])
+    assert.ok(deliveredIn(s.c.turn).has(big), 'not offered again at the end of the turn')
+
+    disk.free = () => 550 * 1_048_576
+    const r = String(await go('film.mov', 'b.txt'))
+    assert.match(r, /^Delivered to the owner: b\.txt/)
+    assert.match(r, /Not delivered: film\.mov: .*disk/i)
+    disk.free = was
+
+    s.box.copyOut = async (_a, p) => { if (p.endsWith('a.txt')) throw new Error('it is gone'); return fs.readFileSync(p) }
+    assert.match(String(await go('a.txt', 'c.txt')), /^Delivered to the owner: c\.txt[^]*Not delivered: a\.txt: it is gone/)
+    assert.deepEqual(fs.readdirSync(into).filter((n) => n.endsWith('.part')), [])
+  } finally { disk.free = was; s.cleanup(); fs.rmSync(f.dir, { recursive: true, force: true }) }
 })
 
 test('deliver: over the file limit is still said as that', gnu, async () => {

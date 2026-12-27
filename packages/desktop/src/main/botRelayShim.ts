@@ -1,10 +1,10 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
-// webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
+// webContents.debugger of Tabs tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
 import fs from 'node:fs'
 import { botAuth } from './botAuth'
 import { authStatus } from '../shared/pageDialogs'
 import path from 'node:path'
-import { BOT_SAFE_ID, clipboardChord, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, clipboardChord, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@tabs/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
 import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
@@ -50,7 +50,7 @@ export interface ShimHost {
   openPreview?(agentId: string, url: string): Promise<BotWc>
   /** The Electron session of `agentpreview:<agentId>`. */
   previewSessionOf?(agentId: string): unknown
-  /** Whether this address is the Boathouse server itself, on any loopback spelling. */
+  /** Whether this address is the Tabs server itself, on any loopback spelling. */
   isAppUrl?(url: string): boolean
   closeTab(agentId: string, wc: BotWc): void
   reveal(agentId: string, wc: BotWc): void
@@ -84,7 +84,7 @@ export interface ShimHost {
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
   /** Start or stop recording this Bot tab to a file (main/webRecording.ts; the renderer encodes). */
-  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }>
+  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }>
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }
@@ -194,7 +194,7 @@ export class BotShim {
   /** The files a Bot may put in a file input: real files, not links, inside its own uploads or downloads folder (a link or `..` cannot lead out). */
   private staged(agentId: string, files: unknown): string[] {
     const roots = [this.host.uploadsDir?.(agentId), this.host.downloadsDir?.(agentId)].filter((r): r is string => !!r)
-    if (!roots.length || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    if (!roots.length || !Array.isArray(files) || !files.length) throw new Error('That file is not one the browser staged for this Bot')
     return files.map((f) => {
       try {
         if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')
@@ -364,7 +364,7 @@ export class BotShim {
       case 'Boathouse.openPreview': {
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
-        // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
+        // Tabs' own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
         if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(urlPort(new URL(parsed.url))))) throw new Error('That is Tabs itself, not a dev server')
         if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
         const key = previewKey(parsed.url)!

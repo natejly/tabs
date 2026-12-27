@@ -1,11 +1,11 @@
-import { msgOf } from '@boathouse/protocol'
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { emitNotice } from './notices.js'
 import { randomUUID } from 'node:crypto'
 import { addTrustedSite } from './trusted.js'
 import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
-import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, Entry, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
+import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, Entry, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@tabs/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
 import { describeApiError, isImageError, isNodeNet, isTransient } from './claude.js'
 import { checkImage } from './image.js'
@@ -45,7 +45,7 @@ import { CUT_RESULT, HttpError, MAX_OUTPUT, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { checkable, turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
-import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
+import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@tabs/protocol'
 import { stopNotices } from './stopNotice.js'
 import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, exitOf, VERIFY_NUDGE, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
@@ -2225,7 +2225,7 @@ export class Loop {
         if (this.steerPending.has(t.mSessionId)) sac.abort() // the owner already spoke: a wait that honors steers returns now
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
-        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: used.length ? sealed?.allows : undefined,
         readBefore: softTaint,
         ...(atCall ? { atCall } : {}),
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),

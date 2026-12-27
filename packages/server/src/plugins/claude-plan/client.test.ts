@@ -6,7 +6,7 @@ import os from 'node:os'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
-import { ConfigError, NeedsUnattendedModel, describeApiError } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, describeApiError, isOutage, isTransient } from '../../claude.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -454,13 +454,13 @@ test('11. authentication_failed raises ConfigError and marks the sign-in expired
 })
 
 test('11. a stalled CLI is killed and raises StreamStall', async () => {
-  const prev = process.env.BOATHOUSE_STREAM_STALL_MS
-  process.env.BOATHOUSE_STREAM_STALL_MS = '3000'
+  const prev = process.env.TABS_STREAM_STALL_MS
+  process.env.TABS_STREAM_STALL_MS = '3000'
   const r = rig({ turns: [[{ hang: true }]] })
   try {
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof StreamStall)
     await waitFor(() => r.of('sigint').length === 1)
-  } finally { r.cleanup(); if (prev === undefined) delete process.env.BOATHOUSE_STREAM_STALL_MS; else process.env.BOATHOUSE_STREAM_STALL_MS = prev }
+  } finally { r.cleanup(); if (prev === undefined) delete process.env.TABS_STREAM_STALL_MS; else process.env.TABS_STREAM_STALL_MS = prev }
 })
 
 // 12 -----------------------------------------------------------------------------------------------------------------------------
@@ -583,6 +583,39 @@ test('a CLI error result before any message is a retryable ProviderError, or a P
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ProviderError && !(e instanceof PlanStop))
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof PlanStop)
   } finally { r.cleanup() }
+})
+
+// What CLI 2.1.358 answers once its own retries run out, for a dead port, no DNS, a dropped or silent connection and an HTTP error; the last ones are older wordings without the fields.
+const DOWN: [string, Record<string, unknown>?][] = [
+  ['API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', { api_error_status: null, api_error: 'connection_failed' }],
+  ["API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", { api_error_status: null, api_error: 'connection_failed' }],
+  ['Reworded one day', { api_error_status: null, api_error: 'connection_failed' }],
+  ['Request timed out. If the API is slow to answer, set API_TIMEOUT_MS above 3000.', { api_error_status: null, api_error: 'request_timeout' }],
+  ['API Error: 529 Overloaded. This is a server-side issue, usually temporary.', { api_error_status: 529, api_error_type: 'overloaded_error' }],
+  ['Reworded one day', { api_error_status: 500, api_error_type: 'api_error' }],
+  ['API Error: Connection refused (ECONNREFUSED)'],
+  ['API Error: Unable to connect to API. Check your internet connection'],
+  ['API Error: Connection error.'],
+  ['Request timed out'],
+  ['API Error: Repeated 529 Overloaded errors'],
+]
+const NOT_DOWN: [string, Record<string, unknown>?][] = [
+  ['API Error: 400 The prompt is 500 tokens too long', { api_error_status: 400, api_error_type: 'invalid_request_error' }],
+  ['API Error: Request rejected (429)', { api_error_status: 429, api_error_type: 'rate_limit_error' }],
+  ['Something odd happened'],
+]
+
+test('the CLI giving up on a connection or a provider that is down is an outage, and is still not retried', async () => {
+  for (const [cases, outage] of [[DOWN, true], [NOT_DOWN, false]] as const) {
+    for (const [result, fields] of cases) {
+      const r = rig({ turns: [[{ resultError: result, result: fields }]], review: { raw: { type: 'result', is_error: true, result, ...fields }, exit: 1 } })
+      const said = (e: unknown) => e instanceof ProviderError && e.code === 'cli_error' && isOutage(e) === outage && !isTransient(e)
+      try {
+        await assert.rejects(r.client.stream(req(), handlers().h), said, result)
+        await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), said, `review: ${result}`)
+      } finally { r.cleanup() }
+    }
+  }
 })
 
 // hardening ---------------------------------------------------------------------------------------------------------------------
@@ -755,7 +788,7 @@ const alive = (pid: number): boolean => { try { process.kill(pid, 0); return tru
 const dies = async (pid: number, ms = 5000): Promise<void> => { await waitFor(() => !alive(pid), ms) }
 const rq = (o: Partial<ReviewRequest> = {}): ReviewRequest => ({ model: 'claude-cli:claude-haiku-5-5', system: 'judge', user: '{}', schema: { type: 'object' }, ...o })
 const pids = (r: ReturnType<typeof rig>): number[] => r.of('start').map((e) => e.pid)
-const bootDirs = (): number => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('boathouse-cp-')).length
+const bootDirs = (): number => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-cp-')).length
 
 test('stopAll counts every live child (turn, review, pooled), kills them, and rejects waiters that have no abort signal', async () => {
   const r = rig({ review: { hang: true }, turns: [[{ blocks: [], hang: true }]] })

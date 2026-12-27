@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { inFolder, openRegular, removeHeld } from '../../regularfile.js'
+import { inFolder, inFolderAsync, openRegular, removeHeld } from '../../regularfile.js'
+import { assertRoomFor, diskError, roomWatch } from '../../uploads/blobs.js'
 
 /**
  * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
@@ -135,6 +136,11 @@ export function held<T>(abs: string, root: string, f: (p: string) => T): T {
   const at = placed(abs, root)
   return inFolder(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
 }
+/** The same until the promise of `f` is settled: for a copy too big to hold up the server. */
+export async function heldAsync<T>(abs: string, root: string, f: (p: string) => Promise<T>): Promise<T> {
+  const at = placed(abs, root)
+  return inFolderAsync(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
+}
 /** Removes `abs` with everything in it, by the folders that are there now. A missing one is nothing to remove. */
 export const rmHeld = (root: string, abs: string): void => { try { held(abs, root, (p) => removeHeld(p)) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e } }
 /** Makes the folder `abs` and those above it, each in the folder that was checked. Anything but a folder on the way is refused. */
@@ -183,17 +189,23 @@ export function sameBytes(abs: string, ours: string, root?: string): boolean {
     return true
   } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
 }
-/** Copy such a file of any size to `dest`, in the same files folder, which must not exist yet, a chunk at a time. Throws when it cannot be read. */
-export function copyFileSafe(abs: string, dest: string, root: string): void {
-  const f = openFileSafe(abs, root)
+/**
+ * Copy such a file of any size to `dest`, in the files folder `root`, which must not exist yet, a chunk at a time and with the free space checked.
+ * Throws when it cannot be read or does not fit; nothing half-written stays. `from`: the folder no link may be below on the way to `abs`, when it is not `root`.
+ */
+export function copyFileSafe(abs: string, dest: string, root: string, from = root): void {
+  const f = openFileSafe(abs, from)
   if (!f) throw new Error('That file could not be read')
   try {
     held(dest, root, (to) => {
-      const out = fs.openSync(to, 'wx')
+      const dir = path.dirname(to)
+      let out: number | undefined
       try {
-        const b = Buffer.allocUnsafe(CHUNK)
-        for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) fs.writeFileSync(out, b.subarray(0, n)) // on a descriptor this appends, and never writes short
-      } catch (e) { fs.rmSync(to, { force: true }); throw e } finally { fs.closeSync(out) }
+        assertRoomFor(dir, f.size)
+        out = fs.openSync(to, 'wx')
+        const b = Buffer.allocUnsafe(CHUNK), room = roomWatch(dir) // it may still grow while it is read
+        for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) { room(n); fs.writeFileSync(out, b.subarray(0, n)) } // on a descriptor this appends, and never writes short
+      } catch (e) { if (out !== undefined) fs.rmSync(to, { force: true }); throw diskError(e, dir) } finally { if (out !== undefined) fs.closeSync(out) }
     })
   } finally { fs.closeSync(f.fd) }
 }

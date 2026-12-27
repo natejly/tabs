@@ -281,9 +281,9 @@ test('the bearer stays out of argv, transcript, audit and the world: 0600 config
     const token = x.server(0)!.headers.Authorization!.replace('Bearer ', '')
     assert.ok(token.length > 20)
     // SDK path: the SDK puts `--mcp-config <json>` on the claude process's argv, so the options carry a variable reference and the token rides in the process environment
-    assert.equal(x.raw(0)!.headers.Authorization, 'Bearer ${BOATHOUSE_MCP_TOKEN}')
+    assert.equal(x.raw(0)!.headers.Authorization, 'Bearer ${TABS_MCP_TOKEN}')
     assert.ok(!JSON.stringify(x.fake.fakes[0]!.options.mcpServers).includes(token), 'the token is not in anything the SDK turns into argv')
-    assert.equal((x.fake.fakes[0]!.options.env as Record<string, string>).BOATHOUSE_MCP_TOKEN, token)
+    assert.equal((x.fake.fakes[0]!.options.env as Record<string, string>).TABS_MCP_TOKEN, token)
     const c = await x.client(0)
     await x.call(c, { action: 'navigate', url: OK })
     const f = writeMcpConfig(x.ctx, x.ids[0]!)!
@@ -369,13 +369,13 @@ test('4: the SDK path keeps the bearer out of argv: a variable reference in the 
   try {
     const o = x.fake.fakes[0]!.options
     const raw = x.raw(0)!
-    assert.match(raw.headers.Authorization!, /^Bearer \$\{BOATHOUSE_MCP_TOKEN\}$/)
-    const token = (o.env as Record<string, string>).BOATHOUSE_MCP_TOKEN!
+    assert.match(raw.headers.Authorization!, /^Bearer \$\{TABS_MCP_TOKEN\}$/)
+    const token = (o.env as Record<string, string>).TABS_MCP_TOKEN!
     assert.ok(token && !JSON.stringify(o.mcpServers).includes(token) && !JSON.stringify({ ...o, env: undefined, abortController: undefined, canUseTool: undefined, stderr: undefined }).includes(token))
     const c = await x.client(0) // headers expanded from env
     assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
     const post = (auth: string) => fetch(raw.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: auth }, body: '{}' }).then((r) => r.status)
-    assert.equal(await post('Bearer ${BOATHOUSE_MCP_TOKEN}'), 401, 'the unexpanded reference is not a credential')
+    assert.equal(await post('Bearer ${TABS_MCP_TOKEN}'), 401, 'the unexpanded reference is not a credential')
   } finally { await x.done() }
 })
 

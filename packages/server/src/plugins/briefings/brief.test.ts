@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { saveCheckpoint } from '../../checkpoint.js'
 import { createCtx, recover, type Ctx } from '../../ctx.js'
 import { loadConfig } from '../../config.js'

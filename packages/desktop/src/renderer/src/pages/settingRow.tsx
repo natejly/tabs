@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, defaultsDiff, resetPatch, settingsEntry } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, defaultsDiff, resetPatch, settingsEntry } from '@tabs/protocol'
 import { useId, type ReactNode } from 'react'
 import { notifyError, useAppOptional } from '../context'
 import { Icon } from '../components/icons'

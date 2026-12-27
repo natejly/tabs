@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { reportedModels } from '../renderer/src/plugins/claude-code/tab/model'
 import { subagentModel } from '../renderer/src/plugins/claude-code/tab/subagentModel'
 import { buildTimeline, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'

@@ -1,4 +1,4 @@
-import { SSE_CHANNELS, SSE_ENTRY_DELTA, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
+import { SSE_CHANNELS, SSE_ENTRY_DELTA, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, expiredOnRemote, getConnection, refreshAuth } from './api'
 import { setAuthExpired } from './lib/authState'

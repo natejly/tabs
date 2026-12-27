@@ -31,7 +31,7 @@ test('pebbleSvg: unknown ids, odd colors and bad photos cannot inject markup', (
   assert.ok(ok.includes('<image href="data:image/png;base64,iVBORw0KGgo="'));
 });
 
-test('avatarSvg: the main Bot gets the Boathouse mark, others their own Pebble', () => {
+test('avatarSvg: the main Bot gets the Tabs mark, others their own Pebble', () => {
   assert.equal(avatarSvg({ id: 'm', isMain: true }), markSvg());
   assert.ok(avatarSvg(bot).includes('clipPath'));
   assert.ok(!markSvg().includes('clipPath'));

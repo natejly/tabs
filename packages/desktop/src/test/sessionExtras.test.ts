@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 import { recent } from '../renderer/src/plugins/claude-code/sessions/model'
 import { sessionPill } from '../renderer/src/plugins/claude-code/sessions/pills'
 import { holdFiles, takeHeld } from '../renderer/src/plugins/claude-code/sessions/droppedFiles'

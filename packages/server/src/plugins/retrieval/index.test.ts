@@ -117,8 +117,8 @@ test('notes: against a hybrid store an unrelated message gets no excerpts, a par
 })
 
 test('rerank on without a model still returns the fusion hit', async () => {
-  const prev = process.env.BOATHOUSE_LLAMA_RERANKER
-  delete process.env.BOATHOUSE_LLAMA_RERANKER
+  const prev = process.env.TABS_LLAMA_RERANKER
+  delete process.env.TABS_LLAMA_RERANKER
   const m = setup()
   try {
     m.ctx.settings.put({ rerank: true }, 'owner')
@@ -128,8 +128,8 @@ test('rerank on without a model still returns the fusion hit', async () => {
     assert.equal((await m.rag().search('harbor migration cutoff', { owners: [m.main.id] }))[0]?.ref, f.id)
   } finally {
     m.stop(); m.cleanup()
-    if (prev === undefined) delete process.env.BOATHOUSE_LLAMA_RERANKER
-    else process.env.BOATHOUSE_LLAMA_RERANKER = prev
+    if (prev === undefined) delete process.env.TABS_LLAMA_RERANKER
+    else process.env.TABS_LLAMA_RERANKER = prev
   }
 })
 

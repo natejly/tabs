@@ -1,6 +1,6 @@
 import { errText } from '../api'
-import type { WidgetState } from '@boathouse/protocol'
-import { isWidgetUrl } from '@boathouse/protocol'
+import type { WidgetState } from '@tabs/protocol'
+import { isWidgetUrl } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
 import { Button } from '../ui'

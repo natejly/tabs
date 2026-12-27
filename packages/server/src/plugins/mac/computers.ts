@@ -1,4 +1,4 @@
-import type { Agent, Machine } from '@boathouse/protocol'
+import type { Agent, Machine } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** What a Bot should know about a computer's system, from what its daemon reported. */

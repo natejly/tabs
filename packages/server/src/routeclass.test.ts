@@ -26,6 +26,9 @@ const CLASS: Record<string, Class> = {
   // owner
   'POST /api/devices/pair/requests/:id': 'owner', // the owner's yes or no to a pairing code the `tabs` command asked for; handler refuses the command's own token
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
+  'POST /api/botfile/:id/duplicate': 'owner', // makes a Bot with another one's apps, limits and picked routines
+  'POST /api/botfile/read': 'owner', // makes nothing, but only the owner's own app imports a Bot
+  'POST /api/botfile/import': 'owner', // makes a Bot, with apps and routines, from a file somebody else may have written
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
   'DELETE /api/provider-updates/antigravity/runtime': 'owner', // deletes Tabs' own downloaded agy
@@ -775,7 +778,7 @@ async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; app:
 /** Runs `fn` where no route can reach the programs and sign-ins of whoever runs this test: a read such as the plan's limits asks the real coding CLI. */
 async function sealed(fn: () => Promise<void>): Promise<void> {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-sealed-'))
-  const env = { BOATHOUSE_FAKE_PROVIDER: '1', PATH: empty, HOME: empty, SHELL: path.join(empty, 'none') }
+  const env = { TABS_FAKE_PROVIDER: '1', PATH: empty, HOME: empty, SHELL: path.join(empty, 'none') }
   const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
   Object.assign(process.env, env)
   try { await fn() } finally {

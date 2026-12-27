@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@boathouse/protocol'
+import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@tabs/protocol'
 import { EventEmitter } from 'node:events'
 import type { Ctx } from '../../ctx.js'
 

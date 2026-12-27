@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { MeshJoinResponse, MeshServer, MeshView } from '@boathouse/protocol'
+import type { MeshJoinResponse, MeshServer, MeshView } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
@@ -134,7 +134,7 @@ test('a phone code carries the server\'s Tailscale name: an iPhone refuses plain
 
 test('the iPhone app may use plain http to the addresses a phone code carries, and to nothing else', () => {
   const read = (f: string) => fs.readFileSync(new URL(`../../../../../ios/${f}`, import.meta.url), 'utf8')
-  const plist = read('Boathouse/Resources/Info.plist'), yml = read('project.yml') // the project file generates the plist
+  const plist = read('Tabs/Resources/Info.plist'), yml = read('project.yml') // the project file generates the plist
   for (const k of ['100.64.0.0/10', 'ts.net']) {
     assert.match(plist, new RegExp(`<key>${k.replaceAll('.', '\\.')}</key>\\s*<dict>\\s*<key>NSExceptionAllowsInsecureHTTPLoads</key>\\s*<true/>`), k)
     assert.ok(yml.includes(`            ${k}:\n`), k)

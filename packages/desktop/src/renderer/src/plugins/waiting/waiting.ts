@@ -1,4 +1,4 @@
-import type { Agent, PendingApproval } from '@boathouse/protocol'
+import type { Agent, PendingApproval } from '@tabs/protocol'
 import { formatRelative } from '../../lib/format'
 
 /** One thing that needs the owner, for the "Waiting for you" list. */

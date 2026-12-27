@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS } from '@tabs/protocol'
 import { ALIASES, SETTINGS_PAGES } from '../renderer/src/lib/nav'
 import { PAGE_LABELS, pageOf } from '../../e2e/settingsNav'
 

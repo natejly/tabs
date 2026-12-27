@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { app, powerMonitor } from 'electron'
-import type { HostSignals } from '@boathouse/protocol'
+import type { HostSignals } from '@tabs/protocol'
 
 let speedLimit: number | undefined
 let watching = false

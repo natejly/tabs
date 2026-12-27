@@ -44,14 +44,18 @@ export function readPlain(file: string, max: number): string {
 
 /** Opens a folder, and no link at its name. */
 const FOLDER = C.O_RDONLY | (C.O_DIRECTORY ?? 0) | (NOFOLLOW_ANY || (C.O_NOFOLLOW ?? 0))
-/** Opens the folder at `dir` (never through a link at its own name) and runs `f` with a name that keeps meaning it. `exact`: the path above it is checked too. */
-function hold<T>(dir: string | Buffer, exact: boolean, f: (at: string) => T): T {
+/** Opens the folder at `dir` (never through a link at its own name), with a name that keeps meaning it while `fd` is open. `exact`: the path above it is checked too. */
+function openFolder(dir: string | Buffer, exact: boolean): { fd: number; at: string } {
   const fd = fs.openSync(dir, FOLDER)
   try {
     const st = fs.fstatSync(fd), at = `/proc/self/fd/${fd}`
     if (!st.isDirectory() || (exact && !isAt(fd, st, String(dir)))) throw new Error('Not a plain folder in its own place')
-    return f(process.platform === 'linux' && fs.existsSync(at) ? at : String(dir))
-  } finally { fs.closeSync(fd) }
+    return { fd, at: process.platform === 'linux' && fs.existsSync(at) ? at : String(dir) }
+  } catch (e) { fs.closeSync(fd); throw e }
+}
+function hold<T>(dir: string | Buffer, exact: boolean, f: (at: string) => T): T {
+  const h = openFolder(dir, exact)
+  try { return f(h.at) } finally { fs.closeSync(h.fd) }
 }
 
 /**
@@ -59,6 +63,11 @@ function hold<T>(dir: string | Buffer, exact: boolean, f: (at: string) => T): T 
  * Only Linux can name an open folder. Elsewhere `f` gets `dir` itself, checked just before.
  */
 export const inFolder = <T>(dir: string, f: (at: string) => T): T => hold(dir, true, f)
+/** The same until the promise of `f` is settled. */
+export async function inFolderAsync<T>(dir: string, f: (at: string) => Promise<T>): Promise<T> {
+  const h = openFolder(dir, true)
+  try { return await f(h.at) } finally { fs.closeSync(h.fd) }
+}
 /** The same for a folder inside one that is held already: `p` is the name `f` got there, plus one more. */
 export const inHeld = <T>(p: string | Buffer, f: (at: string) => T): T => hold(p, false, f)
 

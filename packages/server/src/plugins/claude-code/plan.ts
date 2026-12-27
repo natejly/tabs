@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { CODE_PLAN_MAX, type CodePlanAnswerReq, type CodePlanAnswerRes } from '@boathouse/protocol'
+import { CODE_PLAN_MAX, type CodePlanAnswerReq, type CodePlanAnswerRes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError } from '../../util.js'

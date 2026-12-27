@@ -1,4 +1,4 @@
-import type { BrowserServerMsg } from '@boathouse/protocol'
+import type { BrowserServerMsg } from '@tabs/protocol'
 import type { StageItem } from './stage'
 
 /**

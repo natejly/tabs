@@ -1,6 +1,6 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { Agent, AgentInput, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { CORE_PLUGIN } from '@tabs/protocol'
+import type { Agent, AgentInput, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@tabs/protocol'
 import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus, type WidgetAction, type WidgetType } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
@@ -222,6 +222,10 @@ export class Plugins {
   agentCreated(a: Agent, input: AgentInput): void {
     for (const p of this.list()) void Promise.resolve().then(() => p.onAgentCreate?.(this.ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
   }
+  /** Run `onAgentCopy` for a duplicated Bot. A throw is the caller's: it must undo the copy. */
+  agentCopied(from: Agent, to: Agent): void { for (const p of this.list()) p.onAgentCopy?.(this.ctx, from, to) }
+  /** Some plugin's record is what this routine is for (see `ownsRoutine`). */
+  ownsRoutine(routineId: string): boolean { return this.list().some((p) => p.ownsRoutine?.(this.ctx, routineId)) }
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))

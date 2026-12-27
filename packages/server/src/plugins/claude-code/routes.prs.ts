@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { CodeForgesInfo, CodeForgeStatus } from '@boathouse/protocol'
+import type { CodeForgesInfo, CodeForgeStatus } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { FORGES, forgeOff, remoteOf } from './forge/index.js'

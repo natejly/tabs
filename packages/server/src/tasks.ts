@@ -2,11 +2,11 @@ import { wakeAt, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
-import { fillMsg, msgOf, type Task, type TaskKind, type TaskStatus } from '@boathouse/protocol'
+import { fillMsg, msgOf, type Task, type TaskKind, type TaskStatus } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
-import { boxProbeScript, boxStopped, boxStopScript, commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail } from './jobs.js'
+import { boxProbeScript, commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, stopInBox } from './jobs.js'
 import { log } from './log.js'
 import { errMsg, uid } from './util.js'
 
@@ -23,10 +23,14 @@ export interface JobBind {
   homeAgentId?: string
   /** Bot-to-Bot chain length of the starting turn (the finish wake carries it). */
   chain?: number
+  /** See Task.foreground. */
+  foreground?: true
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
   /** See Task.quietEnd. */
   quietEnd?: boolean
+  /** Already being stopped when it is listed: a command that outlived a Stop. */
+  stoppingAt?: number
   /** Subagent: the model the run uses. */
   model?: string
 }
@@ -69,7 +73,7 @@ export class Tasks {
     const ctrl = new AbortController()
     this.ctrls.set(task.id, ctrl)
     this.ctx.hub.publish('task', task)
-    this.event(task, 'started')
+    if (!task.stoppingAt) this.event(task, 'started')
     return { task, signal: ctrl.signal }
   }
 
@@ -358,12 +362,7 @@ export class Tasks {
   private async boxKill(t: Task): Promise<void> {
     const agent = t.boxAgentId ? this.ctx.agents.get(t.boxAgentId) : undefined
     if (!agent) return // deleted, and its computer with it
-    const box = this.ctx.slots.get('sandbox', { agent })
-    const state = await box.state(agent.id)
-    if (state === 'stopped' || state === 'absent') return // a computer that is off runs nothing
-    if (state !== 'running') throw new Error('the computer did not answer')
-    const r = await box.exec(agent.id, boxStopScript(t.pid ?? 0, t.logPath ?? ''), { timeoutSec: 20 })
-    if (!boxStopped(r.output)) throw new Error(`exit ${r.exitCode}: ${r.output.trim().slice(-200) || 'no output'}`)
+    await stopInBox(this.ctx.slots.get('sandbox', { agent }), agent.id, t.pid ?? 0, t.logPath ?? '')
   }
 
   /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */

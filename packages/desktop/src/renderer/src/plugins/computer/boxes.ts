@@ -1,4 +1,4 @@
-import type { BoxState } from '@boathouse/protocol'
+import type { BoxState } from '@tabs/protocol'
 import { localeTag } from '../../../../shared/i18n'
 
 export const MEMORY_CHOICES = [1, 2, 4, 8] as const

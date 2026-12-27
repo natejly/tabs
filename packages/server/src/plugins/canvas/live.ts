@@ -1,4 +1,4 @@
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { dataTitle } from '../versioned.js'
@@ -53,6 +53,9 @@ export function clearRefresh(ctx: Ctx, canvasId: string): void {
   if (ctx.scheduler.get(l.routineId)) ctx.scheduler.remove(l.routineId)
   changed(ctx, canvasId)
 }
+
+/** A canvas (one in the Trash too) is kept updated by this routine. */
+export const refreshes = (ctx: Ctx, routineId: string): boolean => links(ctx).list().some((l) => l.routineId === routineId)
 
 /** The routine was deleted elsewhere (Routines page, Bot delete): its link goes. */
 export function routineRemoved(ctx: Ctx, routineId: string): void {

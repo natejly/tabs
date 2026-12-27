@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { IntegrationItem } from '@boathouse/protocol'
+import type { IntegrationItem } from '@tabs/protocol'
 import { approveReview, canRetrySignIn, reviewTools, signInAgain, signInForReview, signsIn, safeExternal, type ConnectDeps } from '../renderer/src/lib/integrations'
 
 const SECRET = 'SENTINEL-client-secret-9f3'

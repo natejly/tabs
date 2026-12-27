@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { STAGE_OPEN_PANELS, type StageOpen } from '@boathouse/protocol'
+import { STAGE_OPEN_PANELS, type StageOpen } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import type { Rec } from '../claude-code/store.js'

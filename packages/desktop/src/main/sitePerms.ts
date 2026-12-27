@@ -1,5 +1,5 @@
 // Per-site permission policy for the built-in browser, pure (main/sitePermsMain.ts wires it to Electron): every decision lives here so tests load it directly.
-import type { SitePermissions, SitePermKind, SitePermDecision } from '@boathouse/protocol'
+import type { SitePermissions, SitePermKind, SitePermDecision } from '@tabs/protocol'
 
 export const SITE_PERM_KINDS: readonly SitePermKind[] = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read']
 export { KIND_LABEL, wantsText } from '../shared/sitePermLabels'

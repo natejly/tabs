@@ -1,4 +1,4 @@
-import { pickThemePatch, type ThemeDef } from '@boathouse/protocol'
+import { pickThemePatch, type ThemeDef } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { t } from '../../../../shared/i18n'
 import { notifyError, useApp } from '../../context'

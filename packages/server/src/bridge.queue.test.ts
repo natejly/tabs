@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import type { UcHelloRequest } from '@boathouse/protocol'
+import type { UcHelloRequest } from '@tabs/protocol'
 import { Bridge } from './bridge.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 

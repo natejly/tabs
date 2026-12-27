@@ -9,7 +9,7 @@ import { showChat } from '../stage'
 
 // "Other agents" against the scripted fake ACP agent (server/src/plugins/acp-engine/fakeacp.mjs): no gemini, claude, codex, opencode, grok or kiro is ever started.
 const FAKE = join(import.meta.dirname, '../../../server/src/plugins/acp-engine/fakeacp.mjs')
-process.env.BOATHOUSE_ACP_REGISTRY_FILE = join(import.meta.dirname, '../../../server/src/plugins/acp-engine/registry.fixture.json') // a local index: the registry is never fetched from the network in a test
+process.env.TABS_ACP_REGISTRY_FILE = join(import.meta.dirname, '../../../server/src/plugins/acp-engine/registry.fixture.json') // a local index: the registry is never fetched from the network in a test
 const OUT = process.env.ACP_SHOTS ?? join(import.meta.dirname, '..', '..', 'test-results', 'screenshots', 'acp-engine')
 let repo = ''
 test.beforeAll(() => {

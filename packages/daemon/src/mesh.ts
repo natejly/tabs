@@ -1,4 +1,4 @@
-import type { DaemonServer, RequestFrame, UcHelloRequest } from '@boathouse/protocol'
+import type { DaemonServer, RequestFrame, UcHelloRequest } from '@tabs/protocol'
 import { hostLoad } from './load.js'
 import { livePids } from './spawn.js'
 import type { AuditFn } from './audit.js'
@@ -27,7 +27,7 @@ export interface MeshOpts {
   executor?: Partial<Parameters<typeof createExecutor>[0]>
   /** Spawns are killed after this long with no successful exchange with their server (it forgot them or is gone). Default 10 min. */
   leaseMs?: number
-  /** The same for spawns the owner started (a coding session they opened): the owner's computer may be closed for hours and the session should be there when it opens again. Default: never. Only an explicit Stop (or the session ending) kills a coding session's process; losing the server, or a link, does not (env BOATHOUSE_OWNER_SPAWN_LEASE_MS sets a limit). */
+  /** The same for spawns the owner started (a coding session they opened): the owner's computer may be closed for hours and the session should be there when it opens again. Default: never. Only an explicit Stop (or the session ending) kills a coding session's process; losing the server, or a link, does not (env TABS_OWNER_SPAWN_LEASE_MS sets a limit). */
   ownerLeaseMs?: number
   /** How often the lease is checked (tests). */
   leaseCheckMs?: number
@@ -53,7 +53,7 @@ const NEED_TIMEOUT_MS = 60_000
 export function createMesh(o: MeshOpts) {
   const conns = new Map<string, Conn>()
   const leaseMs = o.leaseMs ?? 10 * 60_000
-  const ownerLeaseMs = Math.max(leaseMs, o.ownerLeaseMs ?? (Number(process.env.BOATHOUSE_OWNER_SPAWN_LEASE_MS) || Infinity))
+  const ownerLeaseMs = Math.max(leaseMs, o.ownerLeaseMs ?? (Number(process.env.TABS_OWNER_SPAWN_LEASE_MS) || Infinity))
   const LINK_MS = 45_000 // the watch stream's heartbeat is 10 s and the safety poll 15 s: this long with no exchange means no server
   const lease = setInterval(() => {
     for (const c of conns.values()) {

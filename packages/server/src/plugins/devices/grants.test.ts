@@ -469,7 +469,7 @@ test('G: the device stamp is its own key, so callers that pass their own `via` s
 })
 
 test('H: an open owner terminal socket closes when the device token expires, not only on revoke', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '80'
+  process.env.TABS_SSE_HEARTBEAT_MS = '80'
   const r = await rig()
   let ws: WebSocket | undefined
   try {
@@ -487,7 +487,7 @@ test('H: an open owner terminal socket closes when the device token expires, not
     r.ctx.store<any>('devices').put({ ...r.ctx.store<any>('devices').get('m-a'), expiresAt: Date.now() - 1 })
     const code = await Promise.race([closed, new Promise((x) => setTimeout(() => x('still open'), 2000))])
     assert.equal(code, 4401)
-  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; ws?.terminate(); r.close() }
+  } finally { delete process.env.TABS_SSE_HEARTBEAT_MS; ws?.terminate(); r.close() }
 })
 
 test('F: an owner code is 8 digits and redeems; a device code stays 6 digits', async () => {
@@ -562,7 +562,7 @@ test('R2: an owner-grant device that sets the bind does not stamp what the new l
 })
 
 test('R4: the periodic re-check does not slide a device\'s idle expiry or last-seen', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '40'
+  process.env.TABS_SSE_HEARTBEAT_MS = '40'
   const r = await rig()
   let untrack = () => {}
   try {
@@ -577,11 +577,11 @@ test('R4: the periodic re-check does not slide a device\'s idle expiry or last-s
     // a real request still slides it
     await r.call('/api/devices/me', a.h)
     assert.ok(devices.get('m-idle').expiresAt > old.expiresAt)
-  } finally { untrack(); delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; r.close() }
+  } finally { untrack(); delete process.env.TABS_SSE_HEARTBEAT_MS; r.close() }
 })
 
 test('R4: a stream opened with a rotated-out token closes after the grace; a transient plugin error does not close it', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '40'
+  process.env.TABS_SSE_HEARTBEAT_MS = '40'
   const r = await rig()
   const stop: (() => void)[] = []
   try {
@@ -610,5 +610,5 @@ test('R4: a stream opened with a rotated-out token closes after the grace; a tra
     assert.equal(current(), false) // and it still works after the plugin recovers
     devices.put({ ...devices.get('m-rot'), revokedAt: Date.now() })
     assert.ok(await waitFor(current, 1000), 'a definite revoke closes it')
-  } finally { for (const s of stop) s(); delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; r.close() }
+  } finally { for (const s of stop) s(); delete process.env.TABS_SSE_HEARTBEAT_MS; r.close() }
 })

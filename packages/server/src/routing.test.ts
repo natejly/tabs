@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MODEL } from '@boathouse/protocol'
+import { DEFAULT_MODEL } from '@tabs/protocol'
 import { OPENAI_DEFAULT, providerOf, tierModel as providerTier } from './providers/models.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, tierModel } from './routing.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'

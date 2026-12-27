@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, Initiator } from '@boathouse/protocol'
+import type { Entry, Initiator } from '@tabs/protocol'
 import { ownerTexts } from './approvals.js'
 import { tierModel } from './routing.js'
 import { ALLOW_BAR, AUTO_ATTENDED, AUTO_CACHE_MS, AUTO_UNATTENDED, UNAVAILABLE, autoClock, autoFloor, classifierInput, classify, clearAutoCache } from './automode.js'
 import { Agents } from './agents.js'
-import { chatStep, chatStepPatch, skipPatch } from '@boathouse/protocol'
+import { chatStep, chatStepPatch, skipPatch } from '@tabs/protocol'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { Ctx } from './ctx.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Target } from './tools/types.js'
 
 type Mock = { verdict: string; p?: number; reason?: string }

@@ -1,4 +1,4 @@
-import type { WidgetActionResponse } from '@boathouse/protocol'
+import type { WidgetActionResponse } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Principal } from '../../auth.js'

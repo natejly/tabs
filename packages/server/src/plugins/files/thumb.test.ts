@@ -76,7 +76,7 @@ test('sandboxRender: CSP first, minimal env, timeout; unset bin is undefined', a
   assert.ok(seen.timeout! > 0)
   const failing: Runner = async () => { throw new Error('x') }
   assert.equal(await renderHtmlPng('<p/>', { width: 1, height: 1, bin: '/x', run: failing }), undefined)
-  delete process.env.BOATHOUSE_RENDER_BIN
+  delete process.env.TABS_RENDER_BIN
   assert.equal(await renderHtmlPng('<p/>', { width: 1, height: 1 }), undefined)
   delete process.env.SECRET_X
 })
@@ -85,16 +85,16 @@ test('tsx canvas thumbItem carries the kit and compiled module', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const kit = path.join(tmp(), 'runtime.js')
   fs.writeFileSync(kit, 'window.__KIT=1')
-  process.env.BOATHOUSE_CANVAS_KIT = kit
+  process.env.TABS_CANVAS_KIT = kit
   try {
     canvases(ctx).put({ id: 'ct', agentId: 'a', title: 'T', version: 2, format: 'tsx', html: 'export default () => null', createdAt: 1, updatedAt: 1 } as never)
     const it = thumbItem(ctx, 'canvas', 'ct')!
     assert.equal(it.key, 'canvas2-ct-2')
     const s = it.src()!
     assert.ok(s.page!.includes('window.__KIT=1') && s.page!.includes('cv-js') && s.page!.includes('exports'))
-    delete process.env.BOATHOUSE_CANVAS_KIT
+    delete process.env.TABS_CANVAS_KIT
     assert.equal(it.src(), undefined) // no kit: placeholder
-  } finally { delete process.env.BOATHOUSE_CANVAS_KIT; cleanup() }
+  } finally { delete process.env.TABS_CANVAS_KIT; cleanup() }
 })
 
 test('withRenderCsp keeps a leading doctype first, CSP before everything else', () => {
@@ -200,22 +200,22 @@ test('an html file, attachment or doc is drawn by the offline renderer or gets t
   fs.writeFileSync(path.join(dir, 'qlmanage'), `#!/bin/sh\ntouch "${mark}"\nexit 1\n`, { mode: 0o755 })
   const seen: string[] = []
   fs.writeFileSync(path.join(dir, 'render'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done\ncat > "${path.join(dir, 'stdin.html')}"\nprintf PNGBYTES > "$out"\n`, { mode: 0o755 })
-  const savedPath = process.env.PATH, savedBin = process.env.BOATHOUSE_RENDER_BIN
+  const savedPath = process.env.PATH, savedBin = process.env.TABS_RENDER_BIN
   process.env.PATH = `${dir}:${savedPath}`
   try {
-    delete process.env.BOATHOUSE_RENDER_BIN // no renderer: the icon (undefined), and still no Quick Look
+    delete process.env.TABS_RENDER_BIN // no renderer: the icon (undefined), and still no Quick Look
     for (const src of [{ name: 'a.html', text: '<img src="https://x.test/p.png">' }, { name: 'b.HTM', bytes: Buffer.from('<p>hi</p>') }, { name: 'c.html', text: 'x'.repeat(2 * 1024 * 1024 + 1) }]) {
       assert.equal(await renderThumb(src, async () => undefined), undefined, src.name)
     }
     assert.equal(fs.existsSync(mark), false, 'Quick Look was not called')
-    process.env.BOATHOUSE_RENDER_BIN = path.join(dir, 'render') // a renderer: it draws the page, with the strict policy in front
+    process.env.TABS_RENDER_BIN = path.join(dir, 'render') // a renderer: it draws the page, with the strict policy in front
     const out = await renderThumb({ name: 'a.html', bytes: Buffer.from('<!doctype html><img src="https://x.test/p.png">') })
     assert.equal(out?.type, 'image/png')
     assert.equal(out?.bytes.toString(), 'PNGBYTES')
     assert.match(fs.readFileSync(path.join(dir, 'stdin.html'), 'utf8'), /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/)
     assert.equal(fs.existsSync(mark), false)
     void seen
-  } finally { process.env.PATH = savedPath; if (savedBin === undefined) delete process.env.BOATHOUSE_RENDER_BIN; else process.env.BOATHOUSE_RENDER_BIN = savedBin }
+  } finally { process.env.PATH = savedPath; if (savedBin === undefined) delete process.env.TABS_RENDER_BIN; else process.env.TABS_RENDER_BIN = savedBin }
 })
 
 test('a failed thumbnail is retried after a minute, and a new version at once', async () => {
@@ -242,13 +242,13 @@ test('an html file never reuses a thumbnail cached under the old key (Quick Look
 })
 
 test('without the macOS helper a canvas or page is drawn by the headless browser; with none it keeps the icon', async () => {
-  const saved = process.env.BOATHOUSE_RENDER_BIN
-  delete process.env.BOATHOUSE_RENDER_BIN
+  const saved = process.env.TABS_RENDER_BIN
+  delete process.env.TABS_RENDER_BIN
   try {
     let drawn = ''
     const out = await renderThumb({ name: 'c.html', text: '<p>c</p>', page: '<p>c</p>' }, async (html) => { drawn = html; return Buffer.from('PNG') })
     assert.deepEqual([out?.type, out?.bytes.toString(), drawn], ['image/png', 'PNG', '<p>c</p>'])
     assert.equal((await renderThumb({ name: 'a.html', bytes: Buffer.from('<p>f</p>') }, async () => Buffer.from('PNG2')))?.type, 'image/png')
     assert.equal(await renderThumb({ name: 'c.html', page: '<p>c</p>' }, async () => undefined), undefined)
-  } finally { if (saved !== undefined) process.env.BOATHOUSE_RENDER_BIN = saved }
+  } finally { if (saved !== undefined) process.env.TABS_RENDER_BIN = saved }
 })

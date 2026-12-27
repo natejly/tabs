@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudePlanStatus } from '@tabs/protocol'
 import { billingShown, chatgptState, CHATGPT_PENDING, keyState, KEY_FROM_ENV, KEY_FROM_ENV_DEV } from '../renderer/src/lib/providerStates'
 import { claudeState } from '../renderer/src/plugins/claude-plan/state'
 

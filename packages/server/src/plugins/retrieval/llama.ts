@@ -13,18 +13,18 @@ export const MODEL_FILE = {
   url: 'https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/58faf90940886df2d62be555c8765d00dac362c5/embeddinggemma-2-Q8_0.gguf',
   sha256: '2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135',
 }
-export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set BOATHOUSE_LLAMA_SERVER)'
+export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set TABS_LLAMA_SERVER)'
 
 const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']
 export const hasBrew = (): boolean => BREW.some((p) => fs.existsSync(p))
-export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.sh, then run `brew install llama.cpp` in Terminal (or set BOATHOUSE_LLAMA_SERVER)'
-export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set BOATHOUSE_LLAMA_SERVER)'
+export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.sh, then run `brew install llama.cpp` in Terminal (or set TABS_LLAMA_SERVER)'
+export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set TABS_LLAMA_SERVER)'
 export const noLlamaHint = (brew = hasBrew()): string => (brew ? NO_LLAMA_BREW : NO_BREW)
 
 /** Where llama-server may live, best first: env override, the packaged app's bundle (a known-new build; Homebrew's may be too old for EmbeddingGemma 2), Homebrew (Apple silicon, Intel), PATH. */
 export function llamaCandidates(): string[] {
   const res = (process as { resourcesPath?: string }).resourcesPath
-  return [process.env.BOATHOUSE_LLAMA_SERVER, res ? `${res}/bin/llama-server` : undefined, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'].filter((c): c is string => !!c)
+  return [process.env.TABS_LLAMA_SERVER, res ? `${res}/bin/llama-server` : undefined, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'].filter((c): c is string => !!c)
 }
 const probeBin = (c: string): string | null => {
   if (offline()) return null // sealed server: no llama-server runs
@@ -66,9 +66,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const live = new Set<ChildProcess>()
 process.on('exit', () => { for (const c of live) try { c.kill('SIGKILL') } catch { /* gone */ } })
 
-/** A free loopback port: scanned upward from BOATHOUSE_LLAMA_PORT_BASE when set, else any. */
+/** A free loopback port: scanned upward from TABS_LLAMA_PORT_BASE when set, else any. */
 export async function freePort(): Promise<number> {
-  const base = Number(process.env.BOATHOUSE_LLAMA_PORT_BASE) || 0
+  const base = Number(process.env.TABS_LLAMA_PORT_BASE) || 0
   for (let p = base; p < base + 100 || p === base; p++) {
     const got = await new Promise<number>((res) => {
       const s = net.createServer()
@@ -168,7 +168,7 @@ let dlError: { msg: string; at: number } | undefined
 const DL_RETRY_MS = 60_000
 /** Bytes so far while the embedding model downloads. */
 export const embedDownload = (): { received: number; total: number | null } | undefined => (dl ? { received: dl.received, total: dl.total } : undefined)
-const needsModel = (): boolean => { const f = modelPath(); return !!f && !process.env.BOATHOUSE_LLAMA_MODEL && !fs.existsSync(f) }
+const needsModel = (): boolean => { const f = modelPath(); return !!f && !process.env.TABS_LLAMA_MODEL && !fs.existsSync(f) }
 
 /** Resolves once the model file is there (or none is managed). Starts the download if needed; a failed one is not retried for a minute. */
 async function ensureModel(): Promise<void> {
@@ -185,14 +185,14 @@ async function ensureModel(): Promise<void> {
   await dl.p
   if (dlError) throw new Error(dlError.msg)
 }
-/** Managed GGUF only (not the BOATHOUSE_LLAMA_MODEL override): a file that fails its hash is set aside and the next start re-downloads it. */
+/** Managed GGUF only (not the TABS_LLAMA_MODEL override): a file that fails its hash is set aside and the next start re-downloads it. */
 export async function checkEmbedModel(): Promise<void> {
   const f = modelPath()
-  if (!f || process.env.BOATHOUSE_LLAMA_MODEL || !fs.existsSync(f)) return
+  if (!f || process.env.TABS_LLAMA_MODEL || !fs.existsSync(f)) return
   await verifyPinned(f, MODEL_FILE.sha256, 'search model')
 }
 
-const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : modelPath() ? ['-m', modelPath()!] : ['-hf', MODEL.hf])
+const modelArgs = () => (process.env.TABS_LLAMA_MODEL ? ['-m', process.env.TABS_LLAMA_MODEL] : modelPath() ? ['-m', modelPath()!] : ['-hf', MODEL.hf])
 class EmbedServer extends LlamaServer {
   override state(): LlamaState { return dl ? 'downloading' : needsModel() && dlError && Date.now() - dlError.at < DL_RETRY_MS ? 'failed' : super.state() }
   override ensure(): Promise<{ port: number }> {
@@ -233,10 +233,10 @@ export class LlamaEmbedder implements Embedder {
   }
 }
 
-/** Optional cross-encoder: only when BOATHOUSE_LLAMA_RERANKER names a GGUF file. */
+/** Optional cross-encoder: only when TABS_LLAMA_RERANKER names a GGUF file. */
 export class LlamaReranker {
-  private server = new LlamaServer(() => ['--reranking', '-m', process.env.BOATHOUSE_LLAMA_RERANKER!])
-  get available(): boolean { return !!process.env.BOATHOUSE_LLAMA_RERANKER }
+  private server = new LlamaServer(() => ['--reranking', '-m', process.env.TABS_LLAMA_RERANKER!])
+  get available(): boolean { return !!process.env.TABS_LLAMA_RERANKER }
   async rerank(query: string, documents: string[]): Promise<number[]> {
     if (!this.available) throw new Error('no reranker model configured')
     const { port } = await this.server.ensure()
@@ -252,7 +252,7 @@ let reranker: LlamaReranker | undefined
 /** Scores from the local reranker, or null when it is not configured or fails. Never throws for a missing model. */
 export async function llamaRerank(query: string, documents: string[], signal?: AbortSignal): Promise<number[] | null> {
   signal?.throwIfAborted()
-  if (!process.env.BOATHOUSE_LLAMA_RERANKER || documents.length < 2) return null
+  if (!process.env.TABS_LLAMA_RERANKER || documents.length < 2) return null
   try {
     reranker ??= new LlamaReranker()
     return await reranker.rerank(query, documents)

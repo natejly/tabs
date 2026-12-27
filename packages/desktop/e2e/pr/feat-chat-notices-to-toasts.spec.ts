@@ -41,7 +41,7 @@ test('a server disconnect and reconnect is a toast, not a transcript row', async
   for (const p of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN']).toString().trim().split('\n')) process.kill(Number(p))
   await expect(toast(page, 'Reconnecting…')).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.banner', { hasText: 'Reconnecting' })).toHaveCount(0) // no banner any more
-  const child = spawnServer(serverDir, { PORT: port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: env.fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
+  const child = spawnServer(serverDir, { PORT: port, TABS_DATA_ROOT: join(env.root, 'data'), TABS_FAKE_PROVIDER: '1', TABS_FAKE_SCRIPT: env.fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
   child.unref()
   process.on('exit', () => { try { process.kill(-child.pid!) } catch { /* gone */ } })
   await expect(toast(page, 'Reconnected')).toBeVisible({ timeout: 40_000 })

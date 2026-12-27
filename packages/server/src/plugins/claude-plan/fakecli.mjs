@@ -3,7 +3,7 @@
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
 // Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, modelUsage?: what each turn's result says per model, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
 // review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
-// Step: { model?: the model message_start says answered, hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
+// Step: { model?: the model message_start says answered, hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, result?: more fields of that failed result, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
 import http from 'node:http'
 import readline from 'node:readline'
@@ -182,7 +182,7 @@ function main() {
         if (step.exit) { log({ ev: 'exit' }); process.exit(step.code ?? 0) }
         if (step.hang) await new Promise(() => {})
         if (step.authFail) { emit({ type: 'assistant', error: 'authentication_failed', message: { content: [] } }); emit({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' }); errored = true; break }
-        if (step.resultError) { emit({ type: 'result', subtype: 'error', is_error: true, result: step.resultError }); errored = true; break }
+        if (step.resultError) { emit({ type: 'result', subtype: 'error', is_error: true, result: step.resultError, ...step.result }); errored = true; break }
         if (await playMessage(step, ++n) === 'interrupted') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'interrupted' }); errored = true; break }
       }
       if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [], ...(script.modelUsage ? { modelUsage: script.modelUsage } : {}) })

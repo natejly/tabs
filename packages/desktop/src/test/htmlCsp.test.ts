@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { CODE_PAGE_BYTES } from '@boathouse/protocol'
+import { CODE_PAGE_BYTES } from '@tabs/protocol'
 import { GuestNet, LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
 import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 

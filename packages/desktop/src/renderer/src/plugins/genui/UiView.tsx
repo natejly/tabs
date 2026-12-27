@@ -6,7 +6,7 @@ import { escClose, ViewerHeader } from '../../components/viewer/ViewerHeader'
 import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { askConfirm, type MenuItem } from '../../ui'
 import { GenUiHost } from './GenUiHost'
-import { parseBui } from '@boathouse/protocol'
+import { parseBui } from '@tabs/protocol'
 import { t } from '../../../../shared/i18n'
 
 /** Side-panel tab for a generative UI. Version history through the header chip; source and warnings only in Dev mode. */

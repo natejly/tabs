@@ -1,4 +1,4 @@
-import { applyEntryDelta, SSE_CHANNELS, SSE_ENC_DELTA, SSE_ENC_PARAM, type Entry, type EntryDelta, type SseChannel, type SseChannelMap } from '@boathouse/protocol'
+import { applyEntryDelta, SSE_CHANNELS, SSE_ENC_DELTA, SSE_ENC_PARAM, type Entry, type EntryDelta, type SseChannel, type SseChannelMap } from '@tabs/protocol'
 
 export type SseMessage = { [C in SseChannel]: { channel: C; data: SseChannelMap[C] } }[SseChannel]
 

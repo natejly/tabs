@@ -1,6 +1,6 @@
 # LLM and model calls
 
-An inventory of every model call Boathouse can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `75a067b7c` (2026-11-24), plus the model-call changes in PRs #1202 to #1205. Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
+An inventory of every model call Tabs can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `75a067b7c` (2026-11-24), plus the model-call changes in PRs #1202 to #1205. Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
 
 Terms used below:
 
@@ -45,7 +45,7 @@ Terms used below:
 | 23 | (removed) Embeddings: OpenAI, no API keys any more; a saved choice reads as local | - | - | - | - | - | - |
 | 24 | (removed) Embeddings: Fireworks, same | - | - | - | - | - | - |
 | 25 | Embeddings: local (default, and what a saved OpenAI or Fireworks choice reads as) | `plugins/retrieval/llama.ts:218`, `plugins/local/runtime.ts:188` | llama-server / local runtime | EmbeddingGemma 2 270M Q8 | `/v1/embeddings` | free | no |
-| 26 | Reranker (opt-in) | `plugins/retrieval/llama.ts:234` | llama-server | `$BOATHOUSE_LLAMA_RERANKER` | `/v1/rerank` | free | no |
+| 26 | Reranker (opt-in) | `plugins/retrieval/llama.ts:234` | llama-server | `$TABS_LLAMA_RERANKER` | `/v1/rerank` | free | no |
 | 27 | Meeting question classifier | `plugins/meetings/qcheck.ts:36` `classify` | llama-server | EmbeddingGemma 2 | `/v1/embeddings` | free | no |
 | 28 | File/dictation transcription: OpenAI | `plugins/voice/transcriber.ts`, wrapped by `transcriberFor` in `plugins/voice/index.ts:25` | OpenAI | `gpt-transcribe`, fallback `gpt-4o-transcribe` | `POST /v1/audio/transcriptions` | API key only (local whisper stands in, see [Speech](#speech)) | no |
 | 29 | Transcription: local whisper.cpp (chosen, or the stand-in for #28) | `plugins/voice/whisper.ts` | local | `base.en` | whisper-server / whisper-cli | free | no |
@@ -56,9 +56,9 @@ Terms used below:
 | 35 | Desktop Apple STT | `packages/desktop/native/stt/main.swift` | Apple on-device | SFSpeechRecognizer en-US | Speech framework | free | yes |
 | 36 | "Hey Boathouse" wake word | `packages/desktop/native/wake/main.swift` | Apple on-device | SFSpeechRecognizer (on-device required) | Speech framework | free | yes |
 | 37 | Desktop local read-aloud (also the stand-in when cloud TTS fails) | `packages/desktop/src/main/voice.ts:174` `createSpeaker` | macOS `say` | Samantha/Ava/Zoe | `/usr/bin/say` | free | chunked |
-| 38 | iOS hands-free STT | `ios/Boathouse/App/HandsFree.swift:354` | Apple | SFSpeechRecognizer | Speech framework | free | yes |
-| 39 | iOS hold-to-talk fallback | `ios/Boathouse/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
-| 40 | iOS read-aloud | `ios/Boathouse/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
+| 38 | iOS hands-free STT | `ios/Tabs/App/HandsFree.swift:354` | Apple | SFSpeechRecognizer | Speech framework | free | yes |
+| 39 | iOS hold-to-talk fallback | `ios/Tabs/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
+| 40 | iOS read-aloud | `ios/Tabs/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
 | 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:55` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
 | 42 | Screen agent: planning calls and the done check (off by default; 25 a run, 40 at most) | `plugins/screenagent/runs.ts` `planWith`, `verifyWith` | Bot's provider | Bot model (the Background model for an unattended run on an attended-only model); effort low; one screenshot per call | stream | per provider | yes |
 
@@ -101,7 +101,7 @@ Anthropic main-turn specifics (`claude.ts`):
 - Betas: `server-side-fallback-2026-07-01` with `fallbacks:'default'`, and context editing (`clear_tool_uses`). The compaction beta `compact-2026-01-12` is added when enabled.
 - A 400 naming a beta turns that beta off for the process, then the call is retried.
 - SDK `maxRetries: 0`; `withGuards` owns retries.
-- A 90 s stall watchdog (`BOATHOUSE_STREAM_STALL_MS`).
+- A 90 s stall watchdog (`TABS_STREAM_STALL_MS`).
 - A 400 "bound to a different conversation" means history was edited under a replayed thinking block (image pruning does this). The call is retried once without thinking blocks and the session keeps them out from then on. This lives in `claude.ts`.
 
 OpenAI-specific: `postJson` (`providers/wire.ts`) goes through `fetchWithPolicy` (`util.ts`). Model-turn `stream` calls on OpenAI, Fireworks and local pass `GUARDED` (`retries: 0`), so only `withGuards` retries them. The OpenAI `review` call and the embedding engines use the default policy: a 30 s header timeout and 2 retries on 429/500/502/503/504 or a network error. **On the ChatGPT plan path** (`viaPlan`) the OpenAI `review` passes `PLAN_POLICY` (`util.ts:53`), which drops 429 from the retry set, so a plan limit reaches payFor at once.
@@ -141,7 +141,7 @@ Custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
 - Anthropic prices come from an ordered table in `providers/models.ts` (not a regex per family), including a long-prompt rate card for Haiku 5.5 over 100K tokens. An unknown Anthropic id is unpriced.
 - Current Claude API models have a 1M context window in `providers/caps.ts`; a listed `max_input_tokens` wins.
 - The Anthropic catalog is fetched live from `GET /v1/models`.
-- `BOATHOUSE_FAKE_PROVIDER=1` swaps in `providers/fake.ts`, which makes no network calls.
+- `TABS_FAKE_PROVIDER=1` swaps in `providers/fake.ts`, which makes no network calls.
 
 ## Billing: ChatGPT plan vs API key
 
@@ -254,7 +254,7 @@ With no key for the background provider, lowModel returns `local:default` when a
 - **Where:** `plugins/crew/route.ts` `routeNote`, wired as the crew plugin's `notes` hook, so it runs before the main Bot's model sees an owner-typed message in its own chat. Agent, routine, task and heartbeat turns, side turns, voice and messages with attachments never route; children never run it.
 - **Switch:** `crew.concierge`. Off: no automatic route. Suggest: the route goes through `confirmRoute` (an approval card). Auto: routes without asking. An `@Bot` in the text (non-main, not archived; `mentions.ts` matching) routes with no model call, even when Off, and skips the Suggest card.
 - **Call:** one `review` on lowModel, `{id, confidence}` over the candidates (name, role, capabilities, 200 chars of instructions) with `id: "none"` as the normal answer. The owner's text is quoted as untrusted data; only listed ids count. Confidence under 0.75, an error or an unknown id means the main Bot answers.
-- **Forward:** `runOwnerTool` runs `message_bot` with `trusted.delegate = { messageId }` (the owner's message id, passed to `notes` as `m.messageId`; the model cannot set `trusted`). The request lands in the specialist's own current chat as a persisted `user_message` with `from.delegated`, shown as "Delegated by Boathouse" with a "View original" link, and the Bot runs a normal visible turn there (not a child or side session). The Bot gets the unread dot and moves up the sidebar. The "Asked X" card, the Exchange (`toEntryId` = that message), the `bot_message` audit row, `refusal()` and the specialist's own approvals are the message_bot ones. The answer reaches the main Bot as a `<routed>` note to relay as "Asked X: ..."; the card has "Open in X".
+- **Forward:** `runOwnerTool` runs `message_bot` with `trusted.delegate = { messageId }` (the owner's message id, passed to `notes` as `m.messageId`; the model cannot set `trusted`). The request lands in the specialist's own current chat as a persisted `user_message` with `from.delegated`, shown as "Delegated by Tabs" with a "View original" link, and the Bot runs a normal visible turn there (not a child or side session). The Bot gets the unread dot and moves up the sidebar. The "Asked X" card, the Exchange (`toEntryId` = that message), the `bot_message` audit row, `refusal()` and the specialist's own approvals are the message_bot ones. The answer reaches the main Bot as a `<routed>` note to relay as "Asked X: ..."; the card has "Open in X".
 - **Waiting:** `message_bot` polls the Exchange every 250 ms until `completeExchange` marks it replied/passed (turnDone runs only after a successful turn, so a failed turn is covered by the timeout). 120 s timeout (`ROUTE_TIMEOUT_MS`): the main Bot gets a note that X is still working in its chat and answers itself; X's turn is not aborted. An owner stop ends the wait the same way, with no fallback.
 - **Audit:** `main_route` (`self`, `route`, `override`, `skipped`; no message text) and `main_route_result` (`replied`, `failed`, `timeout`, `declined`).
 - **Ledger:** `source:'main-router'`.
@@ -286,9 +286,9 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
   - every search: `file_search`, memory recall, meetings assist.
 - **Engines:**
   - **#25 Local:** EmbeddingGemma 2 270M Q8. The GGUF is downloaded from a pinned HuggingFace commit with a sha256 check.
-    - With the `llama` runtime: a spawned `llama-server --embeddings` (`plugins/retrieval/llama.ts:218`). Binary order: `BOATHOUSE_LLAMA_SERVER`, packaged `Resources/bin`, Homebrew, PATH.
+    - With the `llama` runtime: a spawned `llama-server --embeddings` (`plugins/retrieval/llama.ts:218`). Binary order: `TABS_LLAMA_SERVER`, packaged `Resources/bin`, Homebrew, PATH.
     - With other local runtimes: `POST {base}/embeddings` with model `embeddinggemma` (`plugins/local/runtime.ts:188`).
-  - **#26 Reranker:** only when `settings.rerank` is on and `BOATHOUSE_LLAMA_RERANKER` is set.
+  - **#26 Reranker:** only when `settings.rerank` is on and `TABS_LLAMA_RERANKER` is set.
   - **#27 Meeting question classifier** (`plugins/meetings/qcheck.ts`): embeds about 50 exemplars plus each candidate line on local llama. It is the default `questionCheck:'local'` veto. A cold server returns null, and a regex is used instead.
 - **Status:** `GET /api/retrieval/status` now returns `provider` (the choice), `effective` and `fallback` (`effective !== provider`). 
 - **Fallbacks:**
@@ -315,7 +315,7 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
 - **#29 whisper.cpp** (`plugins/voice/whisper.ts`):
   - Runs a warm `whisper-server`, falling back to `whisper-cli` per call.
   - Model: default `base.en`, chosen in Settings > Voice. Files come from pinned HuggingFace downloads. All except tdrz are sha256-checked.
-  - Binaries come from `BOATHOUSE_WHISPER_CLI` / `BOATHOUSE_WHISPER_SERVER`, the packaged bin, or Homebrew.
+  - Binaries come from `TABS_WHISPER_CLI` / `TABS_WHISPER_SERVER`, the packaged bin, or Homebrew.
 - **#30 Live call transcription** (`plugins/voice/live.ts`):
   - Bridges the renderer's PCM over `/api/voice/live/ws` to `wss://api.openai.com/v1/realtime?intent=transcription`.
   - Settings: `gpt-live-transcribe`, low delay, no server VAD. The prompt includes the Bot name, recent turns and keywords.
@@ -383,7 +383,7 @@ On-device models:
   - `SFSpeechURLRecognitionRequest` for the hold-to-talk fallback. It never requires on-device.
   - AVSpeechSynthesizer when `/api/voice/speak` fails or a local voice is chosen.
 
-**Local fallback hints.** `localFallbacks()` (`packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/Sources/BoathouseKit/LocalFallbacks.swift`, texts kept identical) turns the key state into a list of notes. Features: `voice`, `dictation`, `search`, `quick-checks`, `background`, `speech`. `quick-checks` is dead: its input `quickModel` is no longer set by any client, so the note never shows.
+**Local fallback hints.** `localFallbacks()` (`packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/TabsKit/Sources/TabsKit/LocalFallbacks.swift`, texts kept identical) turns the key state into a list of notes. Features: `voice`, `dictation`, `search`, `quick-checks`, `background`, `speech`. `quick-checks` is dead: its input `quickModel` is no longer set by any client, so the note never shows.
 
 | Feature | Shown when | Note says |
 |---|---|---|
@@ -407,7 +407,7 @@ These are not shipped. They spend real keys only when asked.
 | `scripts/genui-bench/live.ts` (`GENUI_BENCH_LIVE=1`) | Anthropic `/v1/messages`, OpenAI `/v1/chat/completions`, Fireworks chat completions | `claude-sonnet-5-5`, `gpt-5-mini`, `llama4-maverick-instruct-basic` (env `GENUI_BENCH_MODEL_*`) | env keys |
 | `packages/server/scripts/voice-bench.ts` | Real router voice turns, `/v1/audio/speech`, transcription (about 40 calls) | tier models, `gpt-4o-mini-tts`, `gpt-transcribe`, `gpt-live-transcribe` | env, else the repo-parent `.env` |
 | `src/eval/replay-cli.ts` (`eval:replay replay --real`) | Real replay of recorded chats, plus an optional grader | `--model`, `--grader` (provider:id) | Anthropic/OpenAI keys |
-| `src/eval/ctxindex.ts` (`eval:ctxindex` with `BOATHOUSE_EVAL_ANTHROPIC_KEY`) | Real ctxindex review calls | `BOATHOUSE_EVAL_MODEL`, else the app default | eval key |
+| `src/eval/ctxindex.ts` (`eval:ctxindex` with `TABS_EVAL_ANTHROPIC_KEY`) | Real ctxindex review calls | `TABS_EVAL_MODEL`, else the app default | eval key |
 
 `src/eval/rag.ts` uses a fake or local embedder only. `qa-voice.ts`, `measure-*.ts`, `approvals-demo.ts` and `crew-demo.ts` are stubbed and make no network calls.
 
@@ -501,7 +501,7 @@ This section describes how the parts fit together. It was read from code on `bui
 
 ### High-level design
 
-Boathouse is a local-first app. One Node server holds all state and runs all Bot turns. Every client talks to that server.
+Tabs is a local-first app. One Node server holds all state and runs all Bot turns. Every client talks to that server.
 
 ```mermaid
 flowchart LR
@@ -534,7 +534,7 @@ flowchart LR
 | Server process | In the packaged app the desktop main process forks it (`forkPackaged('server')`) and respawns it with backoff. In dev it spawns it with `spawn`. Remote mode never spawns. | `packages/desktop/src/main/server.ts:67-92` |
 | Desktop app | `packages/desktop`. Main process reads the owner token from `server.json`, calls the server with a bearer token, and follows `GET /events` (SSE). The renderer is the UI. | `packages/desktop/src/main/events.ts`, `server.ts:103` |
 | Daemon | `packages/daemon`. A separate process on the owner's computer. It implements the `local-exec` slot: shell, file read/write, iMessage, Chrome profile access, each behind per-action permissions and a deny list. It connects out to the server: `POST /uc/hello`, `GET /uc/watch` (SSE), `POST /uc/poll`, `POST /uc/submit`. The desktop app starts it and hands over a credential. | `packages/daemon/src/main.ts`, `transport.ts`, `executor.ts`, `packages/desktop/src/main/daemon.ts` |
-| iOS app | `ios/`, with `BoathouseKit` (API client) and the app target. It starts unpaired, pairs with a code (`plugins/devices/pairing.ts`) and then calls the same HTTP API with a device token. The server reaches it through a tailnet address; `ConnectionState.swift` separates "tailnet down" from "server down behind `tailscale serve`". | `ios/Boathouse/App/AppState.swift`, `plugins/devices/`, `bind.ts` |
+| iOS app | `ios/`, with `TabsKit` (API client) and the app target. It starts unpaired, pairs with a code (`plugins/devices/pairing.ts`) and then calls the same HTTP API with a device token. The server reaches it through a tailnet address; `ConnectionState.swift` separates "tailnet down" from "server down behind `tailscale serve`". | `ios/Tabs/App/AppState.swift`, `plugins/devices/`, `bind.ts` |
 | Chrome extension | `clients/browser-extension`. The `chromectl` plugin, its `/ext/chrome` socket and its MCP endpoint are gone; the extension is a side panel that pairs as a device. **UNCERTAIN:** the extension's README still names `/api/chromectl/pair`, which the server answers with 404. | `clients/browser-extension/` |
 | Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
 | Plugins | `plugins/<id>/`, all built in and loaded in-process. A manifest (`PluginManifest`, `plugins/types.ts`) adds tools and optional hooks. | see below |
@@ -543,14 +543,14 @@ Plugin hooks, grouped (names from `plugins/types.ts`):
 
 - Surface: `tools`, `serverTools`, `routes`, `publicRoutes`, `upgrades` (websocket), `widgets`, `library`, `search`, `index`.
 - Prompt: `guide`, `context`, `notes`, `wakeNotes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
-- Lifecycle: `migrate`, `start`, `booted`, `purge`, `connect`, `disconnect`, `onAgentCreate`, `onAgentDelete`.
+- Lifecycle: `migrate`, `start`, `booted`, `purge`, `connect`, `disconnect`, `onAgentCreate`, `onAgentCopy`, `onAgentDelete`.
 - Turn events: `turnDone`, `turnEnd`, `onSteer`, `onRequest`, `threads` (a plugin owns a conversation), `inbox`.
 - Storage: `collections` (JSON doc tables) and `schema` (raw `CREATE TABLE`). Boot-time only.
 - Slots: `provides` and `consumes`. `SLOTS` in `slots.ts` lists `sandbox`, `browser`, `memory`, `search`, `transcriber`, `notify`, `credential-store`, `retrieval`, `local-exec`, `browser-logins`, `secure-approval`, `audio-capture`, `local-runtime`. A slot has a side: `server`, `agent` (the daemon) or `client`.
 
 ### Data
 
-The data root is `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boathouse`. If `~/.grokbot-clone` has data (`server.db`, `server.json` or `settings.json`) and `~/.boathouse` has none, the old directory is used (`packages/protocol/src/dataroot.ts`). Everything below is under the data root unless stated.
+The data root is `TABS_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boathouse`. If `~/.grokbot-clone` has data (`server.db`, `server.json` or `settings.json`) and `~/.boathouse` has none, the old directory is used (`packages/protocol/src/dataroot.ts`). Everything below is under the data root unless stated.
 
 | Store | Where | Written by | Read by |
 |---|---|---|---|
@@ -651,6 +651,6 @@ The chat message route is `POST /api/sendPrompt` (`http.ts:272`), which calls `c
 ## Custom providers, model capabilities, fallback
 
 - **Custom providers** (`Settings.customProviders`, owner-only routes in `plugins/providers`): any OpenAI-compatible Chat Completions endpoint, reached through the same client as Fireworks and Local. Model ids are `<providerId>:<model>`. A bare id is Anthropic; a slug prefix that is neither built in nor configured is refused by the router with a `ConfigError` naming it. The key is sealed in `provider_keys` under `custom:<id>` (never in settings, never returned; only its last 4 characters are).
-- **Local models in the picker** (`plugins/local`): every running local server is probed on each picker read (30 s cache) and by a 30 s background poll: llama.cpp `:8080`, Ollama `:11434`, LM Studio `:1234`, MLX `:8080`, and the "Other server" address (Settings, or `BOATHOUSE_LOCAL_URL`). Models from all of them are listed together as `local:<id>` under the "On this Mac (free)" group, and the group is hidden when no server answers. `localBaseFor(ctx, model)` sends each `local:<id>` request to the server that listed it (a tier id such as `local:default`, or an id not listed yet, goes to the owner's picked runtime). Tools are sent as OpenAI function tools, so the server needs tool-call support: llama-server has `--jinja` on by default.
+- **Local models in the picker** (`plugins/local`): every running local server is probed on each picker read (30 s cache) and by a 30 s background poll: llama.cpp `:8080`, Ollama `:11434`, LM Studio `:1234`, MLX `:8080`, and the "Other server" address (Settings, or `TABS_LOCAL_URL`). Models from all of them are listed together as `local:<id>` under the "On this Mac (free)" group, and the group is hidden when no server answers. `localBaseFor(ctx, model)` sends each `local:<id>` request to the server that listed it (a tier id such as `local:default`, or an id not listed yet, goes to the owner's picked runtime). Tools are sent as OpenAI function tools, so the server needs tool-call support: llama-server has `--jinja` on by default.
 - **`capsOf(model)`** (`providers/caps.ts`) is the one place that answers "what can this model do": owner override (`Settings.modelOverrides`), then the provider's own model list (context window, vision, price), then built-in tables, then defaults. Behaviour that used to test the provider string (images, PDFs, reasoning parameter, context clearing, cache marks, tool search, context window, price) reads it. Wire shape (which client, which request format) is still chosen by provider.
 - **Fallback** (`Settings.fallbackModel`): in `withGuards`, after retries are used up on a transient failure with nothing streamed and no Stop, the request is sent once to the fallback through its own client. It is skipped when the fallback cannot take the request (tools, images, PDFs, size), for background calls (activity, botid, triage), and it never falls back again. Usage is recorded against the fallback, and the chat gets one notice per turn.

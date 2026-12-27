@@ -1,4 +1,4 @@
-import type { CursorSdkStatus } from '@boathouse/protocol'
+import type { CursorSdkStatus } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { NOT_INSTALLED, once, resolveSdk, SIGNED_OUT } from './cli.js'
 

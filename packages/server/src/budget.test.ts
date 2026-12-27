@@ -88,12 +88,12 @@ test('a data folder with a limit that was already reached: after the update the 
 })
 
 test('an organization profile that still names limits: they are ignored and lock nothing; its phone alerts switch still counts', () => {
-  const env = process.env.BOATHOUSE_MANAGED_PLIST
+  const env = process.env.TABS_MANAGED_PLIST
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const file = path.join(root, 'managed.json')
   const boot = (v: object) => {
     fs.writeFileSync(file, JSON.stringify(v))
-    process.env.BOATHOUSE_MANAGED_PLIST = file
+    process.env.TABS_MANAGED_PLIST = file
     return createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, path.join(root, `r${Math.random()}`)), plugins: [], slotDefaults: { retrieval: 'keyword' } as never })
   }
   try {
@@ -107,14 +107,14 @@ test('an organization profile that still names limits: they are ignored and lock
     assert.throws(() => both.settings.put({ budget: { ntfy: true } }, 'owner'))
     both.db.close()
   } finally {
-    if (env === undefined) delete process.env.BOATHOUSE_MANAGED_PLIST
-    else process.env.BOATHOUSE_MANAGED_PLIST = env
+    if (env === undefined) delete process.env.TABS_MANAGED_PLIST
+    else process.env.TABS_MANAGED_PLIST = env
     void ctx; cleanup()
   }
 })
 
 test('featureOf source map', async () => {
-  const { featureOf } = await import('@boathouse/protocol')
+  const { featureOf } = await import('@tabs/protocol')
   const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-floor': 'agents', 'crew-novelty': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
 })

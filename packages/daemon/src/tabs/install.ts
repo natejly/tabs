@@ -1,7 +1,7 @@
 // tabs install | uninstall: the launcher script on PATH. The shim logic is shared with the desktop app (packages/protocol/src/clishim.ts).
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { addToPath, installShim, shimScript, shimStatus, uninstallShim } from '@boathouse/protocol/clishim'
+import { addToPath, installShim, shimScript, shimStatus, uninstallShim } from '@tabs/protocol/clishim'
 import { CliError, flags, out, printJson, type Global } from './client.js'
 
 /** What the launcher runs: this same bundle, on the node that is running now. */

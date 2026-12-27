@@ -17,7 +17,7 @@ A lost passphrase cannot be recovered.
 You need a free Cloudflare account and Node. Tabs shows the command filled in under Settings > Connections > Tabs Cloud:
 
 ```
-pnpm --filter @boathouse/cloud run setup --email=<google email> --client=<oauth client id>
+pnpm --filter @tabs/cloud run setup --email=<google email> --client=<oauth client id>
 ```
 
 It uses Cloudflare's own `wrangler`. If you are not signed in, your browser opens and you sign in yourself. It may ask you to pick a `workers.dev` name the first time. At the end it prints your address; paste it into Tabs.

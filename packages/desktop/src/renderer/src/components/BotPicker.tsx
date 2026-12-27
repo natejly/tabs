@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useMemo, useState, type CSSProperties as _C } from 'react'
 import { botStyleOf } from '../lib/botColor'
 import { rankAgents } from '../lib/groupEntries'

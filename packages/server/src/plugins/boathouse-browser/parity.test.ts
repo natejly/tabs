@@ -5,6 +5,7 @@ import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor, ownerInput, take } from './control.js'
 import { createFile } from '../files/tools.js'
+import { relayOf } from './relay.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
 
@@ -391,4 +392,17 @@ test('upload takes an absolute path only when it is one of the Bot\'s own listed
   await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: '/data/bot-downloads/bot1/other.pdf' }), /absolute path only works for a file in your downloads/)
   await act({ action: 'upload', ...ref, text: '/data/bot-downloads/bot1/report.pdf' })
   assert.deepEqual(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files, ['/data/bot-downloads/bot1/report.pdf'])
+})
+
+test('recording_stop says what stopped a recording that ended by itself: the size, the disk, or either when the app does not say', async () => {
+  const { ctx, act } = setup()
+  let end: Record<string, unknown> = {}
+  relayOf(ctx).call = (async (_a: string, method: string) => (method === 'Boathouse.recStop' ? { path: '/a/r.webm', bytes: 700 * 1048576, secs: 9, ...end } : {})) as never
+  const stop = async (x: Record<string, unknown>) => { end = x; return act({ action: 'recording_stop' }) }
+  assert.match(await stop({ truncated: false }), /^Recording saved: \/a\/r\.webm \(700\.0 MiB, 9 s\)/)
+  const disk = await stop({ truncated: true, why: 'disk' })
+  assert.match(disk, /^Recording saved \(stopped early: the owner's disk is nearly full/); assert.doesNotMatch(disk, /limit/)
+  const size = await stop({ truncated: true, why: 'size' })
+  assert.match(size, /^Recording saved \(stopped early: it reached the size limit\)/); assert.doesNotMatch(size, /disk/)
+  assert.match(await stop({ truncated: true }), /it reached the size limit, or the disk is nearly full/)
 })

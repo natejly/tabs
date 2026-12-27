@@ -29,7 +29,7 @@ import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferre
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
 
-const boathouseBrowser: PluginManifest = {
+const tabsBrowser: PluginManifest = {
   id: B.ID, name: 'Tabs browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own browser: tabs in this app that you can watch and take over, with their own cookies.",
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
@@ -91,6 +91,7 @@ const boathouseBrowser: PluginManifest = {
     if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
     return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
   },
+  onAgentCopy: (ctx, from, to) => setOverride(ctx, to.id, overrideOf(ctx, from.id) ?? null), // where its browser runs; never its logins
   onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id); dropBotPrefs(ctx, id); dropAllPasswords(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
@@ -200,4 +201,4 @@ const boathouseBrowser: PluginManifest = {
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
   },
 }
-export default boathouseBrowser
+export default tabsBrowser

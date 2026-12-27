@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 /** Merge entries by entryId keeping the highest updatedSeq; result ordered by seq. Does not mutate inputs. */
 export function mergeEntries(current: Entry[], incoming: Entry[]): Entry[] {

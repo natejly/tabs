@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { gather } from './facts.js'
 import { phaseOf } from './phase.js'
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuditEvent } from '@boathouse/protocol'
+import type { AuditEvent } from '@tabs/protocol'
 import { filterAudit, undoableEntry, UNDO_WINDOW_MS } from '../renderer/src/lib/audit'
 
 const ev = (id: string, kind: string, data: Record<string, unknown>, ts = 1000): AuditEvent => ({ id, ts, kind, data })

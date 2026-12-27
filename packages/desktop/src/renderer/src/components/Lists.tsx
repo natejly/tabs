@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { Routine, Task } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { Routine, Task } from '@tabs/protocol'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'

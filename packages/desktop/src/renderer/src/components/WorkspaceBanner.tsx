@@ -3,7 +3,7 @@ import { errText } from '../api'
 import { useApp } from '../context'
 import { getWorkspace } from '../lib/workspace'
 import { Banner } from '../ui'
-import type { ProbeReason } from '@boathouse/protocol'
+import type { ProbeReason } from '@tabs/protocol'
 import { outageDetail } from '../../../shared/outage'
 import { t } from '../../../shared/i18n'
 

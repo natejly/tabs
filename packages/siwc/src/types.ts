@@ -101,9 +101,9 @@ export interface ChatGPTClient {
   /** Sign out of the selected profile. Its registration and identity remain saved. */
   disconnect(): Promise<void>;
   streamResponse(options: StreamResponseOptions): Promise<{ text: string }>;
-  /** Boathouse: bearer for Responses text calls. `force` refreshes once (after HTTP 401). */
+  /** Tabs: bearer for Responses text calls. `force` refreshes once (after HTTP 401). */
   accessToken(options?: { force?: boolean; signal?: AbortSignal }): Promise<string>;
-  /** Boathouse: drop credentials and require sign-in. No retry. */
+  /** Tabs: drop credentials and require sign-in. No retry. */
   requireSignIn(): Promise<void>;
 }
 

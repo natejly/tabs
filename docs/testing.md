@@ -21,7 +21,7 @@ Do not run `pnpm e2e` or `pnpm test:full` on a PR.
 - files: open, edit and save a Library file, then check the text through the server API;
 - handoffs: the fake model calls `request_handoff`, the "Needs you" card shows, and Cancel and a hand back both resume the turn. No container runs, so the screenshot and push are not exercised here (see `plugins/computer/handoff.test.ts`).
 
-Run it before merging into build. It is not part of CI. Use `BOATHOUSE_NO_FOCUS=1` to keep Electron from stealing focus.
+Run it before merging into build. It is not part of CI. Use `TABS_NO_FOCUS=1` to keep Electron from stealing focus.
 
 ## Hourly overnight QA
 
@@ -59,7 +59,7 @@ It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourl
 `pnpm chaos` runs `packages/server/src/chaos/*.chaos.ts` and `packages/daemon/src/*.chaos.ts`: a server, daemon or coding process killed mid-work, cut connections, a locked or damaged database. They take about five minutes, need no container or model, and are not part of `pnpm test`, `pnpm test:scoped` or `pnpm test:full`. They run:
 
 - nightly via `.github/workflows/crash-tests.yml` (08:41 UTC, Ubuntu), and on demand with workflow_dispatch. It is a workflow of its own because GitHub switches a workflow off as a whole;
-- by hand before a release, and after a change to restarts, resuming, approvals or the daemon connection. One file: `pnpm --filter @boathouse/server exec tsx --test src/chaos/sealed.chaos.ts`.
+- by hand before a release, and after a change to restarts, resuming, approvals or the daemon connection. One file: `pnpm --filter @tabs/server exec tsx --test src/chaos/sealed.chaos.ts`.
 
 ## CI
 

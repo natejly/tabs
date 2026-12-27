@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL } from '@boathouse/protocol'
+import { DEFAULT_MODEL } from '@tabs/protocol'
 import { api } from '../../api'
 import { useProviders } from '../../components/ModelSelect'
 import { useApp } from '../../context'

@@ -3,14 +3,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { BotFile, RequestFrame, ResponseFrame } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { docx, pptx } from '../../uploads/fixtures/make-fixtures.js'
 import { createFile } from './tools.js'
-import { libraryExport, MAX_EXPORT_BYTES } from './export.js'
+import { disk } from '../../uploads/blobs.js'
+import { diskFiles } from './disk.js'
+import { libraryExport } from './export.js'
+import { filesDir } from './paths.js'
 
 const A = { authorization: 'Bearer tok' }
 const NAME = 'Econ Memo Final Draft.docx'
@@ -104,16 +107,20 @@ test('library_export: a custom dir is refused when it is a protected location, h
 }))
 
 
-test('library_export: over the byte cap is refused before anything is written', () => withCtx(async ({ ctx, a }) => {
-  const f = await seed(ctx, a)
-  const { files: store } = await import('./tools.js')
-  const real = store(ctx)
-  const big = { ...f, size: MAX_EXPORT_BYTES + 1 }
-  const orig = real.get.bind(real)
-  real.get = ((id: string) => (id === f.id ? big : orig(id))) as never
-  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-export-')).length
-  await assert.rejects(run(ctx, a, { files: [f.id] }), /one call copies at most 100\.0 MB/)
-  assert.equal(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-export-')).length, before)
+test('library_export: a file over the old 100 MB limit is copied whole; a full disk is said and leaves nothing', () => withCtx(async ({ ctx, a }) => {
+  const dir = filesDir(ctx.cfg.dataRoot, { id: a, shared: false }), size = 100 * 1_048_576 + 1, was = disk.free
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'film.mov'), 'start'); fs.truncateSync(path.join(dir, 'film.mov'), size) // sparse
+  diskFiles(ctx).reconcile({ id: a, shared: false })
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-export-big-'))
+  try {
+    assert.match(await run(ctx, a, { files: ['film.mov'], dir: dest }), /film\.mov \(100\.0 MB/)
+    assert.equal(fs.statSync(path.join(dest, 'film.mov')).size, size)
+    disk.free = () => 550 * 1_048_576
+    await assert.rejects(run(ctx, a, { files: ['film.mov'], dir: dest }), /disk/i)
+    await assert.rejects(run(ctx, a, { files: ['film.mov'], dir: dest, overwrite: true }), /disk/i)
+    assert.deepEqual(fs.readdirSync(dest).map((n) => [n, fs.statSync(path.join(dest, n)).size]), [['film.mov', size]], 'the copy that was there is untouched')
+  } finally { disk.free = was; fs.rmSync(dest, { recursive: true, force: true }) }
 }))
 
 test('library_export: a computer target goes through the daemon upload path, into its own root, with the approval carried', () => withCtx(async ({ ctx, a }) => {

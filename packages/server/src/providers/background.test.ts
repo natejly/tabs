@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_MODEL, NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL } from '@boathouse/protocol'
+import { DEFAULT_MODEL, NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL } from '@tabs/protocol'
 import { NeedsUnattendedModel, describeApiError, type ClaudeClient } from '../claude.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { backgroundChoices, unattendedAgent } from './background.js'

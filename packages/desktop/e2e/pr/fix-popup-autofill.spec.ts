@@ -2,7 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
 
-// Autofill in an owner's sign-in popup (main/popups.ts onPopupWindow -> main/chromeOwner.ts), against a local login page and FIXTURE logins (in memory through the BOATHOUSE_E2E seam).
+// Autofill in an owner's sign-in popup (main/popups.ts onPopupWindow -> main/chromeOwner.ts), against a local login page and FIXTURE logins (in memory through the TABS_E2E seam).
 // An owner popup fills like a tab (exact origin, hidden fields skipped, sensitive sites and the Settings toggle respected); a Bot's popup, in the Bot's own session, never does.
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const PW = 'fixture-pw-4410'

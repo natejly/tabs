@@ -1,4 +1,4 @@
-import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
+import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
@@ -169,6 +169,7 @@ const plugin: PluginManifest = {
     const offRemote = startRemoteTasks(ctx) // helpers a linked server runs wake their parent here (delegatemachine.ts)
     return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove(), offRemote())
   },
+  ownsRoutine: (ctx, id) => { const r = ctx.scheduler.get(id); return !!r?.createdBySession && r.code?.destination !== 'new' }, // a session's own next prompt (schedule_task)
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
       const others = botsOf(s).filter((b) => b !== agentId && ctx.agents.get(b))

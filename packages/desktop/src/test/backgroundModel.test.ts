@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BackgroundModelInfo } from '@boathouse/protocol'
+import type { BackgroundModelInfo } from '@tabs/protocol'
 import { backgroundGroups, fixMode, initialChoice } from '../renderer/src/lib/backgroundModel'
 
 const info = (o: Partial<BackgroundModelInfo> = {}): BackgroundModelInfo => ({ options: [{ id: 'anthropic:a', label: 'A' }, { id: 'openai:b', label: 'B' }], stored: 'x', blocked: false, ...o })

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { themeById } from '@boathouse/protocol'
+import { themeById } from '@tabs/protocol'
 import type { Page } from '@playwright/test'
 import { expect, setMainSize, test } from '../fixtures'
 import { call } from '../chatfix'

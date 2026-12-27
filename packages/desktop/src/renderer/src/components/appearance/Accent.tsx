@@ -1,4 +1,4 @@
-import { ACCENTS, themeById, type Settings } from '@boathouse/protocol'
+import { ACCENTS, themeById, type Settings } from '@tabs/protocol'
 import type { CSSProperties } from 'react'
 import { t } from '../../../../shared/i18n'
 import { themeAttrs } from '../../lib/appearance'

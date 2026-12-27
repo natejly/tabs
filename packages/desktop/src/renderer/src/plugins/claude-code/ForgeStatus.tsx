@@ -1,4 +1,4 @@
-import type { CodeConfig, CodeForge, CodeForgesInfo } from '@boathouse/protocol'
+import type { CodeConfig, CodeForge, CodeForgesInfo } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { req } from '../../api'
 import { ExtLink } from '../../components/ExtLink'

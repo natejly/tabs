@@ -1,6 +1,6 @@
 // Keybinding rules: the owner's rebinds over the default chords (appChords.ts), plus the keys that have no menu item (F6, Shift+F10). Pure: the Settings page, the renderer hook and the test read it.
 // A rule is { command, key, when? }: `command` is a chord id (APP_CHORDS or EXTRA_CHORDS), written "-id" to unbind it; `key` is a chord ("Mod+Shift+K", "F6"); `when` is "typing", "!terminal && !typing"... Last rule per command wins.
-import type { KeyRule } from '@boathouse/protocol'
+import type { KeyRule } from '@tabs/protocol'
 import { APP_CHORDS, reservedChord } from './appChords'
 import { CODE_CHORDS, CODE_LABELS, CODE_UNBOUND, CODE_WHEN, isCodeCommand } from './codeChords'
 

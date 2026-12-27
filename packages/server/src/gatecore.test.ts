@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RequestFrame } from '@boathouse/protocol'
+import type { RequestFrame } from '@tabs/protocol'
 import { kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'

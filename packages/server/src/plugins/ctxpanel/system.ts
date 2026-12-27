@@ -1,4 +1,4 @@
-import type { Agent, SystemPromptResponse } from '@boathouse/protocol'
+import type { Agent, SystemPromptResponse } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { providerOf } from '../../providers/models.js'
 import { withoutSummaries } from '../core/ctxindex.js'

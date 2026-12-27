@@ -22,7 +22,7 @@ export const folder = (): string => { const d = fs.mkdtempSync(path.join(os.tmpd
 export interface Run { child: ChildProcess; /** Everything it printed. */ out: () => string; exit: Promise<number | null> }
 /** Starts a server on `root` as whoever runs it would, without waiting for it to answer. */
 export function boot(root: string, port: number, args = ['--import', 'tsx', 'src/main.ts'], env: Record<string, string> = {}): Run {
-  const child = spawn('node', args, { cwd: serverDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: root, HOME: root, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1', ...env } })
+  const child = spawn('node', args, { cwd: serverDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(port), TABS_DATA_ROOT: root, HOME: root, TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', ...env } })
   kids.push(child)
   let out = ''
   for (const s of [child.stdout!, child.stderr!]) s.on('data', (b: Buffer) => { out += b })

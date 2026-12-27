@@ -1,4 +1,4 @@
-import type { Agent, Routine } from '@boathouse/protocol'
+import type { Agent, Routine } from '@tabs/protocol'
 import { loadCheckpoint, openSteps } from '../../checkpoint.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

@@ -1,11 +1,11 @@
-import type { MemoryScope } from '@boathouse/protocol'
+import type { MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { labelledSource, writtenSource } from '../memory/facts.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { ownerBlockReason, ownerWriteBlock, seenAtCall } from '../memory/gate.js'
+import { ownerSkip, ownerWriteBlock, seenAtCall } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scheduleCompress, scopeKey, type Scope } from './optmem.js'
 
@@ -50,7 +50,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `Skipped: the shared memory is only compressed in a chat with the owner (${ownerBlockReason(block, c)}). It is compressed in the background instead; carry on.`
+      if (block) return `${ownerSkip(block, c, 'compressed')} It is compressed in the background instead; carry on.`
       const [lo, hi] = range(i)
       const first = m.pending(a)[0]
       if (!first) return 'Nothing left to compress.'
@@ -88,7 +88,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `Skipped: the shared memory is only edited in a chat with the owner (${ownerBlockReason(block, c)}).`
+      if (block) return ownerSkip(block, c, 'edited')
       const [lo, hi] = range(i)
       if (m.node(a, lo, hi) === undefined) throw new Error(`No summary at ${idOf(lo, hi)}.`)
       const n = m.forget(a, lo, hi)

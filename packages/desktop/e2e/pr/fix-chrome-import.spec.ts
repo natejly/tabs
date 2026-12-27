@@ -6,7 +6,7 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 
-// The owner's import, against a made-up profile in the FIXTURE Chrome root (BOATHOUSE_CHROME_ROOT) with a made-up key: never a real browser or keyring.
+// The owner's import, against a made-up profile in the FIXTURE Chrome root (TABS_CHROME_ROOT) with a made-up key: never a real browser or keyring.
 const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')
 const mac = process.platform === 'darwin'
 const COOKIE = 'FIXTURE-cookie-value-7319', PASSWORD = 'FIXTURE-password-value-4471'

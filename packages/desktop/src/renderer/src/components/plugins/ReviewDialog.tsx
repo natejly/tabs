@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { StageResponse } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { StageResponse } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { formatSize, patchLineClass, reviewWarnings, summarizeDiff } from '../../lib/plugins'

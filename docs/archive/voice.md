@@ -15,7 +15,7 @@ Restore the paths below, then undo the edits to the shared files (`plugins/built
 - Dictation into composers (chat, coding, Sessions box), ⌘D, Dictate anywhere, instant voice commands (hold fn).
 - Talk mode, push-to-talk, live transcription, spoken replies (TTS), the wake phrase "Hey Tabby", on-device Apple speech.
 - Settings > Voice & shortcuts (now Settings > Shortcuts), the cheat-sheet dictation row, the ⌘K "Hands-free voice" command, the `/talk` command.
-- iOS: Talk view, hands-free, voice session, Talk intent and the "Call Tabs" control, the voice endpoints in BoathouseKit.
+- iOS: Talk view, hands-free, voice session, Talk intent and the "Call Tabs" control, the voice endpoints in TabsKit.
 
 ## Paths (restore from the tag)
 
@@ -25,7 +25,7 @@ Restore the paths below, then undo the edits to the shared files (`plugins/built
 - `packages/desktop/src/main/{voice,voiceInput,voicePlugin,wake,ptt,appleStt,appleSttWire,dictationPlugin,dictationLogic,commands,commandsPlugin,actProc}.ts`
 - `packages/desktop/native/{ptt,stt,wake}/`, `native/act/{main.swift,Info.plist}` (`common.swift` stayed: the Computer Use helper uses it)
 - `packages/desktop/e2e/voice.spec.ts` and the `wt-voice*`, `feat-dictate-anywhere`, `feat-voice-plugin-toggle`, `feat-instant-commands`, `fix-vqa2b-call-label` specs, plus the matching `src/test/*` unit tests
-- `ios/Boathouse/App/{VoiceSession,HandsFree,TalkIntent}.swift`, `ios/Boathouse/Views/Chat/TalkView.swift`, `ios/BoathouseControls/`, `ios/BoathouseKit/Sources/BoathouseKit/{Talk,VoiceThread,SpeechStream,SttRoute,LiveTranscriber,Endpoint}.swift` and their tests
+- `ios/Tabs/App/{VoiceSession,HandsFree,TalkIntent}.swift`, `ios/Tabs/Views/Chat/TalkView.swift`, `ios/TabsControls/`, `ios/TabsKit/Sources/TabsKit/{Talk,VoiceThread,SpeechStream,SttRoute,LiveTranscriber,Endpoint}.swift` and their tests
 
 ## What stayed, and why
 
@@ -59,8 +59,8 @@ Dictation is back, built fresh on the transcription plugin rather than restored 
 The iOS side is back, adapted to the current server rather than restored byte for byte:
 
 - Talk: `Views/Chat/TalkView.swift` (full call screen with the Crewmate and level rings, top pill, transcript peek, voice settings sheet), `App/HandsFree.swift` (on-device speech in, the reply read aloud, echo-cancelling voice engine, barge-in, push to talk, speaker or headset route), `App/VoiceSession.swift` (hold-to-talk dictation in the composer, `VoiceStore`). Like the desktop's Talk mode, spoken turns go into the Bot's own main chat and the reply is read a sentence at a time as it streams in. The old voice thread (`/api/voice/turn`, `/live`, the `voice` SSE summaries, `end-check`, speculative early turns) is not restored; the server no longer has those routes.
-- Call Tabs: `App/TalkIntent.swift` (App Intent and the "Call Tabs" / "Talk to Tabs" Siri phrases), the `BoathouseControls` Control Center extension (iOS 18), `boathouse://talk[/<bot>]`, and the composer's waveform button. The call opens only after Face ID unlock and never from a locked phone.
-- BoathouseKit: `Talk.swift`, `SpeechStream.swift`, `Endpoint.swift`, `VoiceThread.swift` (trimmed), and new `Voice.swift` for `GET /api/voice`, `POST /api/voice/transcribe` and the streamed `POST /api/voice/speak`.
+- Call Tabs: `App/TalkIntent.swift` (App Intent and the "Call Tabs" / "Talk to Tabs" Siri phrases), the `TabsControls` Control Center extension (iOS 18), `boathouse://talk[/<bot>]`, and the composer's waveform button. The call opens only after Face ID unlock and never from a locked phone.
+- TabsKit: `Talk.swift`, `SpeechStream.swift`, `Endpoint.swift`, `VoiceThread.swift` (trimmed), and new `Voice.swift` for `GET /api/voice`, `POST /api/voice/transcribe` and the streamed `POST /api/voice/speak`.
 - Settings: This phone > Voice (voice, speed, pause, push to talk, which engine the Mac dictates with).
 - Not restored: gpt-live-transcribe over a socket (`LiveTranscriber`, `SttRoute`): the server has no `/api/voice/live/ws` and Tabs stores no OpenAI key. Calls always use Apple on-device speech.
 - Unverified without a device: microphone, Speech Recognition, echo cancellation, Siri, the Action button and Control Center.

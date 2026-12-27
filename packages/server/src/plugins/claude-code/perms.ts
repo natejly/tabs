@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
-import type { CodePermissions, CodeRepo, Surface } from '@boathouse/protocol'
+import type { CodePermissions, CodeRepo, Surface } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { real } from './realpath.js'
 import { parse } from '../../destructive.js'
@@ -141,7 +141,7 @@ export function dangerous(toolName: string, input: Record<string, unknown>): boo
 }
 
 /**
- * Codex asked to run this command OUTSIDE its file sandbox, or Boathouse cannot tell (only the Codex plugin sets `_outsideSandbox`; the model's own input never reaches it).
+ * Codex asked to run this command OUTSIDE its file sandbox, or Tabs cannot tell (only the Codex plugin sets `_outsideSandbox`; the model's own input never reaches it).
  * Its approval is a floor like a force push: no Always allow, no Skip, no Auto, no rule, no chat rule.
  */
 export const outsideSandbox = (input: Record<string, unknown>): 'asked' | 'unverified' | undefined => (input._outsideSandbox === 'asked' || input._outsideSandbox === 'unverified' ? input._outsideSandbox : undefined)

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_TRACKED_FOLDERS_MAX, type CodeProjectRepo, type CodeProjectRepos, type CodeResult, type CodeTaskRepo } from '@boathouse/protocol'
+import { CODE_TRACKED_FOLDERS_MAX, type CodeProjectRepo, type CodeProjectRepos, type CodeResult, type CodeTaskRepo } from '@tabs/protocol'
 import type { Context, Next } from 'hono'
 import type { Hono } from 'hono'
 import { z } from 'zod'

@@ -1,4 +1,5 @@
 // postinstall: make native modules load under the ACTIVE Node. Never fails the install; prints the manual fix instead.
+import './legacy-env.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -10,10 +11,10 @@ export const nodeMatches = (version, nvmrc) => String(version).replace(/^v/, '')
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const warn = (m) => console.warn(`\n[ensure-native] WARNING: ${m}\n`)
-const run = (cmd, args, cwd) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...process.env, BOATHOUSE_SKIP_POSTINSTALL: '1' } })
+const run = (cmd, args, cwd) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...process.env, TABS_SKIP_POSTINSTALL: '1' } })
 
 function main() {
-  if (process.env.BOATHOUSE_SKIP_POSTINSTALL === '1') return
+  if (process.env.TABS_SKIP_POSTINSTALL === '1') return
   const nvmrc = resolve(root, '.nvmrc')
   if (existsSync(nvmrc) && !nodeMatches(process.version, readFileSync(nvmrc, 'utf8')))
     warn(`Node ${process.version} != .nvmrc (${readFileSync(nvmrc, 'utf8').trim()}). Run \`nvm use\`; native modules are built per Node ABI.`)
@@ -24,10 +25,10 @@ function main() {
     let r = probe()
     if (r.status !== 0 && isAbiMismatch(r.stderr)) {
       console.log('[ensure-native] better-sqlite3 was built for another Node; rebuilding')
-      run('pnpm', ['--filter', '@boathouse/server', 'rebuild', 'better-sqlite3'], root)
+      run('pnpm', ['--filter', '@tabs/server', 'rebuild', 'better-sqlite3'], root)
       r = probe()
     }
-    if (r.status !== 0) warn(`better-sqlite3 does not load under ${process.version}. Fix: pnpm --filter @boathouse/server rebuild better-sqlite3 (use the Node that runs the server).`)
+    if (r.status !== 0) warn(`better-sqlite3 does not load under ${process.version}. Fix: pnpm --filter @tabs/server rebuild better-sqlite3 (use the Node that runs the server).`)
   }
 
   const electron = resolve(root, 'packages/desktop/node_modules/electron')

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 
 /** The window frame (rail, window row, margin around .main) is translucent over native vibrancy in both themes.
- *  SHOT_DIR makes it also capture the composited window (screencapture -R) over a striped backdrop window; run with BOATHOUSE_E2E_VIBRANCY_ACTIVE=1 (a background window's vibrancy is flat under followWindow). */
+ *  SHOT_DIR makes it also capture the composited window (screencapture -R) over a striped backdrop window; run with TABS_E2E_VIBRANCY_ACTIVE=1 (a background window's vibrancy is flat under followWindow). */
 test('the frame is translucent over vibrancy, and the native material follows the theme', async ({ page, env, theme }) => {
   test.skip(process.platform !== 'darwin', 'vibrancy is macOS only')
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('vibrant'))).toBe(true)

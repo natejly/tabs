@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, OverlaySettings } from '@tabs/protocol'
 
 const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
 
@@ -10,8 +10,12 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
   return () => { ipcRenderer.removeListener(ch, l) }
 }
 
+// Kept here, from before any page code runs, so a page that asks later has the answer (main/windowShown.ts).
+let windowShown = true
+sub('desktop:windowShown', (on: unknown) => { windowShown = on !== false })
+
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.BOATHOUSE_LOWFX },
+  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.TABS_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.TABS_LOWFX },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   onReconnect: (cb) => sub('workspace:reconnect', cb),
@@ -92,7 +96,8 @@ const api: DesktopApi = {
     capture: (guestId, keepDays) => ipcRenderer.invoke('desktop:webCapture', guestId, keepDays),
     recBegin: (guestId, input) => ipcRenderer.invoke('desktop:recBegin', guestId, input),
     recFrame: (guestId, maxW) => ipcRenderer.invoke('desktop:recFrame', guestId, maxW),
-    recSave: (bytes, ext, keepDays) => ipcRenderer.invoke('desktop:recSave', bytes, ext, keepDays),
+    recWrite: (guestId, bytes, ext) => ipcRenderer.invoke('desktop:recWrite', guestId, bytes, ext),
+    recSave: (guestId, keepDays) => ipcRenderer.invoke('desktop:recSave', guestId, keepDays),
     recEnd: (guestId) => ipcRenderer.invoke('desktop:recEnd', guestId),
     onRecInput: (cb) => sub('web:rec-input', cb),
     onRecCmd: (cb) => sub('web:rec-cmd', cb),
@@ -212,6 +217,8 @@ const api: DesktopApi = {
   closeOfficeCopy: (id) => ipcRenderer.invoke('desktop:closeOfficeCopy', id),
   onOfficeChanged: (cb) => sub('desktop:officeChanged', (e: { id: string; size: number }) => cb(e)),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
+  canCopyFile: (file) => ipcRenderer.invoke('desktop:canCopyFile', file),
+  copyFile: (file) => ipcRenderer.invoke('desktop:copyFile', file),
   hostSignals: () => ipcRenderer.invoke('desktop:hostSignals'),
   openRemoteEditor: (editor, host, file, pos) => ipcRenderer.invoke('desktop:openRemoteEditor', editor, host, file, pos),
   installedEditors: () => ipcRenderer.invoke('desktop:installedEditors'),
@@ -341,5 +348,7 @@ const api: DesktopApi = {
     ipcRenderer.on('desktop:windowHidden', h)
     return () => { ipcRenderer.off('desktop:windowHidden', h) }
   },
+  windowShown: () => windowShown,
+  onWindowShown: (cb) => sub('desktop:windowShown', () => cb()),
 }
 contextBridge.exposeInMainWorld('desktop', api)

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import type { Agent, Entry } from '@boathouse/protocol'
+import type { Agent, Entry } from '@tabs/protocol'
 import type { ClaudeClient } from '../claude.js'
 import { Coll } from '../db.js'
 import { providerOf } from '../providers/models.js'
@@ -78,7 +78,7 @@ export function recordCase(o: { dataRoot: string; agent: string; id: string; ses
 export const fakeClientFor = (c: ReplayCase): ClaudeClient => new FakeClaude(c.steps.map((s) => [text(s.recorded ?? 'ok')]))
 
 export function realClient(env = process.env): { client: ClaudeClient; hasKey(p: string): boolean } {
-  const key = (p: string) => p === 'anthropic' ? (env.BOATHOUSE_EVAL_ANTHROPIC_KEY || env.ANTHROPIC_API_KEY) : p === 'openai' ? env.OPENAI_API_KEY : p === 'fireworks' ? env.FIREWORKS_API_KEY : undefined
+  const key = (p: string) => p === 'anthropic' ? (env.TABS_EVAL_ANTHROPIC_KEY || env.BOATHOUSE_EVAL_ANTHROPIC_KEY || env.ANTHROPIC_API_KEY) : p === 'openai' ? env.OPENAI_API_KEY : p === 'fireworks' ? env.FIREWORKS_API_KEY : undefined
   return { client: createRouter(key), hasKey: (p) => !!key(p) }
 }
 

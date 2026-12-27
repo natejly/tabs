@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type CodePeer } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodePeer } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { formatRelative } from '../../lib/format'

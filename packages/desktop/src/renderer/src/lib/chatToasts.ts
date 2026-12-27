@@ -1,4 +1,4 @@
-import { classifyNotice, noticeKey, NEEDS_UNATTENDED_MODEL, type Entry, type NoticeEvent } from '@boathouse/protocol'
+import { classifyNotice, noticeKey, NEEDS_UNATTENDED_MODEL, type Entry, type NoticeEvent } from '@tabs/protocol'
 import { errorView } from './visibility'
 import { tMsg } from './msgText'
 

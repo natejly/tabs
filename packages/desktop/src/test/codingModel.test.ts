@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CODE_ENGINE_LABELS, CODE_ENGINES } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_ENGINES } from '@tabs/protocol'
 import { codingModelOptions, keepCodingModel } from '../renderer/src/lib/codingModel'
 import { enforcesAsk } from '../renderer/src/plugins/claude-code/tab/model'
 

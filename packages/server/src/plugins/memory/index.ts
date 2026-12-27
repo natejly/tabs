@@ -1,7 +1,7 @@
 import { log } from '../../log.js';
 import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
-import type { MemoryScope } from '@boathouse/protocol'
+import type { MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -18,7 +18,7 @@ import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
 import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel, writtenSource } from './facts.js'
 import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
-import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
+import { ownerRefusal, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Note (one line, max 280 bytes) what is new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall searches every memory when the block lacks the detail. Subagents have no memory tools.
@@ -71,7 +71,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
+      if (block) return ownerRefusal(block, c, OWNER_REFUSAL)
       // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes.
       const source = writtenSource(seenAtCall(c))
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })

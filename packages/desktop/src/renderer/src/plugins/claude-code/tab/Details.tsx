@@ -1,4 +1,4 @@
-import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
+import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@tabs/protocol'
 import { ACTION_ICON } from './runAction'
 import { MachineLoad } from '../../../components/HostPressure'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -44,7 +44,7 @@ import '../../../components/planbars.css'
 /*
  * The session tab's Details panel. See THIRD_PARTY_NOTICES.md.
  * A 280px card of sections split by hairlines, h-8 13px rows with 16px icons, split buttons (primary + chevron half), a Servers list paged by 4, a collapsed Lineage row.
- * Translated to Boathouse tokens and icons; the data comes from the plugin's own routes (routes.details.ts).
+ * Translated to Tabs tokens and icons; the data comes from the plugin's own routes (routes.details.ts).
  */
 const SERVER_PAGE = 4
 const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p

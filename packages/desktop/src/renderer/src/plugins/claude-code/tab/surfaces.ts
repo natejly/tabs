@@ -1,5 +1,5 @@
 import type { IconName } from '../../../components/icons'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** What a coding session's panel launcher can open: Browser, Side chat, Files, Diff, Terminal, Subagents, Pull request, Issue, Workflow run, Device. A surface that cannot open says why (it is listed with the reason). */
 export interface PanelSurface { id: string; label: string; icon: IconName; /** Picks it while the launcher has the keyboard. */ letter?: string; /** Lower sorts first. */ order: number; /** Why it cannot open now; null when it can. */ unavailable(c: SurfaceEnv): string | null; open(c: SurfaceEnv): void }

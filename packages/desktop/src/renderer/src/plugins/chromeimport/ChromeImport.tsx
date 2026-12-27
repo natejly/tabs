@@ -1,4 +1,4 @@
-import { BROWSER_SOURCES, isSensitiveSite, type Agent, type ChromeExpiry, type ChromeGrant, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
+import { BROWSER_SOURCES, isSensitiveSite, type Agent, type ChromeExpiry, type ChromeGrant, ChromeOrigin, ChromeProfile } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { emit } from '../../lib/bus'
 import { api } from '../../api'

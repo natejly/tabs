@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { CHOOSER_MAX_BYTES, CHOOSER_MAX_FILES, type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
+import type { BrowserClientMsg, BrowserServerMsg } from '@tabs/protocol'
 import type { CdpEvent, Session } from './session.js'
 
 /**
@@ -80,17 +80,21 @@ export class StreamExtras {
     }
   }
 
-  /** One file for the open chooser. Written to a private temp file (never a path the viewer names); `last` hands them all to the input. Returns how many are staged. */
-  async stage(name: string, bytes: Buffer, last: boolean): Promise<number> {
+  /** The open chooser, when it takes one more file. */
+  expectsFile(): NonNullable<StreamExtras['chooser']> {
     const c = this.chooser
     if (!c) throw new Error('No file chooser is open')
-    if (bytes.length > CHOOSER_MAX_BYTES) throw new Error('That file is larger than 100 MB')
-    if (c.files.length >= (c.multiple ? CHOOSER_MAX_FILES : 1)) throw new Error(c.multiple ? 'At most 20 files' : 'This field takes one file')
+    if (!c.multiple && c.files.length) throw new Error('This field takes one file')
+    return c
+  }
+  /** One file for the open chooser. `staged` (a temp file of this server's own, already written whole) moves to a private folder under a safe name, never to a path the viewer names; `last` hands them all to the input. Returns how many are staged. */
+  async stage(name: string, staged: string, last: boolean): Promise<number> {
+    const c = this.expectsFile()
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const dir = join(this.dir, randomBytes(8).toString('hex'))
     mkdirSync(dir, { mode: 0o700 })
     const file = join(dir, safeName(name))
-    writeFileSync(file, bytes, { mode: 0o600 })
+    renameSync(staged, file) // both are in the data folder
     c.files.push(file)
     if (last) {
       await this.s.cdp.send('DOM.setFileInputFiles', { files: c.files, backendNodeId: c.backend }, this.sid)

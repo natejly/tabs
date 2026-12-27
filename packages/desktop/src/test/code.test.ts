@@ -1,4 +1,4 @@
-import type { CodeSummary } from '@boathouse/protocol'
+import type { CodeSummary } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCodeStore, pollMs } from '../renderer/src/plugins/claude-code/store'

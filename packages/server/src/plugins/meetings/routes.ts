@@ -1,6 +1,6 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
-import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeeting } from '@boathouse/protocol'
+import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeeting } from '@tabs/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'

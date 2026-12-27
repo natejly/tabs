@@ -52,7 +52,7 @@ try {
   without('Apple speech helper needs Xcode 26 or later', 'skipping (on-device Apple speech will not be offered in this build)')
 }
 
-// Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Boathouse. Bundles agent-desktop (arm64 only).
+// Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Tabs. Bundles agent-desktop (arm64 only).
 const cuaApp = join(dest, 'Boathouse Computer Use.app')
 const cuaMac = join(cuaApp, 'Contents/MacOS')
 const cuaAd = join(cuaApp, 'Contents/Resources/agent-desktop')

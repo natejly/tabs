@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseSecretRef, secretRefText } from '@boathouse/protocol'
+import { parseSecretRef, secretRefText } from '@tabs/protocol'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
 import { deps, type OpOptions } from '../vault/secure.js'
 import { addProvider, checkRef, derefSecret, listProviders, onProviderRemoved, removeProvider } from './providers.js'

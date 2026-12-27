@@ -1,7 +1,7 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { PLATFORMS, SLOT_IDS } from '@tabs/protocol'
 import { denyNonOwner } from './auth.js'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@tabs/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'
@@ -28,6 +28,8 @@ export interface ExecOpts {
   input?: string
   /** Server code only, when it reads the output as data: characters to keep (default 100,000). Past it the middle is dropped and the result says `cut`. */
   maxOutput?: number
+  /** `signal` ended the wait, but the command could not be confirmed gone from the sandbox: what `Tasks` needs to go on stopping it. */
+  onStopFailed?: (job: { pid: number; logPath: string }) => void
 }
 export interface ExecResult { output: string; exitCode: number | null; /** The middle of `output` is missing: it was longer than what is kept. */ cut?: boolean }
 /** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
@@ -50,7 +52,8 @@ export interface SandboxDisplay {
   /** ready: the screen is up. asleep: it would start on ensure. unavailable: no display image or no Docker. Never starts anything. */
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
+  /** `peek`: a preview's look, not a use: it never starts the box or holds off its idle stop, and a failed one is not logged (the next comes in seconds). */
+  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean; peek?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
   /** A region of the screen at native resolution, scaled down only past `maxWidth`. Optional: a screen without it has no zoom. */
   zoom?(agentId: string, region: { x: number; y: number; width: number; height: number }, o?: { maxWidth?: number; signal?: AbortSignal }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>

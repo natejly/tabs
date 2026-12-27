@@ -1,4 +1,4 @@
-import { MAX_CREW_INSTRUCTIONS } from '@boathouse/protocol'
+import { MAX_CREW_INSTRUCTIONS } from '@tabs/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

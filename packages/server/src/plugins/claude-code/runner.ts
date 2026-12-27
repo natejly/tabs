@@ -1,5 +1,5 @@
-import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN, type CodeTask } from '@boathouse/protocol'
-import { deprioritize } from '@boathouse/protocol/priority'
+import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN, type CodeTask } from '@tabs/protocol'
+import { deprioritize } from '@tabs/protocol/priority'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -12,7 +12,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeCcOptions, type CodeWithdrawn, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeCcOptions, type CodeWithdrawn, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readPlain } from '../../regularfile.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -57,7 +57,7 @@ import { bypassHooks } from './bypassfloor.js'
 import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
-import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
+import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@tabs/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { PIN_LOST, forgetConversation, keptHistory, resumeAtOptions } from './rewind.js'
@@ -101,13 +101,13 @@ import { keepImages } from './toolimages.js'
 import { claudeCodingModel } from './claudemodel.js'
 import { lowerSession } from './agentprio.js'
 
-/** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
+/** Test seam: the SDK (a stub under TABS_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
 /** The last message kept per session, for code_status (the UI gets 2 KB of it). */
 const LAST = 16_384
-const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
+const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.TABS_FAKE_PROVIDER === '1'
 /** `report` measures the task off the event path (git, gh), stores the result and phase, then delivers the notice. */
-export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => void conclude(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.TABS_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => void conclude(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.TABS_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
   kill: (pid: number): void => killPid(pid),
@@ -213,6 +213,8 @@ interface Live {
   launchEnv?: Record<string, string | undefined>
   /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
   webTools?: Set<string>
+  /** Monitor calls of this process: the task each one starts is reported as a plain shell (sdkmsgs.ts). */
+  monitors?: Set<string>
   /** Main-thread commands and subagents in flight: an owner steer moves them to the background (steermove.ts). */
   movable?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
@@ -300,7 +302,7 @@ function heldOf(text: string, by: By, extra?: Extra): HeldMsg {
   return m
 }
 
-/** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
+/** Who sent a message into a session. `terminal` is text that reached the TUI by some way Tabs did not send (typed in the terminal): never asserted as the owner. */
 export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true; /** A helper's end (delegate.ts): this helper's id, so a held one can be taken back once the parent has read the result. */ wakeOf?: string; /** The owner's Queue follow-up: held until the turn ends. */ wait?: true }
 export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void noteSeq(ctx, s, text, by, first, attachments)
 /** `note`, answering the log position it got. */
@@ -335,7 +337,7 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
 /** Coding sessions use only the project's own Claude Code setup: no ~/.claude settings, hooks, plugins, CLAUDE.md, and no MCP servers from user config (the project's .mcp.json is not loaded either: it needs an approval a session cannot give). The subscription login is not a settings file and keeps working. */
 export const isolation = (global: boolean): Pick<Options, 'settingSources' | 'strictMcpConfig'> => (global ? { settingSources: ['user', 'project', 'local'] } : { settingSources: ['project', 'local'], strictMcpConfig: true })
 /**
- * What Boathouse adds to a NEW session's first message: the approval-card hint and the ship contract (commit, push, open a PR, end with a Branch / What changed / Verified report).
+ * What Tabs adds to a NEW session's first message: the approval-card hint and the ship contract (commit, push, open a PR, end with a Branch / What changed / Verified report).
  * An owner-started session (origin 'user': the Sessions composer, the new-session shortcut) gets nothing: it is plain Claude Code, the owner talks to it like the terminal,
  * and commits or PRs happen when they ask in words. A Bot handing work to Claude Code needs the report and the ship rules, so Bot-started sessions keep both.
  */
@@ -377,7 +379,7 @@ export function userMcpServers(home: string = os.homedir(), configDir: string | 
 /**
  * Owner sessions: Claude Code's own system prompt with nothing appended. An UNTAINTED owner session also gets the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings) and user-level MCP servers as in the terminal;
  * a tainted one (an import, or a Continue-on/fork of a session that read untrusted content) keeps the isolated setup, so the owner's allow rules, hooks and MCP never answer calls the taint rules must see.
- * Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`.
+ * Env stays Tabs' (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`.
  */
 /** An owner session starts in the repo checkout (like a terminal run); Claude makes its own worktree before editing. runner.handle follows EnterWorktree / ExitWorktree. */
 export const WORKTREE_HINT = 'You start in the main checkout of this project, which belongs to the user. Before you edit files for a task, create your own git worktree with the EnterWorktree tool and work there; never edit the main checkout directly. Small read-only questions do not need a worktree. Commit your work on the worktree branch.'
@@ -500,6 +502,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const input = b.input ?? {}
         noteUse(l.query, b.id, b.name, input)
         if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
+        if (b.name === 'Monitor') (l.monitors ??= new Set()).add(b.id)
         if (!parent && !s.engine && movable(b.name, input)) (l.movable ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
@@ -540,7 +543,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void refreshStatusLine(ctx, s).catch(() => {})
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query), monitor: (id) => !!l.monitors?.has(id) })) save(ctx, s) // everything else Claude Code sends: never dropped
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'compact_boundary') { const post = (m as unknown as { compact_metadata?: { post_tokens?: number } }).compact_metadata?.post_tokens; l.ctxTokens = post && post > 0 ? post : undefined; delete l.ctxCached; askContext(ctx, l) } // the pre-compaction count must not come back from a failed getContextUsage; post_tokens leaves out the system prompt and tools, so Claude Code is asked for the full count
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
@@ -803,6 +806,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   delete s.waiting
   delete l.base
   if (!err && !byOwner) return turnEnded(ctx, l)
+  settleForeground(ctx, l) // a stopped or failed turn waits for nothing either
   delete s.step
   l.idleAt = clock.now()
   sealThen(ctx, l, () => {
@@ -1039,10 +1043,12 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
 
 /** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
 const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
-/** A running task outside the level whose launching main-thread call already got its result is a foreground call that is over. */
+/** When a turn is over, so is what it waited for: a task outside the level whose main-thread call got its result, or one marked foreground, unless an agent still in the background is what waits for it. */
 function settleForeground(ctx: Ctx, l: Live): void {
-  if (!l.bgLevel) return
-  if (settleTasks(ctx, l.rec, 'stopped', (t) => !l.bgLevel!.has(t.id) && !!t.toolUseId && !!l.mainDone?.has(t.toolUseId))) save(ctx, l.rec)
+  const level = l.bgLevel ?? new Set(runningTasks(l.rec).filter((t) => !t.foreground).map((t) => t.id)) // no level yet (an older CLI, or a process just taken over): only what is marked foreground is known to be over
+  const up = new Map((l.rec.tasks ?? []).map((t) => [t.id, t.parentId]))
+  const behind = (id: string): boolean => { for (let p = up.get(id), n = 0; p && n < 20; p = up.get(p), n++) if (level.has(p)) return true; return false }
+  if (settleTasks(ctx, l.rec, 'stopped', (t) => !level.has(t.id) && ((!!t.toolUseId && !!l.mainDone?.has(t.toolUseId)) || (!!t.foreground && !behind(t.id))))) save(ctx, l.rec)
 }
 
 /** The last background task ended while a finish waits on it. The CLI normally starts a follow-up turn at once (its assistant message ends the wait); if none comes, finish as a turn end would have. */
@@ -1415,7 +1421,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { eng?.admit(ctx, { remote }) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
   // Background tasks stay on for every session: a turn end waits for them (turnEnded). A server started inside a Claude Code session may carry the switch in its env, so it is dropped here.
-  try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, ...portEnv(ctx, s) } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, ...portEnv(ctx, s) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = remote ? {} : eng ? { ...childEnv(), TABS_SESSION: s.id, TABS_CC_SESSION: s.id, ...portEnv(ctx, s) } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), TABS_SESSION: s.id, TABS_CC_SESSION: s.id, ...portEnv(ctx, s) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
@@ -1503,7 +1509,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
     ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
-  settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none
+  if (!taken) settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none. One taken over never stopped, so its tasks go on until it says they ended
   s.live = true
   delete s.limitWait
   if (withContract) s.contractSent = true
@@ -1567,7 +1573,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     const prompt = typeof h.prompt === 'string' ? flat(h.prompt) : ''
     const own = l.typed ?? []
     const txt = own.map((x) => x.text)
-    // Exactly what Boathouse typed (several queued sends may arrive joined as one prompt). Anything else was typed in the terminal: shown as that, never as the owner.
+    // Exactly what Tabs typed (several queued sends may arrive joined as one prompt). Anything else was typed in the terminal: shown as that, never as the owner.
     let used = prompt ? txt.findIndex((x) => flat(x) === prompt) : -1
     let take = used >= 0 ? 1 : 0
     if (!take && prompt) for (let k = 2; k <= own.length; k++) if (flat(txt.slice(0, k).join(' ')) === prompt) { used = 0; take = k; break }
@@ -1635,7 +1641,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   else if (ev === 'PreCompact') { s.step = 'Compacting the conversation'; save(ctx, s, true) }
   else if (ev === 'PostCompact') note(ctx, s, `Conversation compacted${typeof h.trigger === 'string' ? ` (${h.trigger})` : ''}`)
   else if (ev === 'PermissionDenied') note(ctx, s, `Claude Code denied ${typeof h.tool_name === 'string' ? h.tool_name : 'a tool'}${typeof h.reason === 'string' ? ` (${h.reason})` : ''}`)
-  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), status: 'completed' })) save(ctx, s, true) }
+  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), task_type: 'todo', status: 'completed' })) save(ctx, s, true) }
   else if (ev === 'Elicitation') note(ctx, s, `${typeof h.mcp_server_name === 'string' ? h.mcp_server_name : 'An MCP server'} is asking for input in the Terminal view`)
   else if (typeof ev === 'string' && !KNOWN_HOOKS.has(ev)) note(ctx, s, `Claude Code hook ${ev}`) // a hook event this file does not know yet still shows
 }
@@ -1644,7 +1650,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
  * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
  * Tradeoffs, all deliberate: the CLI prompts in its terminal unless the PermissionRequest hook answers (prompts.ask -> approval or question card). Claude Code hooks (--settings) append each
  * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
- * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
+ * The pty gets `env -i` plus the stripped SDK env, never Tabs' own credentials.
  */
 function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
   const tools = hookTools()
@@ -1793,8 +1799,8 @@ export const defaultBranch = (title: string, prefix = ''): string => {
   return `${prefix}${slug(title).slice(0, Math.max(1, room))}${tail}`
 }
 
-/** Where a session starts when nobody said: the repo checkout ('current') only when the agent makes its own worktree and Boathouse follows it (the SDK path, which sees EnterWorktree);
- *  otherwise Boathouse makes one ('new') so the work is isolated and checkpointed. The pty path has no EnterWorktree hint or follower, so it counts as unable. An explicit choice never reaches here. */
+/** Where a session starts when nobody said: the repo checkout ('current') only when the agent makes its own worktree and Tabs follows it (the SDK path, which sees EnterWorktree);
+ *  otherwise Tabs makes one ('new') so the work is isolated and checkpointed. The pty path has no EnterWorktree hint or follower, so it counts as unable. An explicit choice never reaches here. */
 export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'current' {
   const c = config(ctx)
   if (c.workspace) return c.workspace
@@ -1982,7 +1988,7 @@ const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Termina
 /** Who a piece of text is from, as the worker reads it. */
 export const senderOf = (ctx: Ctx, by: By): string => (by.from === 'owner' ? 'Owner' : by.from === 'bot' ? (by.name ?? `Bot ${ctx.agents.get(by.botId ?? '')?.name ?? ''}`.trim()).replace(/[[\]\n]/g, '') : by.from === 'terminal' ? 'Terminal' : 'Relay')
 /**
- * The real guard is the sender line fromLine puts first, which nobody else can write. This strip is narrow on purpose: it removes only a copy of Boathouse's OWN label
+ * The real guard is the sender line fromLine puts first, which nobody else can write. This strip is narrow on purpose: it removes only a copy of Tabs' OWN label
  * format at a line start (`[Owner] `, `[Bot <name>] `, `[Relay] `, `[System] `, `[Terminal] `, `[<name> (outside agent)] `, optionally ` (queued)`, in square or fullwidth
  * brackets, followed by a space and text on that line) and the session-goal line. Case-sensitive, never inside ``` fences or backticks: keys like `owner:`, code, TOML tables and markdown links stay.
  */

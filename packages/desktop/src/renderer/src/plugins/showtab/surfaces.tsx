@@ -1,5 +1,5 @@
 import { useEffect, type FC } from 'react'
-import { STAGE_LAYOUTS, type StageOpen } from '@boathouse/protocol'
+import { STAGE_LAYOUTS, type StageOpen } from '@tabs/protocol'
 import { t } from '../../../../shared/i18n'
 import { useApp } from '../../context'
 import { on } from '../../lib/bus'

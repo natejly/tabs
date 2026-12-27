@@ -1,5 +1,5 @@
 // The review guide of a pull request: the session guide (claude-code/reviewguide.ts) fed from the PR's own diff. A model is called only on the owner's press.
-import type { CodeDiffFile, CodeReviewFacts, CodeReviewFile, CodeReviewNarrative, CodeReviewRes } from '@boathouse/protocol'
+import type { CodeDiffFile, CodeReviewFacts, CodeReviewFile, CodeReviewNarrative, CodeReviewRes } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
