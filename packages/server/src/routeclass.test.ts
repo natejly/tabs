@@ -283,6 +283,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/steerplan/retry': 'owner',
   'POST /api/steerplan/skip': 'owner',
   'POST /api/vault': 'owner',
+  'POST /api/vault/import': 'owner',
+  'POST /api/vault/import/preview': 'owner',
   'DELETE /api/vault/:id': 'owner',
   'PATCH /api/vault/:id': 'owner',
   'POST /api/vault/:id/reveal': 'owner',
