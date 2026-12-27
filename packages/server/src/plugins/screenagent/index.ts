@@ -1,6 +1,6 @@
 import type { PluginManifest } from '../types.js'
 import { commandTask, screenAgentRoutes } from './routes.js'
-import { dropRuns, enabled, expectRun, fallbackOf, refusal, statusWords, stopRuns, unexpect, usedWords, WIDGET, type RunView } from './runs.js'
+import { dropRuns, enabled, expectRun, fallbackOf, refusal, refuseTask, statusWords, stopRuns, taskTooLong, unexpect, usedWords, WIDGET, type RunView } from './runs.js'
 import { screenAgentTool } from './tool.js'
 import { screenAgentWidgets } from './widgets.js'
 
@@ -56,8 +56,10 @@ const screenagent: PluginManifest = {
     const task = commandTask(req.text)
     // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start.
     if (!task || busy) return undefined
-    const no = refusal(ctx, agent)
-    if (no) return { note: `The owner typed a /screenagent command, but it cannot start: ${no.message} Tell them that in one sentence and do nothing else.` }
+    const long = taskTooLong(task)
+    if (long) refuseTask(ctx, req.messageId)
+    const no = refusal(ctx, agent)?.message ?? long
+    if (no) return { note: `The owner typed a /screenagent command, but it cannot start: ${no} Tell them that in one sentence and do nothing else.` }
     expectRun(ctx, agent, task, req.messageId)
     return { note: 'The owner started a screen agent run with this message. Call screenagent_run now, once, with the text after "/screenagent" as the task, unchanged. Do not use the computer tool yourself for it and do not ask first. When it returns, tell the owner in one or two sentences what came of it.' }
   },

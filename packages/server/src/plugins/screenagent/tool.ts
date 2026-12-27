@@ -1,7 +1,7 @@
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import type { TurnState } from '../../tools/types.js'
 import { DEFAULT_LIMITS, MAX_CALLS } from './loop.js'
-import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun, stoppedHere } from './runs.js'
+import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, refusedTask, report, startRun, stoppedHere } from './runs.js'
 
 /** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
 const spent = new WeakMap<TurnState, number>()
@@ -29,6 +29,7 @@ export const screenAgentTool: ToolDef = {
   async run(input, c) {
     const task = str(input.task, 'task').trim()
     if (!task) throw new Error('"task" must not be empty')
+    if (refusedTask(c.ctx, c.turn.messageId)) return `Not started: the task in the owner's /screenagent message is over ${MAX_TASK_CHARS} characters. Do not shorten it yourself and do not do it another way; ask them to send a shorter one.`
     if (task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
     if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent

@@ -2,18 +2,19 @@
  * Screen agent runs against a Bot computer: who is running, their live card and Stop. A run always lives inside a turn of the Bot, so every
  * action is a `computer` call through the loop's own pipeline; an owner-typed command is a run the Bot is told to start (see index.ts).
  */
-import type { Agent, Initiator } from '@boathouse/protocol'
+import type { Agent, BoxState, Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { capsOf } from '../../providers/caps.js'
 import { unattendedAgent } from '../../providers/background.js'
 import type { Target, ToolCtx, TurnState } from '../../tools/types.js'
-import { errMsg, uid } from '../../util.js'
+import { CUT_RESULT, errMsg, uid } from '../../util.js'
 import { controlFor } from '../computer/control.js'
 import { offerStart } from '../computer/gate.js'
 import { ComputerOff, OFF } from '../computer/off.js'
 import { sandboxFor } from '../computer/sandbox.js'
-import { forgetHeldKey, judgeEveryPress, movedSinceLook } from '../computer/tool.js'
+import { forgetHeldKey, judgeEveryPress, movedSinceLook, refusedForOwner } from '../computer/tool.js'
+import { MAX_SAY_CHARS } from './grammar.js'
 import { DEFAULT_LIMITS, RunEnd, runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
 import { VERIFY_SYSTEM, verifyPrompt } from './prompt.js'
 
@@ -66,19 +67,25 @@ function close(r: Run, status: RunStatus, summary: string): void {
 
 /**
  * The owner typed a command: remember it until the Bot's turn for `messageId` starts it. The Bot's own `screenagent_run` call then runs this task
- * as the owner wrote it, whatever the model passed.
+ * as the owner wrote it, whatever the model passed. A task over MAX_TASK_CHARS never gets here (index.ts, routes.ts): a limit the owner put at its end must not be lost.
  */
 export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: string): RunView {
-  const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task: task.slice(0, MAX_TASK_CHARS), by: 'owner', status: 'starting', calls: 0, maxCalls: DEFAULT_LIMITS.maxCalls, actions: 0, steps: [], startedAt: Date.now() }
+  const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task, by: 'owner', status: 'starting', calls: 0, maxCalls: DEFAULT_LIMITS.maxCalls, actions: 0, steps: [], startedAt: Date.now() }
   const ac = new AbortController()
   runs(ctx).set(view.id, { view, ac, signal: ac.signal, done: Promise.resolve({ status: 'stopped', summary: '', calls: 0, actions: 0 }), messageId })
   return view
 }
+/** Commands that could not start because the task is too long, by message, until their turn ends: the Bot must not start a shorter one of its own making instead. */
+const tooLong = new CtxWeakMap<Set<string>>()
+export const taskTooLong = (task: string): string | undefined => (task.length > MAX_TASK_CHARS ? `a screen agent task is limited to ${MAX_TASK_CHARS.toLocaleString('en-US')} characters, and this one has ${task.length.toLocaleString('en-US')}. Shorten it and send it again.` : undefined)
+export const refuseTask = (ctx: Ctx, messageId: string): void => void (tooLong.get(ctx) ?? tooLong.set(ctx, new Set()).get(ctx)!).add(messageId)
+export const refusedTask = (ctx: Ctx, messageId?: string): boolean => !!messageId && !!tooLong.get(ctx)?.has(messageId)
 /** The `starting` run the owner asked for with this message, for the turn that answers it. Another turn of the same Bot (a routine) never picks it up. */
 const expected = (ctx: Ctx, agentId: string, messageId?: string): Run | undefined => (messageId ? [...runs(ctx).values()].find((r) => r.view.agentId === agentId && r.view.status === 'starting' && r.messageId === messageId) : undefined)
 export const expectedFor = (ctx: Ctx, messageId: string): RunView | undefined => [...runs(ctx).values()].find((r) => r.messageId === messageId)?.view
 /** The turn that was to start it ended (or was stopped) without doing so. */
 export function unexpect(ctx: Ctx, o: { messageId?: string; agentId?: string }, status: RunStatus, summary: string): void {
+  if (o.messageId) tooLong.get(ctx)?.delete(o.messageId)
   for (const r of runs(ctx).values()) if (r.view.status === 'starting' && (o.messageId ? r.messageId === o.messageId : r.view.agentId === o.agentId)) close(r, status, summary)
 }
 
@@ -142,8 +149,10 @@ function over(ctx: Ctx, agentId: string): RunEnd | undefined {
   const control = controlFor(ctx)
   return control.active(agentId) || control.blocksBot(agentId) ? new RunEnd('blocked', OWNER_HAS_IT) : undefined
 }
-/** How often a run checks `over` while it waits on the model or on a card. Before each look and action it is checked as well. */
-const WATCH_MS = 250
+/** How often a run checks `over`, and whether its computer is still on, while it waits on the model or on a card. Both are checked before each action as well. The second asks the container runtime, so less often. */
+export const polls = { overMs: 250, stateMs: 3000 }
+/** The computer's state, never starting it. 'unavailable' when it cannot be told, which the `computer` tool treats as off too. */
+const stateOf = async (ctx: Ctx, agent: Agent): Promise<BoxState> => { try { return await sandboxFor(ctx, agent).state(agent.id) } catch { return 'unavailable' } }
 
 /** The screen as the planner sees it. Same rule as the computer tool's own screenshots: nothing taken while the owner holds the screen is kept. */
 export async function look(ctx: Ctx, agent: Agent): Promise<Frame | RunEnd> {
@@ -257,12 +266,16 @@ export const botAct = (c: ToolCtx): Deps['act'] => async (input, signal): Promis
   const why = over(c.ctx, agent.id)
   if (why) return { text: why.summary, isError: true, end: why }
   const r = await c.callTool!('computer', input, { signal })
-  if (!r.isError) return { text: r.text, isError: false }
+  if (!r.isError) {
+    if (refusedForOwner(r.text)) return { text: r.text, isError: false, end: new RunEnd('blocked', OWNER_HAS_IT) }
+    // A result too long for a caller starts with the kernel's line about the cut: the action ran, and its own words come after.
+    return { text: r.text.startsWith(`${CUT_RESULT}\n`) ? r.text.slice(CUT_RESULT.length + 1) : r.text, isError: false }
+  }
   const end = r.text.startsWith(OFF) ? offEnd(agent)
     : r.status === 'denied' ? new RunEnd('denied', /^Denied/.test(r.text) ? line1(r.text) : 'A step was not approved, so it did not run.', /nobody can approve/.test(r.text) ? 'A step needed approval and nobody is there to give it, so it and what comes after it did not run. Do not retry it or work around it; say in your report that it was skipped.' : undefined)
     // The approval gate hands the owner's words over in this result and nowhere else, so they travel on to the Bot (`RunEnd.bot`).
     : r.status === 'cancelled' ? (/^The owner didn't approve/.test(r.text) ? new RunEnd('stopped', 'Stopped: you wrote in the chat instead of approving a step.', r.text) : new RunEnd('stopped', 'Stopped: nobody approved a step in time.', 'A step needed approval and did not get it in time, so it did not run. Do not start it again now; tell the owner what was waiting for them.'))
-    : /is blocked by the owner's settings/.test(r.text) ? new RunEnd('denied', 'The computer tool is blocked in Settings.')
+    : r.text.startsWith("computer is blocked by the owner's settings") ? new RunEnd('denied', 'The computer tool is blocked in Settings.')
     : undefined
   return { text: r.text, isError: true, ...(end ? { end } : {}) }
 }
@@ -312,11 +325,21 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const leaving = [...runs(ctx).values()].filter((r) => r.view.agentId === agent.id && r.view.status === 'running' && r.signal.aborted).map((r) => r.done)
   // The owner's pending command becomes this run: same id (the one their client holds), their task as typed.
   const mine = expected(ctx, agent.id, o.turn.messageId)
-  const view: RunView = mine ? Object.assign(mine.view, { status: 'running' as const, maxCalls }) : { id: uid(), agentId: agent.id, bot: agent.name, task: o.task.slice(0, MAX_TASK_CHARS), by: o.by, status: 'running', calls: 0, maxCalls, actions: 0, steps: [], startedAt: Date.now() }
+  const view: RunView = mine ? Object.assign(mine.view, { status: 'running' as const, maxCalls }) : { id: uid(), agentId: agent.id, bot: agent.name, task: o.task, by: o.by, status: 'running', calls: 0, maxCalls, actions: 0, steps: [], startedAt: Date.now() }
   const model = plannerModel(ctx, agent, o.source, o.t.mSessionId)
   const entryId = o.turn.quiet ? undefined : ctx.tx.add(o.t.tAgentId, o.t.tSessionId, { kind: 'widget', pluginId: PLUGIN, type: WIDGET, data: { ...view }, fallback: fallbackOf(view), state: 'active' }, o.t.author).entryId
 
   judgeEveryPress(o.turn)
+  // Before the first look a computer that is off is the tool's to answer: it starts one the owner asked for in the same message. After it, one that stopped ends the run,
+  // before the next action is judged (nobody can look at the screen, so a card would ask about it) and while the planner writes or a card waits.
+  let seen = false
+  const act: Deps['act'] = async (input, s) => {
+    if (seen && (await stateOf(ctx, agent)) !== 'running') { const off = offEnd(agent); return { text: off.summary, isError: true, end: off } }
+    const r = await o.act(input, s)
+    seen ||= !r.isError && !r.end
+    return r
+  }
+
   let last = 0
   let timer: NodeJS.Timeout | undefined
   const push = (): void => {
@@ -329,7 +352,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
 
   const onEvent = (e: LoopEvent): void => {
     if (e.type === 'call') view.calls = e.calls
-    else if (e.type === 'say') view.said = e.text.slice(0, 600)
+    else if (e.type === 'say') view.said = e.text
     else {
       const i = view.steps.findIndex((s) => s.id === e.id)
       const step: RunStep = { id: e.id, label: e.label.slice(0, 160), status: e.status, ...(e.note ? { note: e.note.slice(0, 200) } : {}) }
@@ -341,7 +364,19 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   }
 
   ctx.audit.log('screenagent_run', agent.id, { agentId: agent.id, runId: view.id, by: view.by, taskChars: view.task.length, model })
-  const watch = setInterval(() => { const why = over(ctx, agent.id); if (why) ac.abort(why) }, WATCH_MS) // cleared when the run ends
+  // Both are cleared when the run ends.
+  const watch = setInterval(() => { const why = over(ctx, agent.id); if (why) ac.abort(why) }, polls.overMs)
+  let unsure = 0
+  let asking = false
+  const power = setInterval(() => {
+    if (!seen || asking) return
+    asking = true
+    void stateOf(ctx, agent).then((s) => {
+      asking = false
+      unsure = s === 'unavailable' ? unsure + 1 : 0
+      if (s === 'stopped' || s === 'absent' || unsure > 1) ac.abort(offEnd(agent)) // one answer that did not come proves nothing
+    })
+  }, polls.stateMs)
   const done = (async (): Promise<RunResult> => {
     let result: RunResult
     try {
@@ -354,7 +389,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
         look: () => look(ctx, agent),
         changed: () => changed(ctx, agent, o.turn),
         zoom: (region, s) => zoom(ctx, agent, region, s),
-        act: o.act,
+        act,
         plan: o.plan ?? planWith(ctx, agent, model, o.source),
         ...(o.verify === false ? {} : { verify: o.verify ?? verifyWith(ctx, agent, model, o.source, view.task) }),
         release: (held) => release(ctx, agent, held),
@@ -364,11 +399,12 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
       result = { ...(why instanceof RunEnd ? { status: why.status, summary: why.summary, ...(why.bot ? { bot: why.bot } : {}) } : signal.aborted ? { status: 'stopped', summary: 'Stopped.' } : { status: 'error', summary: errMsg(e).slice(0, 300) }), calls: view.calls, actions: view.actions }
     }
     clearInterval(watch)
+    clearInterval(power)
     if (ac.signal.reason === STOP) stoppedIn.set(o.turn, Date.now())
     // The `computer` tool posts this card itself; a computer that stopped between two steps is noticed here first. One card per chat either way.
     if (result.status === 'off') offerStart({ ctx, t: o.t, turn: o.turn })
     view.status = result.status
-    view.summary = result.summary.slice(0, 600)
+    view.summary = result.summary.length > MAX_SAY_CHARS ? `${result.summary.slice(0, MAX_SAY_CHARS - 1)}…` : result.summary
     view.calls = result.calls
     view.actions = result.actions
     view.endedAt = Date.now()

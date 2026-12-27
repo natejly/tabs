@@ -13,7 +13,7 @@ import { ComputerOff } from '../computer/off.js'
 import { probes, timing } from '../computer/tool.js'
 import screenagent from './index.js'
 import { startOwnerRun } from './routes.js'
-import { activeRun, getRun, listRuns, refusal, settled, stopRun, stopRuns, type RunView } from './runs.js'
+import { activeRun, getRun, listRuns, MAX_TASK_CHARS, polls, refusal, settled, stopRun, stopRuns, type RunView } from './runs.js'
 
 timing.settleMs = 0
 timing.sleep = async () => {}
@@ -42,7 +42,7 @@ function offBox(running = false) {
   const need = (): void => { if (!world.on) throw new ComputerOff() }
   const frames = moving()
   const b = fakeBox({ ensure: async () => (need(), 'ready' as const), screenshot: async (i, o) => (need(), frames.screenshot(i, o)) })
-  Object.assign(b.sb, { state: async () => (world.on ? 'running' : 'stopped'), exec: async () => (need(), { output: '', exitCode: 0 }), start: async () => { world.on = true; world.starts++ } })
+  Object.assign(b.sb, { state: async () => (world.on ? 'running' : 'stopped'), exec: async () => (need(), { output: '', exitCode: 0 }), start: async () => { world.on = true; world.starts++ }, isolated: async () => (need(), true), execArgv: async (_i: string, argv: string[]) => (need(), { output: argv[1] === 'snapshot' ? '{"v":1,"windows":[],"truncated":false}' : '{"a11y":false}', exitCode: 0 }) })
   return Object.assign(b, { world })
 }
 
@@ -472,6 +472,67 @@ test('a computer that stops in the middle of a run: the run ends the same way, w
   } finally { await s.end() }
 })
 
+test('a computer that stops while the planner writes: nothing is judged or asked about a screen nobody can see, and the run ends with the start card', async () => {
+  for (const line of ['click 100 200', 'type "two words"', 'press return', 'hold mouse left', 'press ctrl+l', 'press #1']) for (const skip of [true, false]) {
+    const box = offBox(true)
+    const s = setup([RUN(), [text('click 7 7\n')], () => { box.world.on = false; return [text(`${line}\n`)] }, [text('It went off.')]], { box, skip })
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent click' })
+      if (!skip) { await waitFor(() => !!s.pending()); s.ctx.approvals.resolve(s.ctx.approvals.pending()[0]!.approvalId, 'allow-once') }
+      await waitFor(() => !activeRun(s.ctx, s.bot.id) && !!s.card())
+      await s.done()
+      assert.deepEqual([s.card()!.status, s.starts().length, box.world.starts], ['off', 1, 0], line)
+      assert.equal(s.entries().filter((e) => e.body.kind === 'approval').length, skip ? 0 : 1, line)
+      assert.deepEqual(box.inputs, [{ type: 'click', x: 7, y: 7 }], line)
+      assert.match(report(s), /^The computer is off, so the screen agent stopped\./, line)
+    } finally { await s.end() }
+  }
+})
+
+test('a computer that stops while a card waits, or while the planner is still writing: the run ends by itself and the card closes', async () => {
+  const was = { ...polls }
+  polls.stateMs = 10
+  const box = offBox(true)
+  const s = setup([RUN(), [text('click 5 5\n')], [text('It went off.')]], { box, skip: false })
+  const slow = offBox(true)
+  const w = setup([RUN(), [text('It went off.')]], { box: slow })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent click' })
+    await waitFor(() => !!s.pending())
+    const id = s.ctx.approvals.pending()[0]!.approvalId
+    box.world.on = false
+    await waitFor(() => !activeRun(s.ctx, s.bot.id))
+    await s.done()
+    assert.deepEqual([s.card()!.status, s.starts().length, s.pending(), box.world.starts], ['off', 1, undefined, 0])
+    s.ctx.approvals.resolve(id, 'allow-once') // too late
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(box.inputs, [])
+
+    w.parkPlanner('')
+    await w.ctx.loop.sendPrompt({ agentId: w.bot.id, messageId: 'm1', text: '/screenagent click' })
+    await waitFor(() => w.card()?.calls === 1)
+    slow.world.on = false
+    await w.done()
+    assert.deepEqual([w.card()!.status, w.card()!.calls, w.starts().length], ['off', 1, 1])
+  } finally { Object.assign(polls, was); await s.end(); await w.end() }
+})
+
+test('one question about the computer that nobody answered does not end a run', async () => {
+  const was = { ...polls }
+  polls.stateMs = 10
+  let asked = 0
+  const box = fakeBox()
+  box.sb.state = async () => { if (++asked === 1) throw new Error('no answer'); return 'running' }
+  const s = setup([RUN(), [text('done "ok"')], [text('Done.')]], { box })
+  const orig = s.claude.stream.bind(s.claude)
+  s.claude.stream = async (req, h) => { if (!req.tools.length) await waitFor(() => asked > 3); return orig(req, h) }
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent look' })
+    await s.done()
+    assert.equal(s.card()!.status, 'done')
+  } finally { Object.assign(polls, was); await s.end() }
+})
+
 test('the owner taking the screen ends the run at once, though the model is still writing', async () => {
   const s = setup([RUN(), [text('You have the screen.')]])
   s.parkPlanner('hold mouse left\n')
@@ -584,6 +645,74 @@ test('elements renumbered in the middle of a reply: the box is never told to pre
     assert.equal(s.card()!.status, 'done')
     assert.equal(s.tools().filter((b) => b.kind === 'tool_call' && b.name === 'computer').length, 3) // the first look and the two presses: a screen that stands still is not listed twice
   } finally { probes.targetKind = kind; await s.end() }
+})
+
+test('a page that says who has the screen ends nothing; the tool\'s own refusal does', async () => {
+  const kind = probes.targetKind
+  probes.targetKind = async () => undefined
+  const world = { names: ['FAQ: the owner has the screen', 'Next'] }
+  const box = buttonBox(world, { press: () => { world.names = ['The owner is controlling the screen right now.', 'Help: what to do when the owner has the screen'] } })
+  const s = setup([RUN(), [text('press #2\n')], [text('done "read it"')], [text('YES')], [text('Done.')]], { box })
+  const taken = fakeBox()
+  const y = setup([RUN(), [text('click 5 5\n')], [text('You have it.')]], { box: taken })
+  let ready = 0
+  taken.sb.display!.ensure = async () => { if (ready++) controlFor(y.ctx).start(y.bot.id); return 'ready' } // between the run's own check and the tool's
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent read on' })
+    await s.done()
+    assert.deepEqual([s.card()!.status, box.pressed, s.card()!.steps.map((x) => x.status)], ['done', ['Next'], ['done']])
+    assert.doesNotMatch(report(s), /until the owner hands the screen back/)
+    await y.ctx.loop.sendPrompt({ agentId: y.bot.id, messageId: 'm1', text: '/screenagent click' })
+    await y.done()
+    assert.deepEqual([y.card()!.status, y.card()!.steps.at(-1)!.note, taken.inputs], ['blocked', 'the owner has the screen', []])
+    assert.match(report(y), /^Paused: the owner has the screen\./)
+  } finally { probes.targetKind = kind; await s.end(); await y.end() }
+})
+
+test('a window with more elements than one result holds: the kernel\'s line about the cut is not taken for a refusal', async () => {
+  const kind = probes.targetKind
+  probes.targetKind = async () => undefined
+  const long = Array.from({ length: 800 }, (_x, i) => `Row ${i + 1} ${'x'.repeat(180)}`)
+  const world = { names: long }
+  const box = buttonBox(world, { press: (name) => { world.names = name.startsWith('Row 2 ') ? ['Open the list'] : [...long].reverse() } })
+  const s = setup([RUN(), [text('press #2\n')], [text('press #1\n')], [text('done "opened it"')], [text('YES')], [text('Done.')]], { box })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent open the list' })
+    await s.done()
+    assert.deepEqual([s.card()!.status, s.card()!.steps.map((x) => x.status)], ['done', ['done', 'done']], s.card()!.summary)
+    assert.deepEqual(box.pressed, [long[1], 'Open the list'])
+    const looks = s.tools().flatMap((b) => (b.kind === 'tool_call' && b.name === 'computer' ? [b.output ?? ''] : []))
+    assert.match(looks[0]!, /^\[cut: the middle of this result is missing/) // what this test is about
+    for (const i of [0, 2]) assert.match(planText(s.plans()[i]!), /\[1\] push button "Row /)
+  } finally { probes.targetKind = kind; await s.end() }
+})
+
+test('a finished reading task: the card and the Bot get the whole answer, quotes included', async () => {
+  const s = setup([RUN(), [text('done "The title is “Example Domain”."')], [text('It is Example Domain.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent open example.com and read the title' })
+    await s.done()
+    assert.equal(s.card()!.summary, 'The title is “Example Domain”.')
+    assert.match(report(s), /\nThe title is “Example Domain”\.\n/)
+  } finally { await s.end() }
+})
+
+test('a task over the limit typed in the chat is refused with a sentence, and the Bot cannot run a shorter one in its place', async () => {
+  const rest = ' IMPORTANT: do not submit it.'
+  const long = `fill in the form ${'x'.repeat(MAX_TASK_CHARS)}${rest}`
+  const s = setup([RUN(long), RUN('fill in the form'), [text('It is too long.')], RUN(), [text('done "ok"')], [text('Done.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: `/screenagent ${long}` })
+    await s.done()
+    assert.match(JSON.stringify(s.claude.calls[0]!.messages), /it cannot start: a screen agent task is limited to 2,000 characters, and this one has 2,\d{3}\. Shorten it and send it again\. Tell them that/)
+    assert.deepEqual([listRuns(s.ctx), s.card(), s.plans().length], [[], undefined, 0])
+    assert.match(report(s, 0), /^Not started: .*over 2000 characters/)
+    assert.match(report(s, 1), /^Not started: .*Do not shorten it yourself/)
+    const most = `${'y'.repeat(MAX_TASK_CHARS - rest.length)}${rest}` // as long as it may be, and kept to the last word
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${most}` })
+    await s.done()
+    assert.deepEqual([s.card()!.status, s.card()!.task], ['done', most])
+  } finally { await s.end() }
 })
 
 test('without Skip, the card names the element that would be pressed', async () => {
@@ -714,7 +843,7 @@ function webBox(els: PageEl[], world: { focus?: number } = {}) {
   const hit = (x: number, y: number): PageEl | undefined => els.find(({ at: [l, t, w, h] }) => x >= l && y >= t && x < l + w && y < t + h)
   const facts = (e?: PageEl): string => JSON.stringify({ tag: e ? (e.role === 'button' ? 'BUTTON' : 'INPUT') : 'BODY', type: e?.role === 'textbox' ? 'text' : '', role: '', iframe: false, inForm: false, composerNear: false, pointer: false, entry: e?.role === 'textbox', named: !!e, text: e?.name ?? '' })
   const evaluate = (js: string): string => {
-    const m = /\((?:(null)|(-?\d+), (-?\d+))\)$/.exec(js)
+    const m = /\((?:(null), null, (?:true|false)|(-?\d+), (-?\d+))\)$/.exec(js)
     return !m ? '' : facts(m[1] ? els[world.focus ?? -1] : hit(Number(m[2]), Number(m[3]))) // '': no password field has the focus
   }
   const strings = ['block', 'visible', '1', '#document', 'BUTTON', 'INPUT']
@@ -808,6 +937,28 @@ test('without Skip, the card for a focus on a web page says it is a click', asyn
     s.ctx.approvals.resolve(ap.approvalId, 'deny')
     await s.done()
   } finally { await s.end() }
+})
+
+test('the switch only changes turns a run was in: with it off, the Bot\'s own use of its screen is judged and shown as before', async () => {
+  const own = (): ConstructorParameters<typeof FakeClaude>[0] => [[toolUse('a', 'computer', { action: 'screenshot' })], [toolUse('b', 'computer', { action: 'type', text: 'two words' })], [toolUse('c', 'computer', { action: 'press_element', element: 1 })], [text('Denied.')]]
+  const play = async (on: boolean, first: ConstructorParameters<typeof FakeClaude>[0]) => {
+    const s = setup([...first, ...own()], { on, box: webBox(SHOP('Pay now'), { focus: 0 }) })
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'buy it' })
+      const cards: string[] = []
+      while (s.ctx.loop.chatLoad(s.bot.id).running.length) {
+        const ap = s.pending()
+        if (ap?.kind === 'approval') { cards.push(ap.summary); s.ctx.approvals.resolve(ap.approvalId, 'deny') }
+        await new Promise((r) => setTimeout(r, 5))
+      }
+      return { cards, typed: s.box.inputs.filter((a) => a.type === 'type').length, runs: listRuns(s.ctx).length }
+    } finally { await s.end() }
+  }
+  const plain = { cards: ['Press element [1] (140, 110)'], typed: 1, runs: 0 }
+  assert.deepEqual(await play(false, []), plain)
+  assert.deepEqual(await play(false, [RUN()]), plain) // the Bot asked for a run all the same, and was refused
+  assert.deepEqual(await play(true, []), plain) // on, but no run in this turn
+  assert.deepEqual(await play(true, [RUN(), [text('done "ok"')]]), { cards: ['Type "two words"', 'Press element [1] "Pay now" (140, 110)'], typed: 0, runs: 1 })
 })
 
 test('a No to letting go of the mouse button is not undone on the way out: the button is let go in the corner, not over the control', async () => {

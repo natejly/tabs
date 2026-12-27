@@ -83,9 +83,8 @@ const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> => new Pro
   signal.addEventListener('abort', done, { once: true })
 })
 
-/** What the `computer` tool answers when an action really ran. Anything else is a refusal the planner must read. */
+/** How an answer of the `computer` tool starts when the action really ran. Anything else is a refusal the planner must read; one that ends the run comes with `ActResult.end`. */
 const RAN = /^(Done: |Moved the pointer|Screenshot attached|Waited )/
-const OWNER_HAS_SCREEN = /owner is controlling the screen|asked the owner to take the screen|owner has the screen/i
 const ACTION_LIMIT = /^Action limit reached/
 const firstLine = (s: string): string => (s.split('\n')[0] ?? '').slice(0, 300)
 
@@ -178,7 +177,6 @@ export async function runLoop(d: Deps): Promise<RunResult> {
     const r = await until(d.act({ action: 'screenshot' }, d.signal), d.signal)
     if (r === STOPPED || quit.aborted) return stopped()
     if (r.end) return ended(r.end)
-    if (OWNER_HAS_SCREEN.test(r.text)) return end('blocked', 'The owner has the screen. Run it again when they hand it back.')
     if (r.isError || !RAN.test(r.text)) return end('error', firstLine(r.text) || 'The computer has no screen.')
     lastText = r.text
     list = 'new'
@@ -309,8 +307,7 @@ export async function runLoop(d: Deps): Promise<RunResult> {
           waited += Math.max(0, now() - t0 - ACT_BUDGET_MS)
           if (r === STOPPED || d.signal.aborted) { step('failed', 'stopped'); return }
           if (press && fresh && (r.isError || !RAN.test(r.text))) held.delete(press)
-          if (r.end) { ending = ended(r.end); step('failed', r.end.status === 'denied' ? 'denied' : 'stopped'); return }
-          if (OWNER_HAS_SCREEN.test(r.text)) { ending = end('blocked', 'The owner took the screen. Run it again when they hand it back.'); step('failed', 'the owner has the screen'); return }
+          if (r.end) { ending = ended(r.end); step('failed', r.end.status === 'denied' ? 'denied' : r.end.status === 'blocked' ? 'the owner has the screen' : 'stopped'); return }
           if (ACTION_LIMIT.test(r.text)) { ending = end('limit', firstLine(r.text)); step('failed', 'action limit'); return }
           if (r.isError || !RAN.test(r.text)) return fail(firstLine(r.text) || 'the action failed')
           if (input.action === 'key_up') held.delete(`key:${String(input.text)}`)
