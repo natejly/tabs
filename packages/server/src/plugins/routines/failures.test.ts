@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NEEDS_UNATTENDED_MODEL, type Routine } from '@boathouse/protocol'
-import { NeedsUnattendedModel, isTransient } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, isTransient } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import { ProviderError } from '../../providers/wire.js'
+import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { flag, MAY_HAVE_ACTED } from './failures.js'
 import { holdOf, keepEvent } from './hold.js'
 import { putRun } from './runs.js'
+import type { Stored } from './triggers.js'
 
 const blip = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
 const items = (ctx: Ctx) => ctx.inbox.list({ includeArchived: true }).filter((i) => i.id.startsWith('routine-fail:'))
@@ -140,6 +142,121 @@ test('a routine on a plan Bot fails with a typed notice, and runs on the Backgro
     assert.equal(fake.calls.at(-1)!.model, 'openai:gpt-5')
     assert.equal(ctx.agents.get(bot.id)!.model, 'claude-cli:claude-opus-5-5', "the Bot's own model is untouched")
   } finally { m.cleanup() }
+})
+
+// ---- an outage is not the routine's fault; five real errors are ----
+
+const row = (ctx: Ctx, id: string) => ctx.scheduler.get(id) as Stored
+const daily = (ctx: Ctx, main: string) => ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+const nope = () => { throw new Error('nope') }
+const notices = (ctx: Ctx, main: string) => ctx.tx.page(main, undefined, 200, ctx.agents.get(main)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+/** The card's "Run now", as the owner taps it. */
+const runNow = async (ctx: Ctx, id: string) => {
+  assert.equal(await ctx.inbox.act(items(ctx)[0]!.id, 'run', { owner: true }), true)
+  await waitFor(() => !ctx.triggers.busy(id))
+}
+
+for (const [name, fail, title] of [
+  ['the model cannot be reached', () => { throw blip() }, 'the model could not be reached'],
+  ['the model is not set up', () => { throw new ConfigError('No model is connected.') }, 'the model provider is not set up'],
+  ['the sign-in expired', () => { throw new ProviderError('OpenAI', 401, '{"error":"token_expired"}') }, 'the model provider refused the sign-in'],
+] as [string, () => never, string][]) {
+  test(`${name}, six runs in a row: the routine stays on, with one card, one push and one line in the chat`, async () => {
+    await setup(async ({ ctx, main, script, pushes }) => {
+      const r = daily(ctx, main)
+      script(fail)
+      for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id)
+      assert.equal(row(ctx, r.id).state, 'active')
+      assert.ok(row(ctx, r.id).nextRunAt)
+      assert.deepEqual([items(ctx).length, pushes.length, notices(ctx, main).length], [1, 1, 1])
+      assert.equal(items(ctx)[0]!.title, `Brief did not run: ${title}`)
+      assert.match(items(ctx)[0]!.summary, /6 times in a row/)
+      assert.doesNotMatch(items(ctx)[0]!.summary, /token_expired|[Pp]aused/)
+    })
+  })
+}
+
+test('an outage between real errors neither counts nor starts the count again: the fifth real one still pauses', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = daily(ctx, main)
+    script(nope)
+    for (let i = 0; i < 4; i++) await ctx.triggers.fireRoutine(r.id)
+    script(() => { throw new ConfigError('No model is connected.') })
+    for (let i = 0; i < 3; i++) await ctx.triggers.fireRoutine(r.id)
+    assert.equal(row(ctx, r.id).state, 'active')
+    script(nope)
+    await ctx.triggers.fireRoutine(r.id)
+    assert.deepEqual([row(ctx, r.id).state, row(ctx, r.id).pausedBy, row(ctx, r.id).nextRunAt], ['paused', 'errors', null])
+  })
+})
+
+test('a routine paused after errors is back on once "Run now" works, and until then its card stays', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = daily(ctx, main)
+    script(nope)
+    for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(r.id)
+    await runNow(ctx, r.id)
+    assert.deepEqual([row(ctx, r.id).state, items(ctx).length], ['paused', 1], 'it failed again')
+    let release!: (v: string) => void
+    ctx.loop.runIsolated = ((o: { onStopped: () => void }) => new Promise<string>((res) => { release = (v) => { o.onStopped(); res(v) } })) as never
+    ctx.scheduler.runNow(r.id)
+    await waitFor(() => !!release)
+    release('')
+    await waitFor(() => !ctx.triggers.busy(r.id))
+    assert.deepEqual([row(ctx, r.id).lastResult?.text, row(ctx, r.id).state, items(ctx).length], ['Stopped', 'paused', 1], 'the owner stopped it')
+    ctx.loop.runIsolated = (async () => '') as never
+    await runNow(ctx, r.id)
+    const now = row(ctx, r.id)
+    assert.deepEqual([now.state, now.paused, now.pausedBy, now.errStreak, items(ctx).length], ['active', false, undefined, 0, 0])
+    assert.ok(now.nextRunAt! > Date.now(), 'it has a next run')
+    assert.match(notices(ctx, main).at(-1)!, /back on/)
+  })
+})
+
+test('a routine the owner or Stop all paused stays paused after a good "Run now"', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const byHand = daily(ctx, main), halted = daily(ctx, main), again = daily(ctx, main)
+    script(nope)
+    for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(again.id)
+    ctx.scheduler.update(again.id, { paused: false }) // the owner resumed it, then thought better of it
+    ctx.scheduler.update(again.id, { paused: true })
+    ctx.scheduler.update(byHand.id, { paused: true })
+    ctx.scheduler.update(halted.id, { paused: true, pausedBy: 'halt' })
+    script(() => '')
+    for (const r of [byHand, halted, again]) {
+      await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+      assert.deepEqual([row(ctx, r.id).lastResult?.outcome, row(ctx, r.id).state, row(ctx, r.id).nextRunAt], ['quiet', 'paused', null])
+    }
+    assert.equal(row(ctx, halted.id).pausedBy, 'halt', 'Resume still offers it back')
+  })
+})
+
+test('a routine an older version left paused after an outage comes back too, also when a "Run now" failed in between', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = daily(ctx, main)
+    ctx.scheduler.put({ ...row(ctx, r.id), state: 'paused', errStreak: 5, lastResult: { at: 1, outcome: 'error', text: 'Paused after repeated errors' } })
+    script(() => { throw new ConfigError('No model is connected.') })
+    await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    assert.equal(row(ctx, r.id).state, 'paused')
+    script(() => '')
+    await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    assert.equal(row(ctx, r.id).state, 'active')
+    assert.ok(row(ctx, r.id).nextRunAt)
+  })
+})
+
+test('resumed by hand, the error count starts again: neither an outage nor one real error pauses it', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = daily(ctx, main)
+    script(nope)
+    for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(r.id)
+    ctx.scheduler.update(r.id, { paused: false })
+    script(() => { throw blip() })
+    await ctx.triggers.fireRoutine(r.id)
+    script(nope)
+    await ctx.triggers.fireRoutine(r.id)
+    assert.deepEqual([row(ctx, r.id).state, row(ctx, r.id).pausedBy], ['active', undefined])
+  })
 })
 
 // ---- what a spending limit left behind before the limits were removed ----

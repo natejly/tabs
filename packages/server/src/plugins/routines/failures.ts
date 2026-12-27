@@ -70,6 +70,9 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
+/** Is the shared card for `why` on screen, and does it name this routine? */
+export const carded = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(ALL, why)) && !!membersOf(ctx, why)[routineId]
+
 /** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled. */
 export function clearFailures(ctx: Ctx, routineId: string): void {
   if (holdOf(ctx, routineId)?.events.length) return
@@ -99,7 +102,9 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
 
 /** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
 export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promise<void> {
-  for (const routineId of onCard(ctx, item)) {
+  const ids = onCard(ctx, item)
+  if (actionId === 'run') ctx.inbox.retract(item.id) // before the run can fail: its card is then a new one, not the one this press closes
+  for (const routineId of ids) {
     const r = ctx.scheduler.get(routineId)
     if (!r) continue
     if (actionId === 'run' && !ctx.triggers.busy(routineId)) ctx.scheduler.runNow(routineId)
