@@ -63,6 +63,7 @@ html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --vi
 
 /* View change: fade the surface, not the chrome. */
 .chat, .page, .setup-shell { animation: view-in var(--dur-window) var(--ease-out); }
+:is(.chat, .page, .setup-shell)[data-shown] { animation: none; } /* it was on screen when KeepAlive hid it, so it is already there; the attribute never clears, so nothing replays */
 
 /* Overlays. Scale stays on the container. */
 .modal-backdrop, .ui-scrim { animation: view-in var(--dur-snap) var(--ease-out); }
@@ -155,9 +156,9 @@ html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0
 .stage.off { translate: var(--shift-panel) 0; opacity: 0; transition: translate var(--dur-exit) var(--ease-in), opacity var(--dur-exit) var(--ease-in), visibility 0s linear var(--dur-exit); }
 .chat-stage[data-side='left'] .stage.off { translate: calc(-1 * var(--shift-panel)) 0; }
 
-/* Tab content: the page that becomes visible fades in (a parked tab is .kept; leaving .kept starts the animation, a re-render does not). */
+/* Tab content: a page fades in the first time it is shown (a parked tab is .kept). Coming back to one that stayed mounted (data-seen or KeepAlive's data-shown, neither ever cleared) is instant: a fade from 0 read as a blank flash. */
 @keyframes tab-in { from { opacity: var(--view-from, 0); } }
-.stage-item:not(.kept, .pane-empty) { animation: tab-in var(--dur-snap) var(--ease-out); }
+.stage-item:not(.kept, .pane-empty, [data-seen], [data-shown]) { animation: tab-in var(--dur-snap) var(--ease-out); }
 
 /* Tab chips: a new chip rises out of the strip (its scroller clips it) while fading in. A transition from @starting-style, so only a mount plays it. */
 .top-rail .bs-tab { transition: background var(--dur-reveal) var(--ease-out), opacity var(--dur-snap) var(--ease-out), translate var(--dur-snap) var(--ease-out); }

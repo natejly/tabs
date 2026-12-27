@@ -30,7 +30,9 @@ import { codeError, setupAgentFor } from '../errors'
 import { limitUntil, statusOf } from '../status'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
-import { keepEvents, keptEvents } from './viewKeep'
+import { forgetKept, keepEvents, keptEvents } from './viewKeep'
+import { forgetSession, tabSessionCache } from './readCache'
+import { useSameValue } from '../../../lib/useSameValue'
 import { CodeComposer } from './Composer'
 import { sentPrompts } from './recall'
 import { Pages } from './Pages'
@@ -108,7 +110,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [details, setDetails] = useState(detailsOpen)
   useEffect(() => on('code:details', () => { if (stageGet().current === tab.id) { setDetailsOpen(true); setDetails(true) } }), [tab.id]) // ⌘K > Show forwarded ports
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
-  const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
+  const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); forgetSession(id); forgetKept(id); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id, { store: tabSessionCache })
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const shell = useRef<HTMLDivElement>(null)
@@ -126,6 +128,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     return () => clearInterval(t)
   }, [front, id])
   const s = run.data
+  const shownSession = useSameValue(s) // the transcript redraws every row when this object changes: a re-read that changed nothing (every poll, every switch back) is not a change
   const filesHere = useFilesHere(s?.machineId)
   const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined
   useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
@@ -480,7 +483,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <LiveOutput.Provider value={liveOut}><FileLinkCtx.Provider value={linkEnv}><Transcript onQueued={s.live || s.queuePaused ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={shownPartial(partial, streaming)} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} /></FileLinkCtx.Provider></LiveOutput.Provider>
+      <LiveOutput.Provider value={liveOut}><FileLinkCtx.Provider value={linkEnv}><Transcript onQueued={s.live || s.queuePaused ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={shownPartial(partial, streaming)} botName={botName} session={shownSession!} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} /></FileLinkCtx.Provider></LiveOutput.Provider>
       {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>{t('Not sent: {why}', { why: m.failed })} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>{t('Retry')}</Button></> : t('Sending…')}</span></div>)}
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : t('Turn on Dev mode in Settings for the raw error')}>{codeError(s.error, devMode)}</span>{setupAgentFor(s) && <Button size="sm" variant="ghost" data-testid="ct-setup-agent" onClick={() => emit('open-onboarding', { agent: setupAgentFor(s) })}>{t('Set up')}</Button>}{isChatGptWorkspaceLimit(s.error) && <Button size="sm" variant="ghost" data-testid="ct-admin-request" onClick={() => void copyAdminRequest(s, toast)}>{t('Copy request for admin')}</Button>}</Banner></div>}
       {needsYou(s) && w && (

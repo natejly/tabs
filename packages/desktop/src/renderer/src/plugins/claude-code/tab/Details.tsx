@@ -16,6 +16,7 @@ import { handChoices, splitLineage } from './orchestration'
 import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
 import { gitPr, gitPush, gitState } from './gitCommands'
+import { sessionReads } from './readCache'
 import { CommitSheet, final } from './CommitSheet'
 import { SessionRepos } from './SessionRepos'
 import { ConfirmRun } from './ConfirmRun'
@@ -63,12 +64,14 @@ function Section({ title, label, children, actions }: { title?: string; label: s
   )
 }
 
+const detailsReads = sessionReads<Awaited<ReturnType<typeof detailsApi.get>>>(), gitReads = sessionReads<Awaited<ReturnType<typeof gitState>>>(), lineageReads = sessionReads<Awaited<ReturnType<typeof detailsApi.lineage>>>() // the panel reopens with what it last showed, then refreshes
+
 export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalBusy }: { children?: ReactNode; s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
   const id = s.id
-  const det = usePoll(() => detailsApi.get(id), 60_000, id) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
-  const git = usePoll(() => gitState(id).catch(() => null), 60_000, id)
+  const det = usePoll(() => detailsApi.get(id), 60_000, id, { store: detailsReads }) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
+  const git = usePoll(() => gitState(id).catch(() => null), 60_000, id, { store: gitReads })
   const ports = usePoll(() => detailsApi.ports(id).catch(() => [] as ServerPort[]), 3000, id) // polled only while this panel is mounted: the server scans nothing otherwise
-  const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id)
+  const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id, { store: lineageReads })
   const scripts = usePoll(() => (devMode ? viewApi.scripts(id) : Promise.resolve(null)), null, `${id}:${devMode}`)
   const actions = usePoll(() => viewApi.actions(id).catch(() => null), 4000, id) // .tabs/project.json, and the servers its actions started
   const [runAct, setRunAct] = useState<ProjectAction | null>(null)

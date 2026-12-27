@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keptTabs, PIN_KEEP, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
+import { keptTabs, PARK_MAX, parkReplaced, PIN_KEEP, stableOrder, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
 import { restoreScroll, saveScroll } from '../renderer/src/lib/scrollKeep'
 
 const tab = (id: string, kind = 'web') => ({ id, kind })
@@ -68,4 +68,28 @@ test('pinned sites stay running in the background outside the cap, up to PIN_KEE
   const many = Array.from({ length: 12 }, (_, i) => tab(`q${i}`))
   assert.equal(keptTabs({ tabs: many, shown: [], mru: [], pinned: many.map((t) => t.id) }).length, PIN_KEEP)
   assert.deepEqual(keptTabs({ tabs, shown: [], mru: [], pinned: ['gone'] }), [])
+})
+
+test('a view swapped out of its tab is parked, newest first and capped; a close or a new tab parks nothing', () => {
+  const c = (id: string) => tab(id, 'code'), keeps = () => true
+  const park = (parked: { id: string; kind: string }[], prev: string[], next: string[]) => parkReplaced(parked, prev.map(c), next.map(c), keeps)
+  let p = park([], ['a', 'x'], ['b', 'x'])
+  assert.deepEqual(p.map((i) => i.id), ['a'])
+  p = park(p, ['b', 'x'], ['a', 'x']) // swapped back: a is a tab again, b waits
+  assert.deepEqual(p.map((i) => i.id), ['b'])
+  assert.deepEqual(park([], ['a', 'x'], ['x']), [], 'closed')
+  assert.deepEqual(park([], ['a'], ['a', 'x']), [], 'opened')
+  assert.deepEqual(park([], ['a', 'x'], ['x', 'a']), [], 'reordered')
+  assert.deepEqual(parkReplaced([], [c('a')], [c('b')], () => false), [], 'a kind that does not ask for it')
+  let ids = 'a'
+  p = []
+  for (const n of ['b', 'c', 'd', 'e']) { p = park(p, [ids], [n]); ids = n }
+  assert.deepEqual(p.map((i) => i.id), ['d', 'c', 'b'])
+  assert.equal(p.length, PARK_MAX)
+})
+
+test('drawn order never moves a view that is already mounted', () => {
+  assert.deepEqual(stableOrder([], ['a', 'x']), ['a', 'x'])
+  assert.deepEqual(stableOrder(['a', 'x'], ['b', 'x', 'a']), ['a', 'x', 'b'])
+  assert.deepEqual(stableOrder(['a', 'x', 'b'], ['a', 'x']), ['a', 'x'])
 })
