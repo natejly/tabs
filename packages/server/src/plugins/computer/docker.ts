@@ -58,6 +58,8 @@ export interface RunOpts {
   signal?: AbortSignal
   killAfterMs?: number
   onChunk?: (s: string) => void
+  /** Characters of output to keep (default 100,000; the middle goes first, and the result says `cut`). For callers that read the output as data. */
+  maxOutput?: number
 }
 export interface RunResult {
   stdout: string
@@ -65,11 +67,12 @@ export interface RunResult {
   /** stdout+stderr interleaved in arrival order, capped. */
   combined: string
   code: number | null
+  cut?: boolean
 }
 
 export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 /** Like DockerFn but stdout stays raw bytes; stops (and reports `truncated`) once more than `maxBytes` arrive. */
-export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
+export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal; killAfterMs?: number }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
 
 const bytesCli = (bin: string): DockerBinFn => (args, o) =>
   new Promise((resolve, reject) => {
@@ -82,9 +85,15 @@ const bytesCli = (bin: string): DockerBinFn => (args, o) =>
       chunks.push(b)
     })
     child.stderr.on('data', (b: Buffer) => { if (stderr.length < 4000) stderr += b.toString('utf8') })
-    o.signal?.addEventListener('abort', () => child.kill('SIGKILL'), { once: true })
-    child.on('error', reject)
-    child.on('close', (code) => resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated }))
+    const kill = () => child.kill('SIGKILL')
+    const timer = o.killAfterMs ? setTimeout(kill, o.killAfterMs) : undefined
+    o.signal?.addEventListener('abort', kill, { once: true })
+    child.on('error', (e) => { clearTimeout(timer); reject(e) })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      o.signal?.removeEventListener('abort', kill)
+      resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated })
+    })
   })
 
 /**
@@ -116,15 +125,14 @@ const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -
 function namedCli(bin: string, missing: string): DockerFn {
   return (args, o = {}) => new Promise((resolve, reject) => {
     const child = spawnCli(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] })
-    const out = new Capture(), err = new Capture(), both = new Capture()
-    const feed = (cap: Capture) => (b: Buffer) => {
-      const s = b.toString('utf8')
+    const out = new Capture(o.maxOutput), err = new Capture(o.maxOutput), both = new Capture(o.maxOutput)
+    const feed = (cap: Capture) => (s: string) => {
       cap.push(s)
       both.push(s)
       o.onChunk?.(both.recent())
     }
-    child.stdout.on('data', feed(out))
-    child.stderr.on('data', feed(err))
+    child.stdout.setEncoding('utf8').on('data', feed(out)) // a character can be split between two chunks
+    child.stderr.setEncoding('utf8').on('data', feed(err))
     const kill = () => child.kill('SIGKILL')
     const timer = o.killAfterMs ? setTimeout(kill, o.killAfterMs) : undefined
     o.signal?.addEventListener('abort', kill, { once: true })
@@ -134,7 +142,7 @@ function namedCli(bin: string, missing: string): DockerFn {
     child.on('close', (code) => {
       clearTimeout(timer)
       o.signal?.removeEventListener('abort', kill)
-      resolve({ stdout: out.toString(), stderr: err.toString(), combined: both.toString(), code })
+      resolve({ stdout: out.toString(), stderr: err.toString(), combined: both.toString(), code, ...(both.cut ? { cut: true } : {}) })
     })
     child.stdin.on('error', () => {})
     child.stdin.end(o.input ?? '')
@@ -223,14 +231,18 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /** Bots whose box runs the plain node image: its display image may have been built since, so each start looks again. */
   const onNode = new Set<string>()
   /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
-  const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => run(args, o).then((r) => {
+  const recorded = <R extends { stderr: string; code: number | null }>(agentId: string, p: Promise<R>): Promise<R> => p.then((r) => {
     if (r.code === null) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
     return r
   }, (e) => {
     recordError(e, { source: 'exec', scope: 'box', botId: agentId })
     throw e
   })
-  const bin: DockerBinFn = o.dockerBin ?? ((args, bo) => {
+  const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => recorded(agentId, run(args, o))
+  const bin: DockerBinFn = o.dockerBin ?? (o.docker ? async (args, { maxBytes, ...ro }) => { // tests that fake only the text runner
+    const r = await run(args, ro), stdout = Buffer.from(r.stdout, 'utf8')
+    return { stdout, stderr: r.stderr, code: r.code, truncated: stdout.length > maxBytes }
+  } : (args, bo) => {
     const spec = backend.prepare(args)
     if (spec.reply) return Promise.resolve({ stdout: Buffer.alloc(0), stderr: spec.reply.stderr, code: spec.reply.code, truncated: false })
     return bytesCli(backend.bin)(spec.args, bo)
@@ -471,10 +483,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
+      maxOutput: o.maxOutput,
     })
     const notice = stale.has(agentId) ? `\n[notice: this computer will be rebuilt (a newer image or a ~/files folder) the next time nothing is running in it; your files in ${BOX_HOME} are kept]` : ''
-    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code }
-    return { output: r.combined + notice, exitCode: r.code }
+    const cut = r.cut ? { cut: true } : {}
+    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code, ...cut }
+    return { output: r.combined + notice, exitCode: r.code, ...cut }
   }
 
   /** One program, one argv: every element reaches the program as is (no shell). Server code only; there is no root. */
@@ -489,6 +503,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       input: o.input,
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
+      maxOutput: o.maxOutput,
     })
     if (o.detach) {
       if (r.code !== 0) throw new Error(`Could not start it in the background: ${(r.stderr || r.stdout).trim().slice(-300) || `exit code ${r.code}`}`)
@@ -499,13 +514,16 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   }
 
   const FILE_OP_SEC = 60
-  const mustRun = (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> =>
+  /** One file operation as the Bot's user: bounded inside and outside the box, ended by `signal`; a non-zero exit throws the program's own words. */
+  const fileOp = <R extends { stderr: string; code: number | null }>(agentId: string, args: string[], signal: AbortSignal | undefined, go: (argv: string[], o: { signal?: AbortSignal; killAfterMs: number }) => Promise<R>): Promise<R> =>
     busy(agentId, async () => {
       await ensure(agentId, signal)
-      const r = await execRun(agentId, ['exec', '-i', ...who(agentId), boxName(agentId), 'timeout', '-k', '5', String(FILE_OP_SEC), ...args], { input, signal, killAfterMs: (FILE_OP_SEC + 15) * 1000 })
+      const r = await recorded(agentId, go(['exec', '-i', ...who(agentId), boxName(agentId), 'timeout', '-k', '5', String(FILE_OP_SEC), ...args], { signal, killAfterMs: (FILE_OP_SEC + 15) * 1000 }))
       if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
-      return r.stdout
+      return r
     })
+  /** Its stdout is for reading by eye only: past 100,000 characters the middle is cut. File contents go through `bin`. */
+  const mustRun = async (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> => (await fileOp(agentId, args, signal, (argv, o) => run(argv, { input, ...o }))).stdout
 
   async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<SandboxProc> {
     await ensure(agentId)
@@ -568,13 +586,13 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     execArgv,
     spawn: spawnProc,
     readFile: async (a, p, ro) => {
-      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], undefined, ro?.signal)
-      const buf = Buffer.from(out, 'utf8')
-      return buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : out
+      const { stdout, truncated } = await fileOp(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], ro?.signal, (argv, bo) => bin(argv, { maxBytes: READ_MAX + 1, ...bo }))
+      if (truncated) throw new Error(`Could not read ${p} whole`)
+      return stdout.length > READ_MAX ? `${stdout.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : stdout.toString('utf8')
     },
-    // tmp + mv: a kill mid-write leaves the previous file intact (the trap removes the partial tmp).
+    // tmp + mv: a kill mid-write leaves the previous file intact (the trap removes the partial tmp). A killed docker client only ends the input, so the size is checked before the move.
     writeFile: async (a, p, c, ro) => {
-      await mustRun(a, ['sh', '-c', 't="$1.tmp.$$"; trap \'rm -f "$t"\' EXIT; trap \'exit 143\' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && mv -f "$t" "$1"', 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
+      await mustRun(a, ['sh', '-c', `t="$1.tmp.$$"; trap 'rm -f "$t"' EXIT; trap 'exit 143' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && { [ $(wc -c < "$t") -eq ${Buffer.byteLength(c, 'utf8')} ] || { echo 'the text did not arrive whole, so the file was not changed' >&2; exit 74; }; } && mv -f "$t" "$1"`, 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
     },
     list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', normBox(deny(a, 'list', p))], undefined, ro?.signal),
     copyOut: (agentId, p, co = {}) =>
