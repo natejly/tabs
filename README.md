@@ -58,7 +58,7 @@ There is no Windows build. Running from source (`pnpm dev`) has not been tried o
 pnpm dev               # server (port 4000) and the desktop app
 ```
 
-Do not run it while an installed Tabs is running: they use the same port and data.
+Do not run it while an installed Tabs is running: they use the same port and data. If you do, the second server stops before it touches the data and says which one has it.
 
 ## First-time setup
 
