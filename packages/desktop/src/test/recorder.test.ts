@@ -35,7 +35,8 @@ Object.assign(globalThis, {
 })
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Linux', mediaDevices: { getUserMedia: async () => mic } } })
 const later = globalThis.setTimeout
-globalThis.setTimeout = ((f: () => void, ms?: number) => { const t = later(f, ms); if ((ms ?? 0) >= 10_000) t.unref(); return t }) as typeof setTimeout // stop()'s 15 s limit must not hold the run open
+let quick = false // the recorder's own limits (seconds) pass 100 times faster
+globalThis.setTimeout = ((f: () => void, ms = 0) => { const t = later(f, quick && ms >= 1000 ? ms / 100 : ms); if (!quick && ms >= 10_000) t.unref(); return t }) as typeof setTimeout // stop()'s 15 s limit must not hold the run open
 const { recorder } = await import('../renderer/src/plugins/meetings/lib/recorder')
 
 const turn = () => new Promise((r) => setImmediate(r))
@@ -65,4 +66,55 @@ test('a stop during a pause that is still finishing: the pause does not report t
   await Promise.all([paused, done])
   assert.equal(log.filter((l) => l === 'recording false').length, 1, log.join())
   assert.ok(log.indexOf('mic off') < log.indexOf('recording false'), log.join())
+})
+
+test('an encoder that hangs does not keep the microphone on, and audio that comes late is still sent', async () => {
+  await begin()
+  quick = true
+  try {
+    const done = recorder.stop()
+    await new Promise((r) => later(r, 60))
+    assert.deepEqual(log, ['recording true', 'mic off', 'recording false'])
+    release()
+    await done
+    assert.deepEqual(log.slice(3), ['chunk', 'end'])
+  } finally { quick = false }
+})
+
+test('an encoder that never answers: the meeting still ends, and the lost audio is reported', async () => {
+  await begin()
+  quick = true
+  const lost: boolean[] = []
+  const off = recorder.subscribe(() => { lost.push(recorder.getSnapshot().lostAudio) })
+  try {
+    await Promise.race([recorder.stop(), new Promise((r) => later(r, 1000))])
+    assert.deepEqual(log, ['recording true', 'mic off', 'recording false', 'end'])
+    assert.ok(lost.includes(true))
+    assert.equal(recorder.getSnapshot().phase, 'idle')
+  } finally { quick = false; off() }
+})
+
+test('a pause that hangs: End meeting still turns the microphone off', async () => {
+  await begin()
+  quick = true
+  try {
+    void recorder.pause()
+    await Promise.race([recorder.stop(), new Promise((r) => later(r, 1000))])
+    assert.deepEqual(log, ['recording true', 'mic off', 'recording false', 'end'])
+  } finally { quick = false }
+})
+
+test('a pause tells the shell that the microphone is still on', async () => {
+  await begin()
+  const paused = recorder.pause()
+  await settle()
+  release()
+  await paused
+  assert.deepEqual(log.filter((l) => l.startsWith('recording')), ['recording true', 'recording paused'])
+  recorder.resume()
+  const done = recorder.stop()
+  await settle()
+  release()
+  await done
+  assert.deepEqual(log.filter((l) => /^recording|^mic/.test(l)), ['recording true', 'recording paused', 'recording true', 'mic off', 'recording false'])
 })

@@ -131,41 +131,61 @@ export function createBinaryResolver(d: BinDeps) {
   }
 }
 
-/** While recording: hold a sleep blocker and ask before the window that shows it closes. `ask` resolves true to keep recording. */
-export function createRecordingGuard<W>(d: {
+/**
+ * Who holds the microphone (one key per page: two windows can each run a meeting). While any of them records: hold a sleep blocker.
+ * While any holds it, recording or paused: ask before the window closes. `ask` resolves true to keep the meeting.
+ */
+export function createRecordingGuard<W, K>(d: {
   block: () => number
   unblock: (id: number) => void
-  ask: (win: W) => Promise<boolean>
-  /** Tells the recorder to stop and ends the helper. Resolving proves nothing about the microphone: only the recorder's own set(false) does. */
-  stopCapture: () => Promise<void>
+  ask: (win: W, paused: boolean) => Promise<boolean>
+  /** Tells these recorders to stop and ends the helper. Resolving proves nothing about the microphone: only each recorder's own set(who, false) does. `only` as in onClose. */
+  stopCapture: (who: K[], only?: K) => Promise<void>
   /** That proof did not come in time: tell the owner. The window stays open. */
   failed: (win: W) => Promise<void>
   confirmMs?: number
 }) {
+  const mics = new Map<K, 'recording' | 'paused'>()
+  const waiting = new Set<() => void>()
+  const closing = new Map<W, Promise<boolean>>()
   let id: number | null = null
-  let released: (() => void) | null = null
-  let closing: Promise<boolean> | null = null
-  const set = (on: boolean) => {
+  const holders = (only?: K) => [...mics.keys()].filter((k) => only === undefined || k === only)
+  const changed = () => {
+    const on = [...mics.values()].includes('recording')
     if (on && id === null) id = d.block()
-    if (!on && id !== null) { d.unblock(id); id = null; released?.() }
+    if (!on && id !== null) { d.unblock(id); id = null }
+    for (const f of [...waiting]) f()
   }
-  async function close(win: W): Promise<boolean> {
-    if (await d.ask(win)) return true
-    // Ended or paused while the question was open: nothing to wait for, but the stop still goes out (a paused meeting holds the microphone).
-    const proof = id === null ? true : new Promise<boolean>((resolve) => {
-      const t = setTimeout(() => resolve(false), d.confirmMs ?? 5000)
-      released = () => { clearTimeout(t); resolve(true) }
+  async function close(win: W, only?: K): Promise<boolean> {
+    if (await d.ask(win, holders(only).every((k) => mics.get(k) === 'paused'))) return true
+    const off = new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => { clearTimeout(t); waiting.delete(check); resolve(ok) }
+      const check = () => { if (!holders(only).length) done(true) }
+      const t = setTimeout(() => done(false), d.confirmMs ?? 5000)
+      waiting.add(check)
+      check() // it may have ended while the question was open
     })
-    const [ok] = await Promise.all([proof, d.stopCapture().catch(() => {})])
-    released = null
+    const [ok] = await Promise.all([off, d.stopCapture(holders(only), only).catch(() => {})])
     if (ok) return false
     await d.failed(win)
     return true
   }
   return {
-    set,
-    /** Returns true when the close should be prevented. A second close while the first is being answered shares its answer. */
-    onClose: async (win: W): Promise<boolean> => closing ?? (id === null ? false : (closing = close(win).finally(() => { closing = null }))),
-    recording: () => id !== null,
+    /** `false` = every track of this page is released. A paused meeting keeps its microphone open. */
+    set(who: K, state: boolean | 'paused') {
+      if (state) mics.set(who, state === 'paused' ? 'paused' : 'recording')
+      else mics.delete(who)
+      changed()
+    },
+    clear() { mics.clear(); changed() },
+    holds: (who: K) => mics.has(who),
+    /** Returns true when the close should be prevented. `only`: closing this window ends that page's meeting and no other; without it, every one. A second close of the same window while the first is being answered shares its answer. */
+    onClose: async (win: W, only?: K): Promise<boolean> => {
+      const open = closing.get(win)
+      if (open || !holders(only).length) return open ?? false
+      const p = close(win, only).finally(() => { closing.delete(win) })
+      closing.set(win, p)
+      return p
+    },
   }
 }

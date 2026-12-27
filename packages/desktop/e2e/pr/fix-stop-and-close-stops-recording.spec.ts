@@ -61,6 +61,7 @@ const closeWindow = async (app: ElectronApplication, page: Page) => (await app.b
 const visible = async (app: ElectronApplication, page: Page) => (await app.browserWindow(page)).evaluate((w) => w.isVisible())
 const show = async (app: ElectronApplication, page: Page) => (await app.browserWindow(page)).evaluate((w) => w.showInactive())
 
+test.beforeEach(({}, info) => { test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only: nothing here depends on the size or the theme') })
 test.afterEach(async ({ env }) => { await env.app.evaluate(({ dialog }) => { const g = globalThis as any; if (g.__realBox) dialog.showMessageBox = g.__realBox }) })
 
 test('Stop and close: the microphone is off, the meeting ends, and only then the window hides', async ({ page, env }) => {
@@ -98,45 +99,123 @@ test('Stop and close: the microphone is off, the meeting ends, and only then the
   await show(env.app, page)
 })
 
-test('a recorder that does not answer keeps the window open and says so', async ({ page, env }) => {
+/** The main window with the fake microphone and a meeting in progress. */
+async function recording(page: Page, env: Env) {
   const bot = (await bots(env))[0]!
-  await meetingsApi(page, bot.id)
+  const api = await meetingsApi(page, bot.id)
   await page.addInitScript(fakeMic)
   await page.reload()
   await page.locator('.rail').waitFor()
   await record(page, bot.id)
-  await page.evaluate(() => { MediaRecorder.prototype.stop = () => {} }) // the encoder hangs: the last audio never comes
+  return { bot, api }
+}
+
+test('an encoder that hangs: the microphone goes off all the same, then the window hides', async ({ page, env }) => {
+  const { api } = await recording(page, env)
+  await page.evaluate(() => { MediaRecorder.prototype.stop = () => {} }) // the last audio does not come when asked for
   await answerWith(env.app, 'Stop and close')
   await closeWindow(env.app, page)
+  await expect.poll(() => visible(env.app, page), { timeout: 12_000 }).toBe(false)
+  expect(await mic(page)).toEqual(['ended'])
+  expect(await asked(env.app)).toEqual(['Keep recording?'])
+  await expect.poll(() => api.states, { timeout: 20_000 }).toEqual(['ended'])
+  await show(env.app, page)
+})
+
+test('a page that does not respond keeps the window open and says so', async ({ page, env }) => {
+  await recording(page, env)
+  await answerWith(env.app, 'Stop and close')
+  const win = await env.app.browserWindow(page)
+  await page.evaluate(() => { setTimeout(() => { const t = Date.now(); while (Date.now() - t < 8000); }, 0) })
+  await win.evaluate((w) => w.close())
   await expect.poll(() => asked(env.app), { timeout: 12_000 }).toEqual(['Keep recording?', 'The recording could not be stopped'])
-  expect(await visible(env.app, page)).toBe(true)
-  await page.reload() // ends its tracks; the next close asks nothing
-  await page.locator('.rail').waitFor()
-  await closeWindow(env.app, page)
+  expect(await win.evaluate((w) => w.isVisible())).toBe(true)
+  // It heard the stop once it could, so the next close asks nothing.
+  await expect.poll(() => mic(page), { timeout: 15_000 }).toEqual(['ended'])
+  await page.waitForFunction(() => (window as any).__recorder.getSnapshot().phase === 'idle')
+  await win.evaluate((w) => w.close())
   await expect.poll(() => visible(env.app, page)).toBe(false)
   expect(await asked(env.app)).toHaveLength(2)
   await show(env.app, page)
 })
 
+test('a paused meeting: closing asks, because the microphone is still on, and Stop and close turns it off', async ({ page, env }) => {
+  const { api } = await recording(page, env)
+  await page.evaluate(() => (window as any).__recorder.pause())
+  await answerWith(env.app, 'Keep meeting')
+  await closeWindow(env.app, page)
+  await expect.poll(() => asked(env.app)).toEqual(['Keep the meeting open?'])
+  expect([await visible(env.app, page), await mic(page), api.states]).toEqual([true, ['live'], ['recording']])
+  await answerWith(env.app, 'Stop and close')
+  await closeWindow(env.app, page)
+  await expect.poll(() => visible(env.app, page)).toBe(false)
+  expect(await mic(page)).toEqual(['ended'])
+  await expect.poll(() => api.states).toEqual(['ended'])
+  await show(env.app, page)
+})
+
+/** The Bot's chat in its own window, with the fake microphone. */
+async function openChat(page: Page, env: Env, bot: { id: string; name: string }) {
+  const [pop] = await Promise.all([
+    env.app.waitForEvent('window', { predicate: (p) => p.url().includes('#/pop/chat') || p.waitForURL(/#\/pop\/chat/).then(() => true, () => false) }),
+    page.evaluate((b) => (window as any).desktop.popOut({ type: 'chat', id: b.id, title: b.name }), bot),
+  ])
+  await pop.waitForFunction(() => !!(window as any).__recorder)
+  const api = await meetingsApi(pop, bot.id)
+  await pop.reload()
+  await pop.waitForFunction(() => !!(window as any).__recorder)
+  await pop.evaluate(fakeMic)
+  return { pop, api }
+}
+
+// The server ends a meeting that sent no audio for 3 minutes when the next one starts, so a quiet meeting can go on in one window while another records.
+test('two windows record: each close leaves no microphone on that it should have stopped', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const { bot, api } = await recording(page, env)
+  const { pop, api: popApi } = await openChat(page, env, bot)
+  const idle = (p: Page) => p.waitForFunction(() => (window as any).__recorder.getSnapshot().phase === 'idle', undefined, { timeout: 30_000 })
+  await record(pop, bot.id)
+
+  // The chat window's meeting ends first: the main window still records, so it still asks.
+  await pop.evaluate(() => (window as any).__recorder.stop())
+  await idle(pop)
+  await answerWith(env.app, 'Keep recording')
+  await closeWindow(env.app, page)
+  await expect.poll(() => asked(env.app)).toEqual(['Keep recording?'])
+  expect([await visible(env.app, page), await mic(page)]).toEqual([true, ['live']])
+
+  // Both record: closing the main window turns both off before it hides.
+  await pop.evaluate(() => { (window as any).__mic = [] })
+  await record(pop, bot.id)
+  await answerWith(env.app, 'Stop and close')
+  await closeWindow(env.app, page)
+  await expect.poll(() => visible(env.app, page)).toBe(false)
+  expect([await mic(page), await mic(pop)]).toEqual([['ended'], ['ended']])
+  await expect.poll(() => [api.states, popApi.states]).toEqual([['ended'], ['ended', 'ended']])
+  await show(env.app, page)
+  await Promise.all([idle(page), idle(pop)])
+
+  // Both record: closing the chat window ends its own meeting and leaves the main window's alone.
+  await page.evaluate(() => { (window as any).__mic = [] })
+  await pop.evaluate(() => { (window as any).__mic = [] })
+  await record(page, bot.id)
+  await record(pop, bot.id)
+  await answerWith(env.app, 'Stop and close')
+  await closeWindow(env.app, pop)
+  await expect.poll(() => visible(env.app, pop)).toBe(false)
+  expect([await mic(page), await mic(pop)]).toEqual([['live'], ['ended']])
+  await expect.poll(() => popApi.states).toEqual(['ended', 'ended', 'ended'])
+  expect(api.states).toEqual(['ended', 'recording'])
+  await expect.poll(() => pop.isClosed(), { timeout: 30_000 }).toBe(true)
+  await page.evaluate(() => (window as any).__recorder.stop())
+  await idle(page)
+})
+
 test('a meeting recorded in a chat window: both windows stop that microphone', async ({ page, env }) => {
   test.setTimeout(120_000)
   const bot = (await bots(env))[0]!
-  /** The Bot's chat in its own window, with the fake microphone. */
-  const open = async () => {
-    const [pop] = await Promise.all([
-      env.app.waitForEvent('window', { predicate: (p) => p.url().includes('#/pop/chat') || p.waitForURL(/#\/pop\/chat/).then(() => true, () => false) }),
-      page.evaluate((b) => (window as any).desktop.popOut({ type: 'chat', id: b.id, title: b.name }), bot),
-    ])
-    await pop.waitForFunction(() => !!(window as any).__recorder)
-    const api = await meetingsApi(pop, bot.id)
-    await pop.reload()
-    await pop.waitForFunction(() => !!(window as any).__recorder)
-    await pop.evaluate(fakeMic)
-    return { pop, api }
-  }
-
   // Closing the main window: the chat window's microphone stops, and that window stays.
-  const { pop, api } = await open()
+  const { pop, api } = await openChat(page, env, bot)
   await record(pop, bot.id)
   await answerWith(env.app, 'Stop and close')
   await closeWindow(env.app, page)

@@ -38,7 +38,6 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
   const bins = makeBins() // lazily: userData is final by now
   // A chat in its own window can record too, so what belongs to a recording goes to the window that asked for it, not to the main one.
   let listener: WebContents | null = null // gets the helper's audio
-  let recorder: WebContents | null = null // holds the microphone
   const send = (to: WebContents | null, ch: string, payload?: unknown) => { if (to && !to.isDestroyed()) to.send(ch, payload) }
   const sck = createSck({
     spawn: (bin) => spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] }),
@@ -47,12 +46,20 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
     onFrame: (f) => send(listener, 'meetings:sck:frame', { sampleRate: f.sampleRate, pcm: new Uint8Array(f.pcm).buffer }),
     onError: (m) => send(listener, 'meetings:sck:error', m),
   })
-  const guard = createRecordingGuard<BrowserWindow>({
+  const guard = createRecordingGuard<BrowserWindow, WebContents>({
     block: () => powerSaveBlocker.start('prevent-app-suspension'),
     unblock: (id) => powerSaveBlocker.stop(id),
-    ask: async (win) => (await dialog.showMessageBox(win, { type: 'question', message: t('Keep recording?'), detail: t('A meeting is being recorded.'), buttons: [t('Keep recording'), t('Stop and close')], defaultId: 0, cancelId: 0 })).response === 0,
-    stopCapture: () => { send(recorder, 'meetings:stop'); return sck.stop() },
-    failed: async (win) => { if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'warning', message: t('The recording could not be stopped'), detail: t('The window is still open because the microphone may still be on. Try End meeting, or quit Tabs.'), buttons: [t('OK')] }) },
+    ask: async (win, paused) => (await dialog.showMessageBox(win, {
+      type: 'question', defaultId: 0, cancelId: 0,
+      ...(paused
+        ? { message: t('Keep the meeting open?'), detail: t('It is paused, but its microphone is still on.'), buttons: [t('Keep meeting'), t('Stop and close')] }
+        : { message: t('Keep recording?'), detail: t('A meeting is being recorded.'), buttons: [t('Keep recording'), t('Stop and close')] }),
+    })).response === 0,
+    stopCapture: async (who, only) => {
+      for (const wc of who) send(wc, 'meetings:stop')
+      if (!only || only === listener) await sck.stop() // the helper may belong to a meeting that goes on in another window
+    },
+    failed: async (win) => { if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'warning', message: t('The recording could not be stopped'), detail: t('The window is still open because the microphone may still be on. Quit Tabs to turn it off.'), buttons: [t('OK')] }) },
   })
   // Quitting must stop the helper or the macOS capture indicator stays on. The microphone goes with its window. A quit that was held back (a running Bot, a download) may still be cancelled, so the meeting keeps its sound.
   const quit = (e: Event) => { if (!e.defaultPrevented) void sck.stop() }
@@ -64,16 +71,16 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
   const watch = (wc: WebContents) => {
     if (watched.has(wc)) return
     watched.add(wc)
-    const off = () => { if (listener === wc) void sck.stop(); if (recorder === wc) guard.set(false) }
+    const off = () => { if (listener === wc) void sck.stop(); guard.set(wc, false) }
     wc.on('render-process-gone', off)
     wc.on('destroyed', off)
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) off() })
     const win = BrowserWindow.fromWebContents(wc)
     if (!win || win === getWindow()) return // index.ts asks for the main window
     win.on('close', (e) => {
-      if (lifecycle.isQuitting || recorder !== wc || !guard.recording()) return
+      if (lifecycle.isQuitting || !guard.holds(wc)) return
       e.preventDefault()
-      void guard.onClose(win).then((keep) => {
+      void guard.onClose(win, wc).then((keep) => {
         if (keep || win.isDestroyed()) return
         // Closing this window ends its page, so it goes out of sight first and closes once the last audio is sent. Opened again meanwhile, it stays.
         hideWindow(win)
@@ -88,8 +95,10 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
     try { await sck.start() } catch (e) { if (sck.running()) listener = was; throw e } // another window's meeting is using it
   })
   handle('meetings:sck:stop', () => sck.stop())
-  handle('meetings:setRecording', function (on) {
-    if (on === true) { watch(this.sender); recorder = this.sender; guard.set(true) } else if (recorder === this.sender) guard.set(false)
+  handle('meetings:setRecording', function (state) {
+    const on = state === true || state === 'paused'
+    if (on) watch(this.sender)
+    guard.set(this.sender, on && state)
   })
   return {
     onClose: async () => { const w = getWindow(); return w ? guard.onClose(w) : false },
@@ -97,7 +106,7 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
       app.removeListener('before-quit', quit)
       app.removeListener('will-quit', quit)
       void sck.stop()
-      guard.set(false)
+      guard.clear()
       for (const c of MEETING_CHANNELS) ipcMain.removeHandler(c)
     },
   }

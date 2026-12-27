@@ -5,7 +5,7 @@ import { mock, test } from 'node:test'
 // "Stop and close" in the main process: who is told to stop, and what a quit does. Needs --experimental-test-module-mocks (see package.json test).
 const app = Object.assign(new EventEmitter(), { isPackaged: false, getPath: () => '/nowhere' })
 const wins: Win[] = []
-const asked: { win: unknown; message: string }[] = []
+const asked: { win: unknown; message: string; detail: string }[] = []
 let answer = 1 // 0 Keep recording, 1 Stop and close
 class Win extends EventEmitter {
   sent: string[] = []
@@ -30,7 +30,7 @@ let ids = 0
 const electron = {
   app,
   BrowserWindow: { fromWebContents: (wc: unknown) => wins.find((w) => w.webContents === wc) ?? null },
-  dialog: { showMessageBox: async (win: unknown, o: { message: string }) => { asked.push({ win, message: o.message }); return { response: answer } } },
+  dialog: { showMessageBox: async (win: unknown, o: { message: string; detail: string }) => { asked.push({ win, message: o.message, detail: o.detail }); return { response: answer } } },
   ipcMain: { removeHandler() {} },
   powerSaveBlocker: { start: () => { blocked.add(++ids); return ids }, stop: (id: number) => blocked.delete(id) },
 }
@@ -147,6 +147,99 @@ test('a chat window that goes away while it records leaves nothing for the main 
   assert.equal(blocked.size, 0)
   assert.equal(await m.onClose(), false)
   assert.equal(asked.length, 0)
+  m.stop()
+})
+
+test('two windows record: closing the main window stops both, and waits for both', async () => {
+  const { main, chat, m, call } = await setup()
+  await call(main, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', true)
+  let keep: boolean | undefined
+  void m.onClose().then((k) => { keep = k })
+  await settle()
+  assert.deepEqual([main.sent, chat.sent], [['meetings:stop'], ['meetings:stop']])
+  await call(chat, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(keep, undefined, 'the main window still has its own microphone on')
+  assert.equal(blocked.size, 1)
+  await call(main, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(keep, false)
+  assert.equal(asked.length, 1)
+  assert.equal(blocked.size, 0)
+  m.stop()
+})
+
+test('two windows record and the later meeting ends first: the main window still asks', async () => {
+  const { main, chat, m, call } = await setup(true)
+  await call(main, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', false)
+  assert.equal(blocked.size, 1, 'the main window is still recording')
+  assert.equal(await m.onClose(), true)
+  assert.equal(asked.length, 1)
+  m.stop()
+})
+
+test('two windows record: closing the chat window ends only its own meeting', async () => {
+  const { main, chat, m, call } = await setup()
+  await call(main, 'meetings:sck:start')
+  await call(main, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', true)
+  chat.close()
+  await settle()
+  assert.deepEqual([main.sent, chat.sent], [[], ['meetings:stop']])
+  assert.equal(helperStops, 0, 'the main window is using the helper')
+  assert.equal(chat.visible, true)
+  await call(chat, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(chat.visible, false)
+  assert.equal(blocked.size, 1)
+  m.stop()
+})
+
+test('the main window closes while the chat window asks: it asks for itself and does not take that answer', async () => {
+  const { main, chat, m, call } = await setup()
+  await call(main, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', true)
+  chat.close()
+  let keep: boolean | undefined
+  void m.onClose().then((k) => { keep = k })
+  await settle()
+  assert.deepEqual(asked.map((a) => a.win === main ? 'main' : 'chat').sort(), ['chat', 'main'])
+  await call(chat, 'meetings:setRecording', false)
+  await settle()
+  assert.deepEqual([chat.visible, keep], [false, undefined])
+  await call(main, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(keep, false)
+  m.stop()
+})
+
+test('a paused meeting holds the microphone: closing asks, and stops it; the computer may sleep meanwhile', async () => {
+  const { main, m, call } = await setup()
+  await call(main, 'meetings:setRecording', true)
+  await call(main, 'meetings:setRecording', 'paused')
+  assert.equal(blocked.size, 0)
+  let keep: boolean | undefined
+  void m.onClose().then((k) => { keep = k })
+  await settle()
+  assert.deepEqual(asked.map((a) => [a.message, a.detail]), [['Keep the meeting open?', 'It is paused, but its microphone is still on.']])
+  assert.deepEqual(main.sent, ['meetings:stop'])
+  assert.equal(keep, undefined)
+  await call(main, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(keep, false)
+  m.stop()
+})
+
+test('a paused meeting in a chat window: closing that window asks too', async () => {
+  const { chat, m, call } = await setup(true)
+  await call(chat, 'meetings:setRecording', true)
+  await call(chat, 'meetings:setRecording', 'paused')
+  chat.close()
+  await settle()
+  assert.deepEqual([asked.length, chat.dead, chat.visible], [1, false, true])
   m.stop()
 })
 

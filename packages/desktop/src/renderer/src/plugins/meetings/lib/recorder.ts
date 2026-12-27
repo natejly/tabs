@@ -58,6 +58,8 @@ const notesSave = autosave(async (text) => {
 }, 800)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** How long stop() waits for the last audio with the microphone still on. Under main's own wait for "Stop and close" (5 s, main/sck.ts). */
+const LAST_AUDIO_MS = 3000
 
 function mediaRec(stream: MediaStream): Rec {
   const mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
@@ -223,7 +225,7 @@ export const recorder = {
     await r.pausing
     if (state.phase !== 'recording') return // stopped meanwhile: stop() reports it once the microphone is released
     set({ paused: true })
-    void window.desktop.meetings?.setRecording(false).catch(() => {})
+    void window.desktop.meetings?.setRecording('paused').catch(() => {})
   },
   resume() {
     const r = run
@@ -240,17 +242,19 @@ export const recorder = {
     if (!r || state.phase !== 'recording') return
     set({ phase: 'processing' })
     r.timers.forEach(clearInterval)
+    let cut = false
+    const last = Promise.resolve(r.pausing) // a pause still flushing its last chunk
+      .then(() => Promise.allSettled(r.chunkers.map((c) => c.stop()))).then(() => { cut = true })
     try {
-      await r.pausing // a pause still flushing its last chunk
-      await Promise.allSettled(r.chunkers.map((c) => c.stop()))
+      await Promise.race([last, sleep(LAST_AUDIO_MS)]) // an encoder that hangs must not keep the microphone on
     } finally {
       await Promise.allSettled(r.release.map((f) => f())) // every track, one place
       void window.desktop.meetings?.setRecording(false).catch(() => {})
     }
     try {
-      await Promise.race([r.queue.flush(), sleep(15_000)])
+      await Promise.race([last.then(() => r.queue.flush()), sleep(15_000)])
       await flushNotes()
-      if (r.queue.lost) set({ lostAudio: true })
+      if (!cut || r.queue.lost) set({ lostAudio: true })
       await api.meetingEnd(r.meeting.id, state.notes)
       run = null
       await waitForNotes(r.meeting)

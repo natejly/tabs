@@ -3874,8 +3874,8 @@ export interface MeetingsDesktopApi {
     onFrame(cb: (f: SckFrame) => void): () => void
     onError(cb: (message: string) => void): () => void
   }
-  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. After onStop, `false` also says that every track is released. */
-  setRecording(on: boolean): Promise<void>
+  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. `false` says that every track is released; a paused meeting still holds the microphone. */
+  setRecording(state: boolean | 'paused'): Promise<void>
   /** "Stop and close": end the meeting now. Main keeps the window open until setRecording(false). */
   onStop(cb: () => void): () => void
   /** Main window: the assist overlay window and its global shortcuts. */
