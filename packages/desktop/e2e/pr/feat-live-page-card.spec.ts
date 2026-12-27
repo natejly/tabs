@@ -3,14 +3,13 @@ import { createServer, type Server } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { showChat } from '../stage'
-import { shotsDir } from '../shots'
 import { SHOWN_CHAT } from '../shownChat'
 
-// The live page card in the chat (browser-mode PR 1.1): one card per Bot page that follows the page in place, with the states Driving, Your turn, Needs you and Done,
+// The live page card in the chat (browser-mode PR 1.1): one card per Bot page that follows the page in place, with the states Driving, You're driving, Needs you and Done,
 // Open (fronts the tab in the panel) and Take over. Local fixture pages and a mocked model only; the thumbnail is the Bot's own webview.
 // The card is sized to its content (never the width of the chat column), and an Idle page has no card at all.
 const CARD_MAX = 440 // pagecard.css
-const PAGE = (c: string, t: string) => `<!doctype html><title>${t}</title><body style="margin:0;min-height:100vh;background:${c};color:#fff;font:700 56px sans-serif"><h1 style="margin:24px">${t}</h1><button style="margin:24px;padding:12px 24px;font-size:28px">Add to cart</button>`
+const PAGE = (c: string, t: string) => `<!doctype html><title>${t}</title><body style="margin:0;min-height:100vh;background:${c};color:#fff;font:700 56px sans-serif"><h1 style="margin:24px">${t}</h1><button style="margin:24px;padding:12px 24px;font-size:28px">Place order</button>` // a payment button: it asks in every permission mode
 let srv: Server, port = 0
 test.beforeAll(async () => {
   srv = createServer((req, res) => {
@@ -27,11 +26,10 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const step = (input: Record<string, unknown>, holdMs?: number) => ({ tool: 'boathouse_browser', input, ...(holdMs ? { holdMs } : {}) })
 
-test('live page card: one compact card follows the page, Driving, Open, Take over, Needs you, Done; no card while Idle', async ({ page, env, theme, size: vp }) => {
+test('live page card: one compact card follows the page, Driving, Open, Take over, Needs you, Done; no card while Idle', async ({ page, env, theme, size: vp }, info) => {
   test.setTimeout(300_000)
-  const SHOTS = shotsDir('live-page-card')
   const tag = vp.width > 1000 ? 'large' : 'small'
-  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${tag}-${name}-${theme}.png` })
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) }) // the run's own folder: packages/desktop/test-results/
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
   const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 12').id
@@ -111,7 +109,7 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   // Driving: the card opens up with the live thumbnail of the Bot's own page.
   await start('pc slow')
   await expect(cards).toHaveAttribute('data-state', 'driving', { timeout: 30_000 })
-  await expect(cards).toContainText('Driving')
+  await expect(cards).toContainText('Bot 12 is driving')
   const img = cards.locator('.pc-thumb img')
   await expect(img).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0)
@@ -139,11 +137,11 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   await expect(page.locator(`.bs-tab[data-tab-id="botweb:${key}"] .bs-body`)).toHaveAttribute('aria-selected', 'true')
   await shot('open-fronted')
 
-  // Take over: the existing hold. The card says Your turn and offers Give back; the page takes the owner's input.
+  // Take over: the existing hold. The card says You're driving and offers Give back; the page takes the owner's input.
   await showChat(page)
   await cards.getByRole('button', { name: 'Take over' }).click()
   await expect(cards).toHaveAttribute('data-state', 'yours', { timeout: 15_000 })
-  await expect(cards).toContainText('Your turn')
+  await expect(cards).toContainText("You're driving")
   await expect(page.locator('.bw-view').first()).not.toHaveAttribute('inert', '')
   await shot('your-turn')
   await showChat(page) // at 900 px the panel took the window
@@ -153,8 +151,8 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   await settle()
   await page.waitForTimeout(11_000) // the Bot waits out the 10 s hand-back grace before it may act again
 
-  // Needs you: a click on a page that is not on the allowed list asks first.
-  const ref = /\[(\w+)\] button "Add to cart"/.exec((await outputs()).at(-1) ?? (await outputs()).join('\n'))?.[1] ?? /\[(\w+)\] button "Add to cart"/.exec((await outputs()).join('\n'))?.[1]
+  // Needs you: a click that pays asks first, also when the Bot acts on its own.
+  const ref = /\[(\w+)\] button "Place order"/.exec((await outputs()).at(-1) ?? (await outputs()).join('\n'))?.[1] ?? /\[(\w+)\] button "Place order"/.exec((await outputs()).join('\n'))?.[1]
   expect(ref).toBeTruthy()
   put({ 'pc-ask': { match: 'pc ask', steps: [step({ action: 'read_page' }), step({ action: 'click', ref, snapshotId: '$snapshotId' })] } })
   await start('pc ask')
