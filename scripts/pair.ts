@@ -1,4 +1,4 @@
-// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--link] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]
+// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--link] [--runner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]
 // Talks only to this server over loopback with the owner token from <data root>/server.json, so the token never leaves the box.
 // Shows the port, data root and grant first and asks before sending anything (the wrong-server guard), then prints the address to enter on the other computer and the code. Prints nothing else secret.
 import { execFileSync } from 'node:child_process'
@@ -10,11 +10,12 @@ import { pathToFileURL } from 'node:url'
 import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../packages/protocol/src/index.js'
 import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { encodeJoin } from '../packages/protocol/src/joinlink.js'
+import { connect } from '../packages/daemon/src/tabs/client.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
-export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
+export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; /** For an account that only runs coding sessions for this server, usually on this computer. Its token opens nothing else. */ runner?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone (any other code refuses a phone)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
+const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--runner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone (any other code refuses a phone)\n  --runner    the code is for an account that only runs coding sessions for this server, on this computer or another; it can read and change nothing else\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
@@ -26,6 +27,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     else if (a === '--secrets') o.secrets = true
     else if (a === '--code-only') o.codeOnly = true
     else if (a === '--phone') o.phone = true
+    else if (a === '--runner') o.runner = true
     else if (a === '--link') { o.link = true; o.owner = true }
     else if (a === '--bind') o.bind = true
     else if (a === '--yes') o.yes = true
@@ -37,13 +39,14 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     } else return { error: `Unknown option ${a}.\n${USAGE}` }
   }
   if (o.link && (o.codeOnly || o.secrets)) return { error: '--link cannot be combined with --code-only or --secrets.' }
+  if (o.runner && (o.owner || o.codeOnly || o.phone || o.secrets)) return { error: '--runner cannot be combined with --owner, --link, --code-only, --phone or --secrets.' }
   if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) return { error: `Not a valid port: ${o.port}.` }
   return o
 }
 
 /** Plain words for what the code lets the other computer do. */
-export function grantText(o: Pick<Opts, 'owner' | 'secrets'> & { codeOnly?: boolean; link?: boolean }): string {
-  return `${o.link ? 'A link for another Tabs server: it can ask this server about itself and vouch for your phones here; it cannot read chats or run tools' : o.codeOnly ? 'Coding sessions only: start, watch, steer, approve and stop them' : o.owner ? 'Full control of this server, the same as you' : 'Limited access: chat and reading; settings, secrets and installs stay here'}${o.secrets ? '; it can use saved secrets' : ''}`
+export function grantText(o: Pick<Opts, 'owner' | 'secrets'> & { codeOnly?: boolean; link?: boolean; runner?: boolean }): string {
+  return `${o.runner ? 'Runs coding sessions for this server, and nothing else: it cannot read chats or settings, approve anything or use saved secrets' : o.link ? 'A link for another Tabs server: it can ask this server about itself and vouch for your phones here; it cannot read chats or run tools' : o.codeOnly ? 'Coding sessions only: start, watch, steer, approve and stop them' : o.owner ? 'Full control of this server, the same as you' : 'Limited access: chat and reading; settings, secrets and installs stay here'}${o.secrets ? '; it can use saved secrets' : ''}`
 }
 
 export class Fail extends Error {}
@@ -78,7 +81,7 @@ export function preflight(o: Opts): string[] {
     `  Server:   127.0.0.1:${o.port}`,
     `  Data:     ${o.dataRoot}`,
     `  Grants:   ${grantText(o)}`,
-    `  Listener: ${o.bind ? 'will set this server\'s Tailscale listener if none is set' : 'no change (a Tailscale address must already be set)'}`,
+    `  Listener: ${o.bind ? 'will set this server\'s Tailscale listener if none is set' : o.runner ? 'no change' : 'no change (a Tailscale address must already be set)'}`,
     '',
     'Is this the server you mean? The owner token in that data folder is sent to it.',
   ]
@@ -92,7 +95,7 @@ export async function ask(lines: string[], o: Opts): Promise<boolean> {
 }
 const real: Deps = { fetch: (...a) => fetch(...a), tailscaleIp: () => tailscaleIp(), readToken, now: Date.now, confirm: ask }
 
-/** Whatever answers on the port must be the server that owns the data root the token was read from, or the owner token goes to a stranger. /health is unauthenticated and, on loopback, names the server's data root (a short hash of the path, not secret). Sends no token. */
+/** Whatever answers on the port must be the server that owns the data root the token was read from, or the owner token goes to a stranger. /health is unauthenticated and, on loopback, names the server's data root (a short hash of the path, not secret) and proves it. Sends no token. */
 async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
   const mine = dataRootId(o.dataRoot)
   let theirs: unknown
@@ -101,6 +104,10 @@ async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
   }
   if (theirs !== mine) {
     throw new Fail(`The server on 127.0.0.1:${o.port} ${typeof theirs === 'string' ? `uses data root id ${theirs}` : 'did not say which data root it uses'}, but the owner token comes from ${o.dataRoot} (data root id ${mine}). That is a different server (or an old one), so nothing was sent. Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.`)
+  }
+  // Any program can copy that id. Only the server that uses this folder can answer a challenge keyed on the token in its cli.json. `{}`: TABS_TOKEN would skip the challenge.
+  try { await connect({ url: base, dataRoot: o.dataRoot }, {}, d.fetch) } catch {
+    throw new Fail(`The server on 127.0.0.1:${o.port} did not prove that it uses ${o.dataRoot}, so nothing was sent. It may be another program, or a server that was updated and not restarted: restart it, then run pnpm pair again.`)
   }
 }
 
@@ -121,23 +128,27 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     return j
   }
   let bind = await call<BindStatus>('GET', '/api/bind')
-  if (!bind.tailnetIp) {
+  if (!bind.tailnetIp && (o.bind || !o.runner)) { // an account on this computer needs no address but loopback
     if (!o.bind) throw new Fail('This server has no Tailscale address set, so the other computer would have nowhere to connect. Run pnpm pair again with --bind to set it from "tailscale ip -4" (this adds a listener on your tailnet), or set it in Settings > Server.')
     bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp() }) // throws with instructions when Tailscale is down
   }
-  if (!bind.tailnetIp) throw new Fail('The server did not take a Tailscale address.')
+  if (!bind.tailnetIp && (o.bind || !o.runner)) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
-  const address = `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}`
-  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.phone ? { phone: true } : {}), ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
+  const address = bind.tailnetIp ? `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}` : base
+  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.phone ? { phone: true } : {}), ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : o.runner ? { scope: 'runner' } : {}), ...(o.label ? { label: o.label } : {}) })
   const mins = Math.max(1, Math.round((code.expiresAt - d.now()) / 60_000))
   return [
     '',
     `  Address:  ${address}`,
     `  Code:     ${code.code}`,
-    `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly, link: o.link })}`,
+    `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly, link: o.link, runner: o.runner })}`,
     '',
     `The code works once and expires in ${mins} minutes.`,
-    ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : [
+    ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : o.runner ? [
+      'In a terminal of the account that will run the sessions, on this computer:',
+      `  bin/boathouse-daemon join ${base} ${code.code}`,
+      ...(bind.tailnetIp ? ['Or on another computer:', `  bin/boathouse-daemon join ${address} ${code.code}`] : []),
+    ] : [
       'In Tabs on the other computer, click or paste this link (Settings > Serving > Pair a new server), or type the address and code there:',
       `  ${encodeJoin([{ name: os.hostname(), url: address, code: code.code }])}`,
       `Or in a terminal there, no app needed: bin/boathouse-daemon join ${address} ${code.code}`,
