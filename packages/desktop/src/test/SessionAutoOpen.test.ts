@@ -21,6 +21,18 @@ test('history, reloads, owner-started, other Bots and finished sessions never op
   assert.deepEqual(pickAutoOpen([s({})], null, new Set(), NOW), [])
 })
 
+test('what a Bot started while the window was hidden opens when it is back, also when it is over by then', () => {
+  const now = 10_000_000, hiddenAt = now - 3_600_000
+  const during = s({ id: 'during', createdAt: hiddenAt + 60_000, startedAt: hiddenAt + 60_000 })
+  const over = s({ id: 'over', live: false, createdAt: hiddenAt + 120_000, startedAt: hiddenAt + 120_000 })
+  const before = s({ id: 'before', createdAt: hiddenAt - 60_000, startedAt: hiddenAt - 60_000 })
+  const waiting = s({ id: 'waiting', live: false, createdAt: hiddenAt + 60_000, startedAt: undefined })
+  const mine = s({ id: 'mine', origin: 'user', startedAt: hiddenAt + 60_000 })
+  const opened = new Set<string>()
+  assert.deepEqual(pickAutoOpen([during, over, before, waiting, mine], 'bot', opened, now, hiddenAt).map((x) => x.id), ['during', 'over'])
+  assert.deepEqual(pickAutoOpen([during, over], 'bot', opened, now, hiddenAt), []) // once
+})
+
 test('proactive panels: Diff after a turn with new edits, PR once, refused when the owner picked a panel, and never again until something new', async () => {
   const { pickProactive } = await import('../renderer/src/plugins/claude-code/sessions/autoOpen')
   const seen = new Map()

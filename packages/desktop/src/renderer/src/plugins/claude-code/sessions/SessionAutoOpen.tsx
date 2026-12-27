@@ -4,7 +4,8 @@ import { showToast } from '../../../lib/toast'
 import { codeApi } from '../api'
 import { currentItem, openItem, stageGet } from '../../../lib/stage'
 import { codeviewSession } from '../../../lib/codeNote'
-import { pickAutoOpen, pickProactive, type Seen } from './autoOpen'
+import { pollWhileShown } from '../../../lib/windowShown'
+import { isFresh, pickAutoOpen, pickProactive, type Seen } from './autoOpen'
 import { proactiveOn } from './proactive'
 import { t } from '../../../../../shared/i18n'
 import { t as tr } from '../../../../../shared/i18n'
@@ -21,7 +22,9 @@ export function SessionAutoOpen() {
   useEffect(() => {
     if (!selectedId) return
     let stop = false
-    const tick = () => void codeApi.sessions().then(async (list) => {
+    let looked = Date.now()
+    const look = async () => {
+      const now = Date.now(), list = await codeApi.sessions({ settled: false })
       if (stop) return
       if (await proactiveOn()) {
         const items = stageGet().items
@@ -32,15 +35,15 @@ export function SessionAutoOpen() {
           openItem({ kind: 'codeview', ref: `${p.panel}:${p.id}`, botId: tabOf(p.id)!.botId ?? s.agentId, title: `${PANEL_LABEL[p.panel]} \u00b7 ${s.title}` }, { beside: true, focus: false })
         }
       } else seen.clear()
-      for (const s of pickAutoOpen(list, selectedId, opened, Date.now())) {
+      for (const s of pickAutoOpen(list, selectedId, opened, Date.now(), looked)) {
         const item = { type: 'code' as const, id: s.id, title: s.title }
         openTab(item, selectedId, { focus: false })
-        showToast(`Started ${s.title}`, { id: `code-started:${s.id}`, action: { label: tr('Open'), run: () => openTab(item, selectedId) } })
+        if (isFresh(s, Date.now())) showToast(`Started ${s.title}`, { id: `code-started:${s.id}`, action: { label: tr('Open'), run: () => openTab(item, selectedId) } })
       }
-    }).catch(() => undefined)
-    tick()
-    const t = setInterval(tick, 2000)
-    return () => { stop = true; clearInterval(t) }
+      looked = now
+    }
+    const off = pollWhileShown(() => void look().catch(() => undefined), 2000)
+    return () => { stop = true; off() }
   }, [selectedId, openTab])
   return null
 }

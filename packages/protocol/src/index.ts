@@ -2899,6 +2899,8 @@ export interface DesktopApi {
   onDock?(cb: (item: PopOutItem) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
+  /** Whether this window is on screen: false while it is minimized, hidden or closed to the tray (on macOS also fully covered). Called at once with the current state, then on every change. */
+  onWindowShown?(cb: (shown: boolean) => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
   /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */

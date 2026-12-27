@@ -10,7 +10,7 @@ import { viewingCodeIds } from './codeNote'
 export const unreadTitle = (title: string, n: number): string => (n > 0 ? `(${n > 99 ? '99+' : n}) ${title}` : title)
 
 /**
- * App-wide: counts unread coding sessions, marks the ones whose tab is on screen read, and tells the main process (dock badge). Reads the list on `code:update` and every 20 s; it is a small GET.
+ * App-wide: counts unread coding sessions, marks the ones whose tab is on screen read, and tells the main process (dock badge). Reads the list (a settled session is never unread) on `code:update` and every 20 s, also while the window is hidden: the badge is for then.
  * `view` is the app's current view; a session tab only counts as viewed in the chat view.
  */
 export function useCodeUnread(view: string | null, setCount: (n: number) => void): void {
@@ -20,7 +20,7 @@ export function useCodeUnread(view: string | null, setCount: (n: number) => void
     let last = -1
     const run = async (): Promise<void> => {
       let list: CodeSession[]
-      try { list = await codeApi.sessions() } catch { return }
+      try { list = await codeApi.sessions({ settled: false }) } catch { return }
       if (!live) return
       const viewing = new Set(viewingCodeIds(stageGet(), view))
       const seen = list.filter((s) => isUnread(s) && viewing.has(s.id))

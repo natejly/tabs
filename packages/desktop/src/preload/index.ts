@@ -10,6 +10,9 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
   return () => { ipcRenderer.removeListener(ch, l) }
 }
 
+let shown = true // main's last word on this window, kept for a page that asks after it was sent
+ipcRenderer.on('desktop:windowShown', (_e, on: unknown) => { shown = on === true })
+
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.BOATHOUSE_LOWFX },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
@@ -336,6 +339,7 @@ const api: DesktopApi = {
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
   onChromeMetrics: (cb) => sub('desktop:chromeMetrics', (m: unknown) => { const o = m as { x?: unknown; cy?: unknown; w?: unknown }; if (typeof o?.x === 'number' && typeof o.cy === 'number' && typeof o.w === 'number') cb({ x: o.x, cy: o.cy, w: o.w }) }),
+  onWindowShown: (cb) => { cb(shown); return sub('desktop:windowShown', (on: unknown) => cb(on === true)) },
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)
