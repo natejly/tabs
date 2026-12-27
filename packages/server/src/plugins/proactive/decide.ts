@@ -43,6 +43,17 @@ export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: s
   return { what, at, line }
 }
 
+/** What any promise has whatever it is about: the time, how it is said, small words. */
+const TIMES = /\bat\s+\d+\s*(?:am|pm)?\b|\b\d+\s*(?:am|pm)\b|\bin\s+\d+\s+(?:minute|hour|day)s?\b/gi
+const SAYING = new Set(('ll am pm at by in on to up it me my is so ok if of or as we be do no and the you your for that this then yes yep sure okay will again back once when also just still check look follow remind text message nudge ping tell let know '
+  + 'tonight today tomorrow morning afternoon evening noon sunday monday tuesday wednesday thursday friday saturday').split(' '))
+const subject = (s: string): string[] => (s.toLowerCase().replace(TIMES, ' ').match(/\p{L}{2,}|\p{N}+/gu) ?? []).filter((w) => !SAYING.has(w))
+/** Is promise `a` only `b` said again? Yes, unless it names something `b` does not: "I'll remind you tomorrow at 9am" names nothing. */
+export function restates(a: string, b: string): boolean {
+  const has = new Set(subject(b))
+  return subject(a).every((w) => has.has(w))
+}
+
 // A schedule word, not a redo: "write it again" or "next time" ask for one more run, not a routine.
 const AGAIN = /\b(regularly|on a regular basis|weekly|daily|monthly|every (?:day|week|month|morning))\b/i
 const FINISHED = /\b(done|finished|shipped|merged|committed|all set)\b/i

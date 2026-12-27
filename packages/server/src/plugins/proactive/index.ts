@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Agent, Routine, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { routineIntent } from '../../gateapi.js'
-import { promiseOf, followUp } from './decide.js'
+import { promiseOf, followUp, restates } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg } from '../../util.js'
 import { greet } from './greet.js'
@@ -105,23 +105,28 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
   if (p) {
     // The Bot scheduled it itself, or is restating a reminder that is already set.
     if (e.tools?.includes('routine_create') || e.tools?.includes('routine_update')) return
-    if (ctx.scheduler.list(e.agentId).some((r) => r.state === 'active' && !r.paused && r.trigger.kind === 'once' && Math.abs(r.trigger.at - p.at) < 60_000)) return
     const name = `Follow up: ${p.what}`.slice(0, 80)
+    // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
+    const asks = ctx.settings.modeFor(agent, 'automation_write') !== 'always-allow'
+    const near = (at: number) => Math.abs(at - p.at) < 60_000
+    // "Tomorrow" is always 9 AM, so the time alone does not make two promises one. Where the owner answers a card, one about something else gets its own: an extra card costs a click.
+    if (ctx.scheduler.list(e.agentId).some((r) => r.state === 'active' && !r.paused && r.trigger.kind === 'once' && near(r.trigger.at) && (!asks || restates(name, r.name.startsWith('Follow up:') ? r.name : `${r.name} ${r.prompt}`)))) return
     if (!ctx.scheduler.list(e.agentId).some((r) => r.name === name && r.state === 'active')) {
       const prompt = `You told the owner: "${p.line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`
-      // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
-      if (ctx.settings.modeFor(agent, 'automation_write') !== 'always-allow') {
+      if (asks) {
         const now = Date.now()
-        const timed = ctx.suggestions.list(e.agentId).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, name: s.payload.name, at: s.payload.at }] : []))
+        const timed = ctx.suggestions.list(e.agentId).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, title: s.title, name: s.payload.name, at: s.payload.at }] : []))
         const same = timed.filter((s) => s.status === 'open' && s.name === name)
         // A card whose time has passed can no longer be accepted, so it is not an answer to this promise: names repeat ("what you are waiting on").
-        const asked = timed.find((s) => Math.abs(s.at - p.at) < 60_000) ?? same.find((s) => s.at > now)
-        if (asked && asked.status !== 'dismissed') return
+        const cards = [...timed.filter((s) => near(s.at) && restates(name, s.name)), ...same.filter((s) => s.at > now)]
+        const asked = cards.find((s) => s.status === 'open') ?? cards[0]
         const made = !asked && offerRoutine(ctx, agent, { name, prompt, cron: '', at: p.at }, 'It said it would do this. Nothing is scheduled unless you add it.')
         if (made) for (const s of same) ctx.suggestions.dismiss(s.id) // the late one it takes over from
         // The owner has read the promise, so the Bot must know when it does not hold.
         ctx.suggestions.addNotice(e.agentId, made ? `Not scheduled yet: ${p.what}. The owner has a card to accept or dismiss.`
-          : asked ? `Not scheduled: ${p.what}. The owner dismissed the card for that time, so do not say it is set.`
+          : asked?.status === 'open' ? `Not scheduled yet: ${p.what}. The owner already has a card to accept or dismiss: ${asked.title}`
+          : asked?.status === 'dismissed' ? `Not scheduled: ${p.what}. The owner dismissed the card for it, so do not say it is set.`
+          : asked ? `Not scheduled: ${p.what}. The owner accepted a card for it, but nothing is set for that time now (not approved yet, denied or removed). Do not say it is set.`
           : `Not scheduled: ${p.what}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.`)
         return
       }

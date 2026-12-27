@@ -158,7 +158,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
         ))}
       </fieldset>
       <div className="row gap">
-        <span className="grow stack"><span className="item-title">{t('Message other Bots and change shared memory')}</span><span className="hint">{t("Lets this Bot message your other Bots or ask them for something, and change what they all know about you (shared memory and your profile). They act on that with their own permissions, which can be looser than this Bot's. When off, this Bot can still read what they know.")}</span></span>
+        <span className="grow stack"><span className="item-title">{t('Message other Bots and change shared memory')}</span><span className="hint">{t("Lets this Bot message your other Bots or ask them for something, and change what they all know about you (shared memory and your profile). They act on that with their own permissions, which can be looser than this Bot's. When off, this Bot can still read what they know, and the main Bot does not route your messages to it automatically.")}</span></span>
         <Switch checked={!agent.pauseBotMessages} onChange={(on) => void run({ pauseBotMessages: !on })} label={t('Message other Bots and change shared memory')} />
       </div>
       <BotApps agentId={agent.id} />

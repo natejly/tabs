@@ -1,4 +1,4 @@
-import { MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
+import { chatStepPatch, MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
 import type { Agent, Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
@@ -190,10 +190,17 @@ export class Suggestions {
         return { result: { pluginId: m.id, state: st.state, connect: `boathouse://connect/${m.id}` }, note: 'needs connection', detail: `${m.name} is enabled, but its tools are unavailable until the owner connects it. ${ctx.plugins.connectNote(m, st.state === 'needs_connection' ? st.hint : undefined)}` }
       }
       case 'agent': {
-        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: [...new Set([...p.plugins, ...ctx.plugins.everyBotIds()])] } : {}) } // a Bot picks tools for a new Bot, never takes the owner's connections from it
-        const a = ctx.agents.create(input)
+        // The new Bot runs on this Bot's words. One the owner keeps to itself (made from a file, or paused) passes its limits on with them, so a yes here is not a way around them.
+        const held = !!bot.pauseBotMessages, own = ctx.plugins.idsFor(bot)
+        const plugins = p.plugins ? [...new Set([...p.plugins, ...ctx.plugins.everyBotIds()])] : held ? ctx.plugins.defaultIds() : undefined // a Bot picks tools for a new Bot, never takes the owner's connections from it
+        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(plugins ? { plugins: held ? plugins.filter((id) => own.includes(id)) : plugins } : {}) }
+        let a = ctx.agents.create(input)
+        if (held) {
+          a = ctx.agents.update(a.id, { ...chatStepPatch('ask'), lasting: true, pauseBotMessages: true })
+          ctx.agents.switchedOff(a.id, bot.pluginsOff ?? [])
+        }
         ctx.plugins.agentCreated(a, input)
-        return { result: { agentId: a.id }, detail: `Created Bot "${a.name}" (id ${a.id}).` }
+        return { result: { agentId: a.id }, ...(held ? { note: 'starts in Ask first' } : {}), detail: `Created Bot "${a.name}" (id ${a.id}).` }
       }
       case 'group_chat':
       case 'crew': {
@@ -234,9 +241,9 @@ export class Suggestions {
     return card.result?.agentId as string
   }
 
-  /** A live routine of this Bot with the same prompt or the same schedule: accepting would add a duplicate. */
+  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. A set time alone is no match: two follow-ups for "tomorrow" share a minute. */
   private sameRoutine(botId: string, p: Extract<SuggestionPayload, { kind: 'routine' }>) {
-    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && (r.prompt.trim() === p.prompt.trim() || (p.at !== undefined ? r.trigger.kind === 'once' && r.trigger.at === p.at : r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
+    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && (r.prompt.trim() === p.prompt.trim() || (p.at === undefined && r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
   }
 
   /** The card's footer follows the real outcome of the approval, never the interim "waiting" note. */

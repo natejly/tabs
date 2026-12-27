@@ -125,6 +125,27 @@ test('router: only owner-typed main-chat turns route; agent turns, side turns, v
   assert.equal(exchanges(s.ctx).list().length, 0)
 }))
 
+test('router: a Bot that may not message others is never picked, and its words never reach the router; @Bot still works', run(async (s) => {
+  s.ctx.agents.update(s.budget.id, { pauseBotMessages: true })
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  assert.equal(await s.note('how much am I spending on invoices?'), undefined) // words of the paused Bot only
+  assert.equal(s.cast.reviews.length, 0)
+  assert.equal(await s.note('are the household bills paid?'), undefined) // the other Bot's: the router is asked, about that one alone
+  assert.equal(s.cast.reviews.length, 1)
+  assert.match(s.cast.reviews[0]!.user, /Home Budget — Household bills/)
+  assert.doesNotMatch(s.cast.reviews[0]!.user, /Tracks spending|: Budget —/)
+  assert.deepEqual(s.audit('main_route').map((d) => [d.decision, d.reason]), [['self', 'no other Bot named'], ['self', 'no clear Bot']]) // an id that was not offered is no pick
+  assert.equal(exchanges(s.ctx).list().length, 0)
+  s.ctx.agents.update(s.home.id, { pauseBotMessages: true })
+  assert.equal(await s.note('are the household bills paid?'), undefined)
+  assert.equal(s.cast.reviews.length, 1)
+  s.cast.say(s.budget.id, { text: 'Done: 42.' })
+  assert.match((await s.note('@Budget total the invoices'))!.text, /Asked Budget:/)
+  s.ctx.agents.update(s.budget.id, { pauseBotMessages: false })
+  s.cast.say(s.budget.id, { text: 'You spent 312.' })
+  assert.match((await s.note('how much am I spending on invoices?'))!.text, /312/)
+}))
+
 test('router: the work lands in the specialist\'s own chat as a persisted Delegated message plus a normal turn, and the Bot is unread', run(async (s) => {
   s.cast.pick = { id: s.budget.id, confidence: 1 }
   s.cast.say(s.budget.id, { text: 'Total is 42.' })

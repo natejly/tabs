@@ -114,6 +114,7 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   await settings.locator('summary', { hasText: 'More' }).click()
   const others = settings.getByRole('switch', { name: 'Message other Bots and change shared memory' })
   await expect(others).not.toBeChecked()
+  await expect(settings.getByText('the main Bot does not route your messages to it automatically')).toBeVisible()
   await others.scrollIntoViewIfNeeded()
   await shot(page, 'message-other-bots')
   await others.click()

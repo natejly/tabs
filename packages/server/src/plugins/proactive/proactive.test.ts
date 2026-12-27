@@ -4,6 +4,7 @@ import { proactivityOf } from '../../agents.js'
 import { scheduleCheckin } from '../../feel.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
+import { restates } from './decide.js'
 import proactive, { onRoutine, sweep, type Watch } from './index.js'
 
 type C = ReturnType<typeof makeCtx>['ctx']
@@ -283,5 +284,72 @@ test('Ask first: a promise still gets its card behind two ignored suggestions, a
     say(ctx, id, "I'll remind you tomorrow at 9am to call the bank.") // a no is not asked again, but the Bot may not go on promising it
     assert.equal(timed().length, 1)
     assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled: .*dismissed/)
+  } finally { cleanup() }
+})
+
+test('restates: the same promise again, or one about something else', () => {
+  const card = "Follow up: I'll check back tomorrow at 9am and read the harbor page out"
+  for (const again of [card, "Follow up: Yes, I'll remind you tomorrow at 9am", "Follow up: I'll look at the harbor page again tomorrow", 'Follow up: Sure, tomorrow at 900 I will check back']) assert.equal(restates(again, card), true, again)
+  for (const other of ["Follow up: I'll remind you tomorrow to pay the rent", "Follow up: I'll remind you tomorrow at 9am to call Jo about the harbor", 'Follow up: the build']) assert.equal(restates(other, card), false, other)
+  assert.equal(restates('Follow up: I\'ll remind you tomorrow to review PR 13', 'Follow up: I\'ll remind you tomorrow to review PR 12'), false)
+})
+
+test('Ask first: a promise about something else at the same time gets its own card, whatever became of the first', async () => {
+  const HARBOR = "I'll check back tomorrow on the harbor page.", RENT = "I'll remind you tomorrow to pay the rent." // both 9 AM
+  const allow = async (ctx: C, id: string, s: { id: string }) => {
+    const n = ctx.scheduler.list(id).length
+    await ctx.suggestions.accept(s.id)
+    const ask = () => ctx.tx.page(id).flatMap((e) => (e.body.kind === 'approval' && e.body.status === 'pending' ? [e.body] : []))[0]
+    await waitFor(() => !!ask())
+    ctx.approvals.resolve(ask()!.approvalId, 'allow-once')
+    await waitFor(() => ctx.scheduler.list(id).length === n + 1)
+  }
+  for (const [first, level] of [['dismissed', 'careful'], ['open', 'careful'], ['scheduled', 'careful'], ['dismissed', 'balanced']] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      ctx.settings.put({ autonomy: level, autonomyOverride: false }, 'owner')
+      const id = ctx.agents.create({ name: 'Asks' }).id
+      say(ctx, id, HARBOR)
+      if (first === 'dismissed') ctx.suggestions.dismiss(cards(ctx, id)[0]!.id)
+      if (first === 'scheduled') await allow(ctx, id, cards(ctx, id)[0]!)
+      ctx.suggestions.takeNotices(id)
+      say(ctx, id, RENT)
+      const rent = cards(ctx, id).find((s) => /pay the rent/.test(s.title))
+      assert.ok(rent, `${first}, ${level}`)
+      assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled yet: .*pay the rent\. The owner has a card/)
+      say(ctx, id, "Yes, I'll remind you to pay the rent tomorrow at 9am.") // said again: no second card, and the Bot hears that it still waits
+      assert.equal(cards(ctx, id).filter((s) => /rent/.test(s.title)).length, 1)
+      assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled yet: .*already has a card.*pay the rent/)
+      if (level !== 'careful') continue
+      if (first === 'open') await allow(ctx, id, cards(ctx, id).find((s) => /harbor/.test(s.title))!)
+      const had = ctx.scheduler.list(id).length
+      await allow(ctx, id, rent) // sharing a minute with the first is no reason to refuse it
+      assert.equal(ctx.scheduler.list(id).length, had + 1)
+      const all = ctx.suggestions.list(id).length
+      say(ctx, id, RENT); say(ctx, id, "I'll remind you tomorrow.")
+      assert.deepEqual([ctx.suggestions.list(id).length, ctx.scheduler.list(id).length], [all, had + 1], 'already scheduled')
+    } finally { cleanup() }
+  }
+})
+
+test('Ask first: a promise that makes no card always tells the Bot why', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const id = ctx.agents.create({ name: 'Asks' }).id, notices = () => ctx.suggestions.takeNotices(id).join('\n')
+    say(ctx, id, "I'll look again tomorrow at 9am once the build lands.")
+    notices()
+    say(ctx, id, "Sure, I'll look again in 3 days at 3pm instead, once the build lands.") // the same name, another time
+    assert.equal(cards(ctx, id).length, 1)
+    assert.match(notices(), /^Not scheduled yet: the build\. The owner already has a card .*9:00\sAM/) // which time the card is for
+    await ctx.suggestions.accept(cards(ctx, id)[0]!.id)
+    await waitFor(() => ctx.tx.page(id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    const ask = ctx.tx.page(id).flatMap((e) => (e.body.kind === 'approval' ? [e.body] : []))[0]!
+    ctx.approvals.resolve(ask.approvalId, 'deny')
+    await waitFor(() => ctx.suggestions.pendingNotices(id).some((n) => /was not created/.test(n)))
+    notices()
+    say(ctx, id, "I'll look again tomorrow at 9am once the build lands.")
+    assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 0])
+    assert.match(notices(), /^Not scheduled: the build\. The owner accepted a card for it, but nothing is set/)
   } finally { cleanup() }
 })
