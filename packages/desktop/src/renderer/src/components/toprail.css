@@ -5,10 +5,9 @@
 /* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
 .top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); }
 .top-rail button, .top-rail input, .top-rail [role='tab'] { -webkit-app-region: no-drag; }
-/* Tabs in the scrollers: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip still punched a no-drag hole in the bar beside it (over the Bot pill's column, the window row). Nothing inside a scroller is a region of its own; each tab's .bs-hit is its no-drag box, cut to the strip's visible part (lib/stripHit.ts). A tab drags as a tab (reorder, hand off), never as the window. */
+/* The tabs are kept out of the window-drag area by one box: their scroller's own, which hugs them. (A box per tab, cut to the strip by script, was measured while a tab was still sliding: the tab then lay in the drag area, where no press reaches the page.) Nothing inside a scroller is a region of its own: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip would punch a no-drag hole in the bar beside it. A tab drags as a tab (reorder, hand off), never as the window. */
+.top-rail :is(.bs-scroll, .bs-bot-list) { -webkit-app-region: no-drag; }
 .top-rail .bs-scroll *, .top-rail .bs-bot-list * { -webkit-app-region: initial; } /* initial = no region; Chromium rejects a literal "none" */
-.top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab > .bs-hit { position: absolute; top: 0; bottom: 0; left: var(--hit-l, 0px); right: var(--hit-r, 0px); pointer-events: none; -webkit-app-region: no-drag; }
-.top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab[data-off] > .bs-hit { display: none; }
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
 .tr-chat { padding-bottom: 3px; } /* the 41px row's centre is 20.5; the lights, toggle and pill share 19 (main/frame.ts TOP_RAIL_CENTRE) */
@@ -138,10 +137,10 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 .tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 400; -webkit-app-region: no-drag; }
 .tr-pages:hover { background: var(--surface-hover); }
 
-/* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller at y=0; the no-drag box follows. */
+/* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller, which (with its no-drag box) starts at y=0 here. */
+.native-fs .top-rail :is(.bs-scroll, .bs-bot, .bs-bot-list) { align-self: stretch; }
 .native-fs .top-rail .bs-tab .bs-body { position: relative; }
 .native-fs .top-rail .bs-tab .bs-body::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; }
-.native-fs .top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab > .bs-hit { top: -10px; }
 
 /* ---- The chat runs to the window's top ----
    The Bot's chat pane starts behind the window row (40px), so its text scrolls to the window's edge; the pill and the row's buttons float over it on the panel's own surface. The Stage beside it, a site, a crew's own header, a banner above the chat, the

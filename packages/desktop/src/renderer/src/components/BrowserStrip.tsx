@@ -17,8 +17,6 @@ import { MAX_PANES, canSplit, splitEdgeFor } from '../lib/splitGrid'
 import { chordText } from '../lib/shortcuts'
 import { emit, on } from '../lib/bus'
 import { sendContent, sendMode, sendNote } from '../lib/sendTab'
-import { withMotion } from '../lib/motion'
-import { clipTabHits } from '../lib/stripHit'
 import { clearShift, collapseGhost, dragStarted, dropSlot, flipDeltas, holdWidths, playFlip, previewShift, releaseWidths, shiftSigns, shouldDetach, tabLefts, DRAG_STEP } from '../lib/stripMotion'
 import { cardDelay } from '../lib/hoverCard'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
@@ -153,7 +151,6 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBeg
         {audio !== 'off' && lv.mute && <button type="button" className="bs-aud" data-phase={audio} data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? t('Unmute tab') : t('Mute tab')} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
       </span>}
       {!isPinnedTab(item.id) && <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={(e) => onClose(e.detail > 0)}><Icon name="x" size={10} /></button>}
-      <span className="bs-hit" aria-hidden="true" />
       {unread[item.id] && <span className="bs-ud" role="img" aria-label={t('Unread')} />}
       {isNew && !unread[item.id] && !on && <span className="bs-new" role="img" aria-label={t('New tab')} />}
       {(driving || needs) && <span className={`bs-under${needs ? ' needs' : ''}`} aria-hidden="true" />}
@@ -183,20 +180,6 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const ro = new ResizeObserver(settled); ro.observe(el)
     return () => { el.removeEventListener('scroll', mark); el.removeEventListener('transitionend', mark); ro.disconnect() }
   }, [tabs.length])
-  // Keep each tab's no-drag box inside the strip's visible part (lib/stripHit.ts): on scroll, resize, and any change to the tabs.
-  useLayoutEffect(() => {
-    const el = root.current
-    if (!el) return
-    let raf = 0
-    const run = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => clipTabHits(el)) }
-    clipTabHits(el)
-    el.addEventListener('scroll', run, { capture: true, passive: true }) // the scrollers' scroll does not bubble: capture it at the strip
-    const ro = new ResizeObserver(run); ro.observe(el)
-    for (const s of el.querySelectorAll('.bs-scroll, .bs-bot-list')) ro.observe(s)
-    const mo = new MutationObserver(run); mo.observe(el, { childList: true, subtree: true })
-    window.addEventListener('resize', run); el.addEventListener('transitionend', run); el.addEventListener('animationend', run) // a tab that slid in measures where it landed
-    return () => { cancelAnimationFrame(raf); el.removeEventListener('scroll', run, { capture: true }); ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', run); el.removeEventListener('transitionend', run); el.removeEventListener('animationend', run) }
-  }, [tabs.length, active])
   // Tabs slide to their new place when one opens, closes or moves (FLIP, lib/stripMotion.ts).
   const lefts = useRef(new Map<string, number>())
   useLayoutEffect(() => {
@@ -233,22 +216,20 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const first = pair ? ids.find((id) => pair.includes(id)) : undefined
   const apply = (d: { order: string[] | null; unsplit: boolean; swap: boolean } | null, from?: string, over?: string | null) => {
     if (!d) return
-    withMotion(() => {
-      const g = stageGet().split
-      if (d.unsplit) { // a chip dragged out of the grid: its pane closes (the tab stays open); with two panes that ends the split
-        const at = from && g ? g.ids.indexOf(from) : -1
-        if (g && g.ids.length > 2 && at >= 0) stageDispatch({ t: 'closePane', index: at }); else stageDispatch({ t: 'unsplit' })
-      } else if (d.swap) { // onto another chip of the grid: the two panes trade places
-        const a = from && g ? g.ids.indexOf(from) : -1, b = over && g ? g.ids.indexOf(over) : -1
-        if (g && g.ids.length > 2 && a >= 0 && b >= 0) stageDispatch({ t: 'swap', a, b }); else stageDispatch({ t: 'swap' })
-      }
-    })
+    const g = stageGet().split
+    if (d.unsplit) { // a chip dragged out of the grid: its pane closes (the tab stays open); with two panes that ends the split
+      const at = from && g ? g.ids.indexOf(from) : -1
+      if (g && g.ids.length > 2 && at >= 0) stageDispatch({ t: 'closePane', index: at }); else stageDispatch({ t: 'unsplit' })
+    } else if (d.swap) { // onto another chip of the grid: the two panes trade places
+      const a = from && g ? g.ids.indexOf(from) : -1, b = over && g ? g.ids.indexOf(over) : -1
+      if (g && g.ids.length > 2 && a >= 0 && b >= 0) stageDispatch({ t: 'swap', a, b }); else stageDispatch({ t: 'swap' })
+    }
     if (d.order) setOrder(d.order)
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir), id, pair?.[pair.indexOf(id) + dir]); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
   // Dragging a tab along the strip (lib/stripMotion.ts): nothing moves until the pointer is 10 px from where it was picked up, the neighbours then slide aside to open the slot (re-read every 16 px), and a tab let go more than 15 px above or below the strip leaves for its own window.
   const drag = useRef<{ from: string; x0: number; y0: number; ex: number; slot: number | null; /** The tab and side the open slot was read from. */ at?: { over: string; after: boolean }; w: number; moved: boolean } | null>(null)
-  const settle = () => { if (root.current) { lefts.current = tabLefts(root.current); clearShift(root.current) } } // keep where the tabs sit now, so the slide after the drop starts from there
+  const settle = () => { if (root.current) { lefts.current = tabLefts(root.current, true); clearShift(root.current) } } // keep where the tabs sit now, so the slide after the drop starts from there
   const dragBegin = (t: StageItem, e: DragEvent<HTMLElement>) => { drag.current = { from: t.id, x0: e.clientX, y0: e.clientY, ex: e.clientX, slot: null, w: e.currentTarget.getBoundingClientRect().width, moved: false } }
   const dragOver = (e: DragEvent<HTMLElement>, over: string, after: boolean) => {
     const d = drag.current
@@ -291,7 +272,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       case 'reopen': stageDispatch({ t: 'reopen', own: (i) => bots.has(i.botId) }); break
       case 'reload': case 'hard-reload': web.forEach((t) => emit('web-reload', { id: t.id, hard: a === 'hard-reload' })); break
       case 'duplicate': web.forEach((t) => { const u = urlOf(t); if (u) openWebTab(t.botId, u, { from: t.id }) }); break
-      case 'split-copy': { if (tab?.kind !== 'web' || !urlOf(tab)) break; const it = newWebTab(tab.botId, urlOf(tab), profileOfTab(tab.ref)), nid = itemId(it.kind, it.ref, it.botId); withMotion(() => { openItem(it); stageDispatch({ t: 'split', id: nid, with: tab.id, side: 'right' }) }); break }
+      case 'split-copy': { if (tab?.kind !== 'web' || !urlOf(tab)) break; const it = newWebTab(tab.botId, urlOf(tab), profileOfTab(tab.ref)), nid = itemId(it.kind, it.ref, it.botId); openItem(it); stageDispatch({ t: 'split', id: nid, with: tab.id, side: 'right' }); break }
       case 'mute': { const on1 = web.some((t) => !tabLiveOf(t.id).muted); web.forEach((t) => { const l = tabLiveOf(t.id); if (l.mute && l.muted !== on1) l.mute() }); break }
       case 'pin': { const to = !isPinnedTab(targets[0] ?? ''); targets.forEach((x) => { const t = tabs.find((y) => y.id === x); if (t?.kind === 'web' && !isFileRef(t.ref)) setPinnedTab(x, to) }); break }
       case 'close': targets.forEach(close); break
@@ -397,7 +378,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   if (!tab) return null
   const mode = sendMode(tab)
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
-  const go = (a: () => void) => () => { onClose(); withMotion(a) }
+  const go = (a: () => void) => () => { onClose(); a() }
   const g = st.split, at = g ? g.ids.indexOf(tab.id) : -1, inGrid = at >= 0
   const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
   const room = (want: 'right' | 'bottom') => { // the edge a new empty pane goes on beside this tab's pane; null with no room
