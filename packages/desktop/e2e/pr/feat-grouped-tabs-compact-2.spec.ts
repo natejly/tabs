@@ -178,7 +178,8 @@ test('grouped tabs: a tab dropped past the end of the strip leaves the last grou
   const s = (await named(page, 'Alpha one').boundingBox())!, end = (await page.locator('.top-rail .bs-scroll').boundingBox())!, y = s.y + s.height / 2
   await page.mouse.move(s.x + 16, y); await page.mouse.down()
   await page.mouse.move(s.x + 24, y, { steps: 3 })
-  await page.mouse.move(end.x + end.width - 1, y, { steps: 12 }); await page.waitForTimeout(400)
+  await page.mouse.move(end.x + end.width - 2, y, { steps: 12 }); await page.waitForTimeout(400)
+  await page.mouse.move(end.x + end.width - 1, y); await page.waitForTimeout(100) // the neighbours have slid by now: a hand still moves before it lets go
   await page.mouse.up(); await rest(page)
   await expect(inGroup(page, 'Alpha one')).toHaveCount(0)
   await expect(inGroup(page, 'Alpha two')).toHaveCount(1)
