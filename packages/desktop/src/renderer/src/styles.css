@@ -268,7 +268,6 @@ hr { border: 0; border-top: var(--hairline) solid var(--border); margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .entry-flash { outline: 3px solid var(--accent); outline-offset: 2px; } /* no animation to carry the cue: keep a static highlight */
   .spinner { animation: spin 1.4s linear infinite !important; } /* a frozen ring reads as broken; slower, still turning */
 }
@@ -2276,7 +2275,7 @@ body:has(.ov) { background: transparent; }
 .ov-foot { padding: 0 var(--s-3) var(--s-2); flex: none; }
 /* inline canvas card + resizable embed (shared with .md-embed) */
 .canvas-card { display: block; width: 100%; max-width: 100%; min-width: 0; border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
-.canvas-card:has(> .resizable-embed[style*="width"]), .md-embed:has(> .resizable-embed[style*="width"]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it */
+.canvas-card:has(> .resizable-embed[data-sized]), .md-embed:has(> .resizable-embed[data-sized]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it. Never [style] inside :has(): every inline style write in the window then restyles the whole page */
 .canvas-card.canvas-card-chat { max-width: 720px; }
 .canvas-card.canvas-card-wide { max-width: 1000px; }
 .canvas-card:fullscreen { max-width: none; border-radius: 0; display: flex; flex-direction: column; }
@@ -2433,8 +2432,6 @@ body:has(.ov) { background: transparent; }
 .tile-close:hover { color: var(--text); transform: scale(1.06); }
 .tile-close:focus { outline: none; }
 .tile-close:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
-::view-transition-group(*) { animation-duration: var(--dur-spring); animation-timing-function: var(--spring-snappy); }
-::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .tile-close:hover { transform: none; }
 }

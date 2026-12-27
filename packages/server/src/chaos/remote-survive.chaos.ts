@@ -30,7 +30,7 @@ process.stdin.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\\n'
 `
 
 async function rig() {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { ctx } = makeCtx(new FakeClaude([])) // never cleaned up: a server that "died" still has its timers in this process, and they read its database until the file is done (testutil removes the folder then)
   let bridge = new Bridge(ctx.db, ctx.hub, { onlineMs: 2000, offlineCheckMs: 200 })
   const mk = () => { const a = new Hono(); a.route('/uc', bridgeRoutes(bridge)); return a }
   let app = mk()
@@ -91,7 +91,7 @@ async function rig() {
   }
   return {
     get bridge() { return bridge }, store, start, adopt, restartServer, pids, machineId, proxy,
-    done: async () => { for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }; for (const c of children) try { c.kill('SIGKILL') } catch { /* gone */ }; await proxy.stop(); (srv as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); srv.close(); cleanup() },
+    done: async () => { for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }; for (const c of children) try { c.kill('SIGKILL') } catch { /* gone */ }; await proxy.stop(); (srv as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); srv.close() },
   }
 }
 
