@@ -38,7 +38,7 @@ const CODE = /^\d{6,8}$/
 /** The offers waiting at this computer's own server, each handed over once. Empty when there are none or the server is not there. */
 export async function claimOffers(d: Pick<ServingDeps, 'localUrl' | 'localToken' | 'fetch'>): Promise<PairBackOffer[]> {
   const call = async (method: string, path: string): Promise<unknown> => {
-    const r = await d.fetch(`${d.localUrl}/api/devices/pair/back/${path}`, { method, headers: { authorization: `Bearer ${d.localToken()}` }, signal: AbortSignal.timeout(4000) })
+    const r = await d.fetch(`${d.localUrl}/api/devices/pair/back/${path}`, { method, headers: { authorization: `Bearer ${await d.localToken()}` }, signal: AbortSignal.timeout(4000) })
     return r.ok ? r.json() : null
   }
   try {

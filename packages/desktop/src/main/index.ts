@@ -31,12 +31,12 @@ import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
 import { dataFile, logsDir, repoRoot } from './paths'
-import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
+import { ensureServer, serverToken, serverUrl, setPortTakenPrompt, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
 import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { hideWindow } from './windowLifecycleLogic'
-import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
+import { askPortTaken, showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { installSystemLook } from './systemPrefs'
@@ -282,6 +282,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
+    setPortTakenPrompt(askPortTaken)
     const ready = ensureServer()
     ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
     if (!e2e) showSplashWhenSlow(ready)

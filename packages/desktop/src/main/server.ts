@@ -1,15 +1,16 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { WorkspaceInfo } from '@boathouse/protocol'
-import { dataRootId } from '@boathouse/protocol/dataroot'
 import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
 import { rememberSecret } from '@boathouse/protocol/redact'
+import { whoAnswers, type Answerer } from '@boathouse/protocol/serverproof'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
+import { folderInUse, portTaken, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs, type PortHolder } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
+import { listenerOn, listening } from './portOwner'
 import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
@@ -48,39 +49,62 @@ function otherServer(): boolean {
   return isServer(startedPid()) || (holder?.port === localPort() && isServer(holder.pid))
 }
 
-/** True when a server answers /health and is ours; throws when the port is held by a Boathouse server on another data folder (a stray dev/test server would 401 every call). */
+/** Something other than our server has the port. */
+class PortTaken extends Error { constructor(readonly who: PortHolder) { super(who) } }
+/** What answers on this computer's own port. */
+export const localAnswerer = (): Promise<Answerer> => whoAnswers(LOCAL_URL, dataRoot())
+let proved = false // this computer's server has shown, in this run, that it is the one of this data folder
+
+/** True when this run's server answers. The local one must also prove that it is this data folder's (nothing secret is sent to find out); anything else on its port throws PortTaken. */
 async function healthy(): Promise<boolean> {
-  let res: Response
+  if (!remoteServer()) {
+    const who = await localAnswerer()
+    if (who === 'ours') return (proved = true)
+    if (who !== 'nobody') throw new PortTaken(who)
+    if (failures && !spawned && !inUseSince && (await listening(localPort()))) throw new PortTaken('silent') // ours just ended, and yet something is there
+    return false
+  }
   try {
-    // Remote links get an adaptive timeout (4-10 s); loopback keeps a short one so a dead local server is noticed fast.
-    res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(remoteServer() ? probeFor(serverUrl()).timeoutMs() : 1500) })
+    // Remote links get an adaptive timeout (4-10 s).
+    const res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(probeFor(serverUrl()).timeoutMs()) })
     if (remoteServer()) probeFor(serverUrl()).record({ ok: res.ok, rttMs: 0, ...(res.ok ? {} : { reason: 'other' as const }) })
+    return res.ok
   } catch (e) {
     if (remoteServer()) probeFor(serverUrl()).record({ ok: false, reason: classifyProbeError(e), rttMs: 0 })
     return false
   }
-  if (!res.ok || remoteServer()) return res.ok // a remote server has its own data folder
-  const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
-  const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
-  if (verdict === 'refuse') {
-    const msg = `port ${new URL(serverUrl()).port} is held by another Tabs server using a different data folder. Quit it, or free the port, then restart the app.`
-    console.error('[desktop]', msg)
-    throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
-  }
-  if (verdict === 'attach-unverified' && !warnedUnverified) (warnedUnverified = true, console.warn('[desktop] attached to a server that does not report its data folder (older build)'))
-  return true
 }
-let warnedUnverified = false
+
+/** A server of ours that is stopping (the app was just updated) still answers for up to 3 s: only what stays longer is worth a question. */
+const STOPPING_MS = 4000
+/** healthy(), with the owner asked to free the port for as long as something else has it. */
+async function answers(): Promise<boolean> {
+  for (let since = Date.now(); ; ) {
+    try { return await healthy() } catch (e) {
+      if (!(e instanceof PortTaken) || lifecycle.isQuitting) throw e
+      if (e.who !== 'silent' && Date.now() - since < STOPPING_MS) { await sleep(400); continue }
+      const by = await listenerOn(localPort(), spawned?.pid)
+      const why = portTaken(localPort(), e.who === 'bare' && by && isServer(by.pid) ? 'older' : e.who, by)
+      console.error('[desktop]', why)
+      if (!(await askPortTaken(why))) throw new Error(why)
+      failures = 0 // ours ended because of it
+      since = Date.now()
+    }
+  }
+}
+/** Set by index.ts: tells the owner what has the port. True: try again. */
+let askPortTaken: (why: string) => Promise<boolean> = async () => false
+export function setPortTakenPrompt(fn: typeof askPortTaken): void { askPortTaken = fn }
 
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   await decideWorkspace()
   try { touchBackend(runningBackendId()) } catch { /* last-used is cosmetic */ }
-  if (await healthy()) return
+  if (await answers()) return
   if (process.env.BOATHOUSE_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (await healthy()) return
+      if (await answers()) return
       await sleep(400)
     }
     throw new Error('E2E server did not become healthy within 20 s')
@@ -99,7 +123,7 @@ export async function ensureServer(): Promise<void> {
   else supervise(env)
   // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
   while (!lifecycle.isQuitting) {
-    if (await healthy()) return
+    if (await answers()) return
     if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
     const holder = inUseSince ? lockHolder(dataRoot()) : undefined
     inUseSince = silentSince(inUseSince, existsSync(dataFile('upgrade-progress.json')), Date.now())
@@ -174,6 +198,12 @@ export function readLocalToken(): string {
   return raw.token
 }
 
+/** The owner token for a call to this computer's own server, whichever server the run is on: only once the program on the port has proved that it is that server. On a run with a home server nothing keeps the local one up, so anything may be there. */
+export async function localToken(): Promise<string> {
+  if (!(run === 'local' && proved) && (await localAnswerer()) !== 'ours') throw new Error("This computer's own server is not running")
+  return readLocalToken()
+}
+
 // The configured home server, read once per run: saving a new server in Settings only takes effect after a restart.
 let remote: RemoteServer | null | undefined
 let homeId = 'local' // the active backend when `remote` was read: what a 'home' run is connected to
@@ -195,6 +225,7 @@ const remember = (r: RemoteServer): RemoteServer => (rememberSecret(r.token), r)
 let resolved: RemoteServer | undefined
 const current = () => {
   if (resolved) return resolved
+  if (!remoteServer() && !proved) throw new Error('Not connected to the Tabs server yet') // whatever is on the port, it gets no token
   const r = remember(resolveServer(remoteServer(), readLocalToken))
   return run === undefined ? r : (resolved = r) // before the decision the token may be the home one: never cache it
 }

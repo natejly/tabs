@@ -5,7 +5,7 @@ import type { Backend, CredentialResponse, DaemonServer } from '@boathouse/proto
 export interface MeshDeps {
   backends: readonly Backend[]
   /** Where the local server answers (a Backend's url for `local` is the same). */
-  localToken(): string
+  localToken(): string | Promise<string>
   machineId: string
   label: string
   fetch: typeof fetch
@@ -25,7 +25,7 @@ export async function buildServers(d: MeshDeps): Promise<DaemonServer[]> {
     const k = keyOf(b)
     if (!d.stale?.has(norm(b.url)) && d.cache.has(k)) return { url: b.url, credential: d.cache.get(k)! }
     try {
-      const token = b.kind === 'local' ? d.localToken() : b.token
+      const token = b.kind === 'local' ? await d.localToken() : b.token
       const r = await d.fetch(`${b.url.replace(/\/+$/, '')}/api/uc/credential`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ machineId: d.machineId, label: d.label }), signal: AbortSignal.timeout(8000) })
       if (!r.ok) { d.log?.(`mesh: ${b.name} refused a credential (HTTP ${r.status})`); return null }
       const credential = ((await r.json()) as CredentialResponse).credential

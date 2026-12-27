@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataFile, logsDir } from './paths'
 import { redact } from '@boathouse/protocol/redact'
+import { lifecycle } from './state'
 import { splashText, startupFailureDetail } from './windowLifecycleLogic'
 
 const readStep = (): { step: number; of: number } | null => {
@@ -10,18 +11,32 @@ const readStep = (): { step: number; of: number } | null => {
 }
 const page = (text: string) => `data:text/html;charset=utf-8,${encodeURIComponent(`<meta charset=utf-8><body style="margin:0;display:grid;place-items:center;height:100vh;font:13px system-ui;color-scheme:dark;background:transparent;color:CanvasText;-webkit-app-region:drag;user-select:none"><p id=t>${text}</p>`)}`
 
+let splash: BrowserWindow | null = null
+let asking = false // a question is open: the splash, always on top, would cover it
 /** A small splash while the server takes longer than 1.5 s to answer (first start, a database upgrade). Resolves to a closer. */
 export function showSplashWhenSlow(ready: Promise<unknown>): void {
   let win: BrowserWindow | null = null
   const timer = setTimeout(() => {
-    win = new BrowserWindow({ width: 320, height: 120, frame: false, vibrancy: 'hud', visualEffectState: 'active', roundedCorners: true, hasShadow: true, backgroundColor: '#00000000', resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true } })
+    win = splash = new BrowserWindow({ width: 320, height: 120, frame: false, vibrancy: 'hud', visualEffectState: 'active', roundedCorners: true, hasShadow: true, backgroundColor: '#00000000', resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true } })
     void win.loadURL(page(splashText(readStep())))
-    win.once('ready-to-show', () => win?.showInactive())
+    win.once('ready-to-show', () => { if (!asking) win?.showInactive() })
     const poll = setInterval(() => { if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(splashText(readStep()))}`).catch(() => {}) }, 400)
-    win.on('closed', () => { clearInterval(poll); win = null })
+    win.on('closed', () => { clearInterval(poll); win = splash = null })
   }, 1500)
   const done = () => { clearTimeout(timer); if (win && !win.isDestroyed()) win.close() }
   void ready.then(done, done)
+}
+
+/** Another program has the server's port. True: the owner has closed it, try again. */
+export async function askPortTaken(why: string): Promise<boolean> {
+  asking = true
+  splash?.hide()
+  const r = await dialog.showMessageBox({ type: 'warning', message: 'Tabs could not start its server', detail: why, buttons: ['Try again', 'Quit'], defaultId: 0, cancelId: 1 })
+  asking = false
+  if (r.response === 0) return (splash?.showInactive(), true)
+  lifecycle.isQuitting = true
+  app.quit()
+  return false
 }
 
 /** The recovery dialog when the server cannot start: the error with the end of server.log, Open logs, Copy details, Quit. */

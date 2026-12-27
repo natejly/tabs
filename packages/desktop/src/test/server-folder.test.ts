@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
@@ -159,4 +159,25 @@ test('when the background service takes the folder after a crash, the app uses t
   assert.equal(service.exitCode, null)
   assert.equal(existsSync(join(root, 'server.pid')), false, 'the app keeps none of its own')
   assert.equal(serverExits().length, 1, 'only the crash itself is reported')
+})
+
+test('a program that holds the port and answers nothing is named; once it is closed the app starts its server', { timeout: 90_000 }, async () => {
+  let heard = ''
+  const socks = new Set<Socket>()
+  const mute = createServer((s) => { socks.add(s.on('data', (d) => { heard += d }).on('error', () => {})) })
+  await new Promise<void>((r) => mute.listen(port, '127.0.0.1', r))
+  const told: string[] = []
+  const app = await openApp()
+  app.setPortTakenPrompt(async (why) => {
+    told.push(why)
+    for (const s of socks) s.destroy()
+    await new Promise((r) => mute.close(r))
+    return true
+  })
+  await app.ensureServer()
+  assert.equal(note().pid, started(), 'the app started its own server')
+  assert.equal(told.length, 1)
+  assert.match(told[0]!, new RegExp(`^Another program( \\(\\w+, process ${process.pid}\\))? is using port ${port}, which Tabs needs\\.`))
+  assert.match(heard, /GET \/health\?proof=/)
+  assert.doesNotMatch(heard, /authorization/i)
 })

@@ -11,7 +11,7 @@ const hostOf = (url: string): string => { try { return new URL(url).hostname } c
 export interface MintDeps {
   backends: readonly Backend[]
   localUrl: string
-  localToken(): string
+  localToken(): string | Promise<string>
   fetch: typeof fetch
   now?: () => number
 }
@@ -27,7 +27,7 @@ export async function mintJoinBundle(d: MintDeps, label = 'Phone'): Promise<Join
     const skip = (reason: string) => { skipped.push({ name: b.name, reason }) }
     let reach: string, base: string, token: string
     if (b.kind === 'local') {
-      try { token = d.localToken() } catch { return skip('Not running') }
+      try { token = await d.localToken() } catch { return skip('Not running') }
       base = d.localUrl
       const bind = await d.fetch(`${base}/api/bind`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { hosts?: string[]; tailnetIp?: string } | null
       if (!bind) return skip('Not answering')

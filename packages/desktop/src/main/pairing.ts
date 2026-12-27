@@ -4,7 +4,7 @@ import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@boathouse/
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState, renameBackend, setBackendMachine } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
-import { readLocalToken, serverToken, serverUrl } from './server'
+import { localToken, serverToken, serverUrl } from './server'
 import { reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
@@ -65,7 +65,7 @@ async function nameOf(url: string, token: string): Promise<string> {
 }
 
 /** This computer's own server, whichever one is active. */
-export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
 
 /** Lets a paired computer use this one as well (pairback.ts). Remembers which computer it is, and its name when the list only has an address. */
 export async function letItUseThis(backendId: string): Promise<PairBack> {
@@ -112,7 +112,7 @@ async function offerSwitch(name: string, backendId: string): Promise<void> {
 }
 
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
-export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch })
+export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken, fetch })
 
 /** What the join dialog says: the origins, and that a joined server can run commands and read files here. Exported for its test. */
 export const joinDetail = (nodes: readonly { name: string; url: string }[]): string => `${nodes.map((n) => `${n.name}\n${new URL(n.url).origin}`).join('\n\n')}\n\nThese servers will be able to use this computer. If you let them serve it below, they can run commands and read and write files here. Only continue if you made this link yourself.`
