@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { addTrustedSite } from './trusted.js'
 import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
-import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
+import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, Entry, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
 import { describeApiError, isImageError, isNodeNet, isTransient } from './claude.js'
 import { checkImage } from './image.js'
@@ -608,7 +608,10 @@ export class Loop {
       ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed && !req.now ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
-    if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
+    if (this.runs.get(here)?.abort.signal.aborted) { // (no await otherwise: a send stays synchronous up to the run's start)
+      for (const c of carry) this.carried.add(c.messageId)
+      try { await this.unwind(here) } finally { for (const c of carry) this.carried.delete(c.messageId) }
+    }
     if (routed) { q.steer = true; if (req.now) { q.now = true; q.placed = true } }
     if (sided) { this.startSide({ ...agent, currentSessionId: here }, q, this.liveTurns(agent.id, here)); return { dispatched: true, mode: 'started' } }
     return this.place(agent, q, carry)
@@ -804,7 +807,7 @@ export class Loop {
   }
   private save(agentId: string): void {
     // Heartbeats are cheap to skip and are never replayed after a restart. One key per Bot: every thread's queue.
-    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')))
+    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ.messageId) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')))
   }
   /** The Bot's crash marker names another thread's running turn: this turn's end must not erase it. */
   private otherThreadMarker(t: { tAgentId: string; tSessionId: string }): boolean {
@@ -812,9 +815,9 @@ export class Loop {
     return !!f?.session && f.session !== t.tSessionId
   }
   /** The turn's user row is in history: a crash from here on is resumed from it, not from the queue. */
-  private hasRow(sid: string, q: Queued): boolean {
-    const tag = `<msg id="${q.messageId}"/>`
-    return !q.messageId || this.ctx.msgs.load(sid).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === tag))
+  private hasRow(sid: string, messageId: string): boolean {
+    const tag = `<msg id="${messageId}"/>`
+    return !messageId || this.ctx.msgs.load(sid).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === tag))
   }
 
   /** Next message to run. Messages that already waited out a turn (or a restart) merge into one turn, each ask kept distinct; a lone owner message starts at once. */
@@ -860,9 +863,11 @@ export class Loop {
     const was = q.held || q.steer
     q.held = false
     q.steer = false
-    if (!was || q.placed) return // Send now placed it already: it stays where the owner sent it
     const e = this.ctx.tx.get(q.messageId)
-    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+    const unsteered = e?.body.kind === 'user_message' && e.body.steering === false // a steer a restart made an ordinary message
+    if (!was && !q.placed && !unsteered) return // it never waited
+    // Send now placed it already: it stays where the owner sent it, and only gets the mark.
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, read: true, ...(e && was && !q.placed ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
   }
 
   /** Send now: the owner's bubble stops waiting at once and sits after the entry that is newest now, a normal bubble on every client. The queue still holds the message as a steer that cuts the step in flight; a Stop before it is read marks it Not sent. */
@@ -896,9 +901,9 @@ export class Loop {
   private async steerContent(t: Target, mine: Queued[]): Promise<Content | undefined> {
     if (!mine.length) return undefined
     this.steerRead(t.mSessionId)
+    for (const q of mine) this.delivered(q) // all at once, before any attachment loads: they left the queue together, and one still marked waiting would look lost (`settleWaiting`)
     const out: Content = []
     for (const [i, q] of mine.entries()) {
-      this.delivered(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(agentForTurn(this.ctx, t.agent, t.tSessionId), q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, { type: 'text' as const, text: mine.length > 1 ? `${STEER_HEAD} (${i + 1} of ${mine.length})` : STEER_HEAD }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
@@ -945,7 +950,25 @@ export class Loop {
       await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
       return true
     }
+    if (this.ctx.tx.get(messageId)?.agentId === agentId) this.settleWaiting(agentId, messageId) // no run holds it: nothing to send, and a bubble still marked waiting is stale
     return false
+  }
+
+  /** Taken over from a preempted run while the new send waits for it to unwind: in no queue for a moment, still going to run. */
+  private carried = new Set<string>()
+  /**
+   * Owner messages still marked waiting (`queued`/`steering`) that no run holds: nothing will ever clear them, and Send now has nothing to send. One the model met becomes a normal bubble, one it never did says Not sent.
+   * A send in progress is never caught here: a message is marked waiting in the same synchronous step that puts it in its run's queue.
+   */
+  private settleWaiting(agentId?: string, only?: string): void {
+    const held = new Set([...this.carried, ...[...this.runs.values()].flatMap((r) => [...r.queue, ...(r.turnQ ? [r.turnQ] : [])].map((q) => q.messageId))])
+    const stale = this.ctx.tx.waitingMessages(agentId).filter((e) => !held.has(e.entryId) && (!only || e.entryId === only))
+    for (const e of stale) this.ctx.tx.update(e.entryId, { queued: false, steering: false, ...(this.wasRead(e) ? { read: true } : { unsent: true }) })
+    if (stale.length) this.ctx.audit.log('waiting_settled', agentId, { n: stale.length })
+  }
+  /** By message id only, never by its words (a short "yes" is said more than once): the mark `delivered()` leaves on the entry, which outlasts a compacted or cut history; its id in the history (the turn's own message); a declined card's note that carried it. */
+  private wasRead(e: Entry): boolean {
+    return (e.body.kind === 'user_message' && !!e.body.read) || this.hasRow(e.sessionId, e.entryId) || this.ctx.approvals.isTold(e.entryId)
   }
 
   /** ⌘Enter on an empty box: everything the owner has waiting for the running turn (steers not read yet, and messages held behind it) goes in now, cutting the model step in flight. Returns how many. Idle: 0. */
@@ -1129,7 +1152,7 @@ export class Loop {
     const gate = this.bootGate
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
-      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q))) // a message queued in another chat is not run again from here; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q.messageId))) // a message queued in another chat is not run again from here; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
       // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.
@@ -1154,8 +1177,7 @@ export class Loop {
       for (const run of this.runsOf(agent.id)) run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     }
     // A bubble still marked waiting that no restored queue holds (queued in another chat, or the restart hit before it was saved) will never be read: say so instead of leaving it Queued for ever.
-    const held = new Set([...this.runs.values()].flatMap((r) => r.queue.map((q) => q.messageId)))
-    for (const e of ctx.tx.waitingMessages()) if (!held.has(e.entryId)) ctx.tx.update(e.entryId, { queued: false, steering: false, unsent: true })
+    this.settleWaiting()
   }
 
   /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client exists only after plugins start, and a turn resumed before that failed for want of a model client. */
@@ -1253,8 +1275,9 @@ export class Loop {
         ctx.settings.setTurnModel(agentId, run.sid, null)
         if (this.runs.get(run.sid) === run) this.runs.delete(run.sid)
         this.ctx.approvals.clearSteers(agentId, run.sid)
-        if (run.abort.signal.aborted) run.queue.length = 0 // L6: nothing queued behind a stopped run replays at the next boot
+        for (const q of run.queue.splice(0)) this.unsent(q) // L6: nothing left behind an ended run (a Stop, a failed drain) replays at the next boot; its bubbles say Not sent
         this.save(agentId)
+        this.settleWaiting(agentId) // no bubble may go on waiting for a run that is gone
         if (!this.sides.has(agentId) && !this.hasActiveRun(agentId)) ctx.agents.setStatus(agentId, 'idle') // a side turn or another thread still running keeps the Bot busy
         this.changed(agentId)
       }
