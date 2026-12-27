@@ -69,6 +69,8 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 
 The interface translations for German, French, Japanese, Korean, Polish, Brazilian Portuguese, Russian, Swedish and Simplified Chinese in `packages/desktop/src/shared/locales/*.json` are seeded from T3 Code's web app catalogs (`apps/web/src/i18n/translations/`, commit 338f08bc9efa54238c9198f1d43aeb2794aa3940): 837 plain strings per language, used only where T3's English source text is identical to the Tabs text. The licence below applies to them.
 
+Copying a file (`packages/desktop/src/main/copyFile.ts`) puts the same clipboard formats on Linux as T3 Code's `copyFile.ts`; the code is written for Tabs.
+
 ```
 MIT License
 
