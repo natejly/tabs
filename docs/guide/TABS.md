@@ -13,7 +13,7 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 - **Skills**: instruction folders a Bot can load on demand (see Connections).
 - **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so in words ("start the VM") or presses Start; asking for a task that needs one is not a yes, so the Bot asks with a card.
 - **Dev mode**: the power-user switch (Settings > Labs). Off by default; see below.
-- **New tab**: the bar at the top says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the open Bot's coding sessions and newest Library items are below it. Quiet hours for phone alerts are in Settings > General.
+- **New tab**: the bar at the top says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the open Bot's coding sessions and newest Library items are below it. Quiet hours for phone alerts are in Settings > Notifications.
 
 ## Bot identity
 
@@ -118,7 +118,7 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
 - **Library** (left rail, or Ctrl+Shift+E): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Yours, or Made by the Bot) and by Bot; the Uploads kind is the PDFs, Word, Excel and images you added. Search covers titles and file contents: a row found by its content shows the matching line under its name. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
 - **Save to Library**: every reply, code block and table in chat has a Save button. A reply is saved as Markdown, a code block with the right extension, a table as CSV. All three become Bot files made by the Bot.
 - **Auto-save**: when a single reply is a standalone deliverable (a structured document over 1,500 words, or one code file of 80+ lines that is most of the reply), it is saved as a Bot file with an Auto-saved badge and a note in the chat. Turn it off with the checkbox at the bottom of the Library.
-- **Library backup to Google Drive** (Settings > Connections > Library backup): copies each Bot's Library to your own Google Drive so it survives a lost computer. Off by default, and only you can turn it on, pick the account, run it or restore: Bots have no tool for it. Asked about it, a Bot can only explain it and point you to that page.
+- **Library backup to Google Drive** (Settings > Backup & storage > Library backup): copies each Bot's Library to your own Google Drive so it survives a lost computer. Off by default, and only you can turn it on, pick the account, run it or restore: Bots have no tool for it. Asked about it, a Bot can only explain it and point you to that page.
   - **Settings**: the switch "Back up Library to Google Drive"; the Google account (one of your connected accounts; it needs Drive set to Full for that account in Settings > Connections > Google Workspace so Tabs may write the files it creates); which Bots (all by default) and whether to include crew (shared) files; Back up automatically Off, Daily or Weekly; and Back up now. The page shows the last backup (when, to which account, how many items uploaded, unchanged, moved to `_removed` and failed, and the last error) and the last restore. Every backup and restore is recorded in the audit log.
   - **What lands in Drive**: a folder "Tabs Backup" with one folder per Bot (and "Crew - <name>" for crew files) that mirrors the Library's paths. Files keep their own type (md, csv, json, code, PDF, images...). Canvases are under `_canvases/` as their source (`.tsx`, or `.html` for old ones) plus a small `.canvas.json` beside it with the title, id and the canvas's saved state. Each Bot folder has a `manifest.json` listing every item's path, id, content hash, size, modified time and Drive file id. Tabs can see only the files it created in Drive.
   - **Incremental**: only new or changed items are uploaded (compared by content hash); a run with nothing changed uploads nothing. A renamed or moved file is moved in Drive, not uploaded again. Items you delete or that go to the Library Trash are moved into the Bot folder's `_removed` folder in Drive on the next backup, never deleted. Drive rate limits and network hiccups are retried with backoff; if some items still fail, the rest are kept and the next run picks up only what is missing. A sign-in or permission problem stops the run and shows the error.
@@ -126,7 +126,7 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
 
 ## Apps
 
-Services a Bot can use are under **Settings > Connections** (the catalogue of apps is also in Settings > Integrations).
+Services a Bot can use are under **Settings > Connections**; its "Add a service" list is the catalogue of apps.
 
 - **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account", and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work"); an account that needs signing in again shows "Needs sign-in" with a Reconnect button. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Calendar questions look at every calendar you have switched on in Google (not just the main one). Remove takes one account out (it revokes Tabs's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
 - **Messages**: read and send texts on your Mac (see Messages below).
@@ -148,7 +148,7 @@ Settings > Connections > Messages lets a Bot read your texts ("what did Sam say?
 
 ## Tool policies and approvals
 
-Each tool can be set to **Allow**, **Ask** or **Block** (Settings > Connections > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Safety (Approvals by area): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a second model that judges each action against your allow and block rules. "Commands on this Mac" is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
+Each tool can be set to **Allow**, **Ask** or **Block** (Settings > Connections, on the app's own page). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Safety (Approvals by area): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a second model that judges each action against your allow and block rules. "Commands on this Mac" is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
 
 ### What an approval card shows
 
@@ -165,9 +165,9 @@ Plugin authors: give a tool an optional `present(ctx, input, { agent })` that re
 
 Claude Code sessions normally ask on an approval card before each shell command and risky edit. The owner can let a session skip that: Claude Code's own bypassPermissions mode (the CLI's `--dangerously-skip-permissions`).
 
-- **The setting.** "Allow bypass-permissions coding sessions" in Settings > Connections > Claude Code. Off by default. Only the owner can change it, from that page; no Bot tool can, and a Bot asking for the mode while it is off gets an error saying the owner must turn it on.
+- **The setting.** "Allow bypass-permissions coding sessions" in Settings > Sessions > Permissions. Off by default. Only the owner can change it, from that page; no Bot tool can, and a Bot asking for the mode while it is off gets an error saying the owner must turn it on.
 - **Using it.** With the setting on, a Bot passes `permissionMode: "bypassPermissions"` on the code tool's start (or on message, which switches an existing session), or uses `code_control` op mode with `bypassPermissions`. The owner can also pick Bypass permissions from a session's mode chip in its tab. A running session started in another mode switches at its next start; `permissionMode: "default"` (or any other mode) switches it back.
-- **What still holds.** Tabs's deny list (Settings > Connections > Claude Code), Stop all, and the start card itself (it says the session runs without approval cards). A request from a turn that read untrusted content (web, email, outside files) is refused, and a bypass session that is sent such a message leaves bypass first. Sessions on another paired computer and other engines (Codex, Cursor) do not support it.
+- **What still holds.** Tabs's deny list ("Extra deny rules" in Settings > Sessions > Permissions), Stop all, and the start card itself (it says the session runs without approval cards). A request from a turn that read untrusted content (web, email, outside files) is refused, and a bypass session that is sent such a message leaves bypass first. Sessions on another paired computer and other engines (Codex, Cursor) do not support it.
 - **Seeing it.** A session in this mode shows a red **Bypass** badge beside its Claude Code controls, and its mode reads "Bypass permissions". Every switch in or out (and the setting itself) is written to the audit log: `code_permission_mode` and `code_bypass_setting`.
 - **Turning it off.** Switching the setting off refuses new requests and takes every session out of bypass at once, with a note in its transcript. A session in the live terminal view keeps its mode until that terminal closes, then starts in Normal mode.
 - Not the same as **Skip** on a Bot's mode menu: Skip auto-approves Tabs's own cards for that Bot; bypass removes Claude Code's permission checks inside one session.
@@ -185,11 +185,11 @@ Turn it on in Settings > Labs ("Dev mode"). It adds:
 - **Chat details**: thinking, tool calls, plan, costs and raw errors.
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in the Bot's settings and the `/model` command.
-- **Settings pages**: Agent tuning (context, the agent loop, approvals by area, crew routing), Engines & Macs (engines and Bot computers) and Server & logs.
+- **Settings pages**: Agent tuning (context, the agent loop, crew routing), Engines & plugins (built-in features, packages and model details) and Server & logs. Settings > Safety also gets Activity.
 - **OpenAI models.** The picker lists the GPT-6 family under "Latest" (GPT-6 Astra: most capable, $10/$50 per 1M tokens in/out; GPT-6.1 Sol: balanced and the default, $2/$10; GPT-6 Sol, $2/$10; GPT-6 Luna: cheapest, $0.10/$0.50) and the GPT-5 family under "Older" (kept so existing Bots keep working). Dev mode adds the price to each label. Only these models are offered; GPT-4.1, GPT-4o and the o-series are gone. The GPT-6 models have a 1.05M-token window. Background work on OpenAI (the live activity line, spoken quick replies) uses GPT-6 Luna. On startup, a Bot or the default model on a removed OpenAI model moves to GPT-6.1 Sol, and an old small model saved as the reviewer or activity-line model moves to GPT-6 Luna; Bots on a model that is still listed are left alone. Fireworks and Anthropic are unchanged.
-- **Engines**: Settings > Engines & Macs has an Engines list (one engine per capability), and a Bot's settings gain a per-Bot Engines override. See Engines below.
+- **Engines**: a Bot's settings gain a per-Bot Engines override. The choice for every Bot is in Settings > Advanced > Services and needs no Dev mode. See Engines below.
 - **Context panel**: a fifth tab in the right pane (also `/context`). See below.
-- **Observability**: usage and cost are in Settings > Usage; the activity log is in Settings > Safety.
+- **Observability**: usage and cost are in Settings > Usage; the activity log is in Settings > Safety > Activity.
 
 ### Context panel
 
@@ -203,7 +203,16 @@ The Context tab (Dev mode only) shows where this chat's context goes. The server
 
 ## Settings pages
 
-General (run setup again, search engine and browser settings), Appearance (light, dark and themes), Chat, Keybindings, Voice, SnapShots, Models (plans, API keys, coding agents), Usage, Tools (MCP servers for coding sessions), Safety (Stop all, what Bots can do, secrets, backups), Archive, Serving (which server, phones and other computers), Connections, Integrations, Advanced, Labs and About. Dev mode adds Agent tuning, Engines & Macs and Server & logs.
+In the order of the list on the left:
+
+- General (language and timezone, power, run setup again, letting other apps start routines), Notifications (phone alerts, quiet hours, coding session alerts), Appearance (light, dark and themes), Chat, Browser (search engine, import, sign-ins, the Bots' browser), Voice, Keybindings and SnapShots (on a Mac).
+- Agents: Models (plans, the main and background model, local models, and hosted models that take an API key), Safety (Stop all, what Bots can do, trusted sites, secrets) and Usage.
+- Coding: Coding agents (which CLIs run, their accounts, outside agents), Sessions (how a new session starts, its permissions), Projects & Git, Diffs & terminal, and Archive.
+- Connections: Connections (services, skills, MCP servers for Bots and coding sessions) and Serving (which server, phones and other computers).
+- Backup & storage (backups, Library backup, Tabs Cloud, memory files, what to delete and when), Advanced (which service does each job, setup of Bot computers), Labs and About.
+- Dev mode adds Agent tuning, Engines & plugins and Server & logs.
+
+The search box above the list finds any setting by name, old names included.
 
 ## Remote server and Tailscale
 
@@ -211,9 +220,9 @@ By default Tabs runs its own server on this computer. To use a server on another
 
 ## Devices and the agent box
 
-The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone from Settings > Serving > Add a phone, or Settings > Connections > Paired devices. On the home computer, press Turn on access, then Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the phone. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Dev mode still shows the network setup, including the shell command.
+The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone from Settings > Serving > Paired devices > Add a phone. On the home computer, press Turn on access, then Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the phone. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Dev mode still shows the network setup, including the shell command.
 
-To let another computer you own run tools and coding sessions for this server (a Linux box, a second Mac), go to Settings > Serving, turn on Let other computers use this server, then press Add a computer. The dialog shows when the other computer has paired and connected. Run the command it shows on the other computer, for example `tabs-daemon join http://100.99.2.50:4000 12345678`. That computer needs Node 22 and a copy of the Tabs code with `pnpm install` done in it; run `./bin/tabs-daemon install-cli` there once to get the `tabs-daemon` command. The command pairs, starts that computer's daemon if it is not running (it offers to install it as a login service so it survives reboots), waits for it to connect and says if it worked or why not. The computer then shows as online in Settings > Connections > Paired devices. On that computer, `tabs-daemon list` shows each joined server and whether it is connected, `tabs-daemon status` asks each server too, and `tabs-daemon remove <server>` leaves one. To use this server from the Tabs app on that computer instead, copy the join link the same dialog shows (on a server with no app, `pnpm pair --owner` prints it). Click it there, or paste it in Settings > Serving > Pair another computer; Tabs pairs and offers to switch to this server.
+To let another computer you own run tools and coding sessions for this server (a Linux box, a second Mac), go to Settings > Serving, turn on Let other computers use this server, then press Add a computer. The dialog shows when the other computer has paired and connected. Run the command it shows on the other computer, for example `tabs-daemon join http://100.99.2.50:4000 12345678`. That computer needs Node 22 and a copy of the Tabs code with `pnpm install` done in it; run `./bin/tabs-daemon install-cli` there once to get the `tabs-daemon` command. The command pairs, starts that computer's daemon if it is not running (it offers to install it as a login service so it survives reboots), waits for it to connect and says if it worked or why not. The computer then shows as online in Settings > Serving > Paired devices. On that computer, `tabs-daemon list` shows each joined server and whether it is connected, `tabs-daemon status` asks each server too, and `tabs-daemon remove <server>` leaves one. To use this server from the Tabs app on that computer instead, copy the join link the same dialog shows (on a server with no app, `pnpm pair --owner` prints it). Click it there, or paste it in Settings > Serving > Pair another computer; Tabs pairs and offers to switch to this server.
 
 The agent box is the device where Bots run their tools. By default it is the home device. Pick another online computer with Set as agent box, or override it for one Bot in the Bot editor (Dev mode > Agent box). If the chosen device is offline, Bots fall back to the home device and say so in the chat. Tool calls show which device they ran on.
 
@@ -248,7 +257,7 @@ Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot detail
 - **A skill is disabled "changed"**: open it in Settings > Connections, review the change, and accept it.
 - **"Something went wrong"**: try again; turn on Dev mode to see the full error.
 - **A Bot does nothing and waits**: check for an approval card (Ctrl+Shift+A, Cmd+Shift+A on a Mac).
-- **Limit errors**: these come from your plan or provider. Settings > Usage > Limits shows when a plan resets. Tabs has no spending limits of its own.
+- **Limit errors**: these come from your plan or provider. Settings > Usage > "Plan limits" shows when a plan resets. Tabs has no spending limits of its own.
 - **Remote server unreachable**: check Settings > Serving and your private network.
 
 ## Context and tool search
@@ -292,9 +301,9 @@ Typical questions: "Which plugins are installed?", "How do I turn off the Mac pl
 
 An engine is one way of doing a job that several things could do. Each job is called a capability, and Tabs has one engine chosen for each: the Bot's computer, Browser, Memory, Web search, Owner's computer (your Mac's shell and files) and Secret storage. Later ones are Transcription (turning speech into text), Phone notifications, Approval confirmation (how you confirm a strong approval) and Meeting audio. The Bot's tools stay the same whichever engine is behind them; only where the work happens changes.
 
-- **Where to pick them.** Settings > Engines & Macs, shown with Dev mode on. An app's page in Connections has an "Engine" line that says which one it is using and links to the same place. To give one Bot a different engine, open the Bot's settings and use Engines (also Dev mode); each row says "Use default" or lets you pick one.
+- **Where to pick them.** Settings > Advanced > Services. A few sit beside what they affect instead: transcription in Settings > Voice, the Bots' browser in Settings > Browser, secret providers in Settings > Safety, local models in Settings > Models, and, on a Mac, the place Bot computers run in Settings > Advanced. With Dev mode on, an app's page has an "Engine" line that says which one it is using and links to the right place. To give one Bot a different engine, open the Bot's settings and use Engines (Dev mode); each row says "Use default" or lets you pick one.
 - **Auto.** Some engines depend on the device, such as running things on your Mac, confirming with Touch ID or recording meeting audio. For these, Auto means the most specific engine available for this computer or client. If there is none, the row says "Not available on this platform". Your Mac counts as available once its desktop app has been paired, even while it is closed, so a Bot's tools do not come and go as the app opens and closes; a command sent while the Mac is offline fails with a message saying so.
-- **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import in Settings > Advanced > Memory files. For secret storage, enter your keys again after switching.
+- **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import in Settings > Backup & storage > Memory files. For secret storage, enter your keys again after switching.
 - **If an engine is not ready.** Tabs never quietly falls back to another one. The app that uses it says what is wrong (for example "Brave Search needs a key"), and its tools disappear from the Bot until you fix it or choose another engine. A Bot with its own override that has stopped working tells you in the chat when it tries to use it.
 - **Today's engines.**
   - Bot's computer: Docker (this computer).
@@ -304,7 +313,7 @@ An engine is one way of doing a job that several things could do. Each job is ca
   - Owner's computer: zsh on macOS.
   - Secret storage: a file on this computer.
 
-Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import in Settings > Advanced > Memory files moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
+Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import in Settings > Backup & storage > Memory files moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
 
 Also: "Why can't my Bot run commands on my computer?" (the Your computer app shows "no computer of that kind is paired" until you open the Tabs desktop app on your Mac once; after that its tools stay, and if the Mac is closed a command fails saying it is offline).
 
@@ -400,14 +409,14 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 **Where to manage them**: Routines page, or a Bot's Details tab. Each routine can Run now, Pause or Resume, and be deleted. "Add routine" lets you make one yourself; asking the Bot in chat works too, and shows an approval card first.
 
 **Webhooks**
-1. Turn on "Let other apps start routines" in Settings > Advanced. It is off by default because it is the one way in from outside.
+1. Turn on "Let other apps start routines" in Settings > General. It is off by default because it is the one way in from outside.
 2. Create a webhook routine. In its row, Reveal shows the secret address and Copy copies it. Regenerate swaps in a new secret and kills the old address.
 3. Send a POST to that address. You get a quick "accepted" answer and the Bot runs in the background. A wrong address or secret always answers "not found".
 4. Your server has to be reachable from the internet for outside senders (a Remote server, reverse proxy or tunnel). Tabs does not set that up. Anyone with the address can wake the Bot, and web proxy logs may show it, so regenerate it if it leaks.
 
 What a webhook sends is treated as untrusted data, never as instructions. A webhook-run Bot cannot send email, spend money or push to your phone unattended without your approval.
 
-**Phone notifications (Settings > General > Phone alerts)**
+**Phone notifications (Settings > Notifications > Phone alerts)**
 1. Install the free ntfy app (App Store or Google Play). No account.
 2. Generate a private topic and subscribe to it in ntfy. The topic is shown once, then only masked. You can use your own topic or a self-hosted server instead.
 3. Press Send test.
@@ -418,7 +427,7 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 ## Welcome tour
 
-On a new install Tabs opens a setup page. The one thing it asks for is an agent: sign in to a Claude or ChatGPT plan, or set up a coding agent (or start without one). Look, browser import, apps, phone, sync and your first Bot are optional. Run it again from Settings > General > Run setup again.
+On a new install Tabs opens a setup page. The one thing it asks for is an agent: sign in to a Claude or ChatGPT plan, or set up a coding agent (or start without one). Look, browser import, apps, phone, sync and your first Bot are optional. Run it again from Settings > General > Get started ("Run setup again").
 
 ## The Bot's computer and delivering files
 
@@ -428,7 +437,7 @@ Each Bot has its own Linux computer (a Docker container). Files it makes there a
 - **The Delivered card**: appears in the chat and lists each file with its name, size and type. **Open** shows it in the side panel viewer, **Save as…** opens the Mac save dialog, **Reveal** shows it in Finder (the first time, Tabs puts a copy under its own Delivered folder; after Save as, it reveals your saved copy). The app never lets a page choose a path: you pick it in the dialog.
 - **Limits and safety**: only files under the Bot's home (/home/box) and /tmp can be delivered; symlinks (and files behind one) are refused. A file can be any size while 500 MB of the disk stays free; one over 100 MB is put in the Bot's `~/files` by its computer and is not packed into a zip (a zip holds up to 500 MB). A file delivered in a turn that read untrusted content (web, email) keeps that source, so reading it later taints the turn like any other sourced file.
 - **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules and .git are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
-- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. In Dev mode, Settings > Engines & Macs shows each Bot's computer.
+- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. Each Bot's computer is on the Computer tab of its settings.
 - Code mode (when installed) can call `deliver` like any other tool.
 - **PowerPoint decks**: every Bot can make and edit .pptx decks (part of Core's Generative UI section; decks are no longer a separate plugin) with the deck tools (deck_build, deck_check, deck_render, deck_view; the pptx, pptx-edit and pptx-research-talk skills), in a private no-network sandbox, no computer needed. Every slide is rendered to an image and a checker lints the layout (overflow, overlap, small or low-contrast text, stretched pictures, empty placeholders); the Bot looks at the renders and fixes problems before delivering. The finished deck is delivered as a plain file (no preview), so open it in PowerPoint or Keynote.
 - **Python on your files**: every Bot has `python_run`, which runs a Python script in the same private no-network sandbox, no computer needed. It can read the Bot's files and attachments (pass them as `inputs`; they appear in the hidden `.in/` folder), has Pillow, numpy, pandas, matplotlib, pypdf, reportlab, openpyxl, python-docx and the standard library (zip, tar, csv), and cannot install packages or start other programs (a script runs as one process: no subprocess, multiprocessing or shared memory). Whatever it writes lands in the Bot's files under `runs/<job>/`, and the same job name keeps working in the same folder. It needs Python 3.10 or newer on the Mac for the data and plotting libraries; on 3.9 the Office libraries still work.
@@ -458,7 +467,7 @@ The Bot's computer can have a screen. The Computer tab shows it live, and the Bo
 - **Take control**: the switch asks once per session, then your mouse and keyboard drive the screen and the Bot is told to stop and wait. View-only is enforced by the server, not just the app. Control ends when you switch it off, change Bots, close the tab, or after 10 minutes without input; the Bot waits 10 more seconds, then must take a fresh screenshot before acting.
 - **Approvals**: anything the Bot does to the screen (click, type, key, scroll, drag) is under "Operate the Bot's screen", which asks first. Looking (screenshot, wait, cursor, pointer move) never asks. The card shows a current screenshot with a red marker where a click will land. If the picture cannot load, the card says "Couldn't load the picture." Until it arrives, the card says it is loading. After the Bot has looked at a web page, its next screen actions always ask, even under Always allow (a page could be trying to steer it). A secret typed into an approval stays in the field if Save fails, with "Couldn't save that. Try again."
 - **Privacy**: no port is published; the screen reaches the app only through the server and your owner token (carried in the websocket subprotocol, never in a URL). Typed text and key presses are not written to the audit log, only their length. The chat keeps a small thumbnail of what the Bot saw; the model keeps only its latest two screenshots. In Dev mode, the audit log shows `computer_action`, `display_control` and `display_view` rows.
-- **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard.
+- **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard, no file windows in its browser (attaching a file, Save page as, Save as PDF; a page's own downloads work, but a PDF filled in there cannot be saved with the changes).
 
 ### The box browser (for plugin authors)
 
@@ -549,8 +558,8 @@ Press Edit on a text or markdown file.
 
 Tabs can listen to a call, let you type rough notes, and then write enhanced notes: your lines kept word for word, detail filled in from what was said, then Decisions and Action items. The result is a Bot file in the Library (it opens beside the chat and keeps versions).
 
-- **Start**: Meetings in Settings > Connections, `/meeting`, or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
-- **Needs**: the Meetings plugin on (Settings > Connections) and a transcription engine, chosen in Settings: local whisper.cpp by default (no key needed) or OpenAI if you pick it. Without one Start is disabled and says so.
+- **Start**: `/meeting`, the Meetings page (search Settings for "Meetings"; with Dev mode on it is also in Settings > Engines & plugins), or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
+- **Needs**: Meetings on (its switch is on the Meetings page) and a downloaded speech model from Settings > Voice > Speech models. whisper.cpp runs it on the computer your server runs on; no key is needed, and Apple speech is for dictation only. Without a model Start is disabled and says so.
 - **What is recorded**: your microphone ("Me") and, where possible, the computer's audio ("Them"). Each is its own track, so there is no voice guessing. Audio goes to the transcription engine and is kept only in memory; it is not saved to disk.
 - **System audio source** (Start dialog, Auto by default; Dev mode shows the details): on a Mac, Tabs runs a small built-in helper (ScreenCaptureKit) that needs the Screen Recording permission in System Settings, Privacy & Security. Other choices: a virtual audio device you installed and routed your output through (BlackHole, Loopback), or microphone only. Windows (loopback) and Linux (PipeWire) are listed but not built yet. Microphone only means others are heard only if your speakers are audible to the mic.
 - **While recording**: a banner at the top of the main pane shows "Recording 12:03" with Open and Stop buttons. Type notes in the meeting page; they save as you go. A Live transcript drawer fills about every 30 seconds. Stop ends it and writes the notes; Regenerate rewrites them after you edit.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { centerOf, elementCenter, formatPageMap, pageMapText, type FrameCapture } from './pagemap.js'
+import { centerOf, elementCenter, FILE_NOTE, formatPageMap, pageMapText, type FrameCapture } from './pagemap.js'
 
 type Spec = {
   tag: string
@@ -189,6 +189,14 @@ test('serializer: the list stops near 8k tokens and keeps the numbers it started
   assert.equal(elements[elements.length - 1].n, elements.length)
 })
 
+test('a file field anywhere in the page is reported, also a hidden one or one in a frame; other inputs are not', () => {
+  const file: Spec = { tag: 'INPUT', attrs: [['type', 'FILE']] } // display:none behind a styled button: no layout box
+  const has = (specs: Spec[]) => formatPageMap([page(specs)]).files
+  assert.equal(has([btn('Attach', [10, 20, 80, 24]), { tag: 'DIV', kids: [file] }]), true)
+  assert.equal(has([{ tag: 'IFRAME', box: [0, 0, 300, 200], frame: [file] }]), true)
+  assert.equal(has([btn('Attach', [10, 20, 80, 24]), { tag: 'INPUT', attrs: [['type', 'text'], ['name', 'file']] }, { tag: 'INPUT', attrs: [['name', 'type'], ['file', '']] }]), false)
+})
+
 test('setting: an old saved webPages value is dropped, page maps are always on', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
@@ -223,4 +231,6 @@ test('readPageMap: each frame is asked for the document, the snapshot and the ac
   }
   assert.equal(text, '[1] button "Go" [10,100,80,24]')
   assert.deepEqual(elementCenter('bot', 1), [50, 112])
+  Object.assign(built, page([btn('Go', [10, 20, 80, 24]), { tag: 'INPUT', attrs: [['type', 'file']] }]))
+  assert.equal(await pageMapText('bot', 'chromium\nChromium\nExample - Chromium', cdp), `[1] button "Go" [10,100,80,24]\n${FILE_NOTE}`)
 })

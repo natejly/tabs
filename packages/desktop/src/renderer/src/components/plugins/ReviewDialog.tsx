@@ -68,7 +68,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">{t('Installed, currently {v0}.', { v0: done ? 'on' : 'off' })}</strong><span className="hint">{t('Turn on')}</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint desc">{t('Then choose which Bots use it in {apps}.', { apps: SETTINGS_PATHS.apps })}</span>
+          <span className="hint desc">{t('Then choose which Bots use it in {apps}.', { apps: SETTINGS_PATHS.connections })}</span>
         </div>
       )}
       <div className="row gap wrap" aria-label={t('Signature')}>

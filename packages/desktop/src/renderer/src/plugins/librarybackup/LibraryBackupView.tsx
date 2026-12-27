@@ -84,7 +84,7 @@ function RestorePanel({ bots, enabled }: { bots: State['bots']; enabled: boolean
   )
 }
 
-/** Settings > Connections > Library backup (also the plugin's app page in Dev mode): the owner's switch, account, Bots and schedule, saved as they change; Back up now; status; restore. */
+/** Settings > Backup & storage > Library backup: the owner's switch, account, Bots and schedule, saved as they change; Back up now; status; restore. */
 export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): void; setting?: string }) {
   const [st, setSt] = useState<State | null>(null)
   const [cfg, setCfg] = useState<Config | null>(null)

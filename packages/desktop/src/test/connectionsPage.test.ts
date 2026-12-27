@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import type { AppRow, IntegrationItem, RecommendedItem } from '@tabs/protocol'
 import { connectionApp, openCodingServerDialog, registerCodingServerDialog, splitConnections, suggestions } from '../renderer/src/lib/plugins'
@@ -52,7 +54,22 @@ test('the coding-session server dialog opens only while its section is on screen
 test('an app whose settings moved links to the page that has them now', () => {
   for (const [id, m] of Object.entries(MOVED_APP_VIEWS)) assert.ok(resolvePage(m.page), id)
   assert.equal(MOVED_APP_VIEWS['boathouse-browser']!.page, 'browser')
-  assert.equal(MOVED_APP_VIEWS.notify!.page, 'general')
+  assert.equal(MOVED_APP_VIEWS.notify!.page, 'notifications')
+  assert.equal(MOVED_APP_VIEWS.backup!.page, 'data')
+})
+
+test('an app whose controls are a Settings section has one set of them: its own page links there', () => {
+  const P = path.join(import.meta.dirname, '../renderer/src/plugins')
+  const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '')
+  const both = fs.readdirSync(P).flatMap((id) => {
+    const view = /export const appView(?:: \w+)? = (\w+)/.exec(read(path.join(P, id, 'app.tsx')))?.[1]
+    const block = read(path.join(P, id, 'settings.tsx')).split('\n').find((l) => (view && l.includes(`<${view} `)) || l.includes(`<AppViewBlock id="${id}"`))
+    return block ? [[id, /page: '([\w/]+)'/.exec(block)![1]!] as const] : []
+  })
+  assert.ok(both.some(([id]) => id === 'cloudsync') && both.some(([id]) => id === 'librarybackup'), JSON.stringify(both))
+  for (const [id, page] of both) assert.equal(MOVED_APP_VIEWS[id]?.page, page, id)
+  // and what the server says about them names the section, not the app's page
+  for (const id of Object.keys(MOVED_APP_VIEWS)) assert.doesNotMatch(read(path.join(import.meta.dirname, '../../../server/src/plugins', id, 'index.ts')), /this app\\?'s page/, id)
 })
 
 test('Settings search opens the app a Connections row is drawn on', () => {

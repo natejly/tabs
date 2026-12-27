@@ -110,7 +110,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
             onClick={() => void continueLatest()}>{t('Continue the most recent conversation')}</Button>
         )}
       </div>
-      {repos && !repos.length && <EmptyState title={t('No approved project yet')} desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.claudeCode}), then its earlier sessions show up here.`} />}
+      {repos && !repos.length && <EmptyState title={t('No approved project yet')} desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.projects}), then its earlier sessions show up here.`} />}
       {err && <p className="hint" role="alert">{err}</p>}
       {repo && !list && !err && <Skeleton lines={4} />}
       {list && !sessions.length && <EmptyState title={t('No earlier sessions found')} desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}

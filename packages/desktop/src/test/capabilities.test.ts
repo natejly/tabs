@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CapabilitySlot } from '@tabs/protocol'
-import { autoLabel, confirmText, defaultLabel, optionDisabled, optionLabel, providerPill, visibleSlots } from '../renderer/src/lib/capabilities'
+import { SETTINGS_PATHS, slotPath, type CapabilitySlot } from '@tabs/protocol'
+import { autoLabel, confirmText, defaultLabel, optionDisabled, optionLabel, providerPill, slotRow, visibleSlots } from '../renderer/src/lib/capabilities'
 
 type P = CapabilitySlot['providers'][number]
 const prov = (o: Partial<P>): P => ({ id: 'a', label: 'A', pluginId: 'a', available: true, state: 'available', ...o })
@@ -40,4 +40,15 @@ test('confirmText: memory and secret storage only, never when unchanged', () => 
 test('visibleSlots drops empty slots; server first, then native, in SLOT_IDS order', () => {
   const ids = visibleSlots([slot({ id: 'local-exec', side: 'agent' }), slot({ id: 'search' }), slot({ id: 'browser', providers: [] }), slot({ id: 'sandbox' }), slot({ id: 'audio-capture', side: 'client' })]).map((s) => s.id)
   assert.deepEqual(ids, ['sandbox', 'search', 'local-exec', 'audio-capture'])
+})
+
+test('Bot computers: messages and the engine link lead to a part of Advanced this computer draws', () => {
+  assert.equal(slotPath('sandbox'), SETTINGS_PATHS.advanced)
+  const w = globalThis as { window?: unknown }, had = w.window
+  try {
+    for (const [platform, row] of [['darwin', 'computer.runtime'], ['linux', 'health.checklist'], ['win32', 'health.checklist']] as const) {
+      w.window = { desktop: { environment: { platform } } }
+      assert.equal(slotRow('sandbox'), row, platform)
+    }
+  } finally { if (had === undefined) delete w.window; else w.window = had }
 })

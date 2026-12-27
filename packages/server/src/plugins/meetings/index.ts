@@ -49,7 +49,7 @@ const plugin: PluginManifest = {
     { key: 'questionCheck', kind: 'select', label: 'Check questions before answering', options: [{ value: 'off', label: 'Off' }, { value: 'local', label: 'On this Mac' }, { value: 'openai', label: 'Background model (higher accuracy)' }], default: D.questionCheck },
   ] },
   status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: transcriberHint(ctx) }),
-  migrate: (ctx) => { syncMeetingPrefs(ctx); if (!ctx.plugins.isOff('meetings')) recoverStale(ctx) },
+  migrate: (ctx) => { syncMeetingPrefs(ctx); if (!ctx.plugins.isOff('meetings')) ctx.boot.afterHold(() => recoverStale(ctx)) },
   start: startSweep,
   halt: () => 0, // the sweep is a local re-index of transcripts that never acts for the owner or sends anything; Stop all lets it finish
   onAgentDelete: (ctx, agentId) => {

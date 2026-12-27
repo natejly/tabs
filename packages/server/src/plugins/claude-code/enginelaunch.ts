@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, SECRET_REF, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@tabs/protocol'
+import { SETTINGS_PATHS, DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, SECRET_REF, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
@@ -103,7 +103,7 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
     if (!LAUNCH_SECRET_REF.test(val)) return val
     const [name, field] = val.slice(8, -2).split('.')
     const sec = byName(ctx, name!)
-    if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in Settings > Coding.`)
+    if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in ${SETTINGS_PATHS.codingAccounts}.`)
     if (sec.source === 'op') throw new HttpError(409, `${v.key} uses a 1Password entry. Save its value as a local vault secret to use it here.`)
     return fieldsOf(ctx, sec)[fieldKey(sec, field)]! // fieldsOf hides what is secret in it, and not a login's username: that is ordinary text
   }

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { CodeConfig, CodeSummary } from '@tabs/protocol'
+import { CODE_PERMISSIONS, type CodeConfig, type CodeSummary } from '@tabs/protocol'
 import { StaticAppProvider } from '../renderer/src/context'
 import { CodeAppPage, codeAppStatus } from '../renderer/src/plugins/claude-code/CodeAppView'
-import { DENY_RULES_MAX, EngineSetupList, parseDenyRules, PermissionList, ProjectList, putRepo, SESSION_TERMINALS } from '../renderer/src/plugins/claude-code/ReposSettings'
+import { DENY_RULES_MAX, EngineSetupList, parseDenyRules, PermissionList, ProjectList, putRepo, SESSION_TERMINALS, SessionHostList } from '../renderer/src/plugins/claude-code/ReposSettings'
 import { ALERT_STYLES, splitAlert } from '../renderer/src/plugins/claude-code/NotifySettings'
+import { MODES } from '../renderer/src/plugins/claude-code/permissions'
+import { DiffRows } from '../renderer/src/plugins/claude-code/WorktreeSettings'
 import { VIEW_PREF_KEYS, onViewSetting, viewSettingChanged } from '../renderer/src/plugins/claude-code/viewPrefs'
 import {
   AgentsView, argError, AuthView, authFacts, checkMcpConfig, ClaudeSetupCard, CliOutput, HealthView, McpView, mcpNameError, mcpRows, PluginsView,
@@ -22,7 +24,7 @@ const CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: false, denyRul
 const SUMMARY = { active: 2, queued: 1, waiting: 1 } as CodeSummary
 
 const save = async () => true
-const rows = (config: CodeConfig) => html(createElement(PermissionList, { config, save })) + html(createElement(EngineSetupList, { config, save }))
+const rows = (config: CodeConfig) => html(createElement(PermissionList, { config, save })) + html(createElement(EngineSetupList, { config, save })) + html(createElement(SessionHostList, { config, save }))
 
 test('the app page is a status line and a link to the Coding page; Dev mode changes only the status line', () => {
   const plain = html(createElement(CodeAppPage, { devMode: false, summary: SUMMARY }))
@@ -44,6 +46,19 @@ test('permission and engine rows outside Dev mode: no one-option sign-in, no Sav
   assert.doesNotMatch(out, /\(Dev mode\)/)
   assert.match(out, /<textarea[^>]*>Bash\(rm -rf \*\)\nRead\(\.\/\.env\)<\/textarea>/)
   assert.match(rows({ ...CONFIG, interactive: true }), /<option value="live" selected="">Live CLI<\/option>/)
+})
+
+test('"When a session wants to act" and "Permissions for new sessions" share no option name, and no hint promises that a command asks', () => {
+  const session = new Set<string>(CODE_PERMISSIONS.map((p) => p.label))
+  assert.deepEqual(MODES.filter((m) => session.has(m.label)).map((m) => m.label), [])
+  assert.deepEqual(MODES.map((m) => m.value), ['ask', 'auto', 'allowed']) // what is stored did not change
+  for (const m of MODES) { assert.doesNotMatch(m.hint, /\bask/i, m.value); assert.match(m.hint, /the session's own permission decides the rest/) }
+})
+
+test('the three wrap switches are next to each other: the one that overrides the other two comes right before them', () => {
+  const out = html(createElement(DiffRows), { settings: {}, patchSettings: async () => {} })
+  const ids = [...out.matchAll(/data-setting="([\w.-]+)"/g)].map((m) => m[1])
+  assert.deepEqual(ids.slice(0, 2), ['coding.diff-wrap', 'coding.file-wrap'])
 })
 
 test('the Session terminal hint says what the chosen one does', () => {

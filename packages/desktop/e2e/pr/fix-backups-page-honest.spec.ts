@@ -8,7 +8,7 @@ const now = Date.now()
 const DAMAGED = 'The database may be damaged, so nothing was backed up. Earlier backups are kept.'
 const shot = (page: Page, info: TestInfo, name: string) => page.screenshot({ path: shotPath('backups-page-honest', `${info.project.name}-${name}.png`) })
 
-/** Settings > Safety > Backups with this last run; `next`: what Back up now ends with. */
+/** Settings > Backup & storage > Backups with this last run; `next`: what Back up now ends with. */
 async function backups(page: Page, lastRuns: object, next: object = lastRuns) {
   await stubApi(page, /^\/api\/apps\/backup(\/|$)/, ({ path }) => {
     const p = path.slice('/api/apps/backup'.length)
@@ -18,7 +18,7 @@ async function backups(page: Page, lastRuns: object, next: object = lastRuns) {
   })
   await page.reload() // the stub is in place from the next load
   await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'Safety')
+  await openSettingsPage(page, 'Backup & storage')
   const sec = page.locator('.settings-page').getByRole('region', { name: 'Backups' })
   await expect(sec.getByText('Last run')).toBeVisible()
   await sec.getByText('Last run').scrollIntoViewIfNeeded()
