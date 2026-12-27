@@ -6,8 +6,19 @@ import { under } from '../claude-code/secretpaths.js'
 
 // Git goes into a repository that lies inside another one by itself (a submodule, a folder with its own `.git`), also into one that is not checked out. So the rules for an approved command need all of them.
 
-/** How much is looked through before an approved command. Far more than a checkout with its packages holds; past it the command does not run. */
-export const SEARCH = { folders: 100_000, repositories: 200 }
+/**
+ * How much is looked through before an approved command. Far more than a checkout with its packages holds; past it the command does not run.
+ * `ways`: files and links that lead to git's own files, each compared with every working folder. `lookups`: what is followed on the disk one after another, see paced.
+ */
+export const SEARCH = { folders: 100_000, repositories: 200, ways: 1_000, lookups: 200_000 }
+/** To be awaited in a long loop, so that the server gets to its other work in between. `lookups`: how many places on the disk come next. */
+export function paced(): (lookups?: number) => Promise<void> {
+  let n = 0, turns = 0
+  return async (lookups = 1) => {
+    if ((n += lookups) > SEARCH.lookups) throw new Error('There are too many links and file names to follow in the Bot\'s repositories, so nothing was run.')
+    if (++turns % 200 === 0) await new Promise<void>((r) => { setImmediate(r) })
+  }
+}
 /** Folders read at the same time. */
 const AT_ONCE = 64
 
@@ -65,8 +76,8 @@ export interface Search {
   look(start: string): Promise<string[]>
   /** For a git folder, the folders with a `.git` that leads to it: git works there, unless its settings name another. */
   trees: Map<string, Set<string>>
-  /** Links in the home that lead somewhere. */
-  links: Set<string>
+  /** Links in the home that lead somewhere, and where. */
+  links: Map<string, string>
   /** How git gets from one place to its own files in another (a link in a git folder, a `.git` that is a file or a link): what says so, and each place on the way that it names. */
   ways: { name: string; way: string[] }[]
   /** For a command that can go anywhere: what each `gitdir` file, which git keeps for a worktree, says that the folder of the worktree is. `dir`: where the file is. */
@@ -80,7 +91,7 @@ export interface Search {
  */
 export function repositorySearch(home: string, far: boolean, sources: string[]): Search {
   const seen = new Map<string, number>(), found = new Set<string>(), as = (p: Place): number => (!p.git ? 0 : p.idle ? 1 : 2) // seen: what it was read as. One that turns out to be more than that is read again
-  const trees: Search['trees'] = new Map(), links: Search['links'] = new Set(), ways: Search['ways'] = [], notes: Search['notes'] = []
+  const trees: Search['trees'] = new Map(), links: Search['links'] = new Map(), ways: Search['ways'] = [], notes: Search['notes'] = []
   const nameIn = (p: string): string => path.relative(home, p) || 'the home folder'
   const worksIn = (git: string, tree: string): void => { trees.set(git, (trees.get(git) ?? new Set()).add(tree)) }
   /** Reads one folder; returns the ones to read next. */
@@ -119,7 +130,7 @@ export function repositorySearch(home: string, far: boolean, sources: string[]):
       else if (e.isSymbolicLink()) {
         to = await fs.promises.realpath(path.join(dir, text(e.name))).catch(() => undefined) // one that leads nowhere for us does so for git, unless git writes there
         if (git && !(to && under(to, home))) throw new Stop(`${nameIn(p)} is a link in a git folder that leads ${to ? 'outside the Bot\'s computer' : 'to nothing'}`)
-        if (to) links.add(p)
+        if (to && !link) links.set(p, to)
         if ((git && !still) || isGitName(e.name)) ways.push({ name: nameIn(p), way: [...wayOf(p), to ?? ''] })
         if (to && under(to, home)) next.push({ dir: to, git, idle: still })
         else if (to && !sources.some((s) => under(to!, s)) && fs.statSync(to, { throwIfNoEntry: false })?.isDirectory()) {
@@ -148,6 +159,7 @@ export function repositorySearch(home: string, far: boolean, sources: string[]):
           throw new Error(`${p.link ? `The folder ${p.dir}, where ${p.link} leads,` : p.dir === home ? 'The home folder' : path.relative(home, p.dir)} could not be checked for git repositories (${codeOf(e) || 'unreadable'}), so nothing was run.`)
         })))) level.push(...more)
         if (found.size > SEARCH.repositories) throw new Error(`There are more than ${SEARCH.repositories} git repositories to check, so nothing was run.`)
+        if (ways.length > SEARCH.ways) throw new Error(`There are more than ${SEARCH.ways} files and links that lead to a git folder, so nothing was run.`)
       }
     }
     return [...found].filter((d) => !before.has(d))

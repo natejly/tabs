@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { movesOf, plainSteps, tripsOf } from './plaincommand.js'
-import { segments } from './policy.js'
 
 test('a plain command is read into the words that its programs get', () => {
   for (const [command, steps] of [
@@ -44,8 +43,24 @@ test('every push, fetch and pull is found with the folders it can run in, or the
 })
 
 test('what a git mv gets is known, or the command says that it is not', () => {
-  const moves = (c: string) => { const steps = plainSteps(c); return movesOf(steps ?? segments(c), !!steps, !!tripsOf(steps, '/h')) }
-  assert.deepEqual(moves('git add mv && git mv -f a "b c/" ; git -C x mv d e'), ['-f', 'a', 'b c/', 'd', 'e'])
-  for (const c of ['git commit -m "git mv a b"', 'echo git mv a b', 'mv a b && git status', 'npm test && git mvx a', 'x=1; mv a $x; git status', 'gh pr create --title "git mv"']) assert.deepEqual(moves(c), [], c)
-  for (const c of ['git mv $a b', "git 'm'v *.ts b", 'env git mv a b', 'xargs git -C x mv a', "sh -c 'cd x; git mv a b'", 'X=1 git mv a b', 'for f in *; do git mv $f b/; done']) assert.equal(moves(c), undefined, c)
+  const moves = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h')) }
+  assert.deepEqual(moves('git add mv && git mv -f a x "b c/" ; git -C x mv d e'), [{ from: ['a', 'x'], to: 'b c/' }, { from: ['d'], to: 'e' }])
+  for (const c of ['git mv a b -f', 'npm test; git mv -- a b', 'npm test && git --git-dir g mv a -- b']) assert.deepEqual(moves(c), [{ from: ['a'], to: 'b' }], c)
+  assert.deepEqual(moves('git mv -- -a -b'), [{ from: ['-a'], to: '-b' }])
+  for (const c of [
+    'git commit -m "git mv a b"', 'echo git mv a b', 'mv a b && git status', 'npm test && git mvx a', 'x=1; mv a $x; git status', 'gh pr create --title "git mv"',
+    // the word in a message, the name of a branch or a folder, or for another program
+    'git commit -qm "mv a to b"; echo $HOME >/dev/null', 'git -C "$d" commit -m "git mv a b"', 'git commit -m "$(cat <<\'E\'\nmv a to b\nE\n)"', 'if git tag -m "mv" v1; then echo $x; fi', 'env git commit -m "mv $x"', 'git push origin fix-mv; echo $x', 'npm test && git worktree add ../fix-mv -b fix-mv', 'git clone https://x.test/mv.git && npm i',
+    'cd "$d" && git status; mv a b', 'x=$(git rev-parse HEAD); mv a b', '$tool run; mv a b', '[ -f a ] && mv a $b && git add -A',
+  ]) assert.deepEqual(moves(c), [], c)
+  for (const c of [
+    'git mv $a b', "git 'm'v *.ts b", 'env git mv a b', 'xargs git -C x mv a', "sh -c 'cd x; git mv a b'", 'X=1 git mv a b', 'for f in *; do git mv $f b/; done',
+    // a command line in one word of a git command
+    "git rebase -x 'git mv a b/' HEAD~1", "git rebase --exec='git mv a b/' HEAD~1", "git submodule foreach 'git mv a b/'", 'git submodule foreach git mv a b/', "git bisect start HEAD HEAD~1 && git bisect run sh -c 'git mv a b/'", "git -c alias.x='!git mv a b/' x", 'git -c alias.x=mv x a b/', 'npm test && git -c core.editor="git mv a b/;" commit', 'git config alias.x mv && git x a b/',
+    // the program or its command from a variable, or from what another program says
+    'c=mv; git $c a b/', 'G=git; $G mv a b/', 'G="git mv"; $G a b/', "sh -c 'c=mv; git $c a b/'", "export c=mv; git rebase -x 'git $c a b/' HEAD~1", '$(which git) mv a b/', '`which git` mv a b/', 'git $(echo mv) a b/', 'git m$(echo v) a b/', 'git -C $(pwd) mv a b/', 'd=". mv"; git -C $d a b/', 'x=git; y=mv; eval $x $y a b/', 'x=git; y=mv; eval "$x $y a b/"', 'echo "mv a b/" | xargs git', 'echo mv | xargs -I{} git {} a b/', 'g() { git "$@"; }; g mv a b/',
+    'export V=mv; git --config-env=alias.x=V x a b/', 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=mv; git x a b/', "GIT_EDITOR='git mv a b/; true' git commit",
+    // another program that starts it
+    "python3 -c \"import subprocess as s; s.run(['git', 'mv', 'a', 'b/'])\"", 'find . -name a -exec git add {} \\; -exec git mv {} b/ \\;', '/usr/lib/git-core/git-mv a b/', "sh <<'E'\nc=mv\ngit $c a b/\nE",
+  ]) assert.equal(moves(c), undefined, c)
 })

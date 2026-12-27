@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { gitSub, parse, peel, type Argv } from '../../destructive.js'
 
 // What an approved command does with git, read from its text: only for a command that is plain enough to be sure.
 
@@ -66,17 +67,47 @@ const PUSH_OPT = /^(?:-[dfnquv]+|--(?:all|atomic|branches|delete|dry-run|follow-
 const FETCH_OPT = /^(?:-[fnpqrtv]+|--(?:autostash|depth=\d+|ff|ff-only|force|no-autostash|no-commit|no-edit|no-ff|no-rebase|no-stat|no-tags|progress|prune|quiet|rebase(?:=(?:true|merges))?|squash|stat|tags|unshallow|verbose))$/
 const FOLDERS_MAX = 40
 
+/** One `git mv` in a command, as written. */
+export interface Move { from: string[]; to: string }
+const MV = /\bmv\b/
+/** A word that the shell can make another one of. */
+const OPEN = /[$`*?]|\[.|\{./
 /**
- * What each `git mv` in a command gets, as written: the places are among it. Undefined when there is one that only the shell or another program can read. `plain`: the words are those of plainSteps.
+ * What a step says about a `git mv`. `moves`: it has one, or a git command that is only known when it runs. `says`: it has the word `mv` where a program could get it. `open`: with that word from another step it could be one.
+ * `lines`: words that can be a command line themselves (`sh -c`, `rebase -x`). In a message or the name of a file for another git command, `mv` moves nothing.
+ */
+function lookForMove(step: Argv): { moves: boolean; says: boolean; open: boolean; lines: string[] } {
+  const { rest: words, envs, wraps, unsure } = peel(step), [program = '', ...args] = words, name = path.basename(program).toLowerCase()
+  const says = (w: string[]): boolean => MV.test(w.join(' ')), linesIn = (w: string[]): string[] => w.filter((x) => /\s/.test(x))
+  if (!unsure && /^git(?:\.exe)?$/.test(name)) {
+    const { sub, rest } = gitSub(args), before = [...envs, ...(sub ? args.slice(0, -rest.length - 1) : args)], { runs } = gitSub([sub, ...rest]), read = runs ? [...step] : before
+    return {
+      moves: sub === 'mv' || OPEN.test(sub) || says(read) || (sub.length < 2 && (!!step.dyn || wraps.some((w) => /xargs$/i.test(w)))), // `$(...)` leaves a word empty or shorter, and xargs adds words
+      says: says(read), open: runs || before.some((w) => !w || OPEN.test(w) || w.startsWith('--config-env')), lines: linesIn(read),
+    }
+  }
+  if (!unsure && name === 'mv') return { moves: false, says: false, open: false, lines: [] }
+  const from = step.dyn ? 0 : step.findIndex((w) => /\bgit\b|GIT_CONFIG|[$`]/i.test(w))
+  return { moves: from >= 0 && says(step.slice(from)), says: says(step), open: words.length > 0 && (!program || OPEN.test(program)), lines: [...linesIn(step), ...(name === 'eval' ? [args.join(' ')] : [])] }
+}
+/** Can git move a file in these steps? `said`: the word is in the command around them. */
+function canMove(steps: Argv[], said = false): boolean {
+  const all = steps.map(lookForMove), says = said || all.some((s) => s.says)
+  return all.some((s) => s.moves || (s.open && says) || s.lines.some((l) => canMove(parse(l), says)))
+}
+/**
+ * Each `git mv` in a command. Undefined when there can be one that only the shell or another program can read. `steps`: what plainSteps says about the command.
  * `known`: tripsOf knew every program, so git runs only where a step starts with it.
  */
-export function movesOf(steps: string[][], plain: boolean, known: boolean): string[] | undefined {
-  const names: string[] = []
-  for (const words of steps) {
-    if (plain && words[0] === 'git') { const i = words.indexOf('mv'); if (i > 0) names.push(...words.slice(i + 1)) }
-    else if (!known) { const text = words.join(' '), at = text.search(/\bgit\b/); if (at >= 0 && /\bmv\b/.test(text.slice(at))) return undefined }
+export function movesOf(command: string, steps: string[][] | undefined, known: boolean): Move[] | undefined {
+  const moves: Move[] = [], others: Argv[] = []
+  for (const words of steps ?? parse(command)) {
+    const git = steps && words[0] === 'git' ? gitSub(words.slice(1)) : undefined
+    if (git?.sub !== 'mv') { if (!known) others.push(words); continue }
+    const end = git.rest.indexOf('--'), names = git.rest.filter((w, i) => (end >= 0 && i > end) || !/^-./.test(w)), to = names.pop()
+    if (to !== undefined && names.length) moves.push({ from: names, to })
   }
-  return names
+  return canMove(others) ? undefined : moves
 }
 
 /** Every push, fetch and pull in a command that starts in `cwd`. Undefined when something in it is not known here: it could push as well, or change where a push goes. */
