@@ -13,7 +13,7 @@ import { SessionsPanel } from '../sessions/SessionsPanel'
 import { startConfig } from '../../../lib/startCoding'
 import { useCell } from '../../../lib/swrCell'
 import { RAIL_MIN, setRail, useRail } from '../sessions/rail'
-import { useWidth } from './ComposerContext'
+import { HostLabel, useWidth } from './ComposerContext'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
@@ -49,7 +49,6 @@ import { HelperAsks } from './HelperAsks'
 import { InlineApproval, LivePlan } from './InlineAsk'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
-import { PanelPlus } from './PanelPlus'
 import { noteAgents } from './panelEnv'
 import { canPr } from './surfaces'
 import { openSubagentTab } from './subagentRef'
@@ -470,7 +469,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           {!railShown && <SessionSwitcher tab={tab} />}
         </div>
-        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={keyHint('Terminal', 'dock')} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /><PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /></div>
+        <div className="ct-actions"><HostLabel s={s} /><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={keyHint('Terminal', 'dock')} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></div>
       </header>
       <FolderGone s={s} />
       <SideChatHost s={s} front={front} />
