@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { AccountError, asTabs, commandAs, findAccount, type Account } from './account.js'
+
+const PASSWD = 'root:x:0:0:root:/root:/bin/bash\ntabs:x:990:985::/home/tabs:/usr/sbin/nologin\nevil:x:0:0::/:/bin/sh\nhalf:x::::\n'
+const tabs = findAccount('tabs', PASSWD)
+/** Stands in for the server's account, so the runs below need no root. */
+const me: Account = { name: 'me', uid: process.getuid!(), gid: process.getgid!(), home: os.homedir() }
+const sh = (script: string, o: Parameters<typeof asTabs>[2] = {}) => asTabs('/bin/sh', ['-c', script], { account: me, ...o })
+
+test('the account is found by name, and root under another name is refused', () => {
+  assert.deepEqual(tabs, { name: 'tabs', uid: 990, gid: 985, home: '/home/tabs' })
+  assert.throws(() => findAccount('evil', PASSWD), /root under another name/)
+  assert.throws(() => findAccount('nobody-here', PASSWD), /no account/)
+  assert.throws(() => findAccount('half', PASSWD), /no account/)
+})
+
+test('as root, the program starts with the account and none of root\'s rights', () => {
+  const c = commandAs(tabs, '/usr/bin/mv', ['a', 'b'], 0)
+  assert.equal(c.file, '/usr/bin/setpriv')
+  const own = c.args.indexOf('--')
+  for (const f of ['--clear-groups', '--no-new-privs', '--inh-caps=-all', '--bounding-set=-all']) assert.ok(c.args.indexOf(f) >= 0 && c.args.indexOf(f) < own, f)
+  assert.equal(c.args[c.args.indexOf('--reuid') + 1], '990')
+  assert.equal(c.args[c.args.indexOf('--regid') + 1], '985')
+  assert.deepEqual(c.args.slice(own + 1), ['/usr/bin/mv', 'a', 'b'])
+})
+
+test('the account itself needs no help, and anyone else is told to use sudo', () => {
+  assert.deepEqual(commandAs(tabs, '/usr/bin/mv', ['a'], 990), { file: '/usr/bin/mv', args: ['a'] })
+  assert.throws(() => commandAs(tabs, '/usr/bin/mv', [], 1000), /sudo/)
+  assert.throws(() => commandAs(tabs, 'mv', [], 0), /in full/)
+})
+
+test('it gets a clean environment, its own home, / as folder, and the input', async () => {
+  process.env.SECRET_OF_ROOT = 'x'
+  try {
+    const r = await sh('env; pwd; cat', { env: { EXTRA: '1' }, input: 'typed' })
+    assert.doesNotMatch(r.stdout, /SECRET_OF_ROOT/)
+    assert.match(r.stdout, new RegExp(`^HOME=${os.homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'))
+    assert.match(r.stdout, /^EXTRA=1$/m)
+    assert.match(r.stdout, /^\/\ntyped$/m)
+  } finally { delete process.env.SECRET_OF_ROOT }
+})
+
+test('a program that fails rejects with its code and what it said', async () => {
+  await assert.rejects(sh('echo out; echo "no such thing" >&2; exit 3'), (e: AccountError) => {
+    assert.equal(e.code, 3)
+    assert.equal(e.stdout, 'out\n')
+    assert.match(e.message, /sh ended with 3: no such thing/)
+    return true
+  })
+  await assert.rejects(asTabs('/no/such/program', [], { account: me }), /did not start/)
+})
+
+test('a program that hangs is ended with everything it started', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-account-'))
+  try {
+    await assert.rejects(sh(`sleep 60 & echo $! > ${dir}/pid; wait`, { timeoutMs: 300 }), /did not finish/)
+    const pid = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8'))
+    const gone = () => { try { process.kill(pid, 0); return false } catch { return true } }
+    for (let i = 0; i < 50 && !gone(); i++) await new Promise((r) => setTimeout(r, 50))
+    assert.ok(gone(), 'its child is gone too')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('output past the limit ends the program', async () => {
+  await assert.rejects(sh('yes', { maxBytes: 1000 }), /wrote more than 1000 bytes/)
+})
