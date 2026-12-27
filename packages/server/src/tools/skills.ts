@@ -18,7 +18,7 @@ export const skillTools: ToolDef[] = [
   {
     name: 'skill',
     readOnly: true,
-    description: 'Load one of your enabled skills (listed in your instructions): its instructions and the files that ship with it. Scripts never run by themselves; run them on your computer if the skill says so.',
+    description: 'Load an enabled skill (listed in your instructions): its text and file list. Scripts never run by themselves; run them on your computer if the skill says so.',
     properties: { name: S('Skill name') },
     required: ['name'],
     summary: (i) => `Load skill ${i.name}`,
@@ -34,8 +34,9 @@ export const skillTools: ToolDef[] = [
   {
     name: 'skill_file',
     readOnly: true,
-    description: 'Read a file that ships with one of your enabled skills (a reference, template or script), by the path listed by the skill tool.',
-    properties: { name: S('Skill name'), path: S('Relative path inside the skill folder') },
+    strictLast: true, // always offered (core's `hot`), and run() checks both inputs: an older tool keeps its strict slot
+    description: 'Read a file of an enabled skill, by the path the skill tool lists.',
+    properties: { name: S('Skill name'), path: S('Path in the skill') },
     required: ['name', 'path'],
     summary: (i) => `Read ${i.name}/${i.path}`,
     async run(i, c) {
