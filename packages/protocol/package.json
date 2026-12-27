@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
     "./datalock": "./src/datalock.ts",
+    "./serverproof": "./src/serverproof.ts",
     "./clishim": "./src/clishim.ts",
     "./browsershim": "./src/browsershim.ts",
     "./joinlink": "./src/joinlink.ts",
