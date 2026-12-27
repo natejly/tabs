@@ -1,10 +1,30 @@
-import { optNum, S, str, type ToolDef } from '../../tools/types.js'
+import type { Entry } from '@boathouse/protocol'
+import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { TurnState } from '../../tools/types.js'
 import { DEFAULT_LIMITS, MAX_CALLS } from './loop.js'
-import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, refusedTask, report, startRun, stoppedHere } from './runs.js'
+import { commandTask } from './routes.js'
+import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun, stoppedHere, taskTooLong } from './runs.js'
 
 /** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
 const spent = new WeakMap<TurnState, number>()
+
+/**
+ * The newest /screenagent command this turn has read is over the limit, so the Bot may not start a shorter one of its own making. Read off the chat: besides the message
+ * the turn answers, it may have come into the turn while it ran, or waited behind another one together with that message.
+ */
+function ownerTaskTooLong({ ctx, t, turn }: ToolCtx): boolean {
+  const first = turn.messageId ? ctx.tx.get(turn.messageId) : undefined
+  if (!first) return false
+  const readAt = (e: Entry): number => (e.body.kind === 'user_message' ? e.body.deliveredSeq : undefined) ?? e.seq
+  // One read in an earlier turn may still be sent later than a first message that waited. A side turn reads its own message only.
+  const more = t.mSessionId === t.tSessionId ? ctx.tx.after(t.tAgentId, first.seq).filter((e) => e.sessionId === t.tSessionId && readAt(e) >= readAt(first)) : []
+  const tasks = [first, ...more].flatMap((e) => {
+    const b = e.body
+    if (b.kind !== 'user_message' || b.initiator !== 'user' || b.from || b.scripted) return []
+    return e !== first && (b.queued || b.steering || b.withdrawn || b.unsent) ? [] : commandTask(b.text) ?? []
+  })
+  return !!taskTooLong(tasks.at(-1) ?? '')
+}
 
 /** A Bot hands a screen task to the screen agent loop on its own computer. The tool itself is not gated: every click and key it makes is a `computer` call through the turn's own pipeline. */
 export const screenAgentTool: ToolDef = {
@@ -29,7 +49,7 @@ export const screenAgentTool: ToolDef = {
   async run(input, c) {
     const task = str(input.task, 'task').trim()
     if (!task) throw new Error('"task" must not be empty')
-    if (refusedTask(c.ctx, c.turn.messageId)) return `Not started: the task in the owner's /screenagent message is over ${MAX_TASK_CHARS} characters. Do not shorten it yourself and do not do it another way; ask them to send a shorter one.`
+    if (ownerTaskTooLong(c)) return `Not started: the task in the owner's /screenagent message is over ${MAX_TASK_CHARS} characters. Do not shorten it yourself and do not do it another way; ask them to send a shorter one.`
     if (task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
     if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent

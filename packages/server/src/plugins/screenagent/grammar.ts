@@ -59,23 +59,26 @@ const QUOTES = /["'“”„‘’]/g
 const CLOSERS: Record<string, string> = { '"': '"', "'": "'", '“': '”"“', '„': '“”"', '”': '”"', '‘': "’'", '’': "’'" }
 
 /**
- * `s` as one quoted string with \n, \t, \" and \\ read; `inner`: there are unescaped quotes inside it, so where it ends is a guess.
+ * `s` as one quoted string with \n, \t, \" and \\ read; `inner`: there are unescaped quotes inside it, so where it ends is a guess;
+ * `stray`: it has a backslash that belongs to none of those pairs. It stays in the text (only one before some other quote mark is dropped), but whether it was meant is a guess.
  * Otherwise what it is instead: no quote at the start (`bare`), none that closes it (`open`: the reply was cut mid-line), or words behind the last one (`after`). Never the text up to some quote: a line is taken whole or not at all.
  */
-function quoted(s: string): { text: string; inner: boolean } | 'bare' | 'open' | 'after' {
+function quoted(s: string): { text: string; inner: boolean; stray: boolean } | 'bare' | 'open' | 'after' {
   const close = CLOSERS[s[0] ?? '']
   if (!close) return 'bare'
   let text = ''
-  let inner = false
+  let inner = false, stray = false
   for (let i = 1; i < s.length; i++) {
     const c = s[i]!
     if (c === '\\' && i + 1 < s.length) {
       const n = s[++i]!
-      text += n === 'n' ? '\n' : n === 't' ? '\t' : n
+      const plain = n === '\\' || n === s[0] || close.includes(n)
+      if (!plain && n !== 'n' && n !== 't') stray = true
+      text += n === 'n' ? '\n' : n === 't' ? '\t' : plain || CLOSERS[n] ? n : `\\${n}`
       continue
     }
     if (close.includes(c)) {
-      if (i === s.length - 1) return { text, inner }
+      if (i === s.length - 1) return { text, inner, stray }
       inner = true
     }
     text += c
@@ -87,6 +90,7 @@ function typed(s: string): { text: string } | { why: string } {
   const q = quoted(s)
   if (q === 'after' || (typeof q === 'object' && q.inner)) return { why: 'takes one text in quotes and nothing after it; write \\" for a quote inside the text' }
   if (typeof q === 'string' || !q.text) return { why: 'needs the text in quotes, opened and closed on one line' }
+  if (q.stray) return { why: 'has a backslash that can be read two ways; write \\\\ for a backslash, \\n for a new line and \\t for a tab, and put one before a quote only when the text is in that kind of quotes' }
   return q.text.length > MAX_TYPE_CHARS ? { why: `is limited to ${MAX_TYPE_CHARS} characters` } : q
 }
 
@@ -173,8 +177,9 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
       return { verb: 'type', text: q.text, raw }
     }
     case 'press': {
-      const keys = rest.replace(QUOTES, '').split('+').map((k) => k.trim().toLowerCase()).filter(Boolean)
-      if (!keys.length || keys.length > 5 || !keys.every((k) => /^[a-z0-9_\-=.,/\\;'[\]`]{1,20}$/.test(k))) return no('press needs KEY or KEY+KEY, e.g. press ctrl+l')
+      const keys = rest.replace(QUOTES, '').split('+').map((k) => k.trim().toLowerCase())
+      if (keys.length > 1 && !keys.at(-1) && !keys.at(-2)) keys.splice(-2, 2, 'plus') // ctrl++, or + alone
+      if (keys.length > 5 || !keys.every((k) => /^[a-z0-9_\-=.,/\\;'[\]`]{1,20}$/.test(k))) return no('press needs KEY or KEY+KEY with no key missing, e.g. press ctrl+l; the + key is called plus')
       return { verb: 'press', keys, raw }
     }
     case 'hold': case 'release': {

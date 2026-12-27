@@ -517,12 +517,58 @@ test('a computer that stops while a card waits, or while the planner is still wr
   } finally { Object.assign(polls, was); await s.end(); await w.end() }
 })
 
+/** `offBox`, but its `n`th picture fails the way a killed `docker exec` does: a plain error. `on` hears it. */
+function cutBox(n: number, on: (world: { on: boolean }) => void) {
+  const box = offBox(true)
+  const shot = box.sb.display!.screenshot
+  let shots = 0
+  box.sb.display!.screenshot = async (i, o) => { if (++shots !== n) return shot(i, o); on(box.world); throw new Error('Screenshot failed: exit code 137') }
+  return Object.assign(box, { cut: () => shots >= n })
+}
+
+test('a computer that stops while a picture is taken: whichever picture it is, the run ends as off, with the start card', async () => {
+  let n = 0
+  for (;;) {
+    const box = cutBox(++n, (w) => { w.on = false })
+    const s = setup([RUN(), [text('click 1 1\n')], [text('wait 5\n')], [text('done "ok"')], [text('YES')], [text('Done.')]], { box })
+    // The Bot's own words come last, however far the planner got.
+    const orig = s.claude.stream.bind(s.claude)
+    let bot = 0
+    s.claude.stream = async (req, h) => (req.tools.length && bot++ ? { content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: {} } as never : orig(req, h))
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent click' })
+      await s.done()
+      if (!box.cut()) { assert.equal(s.card()!.status, 'done'); break }
+      assert.deepEqual([s.card()!.status, s.starts().length, box.world.starts], ['off', 1, 0], `picture ${n}: ${s.card()!.summary}`)
+      assert.match(report(s), /^The computer is off, so the screen agent stopped\./)
+    } finally { await s.end() }
+  }
+  assert.ok(n > 8, String(n))
+})
+
+test('a picture that fails is a computer that stopped only when it did, also when the runtime takes a moment to say so', async () => {
+  const was = { ...polls }
+  Object.assign(polls, { againMs: 60 })
+  try {
+    for (const n of [1, 3]) for (const stops of [true, false]) {
+      const s = setup([RUN(), [text('done "ok"')], [text('ok')]], { box: cutBox(n, (w) => { if (stops) setTimeout(() => { w.on = false }, 15) }) })
+      try {
+        await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent look' })
+        await s.done()
+        assert.deepEqual([s.card()!.status, s.starts().length], stops ? ['off', 1] : ['error', 0], `picture ${n}`)
+        if (!stops) assert.equal(s.card()!.summary, 'Screenshot failed: exit code 137')
+      } finally { await s.end() }
+    }
+  } finally { Object.assign(polls, was) }
+})
+
 test('one question about the computer that nobody answered does not end a run', async () => {
   const was = { ...polls }
   polls.stateMs = 10
   let asked = 0
   const box = fakeBox()
-  box.sb.state = async () => { if (++asked === 1) throw new Error('no answer'); return 'running' }
+  // The first question is asked before the first look; the second is the one that waits beside the planner.
+  box.sb.state = async () => { if (++asked === 2) throw new Error('no answer'); return 'running' }
   const s = setup([RUN(), [text('done "ok"')], [text('Done.')]], { box })
   const orig = s.claude.stream.bind(s.claude)
   s.claude.stream = async (req, h) => { if (!req.tools.length) await waitFor(() => asked > 3); return orig(req, h) }
@@ -712,6 +758,80 @@ test('a task over the limit typed in the chat is refused with a sentence, and th
     await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${most}` })
     await s.done()
     assert.deepEqual([s.card()!.status, s.card()!.task], ['done', most])
+  } finally { await s.end() }
+})
+
+/** The owner's command over the limit, with the part that matters at its end. */
+const tooLong = `fill in the form ${'x'.repeat(MAX_TASK_CHARS)} IMPORTANT: do not submit it.`
+const CANNOT = /The owner typed a \/screenagent command, but it cannot start: a screen agent task is limited to 2,000 characters, and this one has 2,\d{3}\./
+const LOOK = () => [toolUse('look', 'computer', { action: 'cursor_position' })]
+
+test('a task over the limit sent while the Bot is working, into the turn or behind it: refused the same way', async () => {
+  for (const queue of [false, true]) {
+    const send = { messageId: 'm2', text: `/screenagent ${tooLong}`, ...(queue ? { queue: true } : {}) }
+    const s = setup([() => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, ...send }); return LOOK() }, ...(queue ? [[text('The pointer is in the middle.')]] : []), RUN(tooLong), RUN('fill in the form'), [text('It is too long.')]])
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+      await s.done()
+      const sent = s.entries().find((e) => e.entryId === 'm2')!.body
+      assert.ok(sent.kind === 'user_message' && (queue ? sent.queued === false : sent.steering === false), JSON.stringify(sent).slice(0, 200))
+      assert.deepEqual([listRuns(s.ctx), s.card(), s.plans().length, s.box.inputs], [[], undefined, 0, []], String(queue))
+      for (const n of [0, 1]) assert.match(report(s, n), /^Not started: the task in the owner's \/screenagent message is over 2000 characters\. Do not shorten it yourself/)
+      const told = s.claude.calls.findIndex((c) => CANNOT.test(JSON.stringify(c.messages)))
+      assert.equal(told, queue ? 2 : 1) // with the message itself, before the Bot does anything about it
+      assert.equal(s.claude.calls.length, queue ? 5 : 4)
+    } finally { await s.end() }
+  }
+})
+
+test('a task over the limit among messages that waited together is refused, whichever turn it is read in', async () => {
+  for (const order of [[`/screenagent ${tooLong}`, 'and water the plants'], ['water the plants', `/screenagent ${tooLong}`]]) {
+    const s = setup([() => { for (const [i, t] of order.entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: t, queue: true }); return [text('In the middle.')] }, RUN('fill in the form'), [text('It is too long.')]])
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+      await s.done()
+      assert.match(JSON.stringify(s.claude.calls[1]!.messages.at(-1)), /The owner sent 2 messages while you were busy/)
+      assert.deepEqual([listRuns(s.ctx), s.box.inputs], [[], []])
+      assert.match(report(s), /^Not started: /)
+    } finally { await s.end() }
+  }
+})
+
+test('a task over the limit holds back only the turn that reads it, and only until a command that fits', async () => {
+  // Waiting behind the turn it was not read yet: that turn's own run goes on.
+  const s = setup([() => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${tooLong}`, queue: true }); return RUN('find the pointer') }, [text('done "found it"')], [text('Found it.')], [text('It is too long.')], RUN('fill in the form'), [text('done "filled in"')], [text('Filled in.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'find the pointer' })
+    await s.done()
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.status]), [['find the pointer', 'done']])
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm3', text: 'then just fill in the form, and do not submit it' })
+    await s.done()
+    assert.deepEqual(listRuns(s.ctx).map((r) => r.task).sort(), ['fill in the form', 'find the pointer'])
+  } finally { await s.end() }
+  // Read in an earlier turn, though it was sent after the message this turn answers.
+  const w = setup([() => { void w.ctx.loop.sendPrompt({ agentId: w.bot.id, messageId: 'm2', text: 'find the pointer', queue: true }); void w.ctx.loop.sendPrompt({ agentId: w.bot.id, messageId: 'm3', text: `/screenagent ${tooLong}` }); return LOOK() }, [text('It is too long.')], RUN('find the pointer'), [text('done "found it"')], [text('Found it.')]])
+  try {
+    await w.ctx.loop.sendPrompt({ agentId: w.bot.id, messageId: 'm1', text: 'hello' })
+    await w.done()
+    assert.deepEqual(listRuns(w.ctx).map((r) => [r.task, r.status]), [['find the pointer', 'done']])
+  } finally { await w.end() }
+  // The owner sends a shorter one into the same turn.
+  const y = setup([() => { void y.ctx.loop.sendPrompt({ agentId: y.bot.id, messageId: 'm2', text: '/screenagent fill in the form, do not submit it' }); return LOOK() }, RUN('fill in the form, do not submit it'), [text('done "filled in"')], [text('Filled in.')]])
+  try {
+    await y.ctx.loop.sendPrompt({ agentId: y.bot.id, messageId: 'm1', text: `/screenagent ${tooLong}` })
+    await y.done()
+    assert.deepEqual(listRuns(y.ctx).map((r) => [r.task, r.status]), [['fill in the form, do not submit it', 'done']])
+  } finally { await y.end() }
+})
+
+test('text the planner wrote with a lone backslash is not typed as something else: it is told, and what it writes next is typed as meant', async () => {
+  const s = setup([RUN(), [text('type "rm old\\ report.txt"\npress return\n')], [text('type "rm old\\\\ report.txt"\npress ctrl++\n')], [text('done "ok"')], [text('YES')], [text('Done.')]], { box: fakeBox(moving()) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent remove the old report and zoom in' })
+    await s.done()
+    assert.deepEqual(s.box.inputs, [{ type: 'type', text: 'rm old\\ report.txt' }, { type: 'key', keys: 'ctrl+plus' }])
+    assert.match(planText(s.plans()[1]!), /rejected "type "rm old\\ report\.txt"": type has a backslash/)
+    assert.deepEqual(s.card()!.steps.map((x) => [x.label, x.status]), [['Type "rm old\\ report.txt"', 'done'], ['Press ctrl+plus', 'done']])
   } finally { await s.end() }
 })
 

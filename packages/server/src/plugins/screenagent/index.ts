@@ -1,6 +1,6 @@
 import type { PluginManifest } from '../types.js'
 import { commandTask, screenAgentRoutes } from './routes.js'
-import { dropRuns, enabled, expectRun, fallbackOf, refusal, refuseTask, statusWords, stopRuns, taskTooLong, unexpect, usedWords, WIDGET, type RunView } from './runs.js'
+import { dropRuns, enabled, expectRun, fallbackOf, refusal, statusWords, stopRuns, taskTooLong, unexpect, usedWords, WIDGET, type RunView } from './runs.js'
 import { screenAgentTool } from './tool.js'
 import { screenAgentWidgets } from './widgets.js'
 
@@ -54,12 +54,14 @@ const screenagent: PluginManifest = {
     // Only the owner's own typing is a command: not a Bot's message, a plugin's text or a webhook's payload.
     if (initiator !== 'user' || req.from || req.scripted || req.wrapAs || !enabled(ctx)) return undefined
     const task = commandTask(req.text)
-    // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start.
-    if (!task || busy) return undefined
+    if (!task) return undefined
     const long = taskTooLong(task)
-    if (long) refuseTask(ctx, req.messageId)
+    const cannot = (why: string): string => `The owner typed a /screenagent command, but it cannot start: ${why} Tell them that in one sentence`
+    // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start. One that is too long is refused all the same
+    // (tool.ts holds the Bot to it), and other work goes on. As a preface: a message read in the middle of a turn comes without its note.
+    if (busy) return long ? { preface: `${cannot(long)}, do not start a shorter one and do not do its task another way. Then go on with anything else they asked for.` } : undefined
     const no = refusal(ctx, agent)?.message ?? long
-    if (no) return { note: `The owner typed a /screenagent command, but it cannot start: ${no} Tell them that in one sentence and do nothing else.` }
+    if (no) return { note: `${cannot(no)} and do nothing else.` }
     expectRun(ctx, agent, task, req.messageId)
     return { note: 'The owner started a screen agent run with this message. Call screenagent_run now, once, with the text after "/screenagent" as the task, unchanged. Do not use the computer tool yourself for it and do not ask first. When it returns, tell the owner in one or two sentences what came of it.' }
   },

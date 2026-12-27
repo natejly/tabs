@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { describe, keyName, toComputer } from './actions.js'
+import { confirmedLine, describe, keyName, toComputer } from './actions.js'
 import { isRejected, LineParser, parseLine, type Command } from './grammar.js'
 import { elementsOf, feedbackOf } from './loop.js'
+import { systemPrompt } from './prompt.js'
 
 const O = { width: 1280, height: 800 }
 const cmd = (line: string, o = O): Command => { const p = parseLine(line, o); assert.ok(p && !isRejected(p), `${line} -> ${JSON.stringify(p)}`); return p as Command }
@@ -58,6 +59,38 @@ test('grammar: quoted text is taken whole or the line is refused, never up to a 
     assert.match(why(`type ${line}`), /quotes/, line)
     assert.match(why(`type #3 ${line}`, el), /^type #N .*quotes/, line)
   }
+})
+
+test('grammar: a backslash in a text to type is one of the four pairs or the line is refused; the text typed is never another one', () => {
+  const el = { ...O, elements: new Set([3]) }
+  const typed = (line: string): string => { const p = parseLine(line, el); assert.ok(p && !isRejected(p) && 'text' in p, `${line} -> ${JSON.stringify(p)}`); return p.text }
+  for (const bad of [String.raw`"rm old\ report.txt"`, String.raw`"\d+"`, String.raw`"C:\Users\bob"`, String.raw`"C:\Users\new"`, String.raw`"cost: \$5"`, String.raw`"a\r"`,
+    // A quote that needs no backslash here: it may be the shell's own.
+    String.raw`"echo 'it'\''s'"`, String.raw`'curl -d "{\"a\":1}"'`]) {
+    assert.match(why(`type ${bad}`), /^type has a backslash .*write \\\\ for a backslash/, bad)
+    assert.match(why(`type #3 ${bad}`, el), /^type #N has a backslash/, bad)
+  }
+  for (const [line, want] of [
+    [String.raw`"rm old\\ report.txt"`, String.raw`rm old\ report.txt`], [String.raw`"\\d+"`, String.raw`\d+`], [String.raw`"C:\\Users\\new"`, String.raw`C:\Users\new`], [String.raw`"C:\\"`, 'C:\\'],
+    [String.raw`"a\tb\nc"`, 'a\tb\nc'], [String.raw`"echo 'it'\\''s'"`, String.raw`echo 'it'\''s'`], [String.raw`"say \"hi\""`, 'say "hi"'], [String.raw`'it\'s fine'`, "it's fine"], [String.raw`“say \"hi\" and \”bye\””`, 'say "hi" and ”bye”'],
+  ] as const) for (const verb of ['type', 'type #3']) assert.equal(typed(`${verb} ${line}`), want, `${verb} ${line}`)
+  // Text for the owner is not typed anywhere: it is shown, with nothing dropped but the backslash of a quote.
+  for (const verb of ['done', 'say', 'note']) {
+    assert.equal(typed(String.raw`${verb} "The pattern is \d+ in C:\Users"`), String.raw`The pattern is \d+ in C:\Users`)
+    assert.equal(typed(String.raw`${verb} "it\'s open"`), "it's open")
+  }
+  assert.match(systemPrompt({ elements: true }), /\\\\ for a backslash/) // the planner is told the rule before it breaks it
+  // What it reads back as "confirmed" is a line it may write again.
+  const again = confirmedLine(cmd(String.raw`type "a\\d \"b\""`))
+  assert.deepEqual([again, typed(again)], [String.raw`type "a\\d \"b\""`, String.raw`a\d "b"`])
+})
+
+test('grammar: press takes the plus key, and refuses a line with a key missing', () => {
+  for (const [line, want] of [['press ctrl++', 'ctrl+plus'], ['press ctrl+shift++', 'ctrl+shift+plus'], ['press “ctrl++”', 'ctrl+plus'], ['press ctrl + +', 'ctrl+plus'], ['press +', 'plus'], ['press ctrl+plus', 'ctrl+plus'], ['press ctrl+-', 'ctrl+minus']]) {
+    assert.deepEqual(toComputer(cmd(line!)), [{ action: 'key', text: want }], line)
+  }
+  assert.equal(describe(cmd('press ctrl++')), 'Press ctrl+plus')
+  for (const line of ['press ctrl+', 'press +l', 'press ctrl++l', 'press ++', 'press ctrl+++', 'press']) assert.match(why(line), /^press needs KEY or KEY\+KEY/, line)
 })
 
 test('grammar: a word an action would not carry out refuses the line', () => {

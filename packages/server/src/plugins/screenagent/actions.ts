@@ -96,5 +96,8 @@ export function describe(cmd: Command): string {
   }
 }
 
-/** What the planner's "Confirmed commands" line keeps: the command as written, with typed text shortened. */
-export const confirmedLine = (cmd: Command): string => (cmd.verb === 'type' ? `type "${short(cmd.text)}"` : cmd.verb === 'el_type' ? `type #${cmd.element} "${short(cmd.text)}"` : cmd.raw.slice(0, 80))
+/** What the planner's "Confirmed commands" line keeps: the command as it has to be written, with typed text shortened. */
+export const confirmedLine = (cmd: Command): string => {
+  const text = 'text' in cmd ? short(cmd.text.replace(/["\\]/g, '\\$&')) : ''
+  return cmd.verb === 'type' ? `type "${text}"` : cmd.verb === 'el_type' ? `type #${cmd.element} "${text}"` : cmd.raw.slice(0, 80)
+}

@@ -10,7 +10,7 @@ It is off until the owner turns on **Settings > Labs > Screen agent**. With the 
 2. The planner model gets the screenshot, the task, what its last commands did, and the element list. It answers with command lines only (`click X Y`, `press #N`, `type "text"`, `done "summary"`).
 3. Each line runs the moment its newline arrives, as one call of the `computer` tool. After at most six commands, or a line that was refused, the loop looks again.
    - Every action numbers the elements anew, so `#N` runs only while it still means the control the planner read: same role and name, and one of a kind (of several "Delete" buttons, one per reply). Otherwise the rest of that reply is dropped and the planner gets the new list. The name goes along as the tool's `label`, and the approval cards of a run show what the element is called.
-   - A line runs whole or not at all. Quoted text is never cut at a quote inside it: curly quotes inside straight ones are text, and a line to type whose end cannot be told is refused. So is a line with a word the action would not carry out (`press #3 twice`). The planner reads why and writes it again.
+   - A line runs whole or not at all. Quoted text is never cut at a quote inside it: curly quotes inside straight ones are text, and a line to type whose end cannot be told is refused. In text to type only `\n`, `\t`, `\\` and the escaped quote mark it is in are read; any other backslash refuses the line, because it could be meant either way (`rm old\ report.txt`). So does a word the action would not carry out (`press #3 twice`) and a missing key (`press ctrl+`); `press ctrl++` is Ctrl and plus. The planner reads why and writes it again.
    - The list always belongs to the screenshot beside it. After a reply that waited, zoomed or did nothing, and whenever the picture changed since the last list (a page that finished loading), the elements are listed again, before planning and before an element is pressed.
 4. `done` is checked once against the screen when the run changed something. If the check says no, the planner gets one more try; if it insists, the report says the screen did not confirm it. A reply with only `say` ends the run as "Needs you".
 
@@ -35,13 +35,13 @@ The Bot's own model, through the app's model routing: `ctx.claude.stream` with t
 Every planning call sends a screenshot, so the number of them is what a run costs.
 
 - **25 planning calls** per run unless the Bot asks for another number, and never more than **40**. All runs of one turn of the Bot share the same 40, so starting run after run does not get around it. Replies, the retry after a failed one and the `done` check all count. The run card shows "7 of 25 planning calls".
-- A task of 2,000 characters. A longer one is refused with a sentence, typed in the chat as well as over the API, and the Bot cannot run a shorter one in its place in that turn.
+- A task of 2,000 characters. A longer one is refused with a sentence, over the API and typed in the chat, also when it is sent into a running turn or waits behind one. The Bot cannot run a shorter one in its place in the turn that reads it, unless the owner sends a shorter command.
 - 60 actions, six commands per reply, 2,000 characters of typed text per command, and 8 minutes, not counting time spent waiting on an approval. The server's own 10-minute limit on one tool call does not apply to `screenagent_run`, because it would count that waiting time.
 - **No progress ends the run.** Three looks in a row at a screen it has already been shown, or the same commands four times running, end it as "Got stuck". Replies that only zoom in do not count, and replies that only wait may find nothing new eight times (a slow page, a download).
 
 ## What ends a run at once
 
-Every wait in the loop (the model, an action, a card, a screenshot) is raced against the run's stop signal, and the first three rows are checked before each look and action and four times a second in between. Whether the computer is still on is asked before each action and every few seconds in between, also while the planner writes or a card waits.
+Every wait in the loop (the model, an action, a card, a screenshot) is raced against the run's stop signal, and the first three rows are checked before each look and action and four times a second in between. Whether the computer is still on is asked before each action, when a screenshot fails, and every few seconds in between, also while the planner writes or a card waits.
 
 | What happens | The card says |
 |---|---|
@@ -52,7 +52,7 @@ Every wait in the loop (the model, an action, a card, a screenshot) is raced aga
 | An action is denied, by the owner or by a rule | Denied. It does not look for another way. |
 | The owner writes in the chat instead of answering a card | Stopped. The Bot reads what they wrote. |
 | The owner writes in the chat while it works | Stopped, once the action under way is over. The Bot reads the message next and decides whether to go on. |
-| The computer is off, or stops in the middle | The computer is off |
+| The computer is off, or stops in the middle (while a screenshot is taken too) | The computer is off |
 | The owner writes in the chat (a `/screenagent` command included) while a routine's run works | Stopped. The routine's turn runs again after the owner's; the owner's own run starts once the old one let go of the screen. |
 
 The card speaks to the owner; the Bot gets its own sentence for each of these (who stopped it, who has the screen, that a No is a No) ahead of the fenced report. After Stop, no other run starts in that turn of the Bot unless the owner writes again.

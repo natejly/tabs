@@ -65,9 +65,11 @@ function close(r: Run, status: RunStatus, summary: string): void {
   Object.assign(r.view, { status, summary, endedAt: Date.now() })
 }
 
+/** Why a task is too long to run. It is refused, never cut and never shortened by the Bot (tool.ts): a limit the owner put at its end must not be lost. */
+export const taskTooLong = (task: string): string | undefined => (task.length > MAX_TASK_CHARS ? `a screen agent task is limited to ${MAX_TASK_CHARS.toLocaleString('en-US')} characters, and this one has ${task.length.toLocaleString('en-US')}. Shorten it and send it again.` : undefined)
 /**
  * The owner typed a command: remember it until the Bot's turn for `messageId` starts it. The Bot's own `screenagent_run` call then runs this task
- * as the owner wrote it, whatever the model passed. A task over MAX_TASK_CHARS never gets here (index.ts, routes.ts): a limit the owner put at its end must not be lost.
+ * as the owner wrote it, whatever the model passed. A task over MAX_TASK_CHARS never gets here (index.ts, routes.ts).
  */
 export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: string): RunView {
   const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task, by: 'owner', status: 'starting', calls: 0, maxCalls: DEFAULT_LIMITS.maxCalls, actions: 0, steps: [], startedAt: Date.now() }
@@ -75,17 +77,11 @@ export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: strin
   runs(ctx).set(view.id, { view, ac, signal: ac.signal, done: Promise.resolve({ status: 'stopped', summary: '', calls: 0, actions: 0 }), messageId })
   return view
 }
-/** Commands that could not start because the task is too long, by message, until their turn ends: the Bot must not start a shorter one of its own making instead. */
-const tooLong = new CtxWeakMap<Set<string>>()
-export const taskTooLong = (task: string): string | undefined => (task.length > MAX_TASK_CHARS ? `a screen agent task is limited to ${MAX_TASK_CHARS.toLocaleString('en-US')} characters, and this one has ${task.length.toLocaleString('en-US')}. Shorten it and send it again.` : undefined)
-export const refuseTask = (ctx: Ctx, messageId: string): void => void (tooLong.get(ctx) ?? tooLong.set(ctx, new Set()).get(ctx)!).add(messageId)
-export const refusedTask = (ctx: Ctx, messageId?: string): boolean => !!messageId && !!tooLong.get(ctx)?.has(messageId)
 /** The `starting` run the owner asked for with this message, for the turn that answers it. Another turn of the same Bot (a routine) never picks it up. */
 const expected = (ctx: Ctx, agentId: string, messageId?: string): Run | undefined => (messageId ? [...runs(ctx).values()].find((r) => r.view.agentId === agentId && r.view.status === 'starting' && r.messageId === messageId) : undefined)
 export const expectedFor = (ctx: Ctx, messageId: string): RunView | undefined => [...runs(ctx).values()].find((r) => r.messageId === messageId)?.view
 /** The turn that was to start it ended (or was stopped) without doing so. */
 export function unexpect(ctx: Ctx, o: { messageId?: string; agentId?: string }, status: RunStatus, summary: string): void {
-  if (o.messageId) tooLong.get(ctx)?.delete(o.messageId)
   for (const r of runs(ctx).values()) if (r.view.status === 'starting' && (o.messageId ? r.messageId === o.messageId : r.view.agentId === o.agentId)) close(r, status, summary)
 }
 
@@ -149,10 +145,16 @@ function over(ctx: Ctx, agentId: string): RunEnd | undefined {
   const control = controlFor(ctx)
   return control.active(agentId) || control.blocksBot(agentId) ? new RunEnd('blocked', OWNER_HAS_IT) : undefined
 }
-/** How often a run checks `over`, and whether its computer is still on, while it waits on the model or on a card. Both are checked before each action as well. The second asks the container runtime, so less often. */
-export const polls = { overMs: 250, stateMs: 3000 }
+/** How often a run checks `over`, and whether its computer is still on, while it waits on the model or on a card. Both are checked before each action as well. The second asks the container runtime, so less often. `againMs`: see `wentOff`. */
+export const polls = { overMs: 250, stateMs: 3000, againMs: 500 }
 /** The computer's state, never starting it. 'unavailable' when it cannot be told, which the `computer` tool treats as off too. */
 const stateOf = async (ctx: Ctx, agent: Agent): Promise<BoxState> => { try { return await sandboxFor(ctx, agent).state(agent.id) } catch { return 'unavailable' } }
+/** Something the run cannot go on without failed on a computer that was on: did it stop? What a stop cuts off may fail a moment before the runtime calls it stopped, so one that still reads as running is asked about once more. */
+async function wentOff(ctx: Ctx, agent: Agent): Promise<boolean> {
+  if ((await stateOf(ctx, agent)) !== 'running') return true
+  await new Promise((r) => setTimeout(r, polls.againMs))
+  return (await stateOf(ctx, agent)) !== 'running'
+}
 
 /** The screen as the planner sees it. Same rule as the computer tool's own screenshots: nothing taken while the owner holds the screen is kept. */
 export async function look(ctx: Ctx, agent: Agent): Promise<Frame | RunEnd> {
@@ -164,7 +166,7 @@ export async function look(ctx: Ctx, agent: Agent): Promise<Frame | RunEnd> {
   const epoch = control.epoch(agent.id)
   let f: Frame
   try { f = await d.screenshot(agent.id, { maxWidth: d.size.width }) } catch (e) {
-    if (e instanceof ComputerOff) return offEnd(agent)
+    if (e instanceof ComputerOff || (await wentOff(ctx, agent))) return offEnd(agent)
     throw e
   }
   if (control.epoch(agent.id) !== epoch || control.active(agent.id)) return new RunEnd('blocked', OWNER_HAS_IT)
@@ -334,8 +336,12 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   // before the next action is judged (nobody can look at the screen, so a card would ask about it) and while the planner writes or a card waits.
   let seen = false
   const act: Deps['act'] = async (input, s) => {
-    if (seen && (await stateOf(ctx, agent)) !== 'running') { const off = offEnd(agent); return { text: off.summary, isError: true, end: off } }
+    const off = (): ActResult => { const end = offEnd(agent); return { text: end.summary, isError: true, end } }
+    const on = (await stateOf(ctx, agent)) === 'running'
+    if (seen && !on) return off()
     const r = await o.act(input, s)
+    // A listing that fails ends the run, so it matters why. Of any other action the planner is told, and the next call finds the computer off.
+    if (on && r.isError && !r.end && input.action === 'screenshot' && (await wentOff(ctx, agent))) return off()
     seen ||= !r.isError && !r.end
     return r
   }
