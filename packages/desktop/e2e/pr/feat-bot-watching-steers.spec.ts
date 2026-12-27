@@ -18,4 +18,5 @@ test('the watching status line and the background work row do not shimmer; the w
   await expect(c.locator('.shimmer')).toHaveCount(0)
   // the working state keeps its shimmer
   await expect(page.locator('section[data-state="status-working"] .activity-line')).toHaveClass(/shimmer/)
+  await page.evaluate(() => { location.hash = '' }) // the next test shares this window
 })
