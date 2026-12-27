@@ -74,7 +74,7 @@ test('no login for the site: the waiting card offers Take over and Skip, no logi
   const stop = await start('lo no login')
   await chatShows(page, env, id, page.getByTestId('page-card').getByRole('button', { name: 'Skip' }))
   await expect(page.getByRole('button', { name: /^Use my .* login$/ })).toHaveCount(0)
-  await expect(page.getByText('Sign in to localhost.').last()).toBeVisible()
+  await expect(page.getByTestId('page-card').getByText('Sign in to localhost.')).toBeVisible() // the card's own line: the Bot's tab says it too, hidden behind the chat at 900px
   await page.screenshot({ path: test.info().outputPath('no-login.png') })
   await page.getByTestId('page-card').getByRole('button', { name: 'Skip' }).click()
   await idle(); stop()
