@@ -1502,7 +1502,7 @@ export class Loop {
     let history = 0
     try { history = this.ctx.msgs.load(t.mSessionId).length } catch { /* a closing database */ }
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnFailed?.(this.ctx, { agentId: t.tAgentId, sessionId: t.tSessionId, own, source, message, ...(code ? { code } : {}), ...(messageId ? { messageId } : {}), ...(scripted ? { scripted: true as const } : {}), history }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnFailed failed: ${errMsg(e)}`) }
+      try { p.turnFailed?.(this.ctx, { agentId: t.tAgentId, sessionId: t.tSessionId, own, ...(t.agent.id !== t.tAgentId ? { author: t.agent.id } : {}), source, message, ...(code ? { code } : {}), ...(messageId ? { messageId } : {}), ...(scripted ? { scripted: true as const } : {}), history }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnFailed failed: ${errMsg(e)}`) }
     }
   }
 

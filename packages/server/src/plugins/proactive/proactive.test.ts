@@ -154,7 +154,7 @@ test('a dated promise is scheduled for that day, once, and not when the Bot alre
 })
 
 const PROMISE = "I'll check back tomorrow at 9am and read the harbor page out."
-const say = (ctx: C, id: string, text: string) => proactive.turnDone!(ctx, { agentId: id, source: 'user', text, messageId: 'm1', messageText: 'any news on the harbor?' })
+const say = (ctx: C, id: string, text: string) => proactive.turnDone!(ctx, { agentId: id, sessionId: ctx.agents.get(id)!.currentSessionId, source: 'user', text, messageId: 'm1', messageText: 'any news on the harbor?' })
 const cards = (ctx: C, id: string) => ctx.suggestions.list(id, 'open')
 /** All a notice about a promise may say. The Bot reads it a turn later, when the owner may have answered the card or set it another way: nothing here may stop being true. */
 const NOTICE = new RegExp(`^(Saying it did not schedule it|No new card for this): .+?\\. (${[

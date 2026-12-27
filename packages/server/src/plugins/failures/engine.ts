@@ -279,7 +279,7 @@ const owes = (i: Issue): boolean => !!i.asked && !(i.source === 'user' && i.aske
 
 /**
  * Does the good end of the run started for this issue settle it? The owner's message under a failed background turn is in front of the model too, but nothing tells whether the reply answers it.
- * It counts when it says something and either the owner started the run (they are there and read it) or no reply stands between that message and the run.
+ * It counts only when the owner started the run (they are there and read it) and it says something. After Tabs' own retry nobody is there, so the card stays and asks them to look at the reply.
  */
 export function rerunSettles(ctx: Ctx, i: Issue): boolean {
   if (!owes(i)) return true
@@ -305,8 +305,7 @@ function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
   const done = ctx.loop.retryUnanswered({ agentId: i.agentId, sessionId: i.sessionId!, source: i.source ?? 'task', history: i.history!, ...(i.scripted ? { scripted: true } : {}), ...(by ? { by } : {}) })
   if (!done) return false
   if (!by) i.retries++
-  const since = i.asked?.at === undefined ? [] : ctx.msgs.load(i.sessionId!).slice(i.asked.at, i.history) // none: a parallel request, or the history was shortened
-  i.rerun = { from: i.history!, covers: by === 'owner' || (since.length > 0 && !since.some(isReply)) }
+  i.rerun = { from: i.history!, covers: by === 'owner' && i.asked?.at !== undefined } // a parallel request has no place in the history: the model takes it as dealt with
   delete i.history // used: only a new failure report makes it runnable again
   running(ctx, i, now)
   const n = retryDelays(i).length
@@ -367,7 +366,10 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     if (i.status === 'retrying') { settleTurn(ctx, i.id); return issues(ctx).get(i.id)?.status === 'open' }
     const msgs = i.sessionId ? ctx.msgs.load(i.sessionId) : []
     if ((i.unanswered && msgs.at(-1)?.role === 'assistant' && answered(i, msgs) && !owes(i)) || answeredLater(ctx, i, msgs)) { resolve(ctx, i, 'Resolved', now); return false } // by a run that reports no turn end (a resume)
-    if (turnRunnable(i) && msgs.length !== i.history) { i.replied = spokeSince(i, msgs); delete i.history; giveUp(ctx, i, now) } // something else ran since: the loop would refuse to run it again, so no retry is planned and the card stops offering one
+    const spoke = !i.replied && spokeSince(i, msgs) // on every pass: the first turn after the failure may have been silent and a later one not
+    if (spoke) i.replied = true
+    if (turnRunnable(i) && msgs.length !== i.history) { delete i.history; giveUp(ctx, i, now) } // something else ran since: the loop would refuse to run it again, so no retry is planned and the card stops offering one
+    else if (spoke) { issues(ctx).put(i); if (i.notifiedAt && !snoozed(i, now)) publish(ctx, i) } // new words on the same card, no push
     return true
   }
   if (i.kind === 'coding') {

@@ -411,6 +411,8 @@ export interface TurnFailed {
   sessionId: string
   /** It is the Bot's own open chat (not a thread a plugin drives, not a side turn): the only kind `ctx.loop.retryUnanswered` runs again. */
   own: boolean
+  /** The Bot whose turn it was, when that is not the chat's own Bot (one that was invited into it). */
+  author?: string
   /** Whose message it was. An owner message that was run again with nobody there is still 'user', though that run was a task turn. */
   source: Initiator
   /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'halted', 'refusal', ...). */

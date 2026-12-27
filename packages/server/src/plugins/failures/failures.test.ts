@@ -394,6 +394,7 @@ for (const fails of ['main', 'side'] as const) for (const first of ['main', 'sid
   await tick(x.ctx, x.clock.t)
   await tick(x.ctx, x.clock.t + 60_000)
   assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  assert.doesNotMatch(summaryOn(x, get(x)!.id), /Check the last reply/) // the other request's answer is no reply to look at for this one
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm3', text: 'try now' })
   await waitFor(() => get(x)?.status === 'resolved')
 })
@@ -454,15 +455,27 @@ async function again(x: X, by: 'the owner' | 'Tabs', reply: string): Promise<voi
   await tick(x.ctx, x.clock.t)
 }
 
-for (const by of ['the owner', 'Tabs'] as const) for (const how of ['a job is done', 'they react to a message'] as const) t(`the owner's message fails and so does the turn when ${how}: ${by} runs it again, the model has both in front of it, and its reply closes the card for good`, async (x) => {
-  on(x, by === 'Tabs')
+for (const how of ['a job is done', 'they react to a message'] as const) t(`the owner's message fails and so does the turn when ${how}: the owner runs it again, the model has both in front of it, and its reply closes the card for good`, async (x) => {
   await bothFail(x, how)
-  await again(x, by, 'The flight is booked, seat 4A. The build is done too.')
+  await again(x, 'the owner', 'The flight is booked, seat 4A. The build is done too.')
   const seen = JSON.stringify(x.claude.calls.at(-1)!.messages.slice(-2))
   assert.ok(seen.includes('do the thing') && seen.includes(how === 'a job is done' ? 'look up prices' : 'reaction'))
-  assert.deepEqual([get(x)!.status, get(x)!.retries, openCards(x)], ['resolved', by === 'Tabs' ? 1 : 0, []])
+  assert.deepEqual([get(x)!.status, get(x)!.retries, openCards(x)], ['resolved', 0, []])
   for (const ms of POLICY.followUpMs) { x.clock.t += ms; await tick(x.ctx, x.clock.t) }
-  assert.equal(x.pushes.length, by === 'Tabs' ? 0 : 1) // the card the owner tapped, and nothing after it
+  assert.equal(x.pushes.length, 1) // the card the owner tapped, and nothing after it
+})
+
+for (const how of BACKGROUND) t(`the owner's message fails and so does the turn when ${how}: Tabs runs it again with nobody there, so its reply does not close the card, which asks the owner to look at that reply`, async (x) => {
+  on(x)
+  await bothFail(x, how)
+  assert.deepEqual([openCards(x), x.pushes.length], [[], 0]) // the retry is planned
+  await again(x, 'Tabs', 'The prices: 4 dollars.') // not a word about their message
+  assert.deepEqual([get(x)!.status, get(x)!.retries, get(x)!.retryAt, openCards(x), x.pushes.length], ['open', 1, undefined, [cardId(get(x)!.id)], 1])
+  assert.deepEqual(failedButtons(x), ['snooze', 'snooze-day', 'dismiss'])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.deepEqual(openCards(x), [])
 })
 
 for (const by of ['the owner', 'Tabs'] as const) t(`the same, but the Bot has nothing to say when ${by} runs it again: the owner's message is still open`, async (x) => {
@@ -493,6 +506,121 @@ t('the same, and the owner taps Try again: they see the reply, so the card is do
   await bothFail(x, 'a worker is done', true)
   await again(x, 'the owner', 'The prices: 4 dollars.')
   assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+/** Both failed and the owner taps Try again. A job ends while that run is going, so its turn follows in the same run. `first` is what the run-again says; `then` what the job's turn says, or its error. */
+async function againThenJob(x: X, first: string, then: string | Error): Promise<void> {
+  await bothFail(x, 'they react to a message')
+  const stream = x.claude.stream.bind(x.claude)
+  let go: (() => void) | undefined, n = 0
+  x.claude.stream = async (req, h) => { if (++n === 1) await new Promise<void>((ok) => { go = ok }); else if (then instanceof Error) throw then; return stream(req, h) }
+  x.st.script = [[text(first)], ...(then instanceof Error ? [] : [[text(then)]])]
+  await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => !!go)
+  x.ctx.tasks.finish(x.ctx.tasks.start(x.main, 'shell', 'build').task.id, 'done', 'ok') // waits behind the run
+  go!()
+  await waitFor(() => n === 2)
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  x.claude.stream = stream
+}
+
+t('Try again has nothing to say and a job\'s turn right after it does: the owner\'s message is still open', async (x) => {
+  await againThenJob(x, 'NO_REPLY', 'The build is done.')
+  assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
+})
+
+t('Try again gets a reply and a job\'s turn right after it is silent: the reply counts, so the card is done', async (x) => {
+  await againThenJob(x, 'Booked: seat 4A.', 'NO_REPLY')
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+t('Try again has nothing to say and a job\'s turn right after it fails: the owner\'s message is still what is open, and only their next one closes it', async (x) => {
+  await againThenJob(x, 'NO_REPLY', new ProviderError('fake', 401, 'bad key'))
+  assert.deepEqual([get(x)!.status, get(x)!.cause, get(x)!.asked?.messageId], ['open', 'auth', 'm1'])
+  await background(x, 'a job is done')
+  assert.equal(get(x)!.status, 'open')
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
+  await waitFor(() => get(x)?.status === 'resolved')
+})
+
+t('the first turn after a failed message was silent and a later one was not: the card and its reminders then ask to look at that reply first, without another push', async (x) => {
+  const i = await failTurn(x, overloaded())
+  x.st.fail = undefined
+  x.st.script = [[text('NO_REPLY')], [text('The price is 4 dollars. The build is done too.')]]
+  await background(x, 'a job is done')
+  await tick(x.ctx, x.clock.t)
+  assert.match(summaryOn(x, i.id), AGAIN)
+  await background(x, 'a job is done')
+  await tick(x.ctx, x.clock.t + 15_000)
+  assert.match(summaryOn(x, i.id), CHECK)
+  assert.deepEqual([cards(x).length, openCards(x), x.pushes.length], [1, [cardId(i.id)], 1])
+  await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+  assert.equal(x.pushes.length, 2)
+  assert.match(x.pushes[1]!.message, CHECK)
+})
+
+t('a parallel request that failed is not in front of the model when the owner runs a failed background turn again: that reply does not close its card', async (x) => {
+  await besideLongTurn(x, 'before')
+  const { claude, st } = flaky() // the chat's own turns from here on
+  x.claude.stream = claude.stream
+  st.fail = overloaded()
+  await background(x, 'a job is done')
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.failures, get(x)!.asked?.messageId, failedButtons(x)[0]], [2, 'p1', 'retry'])
+  st.fail = undefined
+  st.script = [[text('The build is done.')]]
+  await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => JSON.stringify(x.ctx.msgs.last(x.sid)).includes('The build is done.'))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, openCards(x), failedButtons(x)], ['open', [cardId(get(x)!.id)], ['snooze', 'snooze-day', 'dismiss']])
+  assert.match(summaryOn(x, get(x)!.id), AGAIN)
+})
+
+t('Try again that fails brings no automatic retries back once they were dropped: only a new message does', async (x) => {
+  on(x)
+  const i = await failTurn(x, overloaded())
+  x.ctx.settings.setHalted(true); failures.halt!(x.ctx); await tick(x.ctx, x.clock.t); x.ctx.settings.setHalted(false)
+  await act(x.ctx, i.id, 'retry')
+  await waitFor(() => get(x)!.failures === 2)
+  await idle(x.ctx, x.main)
+  assert.deepEqual([get(x)!.status, get(x)!.noAuto, get(x)!.retryAt, get(x)!.asked?.messageId], ['open', true, undefined, 'm1'])
+})
+
+// ---- a Bot invited into the chat ----
+
+/** The owner's message in Ann's chat tags Ben, whose reply always fails. `down`: Ann's fails too. */
+async function tagBen(x: X, down: boolean): Promise<{ id: string; errors: () => string[] }> {
+  const [ann, ben] = ['Ann', 'Ben'].map((name) => x.ctx.agents.create({ name, instructions: name })) as [ReturnType<Ctx['agents']['create']>, ReturnType<Ctx['agents']['create']>]
+  const stream = x.claude.stream.bind(x.claude)
+  x.claude.stream = async (req, h) => { if (req.agentId === ben.id) throw overloaded(); return stream(req, h) }
+  x.st.fail = down ? overloaded() : undefined
+  x.st.script = [[text('The invoice is sent.')]]
+  const errors = () => x.ctx.tx.page(ann.id).filter((e) => e.body.kind === 'error').map((e) => x.ctx.agents.get(e.authorAgentId ?? ann.id)!.name)
+  await x.ctx.loop.sendPrompt({ agentId: ann.id, messageId: 'm1', text: 'send the invoice, @Ben check the numbers', mentions: [{ type: 'mention', id: ben.id, name: 'Ben' }] })
+  await waitFor(() => errors().includes('Ben'))
+  await x.ctx.loop.idle(ann.id)
+  await tick(x.ctx, x.clock.t)
+  x.st.fail = undefined
+  return { id: turnId(ann.id, ann.currentSessionId), errors }
+}
+
+t('a Bot invited into the chat fails after the chat\'s own Bot answered: its error line is all, never a card that says the answered message failed', async (x) => {
+  const { id, errors } = await tagBen(x, false)
+  assert.deepEqual([errors(), get(x, id), x.pushes], [['Ben'], undefined, []])
+})
+
+for (const auto of [false, true]) t(`both the chat's own Bot and an invited one fail, switch ${auto ? 'on' : 'off'}: the invited one changes nothing about the other's failure, which can still be run again`, async (x) => {
+  on(x, auto)
+  const { id, errors } = await tagBen(x, true)
+  const i = get(x, id)!
+  assert.deepEqual([errors(), i.failures, i.own, i.asked?.messageId, i.retryAt !== undefined, x.pushes.length], [['Ann', 'Ben'], 1, true, 'm1', auto, auto ? 0 : 1])
+  if (auto) await tick(x.ctx, i.retryAt)
+  else await act(x.ctx, id, 'retry')
+  await waitFor(() => get(x, id)!.status === 'resolved')
+  assert.equal(JSON.stringify(x.ctx.msgs.last(i.sessionId!)).includes('The invoice is sent.'), true)
 })
 
 for (const why of ['a job\'s turn ran after it', 'Stop all was used and lifted'] as const) t(`a new message gets its own automatic retries, also when those of an older failed one were dropped (${why})`, async (x) => {
