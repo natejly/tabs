@@ -6,7 +6,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { Banner, Field, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
-import { t, localeTag, t as tl } from '../../../../shared/i18n'
+import { t, tn, localeTag, t as tl } from '../../../../shared/i18n'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
 export type BackupTarget = 'local' | 'external' | 'cloud'
@@ -18,7 +18,7 @@ export type BackupConfig = {
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
 export type BackupPlace = { name: string; path: string }
-export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string }
+export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; /** How many files were left out, and the first ones by name (unset on an older server, and when none were). */ skipped?: number; left?: { path: string; why: 'large' | 'read' }[] }
 export type BackupState = { /** False when the server has no keychain (not a Mac); unset on an older server. */ keychain?: boolean; config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
 export type BackupSnapshot = { id: string; at: number; repo: string; current: boolean }
 /** PUT body: the config plus a passphrase only when mode is 'passphrase'. The server never echoes it. */
@@ -79,6 +79,21 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
       ))}</ul>
       {msg && <span className={`badge ${msg.ok ? 'ok' : 'bad'} pre-wrap`} role="status">{msg.text}</span>}
     </div>
+  )
+}
+
+/** What a run left out, by name. A long list starts closed. */
+function LeftOut({ run }: { run: BackupRun }) {
+  const left = run.left ?? [], more = (run.skipped ?? 0) - left.length
+  if (!left.length) return null
+  return (
+    <details open={left.length <= 5}>
+      <summary>{tn(run.skipped ?? left.length, '{n} file left out', '{n} files left out')}</summary>
+      <ul className="stack">
+        {left.map((f) => <li key={f.path} className="pre-wrap"><span className="mono">{f.path}</span> <span className="hint">{f.why === 'large' ? t('over 2 GB') : t('could not be read')}</span></li>)}
+        {more > 0 && <li className="hint">{t('and {n} more', { n: more })}</li>}
+      </ul>
+    </details>
   )
 }
 
@@ -154,7 +169,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
           <span className="row gap end">
             {note && <span className="badge ok" role="status">{note}</span>}
             <Button disabled={busy || !st.config.enabled} variant="ghost" onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>{t('Verify')}</Button>
-            <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>{t('Back up now')}</Button>
+            <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); const bad = Object.values(r.lastRuns).find((x) => x.status === 'error'); if (bad) throw new Error(bad.message || t('The backup failed.')); return 'Backup finished.' })}>{t('Back up now')}</Button>
             <Button disabled={busy || !passOk} loading={busy} onClick={() => void save()} variant="primary">{t('Save')}</Button>
           </span>
         </>}
@@ -162,7 +177,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
       {(st.config.enabled || Object.keys(st.lastRuns).length > 0) && <div className="stack">
         <strong>{t('Last run')}</strong>
         {targetsOf(server).map(([t, l]) => { const r = st.lastRuns[t]; return (
-          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>
+          <div key={t} className="stack gap-1"><span className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status !== 'ok' ? 'bad' : r.left?.length ? 'warn' : 'ok'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>{r && <LeftOut run={r} />}</div>
         ) })}
       </div>}
       {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
