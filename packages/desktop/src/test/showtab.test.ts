@@ -32,6 +32,8 @@ test('a session reaches the tabs it opened and those beside it, never the owner\
   assert.equal(pickSessionTab(mine, 'w', [], () => '')?.id, 'w')
   assert.equal(pickSessionTab(mine, 'dashb', [], () => '')?.id, 'w')
   assert.equal(pickSessionTab(mine, 'mail', [], () => ''), undefined)
+  const b = it('browser:b1:https://a.test/p?t=1', 'browser', 'https://a.test/p?t=1', 'Browser')
+  assert.equal(pickSessionTab([b], 'browser:b1:https://a.test/p', [], (i) => i.ref)?.id, b.id, 'the id list gave has no query')
 })
 
 test('a session\'s tab goes beside it only while it is on screen and the keyboard is safe', () => {

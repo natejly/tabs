@@ -19,7 +19,7 @@ import { callSecret, SECRET_NAME, SECRET_TOOL, secretTool } from './secrettool.j
 import { callMedia, dropTemp, ensureTemp, mediaTool, SEND_NAME, SEND_TOOL } from './sendmedia.js'
 import { targetFor } from './perms.js'
 import { policyInput, webLeak } from './policy.js'
-import { isLoopbackOrigin } from './loopback.js'
+import { CODEX_NO_PREVIEW, isLoopbackOrigin } from './loopback.js'
 export { isLoopbackOrigin }
 import { ask, trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
@@ -250,7 +250,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   if (typeof act === 'string' && (REFUSED as readonly string[]).includes(act)) return fail(`${act} is not available to coding sessions: they never take or hand over the owner's tabs.`)
   if (typeof act !== 'string' || !(ALLOWED as readonly string[]).includes(act)) return fail(`"action" must be one of ${ALLOWED.join(', ')}`)
   // Codex runs with the network off: a preview would be its only way out. dns-prefetch is closed (a Blink setting, main/previewGuard.ts) and WebRTC gathers no candidate, but Chromium still resolves the host name of a WebRTC TURN/STUN URL itself, whatever the proxy says, and no per-session switch or JS-level removal closes it (docs/bot-tabs-handoff.md), so no previews yet.
-  if (rec.engine === 'codex' && (act === 'preview_open' || act === 'evaluate')) return fail('Previews are not available to Codex sessions yet: Codex runs with the network off, and a preview would be its only way out.')
+  if (rec.engine === 'codex' && (act === 'preview_open' || act === 'evaluate')) return fail(CODEX_NO_PREVIEW)
   if (agent.planMode && !browserTool.readOnly) return fail(PLAN)
   for (const m of ctx.plugins.list()) { // a plugin may refuse a call (a paused mission)
     let why: string | undefined

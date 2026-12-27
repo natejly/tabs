@@ -30,9 +30,9 @@ export function sessionTabs<T extends SessionTabLike>(st: { items: readonly T[];
   const group = own && st.split?.ids.includes(own.id) ? st.split.ids : []
   return st.items.filter((i) => !(i.kind === 'code' && i.ref === sid) && (opened.has(i.id) || group.includes(i.id)))
 }
-/** The one of `tabs` that `ref` names: its exact id, else the words in its title or address. */
+/** The one of `tabs` that `ref` names: its exact id (a browser tab's is listed without its query, showtab/tabs.ts), else the words in its title or address. */
 export const pickSessionTab = <T extends SessionTabLike & { title: string }>(tabs: readonly T[], ref: string, mru: readonly string[], urlOf: (i: T) => string): T | undefined =>
-  tabs.find((i) => i.id === ref) ?? findOpen(tabs, null, ref, mru, urlOf)
+  tabs.find((i) => i.id === ref || (i.kind === 'browser' && i.id.replace(/[?#].*/s, '') === ref)) ?? findOpen(tabs, null, ref, mru, urlOf)
 
 /**
  * Where a session's own request goes: `beside` its tab (on screen, so the owner keeps typing to it), `front` (the session has no tab of its own: the plain rule), or `back` (into the strip with a toast).
