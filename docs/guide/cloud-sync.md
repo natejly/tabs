@@ -14,4 +14,10 @@ Another computer gets a read-only copy of a session and can continue it as a new
 
 Local backups are separate: **Settings > Safety > Backups**, off by default, encrypted.
 
+## Moving to a new Mac
+
+Use backups with a **passphrase**. On the new Mac, restore the backup into a new folder and give the passphrase. The vault comes with it: its key is inside the encrypted backup and goes into the new Mac's Keychain, so saved passwords, cards and keys open there, and Touch ID is set up again the first time you use it. Anyone with both the backup and its passphrase can open the vault too, so choose a strong one.
+
+The restore tells you when the vault will not open: the backup was made before backups held the key, the Keychain was locked, or the computer has no Keychain (Linux).
+
 Details and the Worker's limits: [Tabs Cloud](../cloud-sync.md). Not tried against a real Cloudflare account here.
