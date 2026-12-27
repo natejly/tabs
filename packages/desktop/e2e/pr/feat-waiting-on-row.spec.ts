@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -221,5 +221,45 @@ test('a Bot chat: its background workers in the same row, one place only; stop o
     await expect(row).toHaveCount(0, { timeout: 20_000 })
     await expect(box).toHaveValue('a draft')
     await expect.poll(top).toBe(y)
+  } finally { writeFileSync(env.fakeScript, before) }
+})
+
+test('Dev mode: an open worker log follows the output', async ({ page, env }, info) => {
+  await call(env, 'POST', '/api/agents', { name: 'Waiting Log Bot' })
+  await page.evaluate(() => (window as any).desktop.setDevMode(true))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  const before = readFileSync(env.fakeScript, 'utf8')
+  writeFileSync(env.fakeScript, JSON.stringify({
+    ...JSON.parse(before),
+    'waiting-log-parent': { match: 'start a logged helper', steps: [{ tool: 'task', input: { description: 'Logged helper', prompt: 'loghelper: dig', background: true } }] },
+    'waiting-log-slow': { match: 'loghelper', reply: 'Still digging.', holdMs: 600_000 },
+  }, null, 2))
+  try {
+    await openBotChat(page, 'Waiting Log Bot')
+    const { box } = shownChat(page), row = page.locator(SHOWN_CHAT).getByTestId('bgwork-row')
+    await box.fill('start a logged helper'); await box.press('Enter')
+    await expect(row.getByTestId('bgwork-what')).toHaveText('Waiting on 1 subagent', { timeout: 40_000 })
+    const file = ((await call(env, 'GET', '/api/tasks')).body as { title: string; logPath: string }[]).find((t) => t.title === 'Logged helper')!.logPath
+    expect(file.startsWith(env.root), 'the throwaway server\'s own log').toBe(true)
+    await row.getByRole('button', { name: 'Details' }).click()
+    const item = page.getByTestId('bgwork-item').filter({ hasText: 'Logged helper' }), log = item.locator('.bgwork-log')
+    await item.getByTestId('bgwork-log').click()
+    await expect(log).not.toBeEmpty()
+    await expect(log).not.toContainText('line 60')
+    appendFileSync(file, Array.from({ length: 60 }, (_, i) => `line ${i + 1}\n`).join(''))
+    await expect(log).toContainText('line 60', { timeout: 10_000 })
+    const atEnd = () => log.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 8)
+    await expect.poll(atEnd, { message: 'the newest line is in view' }).toBe(true)
+    await shot(page, 'bot-log', info.project.name)
+    await log.evaluate((el) => { el.scrollTop = 0 })
+    appendFileSync(file, 'line 61\n')
+    await expect(log).toContainText('line 61', { timeout: 10_000 })
+    expect(await log.evaluate((el) => el.scrollTop), 'someone reading further up is left there').toBe(0)
+    await item.getByTestId('bgwork-log').click()
+    await expect(log).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await row.getByRole('button', { name: 'Stop all background work' }).click()
+    await expect(row).toHaveCount(0, { timeout: 20_000 })
   } finally { writeFileSync(env.fakeScript, before) }
 })

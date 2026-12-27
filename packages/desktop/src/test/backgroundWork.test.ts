@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { CodeEvent, CodeTask, Task } from '@boathouse/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup as html } from 'react-dom/server'
-import { countsOf, newestOf, oneLine, waitingLine, type WorkKind } from '../renderer/src/lib/backgroundWork'
+import { countsOf, followLog, newestOf, oneLine, waitingLine, type WorkKind } from '../renderer/src/lib/backgroundWork'
 import { runsOf, workerItems, workerRuns } from '../renderer/src/plugins/workers/items'
 import { callOf, backgroundItems, workKind } from '../renderer/src/plugins/claude-code/tab/backgroundItems'
 
@@ -89,6 +89,28 @@ test('a follow-up queued behind a worker is the same worker: one item, and a sto
   const runs = workerRuns([job('w1', { worker: 'w1', startedAt: 1, stalledAt: 3, model: 'p:m' }), job('w2', { worker: 'w1', title: 'and then this', startedAt: 4, model: 'p:m' })], 'a')
   assert.deepEqual(workerItems(runs, { model: () => 'Sonnet 5.5' }), [{ id: 'w1', kind: 'agent', label: 'and then this', startedAt: 1, note: 'Stalled \u00b7 Sonnet 5.5', opens: true }])
   assert.deepEqual(runsOf(runs, 'w1').map((r) => r.id), ['w1', 'w2'])
+})
+
+test('an open log follows the output: read again after each answer, a miss keeps what is shown, and closing it ends the reads', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const answers: (string | Error)[] = ['', 'line 1', new Error('offline'), 'line 1\nline 2'], seen: string[] = []
+  let reads = 0
+  const stop = followLog(() => { const a = answers[reads++]; return a instanceof Error ? Promise.reject(a) : Promise.resolve(a ?? 'too late') }, (text) => seen.push(text), 2000)
+  const settled = () => new Promise((r) => setImmediate(r))
+  await settled()
+  assert.deepEqual(seen, ['No output yet'])
+  for (let i = 0; i < 3; i++) { ctx.mock.timers.tick(2000); await settled() }
+  assert.deepEqual([reads, seen], [4, ['No output yet', 'line 1', 'line 1\nline 2']])
+  stop()
+  ctx.mock.timers.tick(10_000); await settled()
+  assert.equal(reads, 4)
+  followLog(() => Promise.reject(new Error('gone')), (text) => seen.push(text))()
+  let first = ''
+  const off = followLog(() => Promise.reject(new Error('gone')), (text) => { first = text })
+  await settled()
+  assert.equal(first, 'Could not read the output')
+  assert.equal(seen.length, 3, 'closed before the answer: nothing is drawn')
+  off()
 })
 
 test('the row: mark, counts, the newest description, Details and Stop; empty it draws nothing but a silent status', async () => {

@@ -43,3 +43,14 @@ export function newestOf<T extends Pick<WorkItem, 'startedAt'>>(items: readonly 
 
 /** First line of a task's own words, for one row: a raw multi-line command is never the label. */
 export const oneLine = (s: string): string => s.trim().split('\n')[0]!.replace(/\s+/g, ' ').trim()
+
+/** Shows a log and keeps it current: read again `ms` after each answer, until the returned stop. A read that fails leaves what is on screen; only when nothing is does it say so. */
+export function followLog(read: () => Promise<string>, show: (text: string) => void, ms = 2000): () => void {
+  let on = true, shown = false, timer: ReturnType<typeof setTimeout> | undefined
+  const pull = (): void => {
+    read().then((text) => { if (on) { shown = true; show(text || t('No output yet')) } }, () => { if (on && !shown) show(t('Could not read the output')) })
+      .finally(() => { if (on) timer = setTimeout(pull, ms) })
+  }
+  pull()
+  return () => { on = false; clearTimeout(timer) }
+}

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { countsOf, kindName, newestOf, waitingLine, type WorkItem, type WorkKind } from '../lib/backgroundWork'
+import { countsOf, followLog, kindName, newestOf, waitingLine, type WorkItem, type WorkKind } from '../lib/backgroundWork'
 import { askConfirm, Button, Popover, Tip, useNow } from '../ui'
 import { Icon, type IconName } from './icons'
+import { useViewActive } from './KeepAlive'
 import { elapsed } from './Workers'
 import './backgroundwork.css'
 
@@ -49,7 +50,7 @@ export interface BackgroundWorkProps {
   onOpen?: (item: WorkItem) => void
   /** Bring its place in the transcript into view. */
   onShow?: (item: WorkItem) => void
-  /** The end of its output, for the log switch in Details. */
+  /** The end of its output, for the log switch in Details: read again while the log is open. */
   log?: (item: WorkItem) => Promise<string>
 }
 
@@ -112,11 +113,7 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
 
 function List({ items, state, onStop, onOpen, onShow, log }: Omit<BackgroundWorkProps, 'onStop'> & { state: Record<string, Stop>; onStop: (id: string) => void }) {
   const now = useNow(1000, items.some((i) => i.startedAt))
-  const [shown, setShown] = useState<{ id: string; text: string } | null>(null)
-  const toggle = (i: WorkItem) => {
-    if (shown?.id === i.id) return setShown(null)
-    log?.(i).then((text) => setShown({ id: i.id, text: text || t('No output yet') }), () => setShown({ id: i.id, text: t('Could not read the output') }))
-  }
+  const [logId, setLogId] = useState<string | null>(null)
   return (
     <ul>
       {items.map((i) => {
@@ -133,13 +130,25 @@ function List({ items, state, onStop, onOpen, onShow, log }: Omit<BackgroundWork
               {i.note && <span className="bgwork-note truncate">{i.note}</span>}
               {i.startedAt !== undefined && <span className="bgwork-time tnum">{elapsed(i.startedAt, now)}</span>}
               {i.shows && onShow && <Button variant="ghost" size="sm" icon="chat" tip={t('Show in transcript')} aria-label={t('Show {name} in the transcript', { name: i.label })} data-testid="bgwork-show" onClick={() => onShow(i)} />}
-              {log && <Button variant="ghost" size="sm" className="bgwork-act" aria-expanded={shown?.id === i.id} onClick={() => toggle(i)}>{t('Log')}</Button>}
+              {log && <Button variant="ghost" size="sm" className="bgwork-act" data-testid="bgwork-log" aria-expanded={logId === i.id} onClick={() => setLogId((id) => (id === i.id ? null : i.id))}>{t('Log')}</Button>}
               {!i.fixed && <Button variant="ghost" size="sm" className="bgwork-act" data-testid="bgwork-item-stop" aria-label={t('Stop {name}', { name: i.label })} aria-disabled={st === 'stopping' || undefined} onClick={() => { if (st !== 'stopping') onStop(i.id) }}>{st === 'stopping' ? t('Stopping') : t('Stop')}</Button>}
             </div>
-            {shown?.id === i.id && <pre className="bgwork-log">{shown.text}</pre>}
+            {log && logId === i.id && <Log item={i} read={log} />}
           </li>
         )
       })}
     </ul>
   )
+}
+
+/** An open log follows the output, and stays on its last line unless the reader scrolled up. */
+function Log({ item, read }: { item: WorkItem; read: NonNullable<BackgroundWorkProps['log']> }) {
+  const [text, setText] = useState<string | null>(null)
+  const active = useViewActive()
+  const pre = useRef<HTMLPreElement>(null), end = useRef(true)
+  const pull = useRef(() => read(item))
+  pull.current = () => read(item)
+  useEffect(() => (active ? followLog(() => pull.current(), setText) : undefined), [active])
+  useLayoutEffect(() => { if (end.current && pre.current) pre.current.scrollTop = pre.current.scrollHeight }, [text])
+  return text === null ? null : <pre ref={pre} className="bgwork-log" onScroll={(e) => { const el = e.currentTarget; end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 }}>{text}</pre>
 }
