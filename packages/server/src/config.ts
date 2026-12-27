@@ -21,7 +21,7 @@ export interface Config {
   requireData?: boolean
   /** BOATHOUSE_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. It is read through before it is opened for writing, and checked in full before a new version changes it. */
   dbCorrupt?: 'stop'
-  /** BOATHOUSE_DRAIN_MS: how long a stop waits for running turns. What arrives meanwhile is kept for the next start. */
+  /** BOATHOUSE_DRAIN_MS: how long a stop waits for running turns. What arrives meanwhile is kept for the next start, or refused when there is no room for it. */
   drainMs?: number
   /** BOATHOUSE_HOLD_FILE: while this file (a full path) exists, a server that starts migrates and answers health checks but starts no work. It goes on when the file is removed; making the file later changes nothing. */
   holdFile?: string

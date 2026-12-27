@@ -22,10 +22,19 @@ const edit = (ctx: Ctx, routineId: string, agentId: string, f: (h: Hold) => Hold
   try { save(ctx, f(holdOf(ctx, routineId) ?? { id: routineId, agentId, events: [] })) } catch { /* a closing database must not fail a run */ }
 }
 
+type Same = Pick<Held, 'label' | 'text' | 'group'>
+const same = (x: Same, e: Same): boolean => (e.group ? x.group === e.group : x.label === e.label && x.text === e.text)
+
+/** Can this event be kept without an older one being let go? */
+export function hasRoom(ctx: Ctx, routineId: string, e: Same): boolean {
+  const events = holdOf(ctx, routineId)?.events ?? []
+  return events.length < HELD_MAX || events.some((x) => same(x, e))
+}
+
 /** Keep an event until a run of it succeeds. The same event again (or a newer one of its group) takes the older one's place. */
 export function keepEvent(ctx: Ctx, routineId: string, agentId: string, e: Omit<Held, 'ref'> & { ref?: string }): string {
   const held: Held = { ...e, ref: e.ref ?? uid() }
-  edit(ctx, routineId, agentId, (h) => ({ ...h, events: [...h.events.filter((x) => (held.group ? x.group !== held.group : x.label !== held.label || x.text !== held.text)), held].slice(-HELD_MAX) }))
+  edit(ctx, routineId, agentId, (h) => ({ ...h, events: [...h.events.filter((x) => !same(x, held)), held].slice(-HELD_MAX) }))
   return held.ref
 }
 
@@ -41,9 +50,14 @@ export function doneEvents(ctx: Ctx, routineId: string, refs: string[] | undefin
 export const setResume = (ctx: Ctx, routineId: string, agentId: string, at: number | undefined): void => edit(ctx, routineId, agentId, (h) => ({ ...h, resumeAt: at }))
 export const setGateState = (ctx: Ctx, routineId: string, agentId: string, state: string): void => edit(ctx, routineId, agentId, (h) => ({ ...h, gateState: state }))
 
-/** Every held event as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. */
-export function heldPayload(ctx: Ctx, routineId: string, max: number): { label: string; text: string; refs: string[] } | undefined {
-  const events = holdOf(ctx, routineId)?.events
-  if (!events?.length) return undefined
-  return { label: events.at(-1)!.label, text: events.map((e) => e.text).filter(Boolean).join('\n\n').slice(-max), refs: events.map((e) => e.ref) }
+/** Every held event, oldest first, in as few runs as show each one whole: one run, unless the texts together pass `max`. */
+export function heldRuns(ctx: Ctx, routineId: string, max: number): { label: string; text: string; refs: string[]; held: true }[] {
+  const runs: { label: string; text: string; refs: string[]; held: true }[] = []
+  for (const e of holdOf(ctx, routineId)?.events ?? []) {
+    const last = runs.at(-1)
+    const text = [last?.text, e.text].filter(Boolean).join('\n\n')
+    if (last && text.length <= max) Object.assign(last, { label: e.label, text, refs: [...last.refs, e.ref] })
+    else runs.push({ label: e.label, text: e.text, refs: [e.ref], held: true })
+  }
+  return runs
 }

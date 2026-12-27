@@ -514,6 +514,12 @@ export class Loop {
     return { running, queued: rs.filter((r) => !r.current && r.queue.some((q) => q.initiator === 'user')).map((r) => r.sid) }
   }
 
+  /** Ids of the messages a chat still has to answer: its running turn's, then what waits behind it. */
+  messagesIn(sid: string): string[] {
+    const r = this.runs.get(sid)
+    return r ? [...(r.turnQ ? [r.turnQ] : []), ...r.queue].flatMap((q) => [q.messageId, ...(q.merged ?? [])]) : []
+  }
+
   /** The chat's outside-content latch, loaded from kv on first use (a restart keeps it). */
   private chatLatch(sessionId: string): Set<string> {
     return this.chatTaint.get(sessionId) ?? this.chatTaint.set(sessionId, new Set<string>(JSON.parse(kvGet(this.ctx.db, `chattaint:${sessionId}`) || '[]'))).get(sessionId)!

@@ -16,7 +16,9 @@ import { roomIdle, roomOf } from './plugins/crew/driver.js'
 import { LIMITS } from './plugins/crew/room.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { startJobs } from './plugins/jobs.js'
-import { holdOf } from './plugins/routines/hold.js'
+import { createMission, patchMission, startMission, tick, tuning } from './plugins/missions/runner.js'
+import { missions } from './plugins/missions/store.js'
+import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, holdFirstCall, text, toolUse, waitFor } from './testutil.js'
 
@@ -277,6 +279,36 @@ test('routines: one that runs finishes; events that come in are kept and run tog
   } finally { s.end() }
 })
 
+test('routines: every event that was accepted runs with its whole text, in one run when they fit and in more when they do not; one there is no room for is refused', async () => {
+  const s = site(new FakeClaude([]))
+  const seen: string[] = []
+  const unstub = stubRuns(seen)
+  try {
+    const ctx = await s.up()
+    const make = (name: string) => ctx.scheduler.create(ctx.agents.ensureMain().id, { name, prompt: `do ${name}`, trigger: { kind: 'webhook' } } as never).id
+    const big = make('Big'), small = make('Small')
+    const order = (i: number) => `<order ${i}>${'x'.repeat(6000)}</order ${i}>`
+    const at = (id: string, label: string, text: string) => !!ctx.triggers.admit(id, { label, text })
+    ctx.boot.quiet = true
+    for (let i = 0; i < 8; i++) assert.equal(at(big, 'mail', order(i)), true) // more than may queue behind a run (PENDING_MAX)
+    const taken = Array.from({ length: HELD_MAX + 5 }, (_, i) => at(small, 'webhook', `item ${i};`))
+    assert.deepEqual(taken, taken.map((_, i) => i < HELD_MAX), 'the sender of one that does not fit can try again')
+    assert.equal(at(small, 'webhook', 'item 3;'), true, 'the same event again needs no room')
+    assert.equal(ctx.audit.list().filter((e) => e.kind === 'trigger_dropped').length, 5)
+    assert.equal(seen.length, 0)
+    s.down(ctx)
+
+    const next = await s.up()
+    await waitFor(() => !holdOf(next, big) && !holdOf(next, small))
+    await sleep(50)
+    const of = (what: string) => seen.filter((t) => t.includes(what))
+    assert.equal(of('do Big').length, 8)
+    for (let i = 0; i < 8; i++) assert.equal(of(order(i)).length, 1, `order ${i}, whole`)
+    assert.equal(of('do Small').length, 1)
+    for (let i = 0; i < HELD_MAX; i++) assert.match(of('do Small')[0]!, new RegExp(`item ${i};`))
+  } finally { unstub(); s.end() }
+})
+
 test('a retry that waits its turn does not hold the stop up; it runs after the start', async () => {
   const s = site(new FakeClaude([]))
   try {
@@ -425,6 +457,99 @@ test('crews: a turn on such a message that the stop cuts off is not a turn on it
     assert.equal(asked(b, n).length, 1)
   } finally { s.end() }
 })
+
+test('crews: when only some Bots had their turn on such a message, the room after the start does not call the @mentioned one that had', async () => {
+  const { cast, s, ctx, a, b, crew, asked, spoke } = await openRoom({ text: 'Booked it.' })
+  try {
+    cast.say(a, { text: 'too late', hang: true })
+    const done = drain(ctx, 60_000)
+    await ctx.loop.sendPrompt({ agentId: crew, messageId: 'r2', text: '@Ben BOOK THE HOTEL please' })
+    await waitFor(() => asked(a).length === 2) // Ben is done with it, Ann has only just been shown it
+    assert.match(asked(b)[0]!, /BOOK THE HOTEL.*You were @mentioned, so reply/)
+    roomOf(ctx, crew)!.stop()
+    await done
+    assert.deepEqual(spoke(ctx), ['Ann first', 'Booked it.'])
+    s.down(ctx)
+
+    const n = cast.calls.length
+    cast.say(a, { text: 'Good hotel.' })
+    const next = await s.up()
+    await waitFor(() => spoke(next).includes('Good hotel.'))
+    await roomIdle(next, crew)
+    assert.match(asked(a, n)[0]!, /BOOK THE HOTEL/)
+    for (const said of asked(b, n)) assert.doesNotMatch(said, /You were @mentioned|BOOK THE HOTEL/)
+    assert.deepEqual(spoke(next), ['Ann first', 'Booked it.', 'Good hotel.'])
+  } finally { s.end() }
+})
+
+/** A crew of two with a mission: Kite leads it, Ann does its one step. */
+async function crewWithMission(fn: (o: { cast: Cast; s: ReturnType<typeof site>; ctx: Ctx; kite: string; ann: string; create: () => ReturnType<typeof createMission>; asked: (id: string) => string[] }) => Promise<void>) {
+  const cast = new Cast(), s = site(cast), was = { ...tuning }
+  Object.assign(tuning, { graceMs: 60, leadGapMs: 0 })
+  try {
+    const ctx = await s.up()
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner')
+    const [kite, ann] = ['Kite', 'Ann'].map((name) => ctx.agents.create({ name, instructions: `${name} helps.` }).id) as [string, string]
+    const crew = createCrew(ctx, { name: 'Trip', memberIds: [kite, ann] }).id
+    cast.say(kite, { tool: { name: 'mission_plan', input: { reason: 'r', steps: [{ title: 'Write', brief: 'write it', assignee: 'Ann', dependsOn: [], expect: 'a file', effects: [] }] } } })
+    await fn({ cast, s, ctx, kite, ann, create: () => createMission(ctx, { crewId: crew, goal: 'Plan the trip', doneWhen: 'it is written' }), asked: (id) => cast.calls.filter((c) => c.agentId === id).map((c) => JSON.stringify(c.messages.at(-1))) })
+  } finally { Object.assign(tuning, was); s.end() }
+}
+const missionOf = (ctx: Ctx, id: string) => missions(ctx).get(id)!
+
+test('missions: one that is made during the stop gets its first plan after the start', () => crewWithMission(async ({ s, ctx, kite, create, asked }) => {
+  const done = drain(ctx, 60_000)
+  const { id } = await create()
+  assert.equal(await done, true)
+  assert.equal(asked(kite).length, 0)
+  s.down(ctx)
+
+  const next = await s.up()
+  await waitFor(() => missionOf(next, id).status !== 'planning')
+  await next.loop.idle(kite)
+  assert.deepEqual([missionOf(next, id).status, missionOf(next, id).draft?.steps.length, asked(kite).length], ['review_plan', 1, 1])
+}))
+
+test('missions: a step and the last check asked for during the stop are asked for again after the start, also when the owner wrote in the same chat meanwhile', () => crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+  const { id } = await create()
+  await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+  await ctx.loop.idle(kite)
+  patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+  const step = (c: Ctx) => missionOf(c, id).plan[0]!
+  /** The mission asks for what is next, and the owner writes in that chat, both while the server stops. */
+  const stop = async (c: Ctx, to: string, chat: () => string, text: string) => {
+    c.boot.quiet = true
+    c.loop.holdResumes()
+    await tick(c)
+    await c.loop.sendPrompt({ agentId: to, messageId: text, text, sessionId: chat(), queue: true })
+    assert.equal(await drain(c, 60_000), true)
+    s.down(c)
+  }
+  startMission(ctx, id)
+  await stop(ctx, ann, () => step(ctx).sessionId!, 'BE BRIEF')
+  assert.equal(asked(ann).length, 0)
+
+  cast.say(ann, { text: 'I will be.' }, { tool: { name: 'mission_step_done', input: { summary: 'written', files: [] } }, delay: 300 }) // to the owner, then the step
+  const next = await s.up()
+  await waitFor(() => asked(ann).length === 2)
+  assert.match(asked(ann)[0]!, /BE BRIEF/)
+  assert.match(asked(ann)[1]!, /This is step 1 of 1/)
+  assert.doesNotMatch(asked(ann)[1]!, /Your earlier attempt/)
+  assert.deepEqual([step(next).status, step(next).attempts], ['running', 1], 'the stop cost it no attempt')
+
+  const n = asked(kite).length
+  next.boot.quiet = true // the step ends during the stop
+  next.loop.holdResumes()
+  await waitFor(() => step(next).status === 'done')
+  await stop(next, kite, () => missionOf(next, id).leadThreadId, 'LOOK TWICE')
+  assert.equal(asked(kite).length, n)
+
+  cast.say(kite, { text: 'I will.' }, { tool: { name: 'mission_check_done', input: { met: true, evidence: 'the file' } } })
+  const last = await s.up()
+  await waitFor(() => missionOf(last, id).status === 'needs_you')
+  assert.match(missionOf(last, id).need!.text, /Evidence: the file/)
+  assert.deepEqual([/LOOK TWICE/, /Every step is finished/].map((what, i) => what.test(asked(kite)[n + i]!)), [true, true])
+}))
 
 /** Stubs isolated runs for contexts made from now on (a routine that is due runs inside `recover`); returns how to take it off. */
 function stubRuns(seen: string[]): () => void {
