@@ -3,9 +3,10 @@
 .transcript-col > section.pc, .pc { box-sizing: border-box; align-self: flex-start; width: fit-content; min-width: 0; max-width: min(100%, 440px); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .pc + .pc { margin-top: calc(var(--s-2) - var(--chat-gap, var(--s-4))); } /* a Bot's cards stack 8px apart inside the column's own gap */
 .pc-head { display: flex; align-items: center; gap: var(--s-2); min-height: var(--frame-head-h); padding: 0 var(--frame-pad); }
-.pc-title { flex: 0 1 auto; min-width: 0; font-size: var(--t-13); font-weight: 600; color: var(--text); }
-.pc-site { flex: 0 1 auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
-.pc-state { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-1); flex: none; font-size: var(--t-12); font-weight: 500; color: var(--text-2); }
+/* The row never spills out of the card. The shrink factors are an order, not a share: the title is cut first, then the site, and the state only when both are at their least (a long Bot name in a narrow chat). */
+.pc-title { flex: 0 100000000 auto; min-width: 40px; font-size: var(--t-13); font-weight: 600; color: var(--text); }
+.pc-site { flex: 0 10000 auto; min-width: 40px; max-width: 160px; font-size: var(--t-12); color: var(--text-3); }
+.pc-state { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-1); flex: 0 1 auto; min-width: 0; max-width: 220px; font-size: var(--t-12); font-weight: 500; color: var(--text-2); }
 .pc-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); flex: none; }
 .pc[data-state='driving'] .pc-dot, .pc[data-state='yours'] .pc-dot { background: var(--text); }
 .pc[data-state='needs'] .pc-state { color: var(--warn); }
@@ -16,5 +17,8 @@
 .pc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .pc-side { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-2); }
 .pc-line { font-size: var(--t-13); line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
-.pc-hint { font-size: var(--t-12); line-height: 16px; color: var(--text-3); }
+.pc-hint { margin-bottom: auto; font-size: var(--t-12); line-height: 16px; color: var(--text-3); }
 .pc-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.pc-asks { flex: 1 0 100%; min-width: 0; }
+.pc-actions .ui-btn { max-width: 100%; }
+.pc-actions .ui-btn-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a long site name is cut inside its button */
