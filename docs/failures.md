@@ -12,7 +12,9 @@ Plugin `packages/server/src/plugins/failures/`. It keeps a failed reply, backgro
 
 One issue per failing thing: a repeat adds to its count. The same event twice changes nothing (`seen`). Issues live in the `failure_issues` collection, so a restart keeps them.
 
-Not tracked here: routine runs (the routines plugin has its own failure cards, `routines/failures.ts`), turns in a thread another plugin drives (crews, missions), stalled jobs, and a coding session that a workflow step or another session started (whoever started it hears how it ended; its issue is closed quietly).
+A coding session's task row also ends as `finished` each time the runner starts its dead process again (up to five times in one failed run). That does not settle its issue: how the session itself ended is read from its state on the next pass. A session waiting for a usage limit to lift or for its computer to come back counts as still running.
+
+Not tracked here: a worker the Bot waited for (`task` with `background: false`, `ask_bot`), because the Bot gets the error as its tool result and deals with it in the same turn (`taskEvent` carries `told`); routine runs (the routines plugin has its own failure cards, `routines/failures.ts`), turns in a thread another plugin drives (crews, missions), stalled jobs, and a coding session that a workflow step or another session started (whoever started it hears how it ended; its issue is closed quietly).
 
 ## Diagnosis (`classify.ts`)
 
@@ -22,7 +24,7 @@ Each failure gets a cause, one sentence of why, one of what next, and a retry ru
 - `owner`: sign-in rejected, missing model setting, plan limit, provider refusal, internal error, a job that exited with an error, was killed or was cut by a restart. Safe to run again, but only on the owner's tap.
 - `never`: a denial or an unanswered approval, a model refusal, a cut-off reply, a Bot stopped for going in circles.
 
-A denial or a used-up plan in a job's report wins over any provider error text in the same report.
+A denial or a used-up plan in a report wins over any provider error text in the same report. Only a coding session and a worker call a model, so only their reports are read for provider, plan, sign-in and approval errors. For a shell or build job Tabs knows that it was cut by a restart, was killed or ended with an error, and the card shows the last line it printed: a 401, a 429 or "permission denied" there is the command's own.
 
 ## Automatic retries: off by default
 
@@ -30,9 +32,11 @@ Settings > General > Background work > **Try failed work again by itself** (`plu
 
 With it on, only where the model call is the only thing repeated:
 
-- **A turn**: `ctx.loop.retryUnanswered({ agentId, sessionId, source, history })`. It runs only when that chat is still the Bot's open one, its history ends with the unanswered message and is exactly as long as when it failed, the Bot is idle and Stop all is off. Finished tools are not run again. The turn goes through the normal loop, so gates, approvals and the unattended-model rule all apply. An owner's message runs as a background turn (no Skip, no one-time grants), and the run starts with every outside source its chat has read, so its sends are gated at least as strictly as in the turn that failed. Waits: 30 s, 2 min, 10 min, then no more.
+- **A turn**: `ctx.loop.retryUnanswered({ agentId, sessionId, source, history })`. It runs only when that chat is still the Bot's open one, its history ends with the unanswered message and is exactly as long as when it failed, the Bot is idle and Stop all is off. Finished tools are not run again. The turn goes through the normal loop, so gates, approvals and the unattended-model rule all apply. An owner's message runs as a background turn, where "Always allow" and grants for one chat do not apply, but its reply is a normal one, and it stays the owner's message through every retry (`TurnFailed.source`), so Try again after a failed retry is an owner turn. The run starts with every outside source its chat has read, so its sends are gated at least as strictly as in the turn that failed. Waits: 30 s, 2 min, 10 min, then no more.
 - **A coding session** whose provider kept failing after the runner's own five tries: `ctx.plugins.call('claude-code', 'continueSession', id)` (below). Waits: 2 min, 10 min, 30 min, then no more.
 - **A background job: never.** It may have sent or changed something before it failed. Its Bot is woken with the failure as before; from the second failure of the same job the wake carries a line telling the Bot not to start it again unchanged. The owner's card offers "Have the Bot look into it".
+
+**Skip permissions.** It is the owner's standing setting on the Bot and holds on every kind of turn (`skipSource` in `feel.ts`), so a retried turn of such a Bot also runs without the approval cards that Skip waives (secrets, sends and payments still ask), with nobody there, just as the turn that failed would have. Coding sessions are stricter: one that runs with full access is never continued unattended (below).
 
 What prevents an automatic retry (checked when it is planned, on every pass and when it is due: `mayAuto` here, `unattendedProblem` in the coding plugin):
 
@@ -45,7 +49,7 @@ What prevents an automatic retry (checked when it is planned, on every pass and 
 
 ### Coding sessions (`claude-code/continue.ts`)
 
-`continueSession(id, by?)` takes a session and who asked. The words sent are the server's own and no folder can be named, so a plugin that calls it cannot put anything into the session. Nobody but the owner may continue a session that runs with full access or bypass, is set to Ask first, waits for the owner (an approval, a plan, queued words), was stopped by the owner, was started by a workflow or another session, or runs on a sign-in only the owner may use. Both the owner's and the automatic path need a session that failed, ran before and is not archived, deleted or settled, and both go through the runner's own checks (plugin on, Stop all, memory, one worker per worktree, bypass at each start).
+`continueSession(id, by?)` takes a session and who asked. The words sent are the server's own and no folder can be named, so a plugin that calls it cannot put anything into the session. Nobody but the owner may continue a session that runs with full access or bypass, is set to Ask first, waits for the owner (an approval, a plan, queued words), was stopped by the owner, was started by a workflow or another session, or runs on a sign-in only the owner may use. All of that is checked again after the sign-in was read, and a Stop pressed while the session is being made ready still ends the start. Both the owner's and the automatic path need a session that failed, ran before and is not archived, deleted or settled, and both go through the runner's own checks (plugin on, Stop all, memory, one worker per worktree, bypass at each start).
 
 The owner's Try again on a coding session works on the home device only, like the session's own Resume button.
 

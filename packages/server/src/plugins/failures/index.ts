@@ -38,16 +38,18 @@ function turnDone(ctx: Ctx, e: TurnDone): void {
 
 const REPEAT = (n: number): string => `[Tabs] This job has now failed ${n} times. Do not start it again unchanged. Find the cause first, and check what it already did before repeating any step that sends or changes something. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
 
-function taskEvent(ctx: Ctx, { event, task }: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void {
+function taskEvent(ctx: Ctx, { event, task, told }: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task; told?: true }): string | void {
   if (event === 'stalled') return
   const id = taskId(task)
   const cur = issues(ctx).get(id)
   const open = cur && isLive(cur) ? cur : undefined
-  if (event === 'started') { if (open) running(ctx, open); return }
-  if (event === 'finished') { if (open) resolve(ctx, open); return }
-  if (event === 'cancelled') { if (open) cancel(ctx, open); return } // cancelled work is never picked up again
   const coding = !!task.handle?.startsWith(CODING)
-  const diag = diagnoseTask(task.result, task.exitCode, coding)
+  if (event === 'started') { if (open) running(ctx, open); return }
+  // A coding session's row also ends as done each time the runner starts its dead process again, so that says nothing: sync() reads how the session itself ended.
+  if (event === 'finished') { if (open && !coding) resolve(ctx, open); return }
+  if (event === 'cancelled') { if (open) cancel(ctx, open); return } // cancelled work is never picked up again
+  if (told && !coding && !open) return // the Bot waited for this worker and has the error: it is handled in that same turn, and no wake follows to settle an issue
+  const diag = diagnoseTask(task.result, task.exitCode, coding ? 'coding' : task.kind === 'subagent' ? 'subagent' : 'job')
   const i = record(ctx, {
     id, agentId: task.agentId, kind: coding ? 'coding' : 'task', subject: `${coding ? 'Coding session' : task.kind === 'subagent' ? 'Subagent' : 'Job'} "${task.title}"`, diag,
     message: (task.result ?? '').split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '', eventId: `${task.id}:failed`,

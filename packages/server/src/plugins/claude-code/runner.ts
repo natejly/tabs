@@ -2284,7 +2284,6 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   const s = need(ctx, id)
   refuseArchived(s)
   if (prompt?.trim()) reactivate(s)
-  delete s.stopAsked
   if (!prompt?.trim() && !queue && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
@@ -2294,12 +2293,14 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   const away = s.remote && s.machineId && !ctx.bridge.isOnline(s.machineId) ? machineLabel(ctx, s.machineId) : undefined
   if (away) { setNotice(ctx, s, { kind: 'offline', text: `Waiting for ${away} to come online`, machine: away }); ctx.audit.log('claude_code_offline_resume', s.agentId, { sessionId: s.id, machine: away }) } // never a crash: the start below fails fast and the session waits (waitForMachine), the restart budget untouched
+  if (s.stopAsked) { delete s.stopAsked; sessions(ctx).put(s) } // this start answers an earlier Stop; one pressed from here on is seen below
   startBuf.set(id, [])
   try {
     const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
     if (bad) { failNow(ctx, s, bad); return void keepRefused(ctx, s, prompt, by, extra) }
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
+    if (sessions(ctx).get(id)?.stopAsked) { closeBrowserMcp(ctx, id); throw new HttpError(409, 'The session was stopped before it started') } // Stop pressed during the waits above
     const lost = by?.from === 'system' && by.quiet && prompt?.trim() ? lostWords(s) : [] // an automatic continuation: what the owner had just sent goes with it
     delete s.error
     spawn(ctx, s, lost.length ? withLost(ctx, s, s.sdkSessionId ? prompt!.trim() : '', lost) : prompt?.trim() || (queue ? '' : s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() || queue ? by : null, extra ?? lostExtra(ctx, s, lost))

@@ -268,7 +268,7 @@ export class Tasks {
     this.ctrls.delete(task.id)
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
-    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled', !notify)
     if (notify && status !== 'cancelled') this.send(task, note ? `${text}\n${note}` : text, result)
   }
 
@@ -324,7 +324,7 @@ export class Tasks {
   }
 
   /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */
-  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): string | undefined {
+  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled', told = false): string | undefined {
     const a = this.ctx.agents.get(task.agentId)
     if (!a) return undefined
     if (!(task.quietEnd && event !== 'started')) this.ctx.tx.add(a.id, a.currentSessionId, {
@@ -333,7 +333,7 @@ export class Tasks {
     })
     const notes: string[] = []
     for (const m of this.ctx.plugins.activeFor(a)) {
-      try { const n = m.taskEvent?.(this.ctx, { event, task }); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
+      try { const n = m.taskEvent?.(this.ctx, { event, task, ...(told ? { told: true as const } : {}) }); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
     }
     return notes.join('\n') || undefined
   }

@@ -58,21 +58,29 @@ export function diagnoseTurn(code: string | undefined, message: string): Diagnos
 }
 
 const DENIED = /\b(denied|declined|not approved|not allowed|blocked by|permission)\b/i
+/** Tabs' own words for how a command ended (tasks.ts), at the start of the report: the rest is output. */
+const RESTARTED = /^(server restarted|process was gone after restart)/
+const KILLED = /^(Process was killed|Process ended without an exit status)/
 const AUTH = /\b(401|unauthori[sz]ed|api key|sign.?in (was )?rejected|not logged in|please log in)\b/i
+
+/** What failed: a coding session, a worker (another run of the model), or a job that ran a command. */
+export type Ran = 'coding' | 'subagent' | 'job'
 
 /**
  * A background job or coding session that failed, from what it reported. Order matters: a refusal or a used-up plan is never read as a passing provider error.
- * `coding` = a coding session (only its own model call can be the failure, so a provider error may be run again); any other job may have sent or changed
- * something before it failed, so it is never run again without the owner or the Bot looking first.
+ * Only a coding session and a worker call a model, so only their report is read for its errors: a 401, 429, 502 or "permission denied" in a command's output is
+ * the command's own (npm, git, curl). Only a coding session may be run again after a provider error; anything else may have sent or changed something first.
  */
-export function diagnoseTask(result: string | undefined, exitCode: number | null | undefined, coding: boolean): Diagnosis {
-  const r = result ?? ''
+export function diagnoseTask(result: string | undefined, exitCode: number | null | undefined, ran: Ran): Diagnosis {
+  const d = diagnosisOf('exit')
+  const exit = typeof exitCode === 'number' && exitCode !== 0 ? { ...d, why: `It ended with an error (exit code ${exitCode}).` } : d
+  if (ran === 'job') return RESTARTED.test(result ?? '') ? diagnosisOf('interrupted') : KILLED.test(result ?? '') ? diagnosisOf('killed') : exit
+  const r = ran === 'subagent' ? (result ?? '').split(' What is done: ')[0]! : result ?? '' // a worker stopped early reports its own work after this: not an error
   if (DENIED.test(r)) return diagnosisOf('denied')
   if (isUsageLimit(r)) return diagnosisOf('limit')
   if (AUTH.test(r)) return diagnosisOf('auth')
   if (/server restarted|after restart|interrupted by (a )?restart/i.test(r)) return diagnosisOf('interrupted')
-  if (isTransient(r) || /provider kept failing/i.test(r)) return coding ? diagnosisOf('transient') : { ...diagnosisOf('transient'), next: 'Have the Bot check what was done before running it again.', retry: 'owner' }
+  if (isTransient(r) || /provider kept failing/i.test(r)) return ran === 'coding' ? diagnosisOf('transient') : { ...diagnosisOf('transient'), next: 'Have the Bot check what was done before running it again.', retry: 'owner' }
   if (/killed|SIGKILL|SIGTERM|without an exit status/i.test(r)) return diagnosisOf('killed')
-  const d = diagnosisOf('exit')
-  return typeof exitCode === 'number' && exitCode !== 0 ? { ...d, why: `It ended with an error (exit code ${exitCode}).` } : d
+  return exit
 }

@@ -7,10 +7,13 @@ import { CONTINUE_AFTER_FAILURE, type SessionFacts } from './continue.js'
 import { endSession } from './endsession.js'
 import { registerEngine } from './engines.js'
 import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
-import { settled as measured, stop } from './runner.js'
+import { resume, settled as measured, stop } from './runner.js'
 import { pub, sessions, type Rec } from './store.js'
 
-registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: true, admit: () => undefined, query: (() => { throw new Error('the engine was asked to start') }) as never, isProcess: () => false })
+/** Reading the Codex sign-in: only the owner may use it, at once, unless a test says otherwise. */
+const signIn: { read: () => Promise<boolean> } = { read: async () => true }
+let asked = 0
+registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: () => { asked++; return signIn.read() }, admit: () => undefined, query: (() => { throw new Error('the engine was asked to start') }) as never, isProcess: () => false })
 
 const SDK = '11111111-2222-3333-4444-555555555555'
 interface X { ctx: Ctx; main: string; fakes: ReturnType<typeof installFake>['fakes']; failed(over?: Partial<Rec>): Rec; go(id: string, by?: 'owner', ...rest: unknown[]): Promise<unknown>; facts(id: string): Promise<SessionFacts | undefined> }
@@ -111,6 +114,54 @@ t('the owner\'s Stop on a session that had already failed is remembered until it
   await x.go(s.id, 'owner')
   await settled(x, s.id)
   assert.equal((await x.facts(s.id))!.stopped, false)
+})
+
+t('a Stop or a new permission mode while the sign-in is being read still counts: nothing is started', async (x) => {
+  const during: [string, RegExp, (s: Rec) => unknown][] = [
+    ['Stop', /you stopped it/, (s) => endSession(x.ctx, s.id, { by: 'owner' })],
+    ['Full access on the Bot', /full access/, () => x.ctx.agents.update(x.main, { skipPermissions: true } as never)],
+    ['Ask first for everything', /ask first/, () => x.ctx.settings.put({ autonomy: 'careful' }, 'owner')],
+    ['nothing', /the engine was asked to start/, () => {}],
+  ]
+  const read = signIn.read
+  try {
+    for (const [name, why, act] of during) {
+      let answer!: () => void
+      signIn.read = () => new Promise<boolean>((r) => { answer = () => r(false) }) // an API key: a Bot may send it work
+      const s = x.failed({ engine: 'codex' }), before = asked
+      const run = x.go(s.id).then(() => sessions(x.ctx).get(s.id)!.error ?? 'started', (e: Error) => e.message)
+      await waitFor(() => asked > before)
+      await act(s)
+      answer()
+      assert.match(await run, why, name)
+      x.ctx.agents.update(x.main, { skipPermissions: false } as never)
+      x.ctx.settings.put({ autonomy: 'high' }, 'owner')
+    }
+  } finally { signIn.read = read }
+})
+
+t('a Stop while the session is being made ready to start is not lost either; an earlier one is answered by the start', async (x) => {
+  const s = x.failed({ stopAsked: true })
+  const go = () => resume(x.ctx, s.id, 'go on', undefined, undefined, { from: 'owner' })
+  const run = go().then(() => 'started', (e: Error) => e.message) // past its checks, waiting for its folder and its tools
+  assert.equal(sessions(x.ctx).get(s.id)!.stopAsked, undefined)
+  assert.deepEqual(await endSession(x.ctx, s.id, { by: 'owner' }), { was: 'ended' })
+  assert.match(await run, /stopped before it started/)
+  assert.equal(x.fakes.length, 0)
+  assert.equal((await x.facts(s.id))!.stopped, true)
+  await go()
+  assert.equal(x.fakes.length, 1)
+  await settled(x, s.id)
+  assert.equal((await x.facts(s.id))!.stopped, false)
+})
+
+t('a session waiting for a limit to lift or its computer to come back is still running: only one that waits for the owner is `waiting`', async (x) => {
+  const at = Date.now() + 3600_000
+  const state = async (over: Partial<Rec>) => (await x.facts(x.failed({ state: 'waiting', ...over }).id))!.state
+  assert.equal(await state({ limitWait: { at } }), 'running') // it goes on by itself, so what failed before is not settled yet
+  assert.equal(await state({ notice: { kind: 'offline', text: 'Waiting for laptop to come online', at: 1, machine: 'laptop' } }), 'running')
+  assert.equal(await state({ limitWait: { at, snooze: true } }), 'waiting')
+  assert.equal(await state({ waiting: { kind: 'approval', title: 'Run a command' } as never }), 'waiting')
 })
 
 t('the facts name who takes part and whether the owner wants to hear about failures, and nothing the session wrote', async (x) => {

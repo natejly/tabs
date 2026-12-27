@@ -259,8 +259,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /**
    * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
    * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
+   * `told`: no such message follows. Whoever started the task already has this result (a worker the Bot waited for), or the task's own plugin reports it.
    */
-  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
+  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task; told?: true }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
@@ -368,6 +369,7 @@ export interface TurnFailed {
   sessionId: string
   /** It is the Bot's own open chat (not a thread a plugin drives, not a side turn): the only kind `ctx.loop.retryUnanswered` runs again. */
   own: boolean
+  /** Whose message it was. An owner message that was run again with nobody there is still 'user', though that run was a task turn. */
   source: Initiator
   /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'halted', 'refusal', ...). */
   message: string

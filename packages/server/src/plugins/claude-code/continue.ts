@@ -28,10 +28,12 @@ export interface SessionFacts {
 
 const driven = (s: Rec): boolean => !!s.noSkip || !!s.delegatedBy
 const gone = (s: Rec): boolean => !!(s.archivedAt || s.discardedAt || s.settledAt)
+/** `waiting` for a usage limit to lift or a computer to come back: it goes on by itself, so its turn is still running and nobody has been asked anything. A snoozed limit waits for the owner. */
+const pausing = (s: Rec): boolean => s.state === 'waiting' && ((!!s.limitWait && !s.limitWait.snooze) || s.notice?.kind === 'offline')
 
 export function sessionFacts(ctx: Ctx, id: string): SessionFacts | undefined {
   const s = sessions(ctx).get(id)
-  return s && { id: s.id, state: s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
+  return s && { id: s.id, state: pausing(s) ? 'running' : s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
 }
 
 /** The owner's Stop on a session that had already failed: nothing is running to stop, but something may be about to carry it on. */
@@ -45,16 +47,16 @@ export const CONTINUE_AFTER_FAILURE = 'This session stopped on an error. Continu
 
 /**
  * Why nobody but the owner may start this session again right now. An unattended continuation has less room than the owner's Resume: it never runs a session
- * that asks for nothing (Full access, bypass), one the owner wants asked about everything, one that waits for them, or one whose sign-in only they may use.
+ * that asks for nothing (Full access, bypass), one the owner wants asked about everything, or one that waits for them (nor one whose sign-in only they may use:
+ * `continueSession`, which has to wait for that answer).
  */
-export async function unattendedProblem(ctx: Ctx, s: Rec): Promise<string | undefined> {
+function unattendedProblem(ctx: Ctx, s: Rec): string | undefined {
   if (s.stopAsked) return 'you stopped it'
   if (driven(s)) return 'another task started it and follows it up'
   if (s.bypassPermissions || skipOn(ctx, s)) return 'it runs with full access, so only you can start it again'
   const bot = ctx.agents.get(s.agentId)
   if ([ctx.settings.get().autonomy, modeLevel(s), bot?.autonomy].includes('careful') || (bot && ctx.settings.askFirstFor(bot))) return 'it is set to ask first'
   if (s.waiting || s.queuePaused) return 'it is waiting for you'
-  try { await assertAttended(ctx, 'task', s) } catch { return 'only you can send work to its coding agent' }
   return undefined
 }
 
@@ -67,10 +69,16 @@ export async function continueSession(ctx: Ctx, id: string, by?: 'owner'): Promi
     if (planOpen(ctx, s)) throw new HttpError(409, 'Answer the plan in that session first.')
     return s
   }
-  if (by !== 'owner') {
-    const why = await unattendedProblem(ctx, failed())
+  const allowed = (): Rec => {
+    const s = failed()
+    const why = by === 'owner' ? undefined : unattendedProblem(ctx, s)
     if (why) throw new HttpError(409, `Not continued: ${why}.`)
+    return s
   }
-  failed() // again: the sign-in check above may have waited
+  const s = allowed()
+  if (by !== 'owner') {
+    try { await assertAttended(ctx, 'task', s) } catch { throw new HttpError(409, 'Not continued: only you can send work to its coding agent.') }
+    allowed() // again: reading the sign-in takes time, and a Stop or a new permission mode in between counts
+  }
   if (await resume(ctx, id, CONTINUE_AFTER_FAILURE, false, undefined, { from: 'system', quiet: true })) throw new HttpError(409, 'Memory is low. Try again once some is free.')
 }

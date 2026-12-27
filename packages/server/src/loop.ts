@@ -1370,7 +1370,7 @@ export class Loop {
       const err = describeApiError(e)
       recordError(e, { source: 'loop', scope: 'turn', botId: t.tAgentId, fields: { code: err.code } }) // redacted; also logs and reaches errors.jsonl
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
-      this.turnFailed(t, source, err.message, err.code, m?.messageId)
+      this.turnFailed(t, source, err.message, err.code, m?.messageId, o.plain)
       return ''
     } finally {
       if (!side && !this.detachedTurns.has(signal) && !this.otherThreadMarker(t)) kvSet(ctx.db, inflight, '') // a detached turn leaves the newer run's marker alone
@@ -1454,12 +1454,13 @@ export class Loop {
     this.ctx.audit.log(auditKind, t.agent.id, { ...data, source: o.source ?? 'user' })
     if (o.quiet) throw Object.assign(new Error(message), { code: auditKind })
     this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
-    if (!o.child) this.turnFailed(t, o.source ?? 'user', message, auditKind, o.messageId)
+    if (!o.child) this.turnFailed(t, o.source ?? 'user', message, auditKind, o.messageId, o.plain)
     return finalText
   }
 
   /** Plugin `turnFailed` hooks, after the error card is in the chat. */
-  private turnFailed(t: Target, source: Initiator, message: string, code: string | undefined, messageId: string | undefined): void {
+  private turnFailed(t: Target, ran: Initiator, message: string, code: string | undefined, messageId: string | undefined, plain: boolean | undefined): void {
+    const source = ran === 'task' && plain && !messageId ? 'user' : ran // an owner message picked up again runs as a task turn (resumeSource), but it is still the owner's
     const own = t.tAgentId === t.agent.id && t.tSessionId === t.agent.currentSessionId && t.mSessionId === t.tSessionId
     let history = 0
     try { history = this.ctx.msgs.load(t.mSessionId).length } catch { /* a closing database */ }
@@ -1765,7 +1766,7 @@ export class Loop {
         end.reason = code as TurnEndReason
         if (quiet) throw new Error(message)
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code }, t.author)
-        if (!o.child) this.turnFailed(t, source, message, code, o.messageId)
+        if (!o.child) this.turnFailed(t, source, message, code, o.messageId, o.plain)
         return carry + finalText
       }
 

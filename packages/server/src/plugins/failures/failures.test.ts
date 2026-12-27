@@ -6,11 +6,13 @@ import type { Entry, Task } from '@boathouse/protocol'
 import { guardTiming, type BetaMessage, type StreamHandlers, type TurnRequest } from '../../claude.js'
 import { ensureToken, loadConfig } from '../../config.js'
 import { createCtx, type Ctx } from '../../ctx.js'
+import { kvSet } from '../../db.js'
 import { createApp } from '../../http.js'
 import { ProviderError } from '../../providers/wire.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { done, init, installFake, newRec, say, setup } from '../claude-code/fakesdk.js'
+import { resume, timing } from '../claude-code/runner.js'
 import { sessions } from '../claude-code/store.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
 import { act, env, mayAuto, POLICY, pushOf, tick, type CodeState } from './engine.js'
@@ -71,9 +73,15 @@ async function retryNow(x: X): Promise<void> {
   x.clock.t = get(x)!.retryAt!
   await tick(x.ctx, x.clock.t)
 }
+/** Ends a job as failed the way a background one does, which wakes its Bot. The wake itself is dropped: these tests run no Bot turn for the job. */
+function endFailed(x: X, id: string, result: string): void {
+  Object.assign(x.ctx.loop, { sendPrompt: async () => ({}) })
+  try { x.ctx.tasks.finish(id, 'failed', result) } finally { delete (x.ctx.loop as { sendPrompt?: unknown }).sendPrompt }
+}
 const failTask = (x: X, over: Partial<Task> & { result?: string } = {}, start: Parameters<Ctx['tasks']['start']>[4] = {}): Task => {
   const { task } = x.ctx.tasks.start(x.main, over.kind ?? 'shell', over.title ?? 'build', undefined, start)
-  x.ctx.tasks.finish(task.id, 'failed', over.result ?? 'exit 1: boom', false) // no wake: these tests run no Bot turn for the job
+  if (start?.handle?.startsWith('claude-code:')) x.ctx.tasks.finish(task.id, 'failed', over.result, false) // as the runner does: its own plugin tells the Bots
+  else endFailed(x, task.id, over.result ?? 'exit 1: boom')
   return x.ctx.tasks.get(task.id)!
 }
 
@@ -88,14 +96,26 @@ test('diagnosis: only passing provider failures may be retried without the owner
 })
 
 test('diagnosis: a job is never retried by itself, and a denial or a used-up plan is never read as a passing error', () => {
-  assert.equal(diagnoseTask('API Error: 529 overloaded', 1, false).retry, 'owner') // a shell job may have changed something before it failed
-  assert.equal(diagnoseTask('Provider kept failing after 5 tries', null, true).retry, 'auto') // a coding session: only its model call is repeated
-  assert.equal(diagnoseTask('permission denied by the owner; 503 overloaded', 1, true).cause, 'denied')
-  assert.equal(diagnoseTask('You hit your limit, resets 3pm', 1, true).cause, 'limit')
-  assert.equal(diagnoseTask('server restarted', null, false).cause, 'interrupted')
-  assert.equal(diagnoseTask('Process was killed (SIGKILL)', null, false).cause, 'killed')
-  assert.match(diagnoseTask('boom', 2, false).why, /exit code 2/)
-  for (const d of [diagnoseTask('x', 1, false), diagnoseTurn('auth', ''), diagnoseTurn('overloaded', '')]) assert.ok(d.why && d.next && d.label)
+  assert.equal(diagnoseTask('API Error: 529 overloaded', 1, 'job').retry, 'owner') // a shell job may have changed something before it failed
+  assert.equal(diagnoseTask('API Error: 529 overloaded', null, 'subagent').cause, 'transient') // a worker is a model run: the error is its own
+  assert.equal(diagnoseTask('API Error: 529 overloaded', null, 'subagent').retry, 'owner')
+  assert.equal(diagnoseTask('Provider kept failing after 5 tries', null, 'coding').retry, 'auto') // a coding session: only its model call is repeated
+  assert.equal(diagnoseTask('permission denied by the owner; 503 overloaded', 1, 'coding').cause, 'denied')
+  assert.equal(diagnoseTask('You hit your limit, resets 3pm', 1, 'coding').cause, 'limit')
+  assert.equal(diagnoseTask('server restarted', null, 'job').cause, 'interrupted')
+  assert.equal(diagnoseTask('Process was killed (SIGKILL)', null, 'job').cause, 'killed')
+  assert.match(diagnoseTask('boom', 2, 'job').why, /exit code 2/)
+  for (const d of [diagnoseTask('x', 1, 'job'), diagnoseTurn('auth', ''), diagnoseTurn('overloaded', '')]) assert.ok(d.why && d.next && d.label)
+})
+
+test('diagnosis: a command\'s own 401, 429, 502 or "permission denied" is never put on the model provider or the approval rules', () => {
+  const logs = ['npm error code E401\nnpm error 401 Unauthorized - PUT https://registry.example/x', 'git@host: Permission denied (publickey).', 'EACCES: permission denied, open build/x', 'HTTP 429: rate limit exceeded', 'curl: error 502 from staging', 'the watchdog killed 3 idle workers\nserver restarted\nexit 1: boom']
+  for (const log of logs) { const d = diagnoseTask(log, 1, 'job'); assert.equal(d.cause, 'exit', log); assert.equal(d.navigate, undefined, log) }
+  for (const [said, cause] of [['process was gone after restart', 'interrupted'], ['Process ended without an exit status (it was likely killed)', 'killed']] as const) assert.equal(diagnoseTask(said, null, 'job').cause, cause)
+  // The same words from a run of the model are the model's.
+  for (const ran of ['coding', 'subagent'] as const) for (const [said, cause] of [['Model error (401): bad key', 'auth'], ['You hit your limit, resets 3pm', 'limit'], ['permission denied by the owner', 'denied']] as const) assert.equal(diagnoseTask(said, null, ran).cause, cause, `${ran}: ${said}`)
+  assert.equal(diagnoseTask('Stopped at the step limit before finishing. What is done: found why the site answers 401 and 502', null, 'subagent').cause, 'exit') // its own report, not an error
+  assert.equal(diagnoseTask('Stopped at a denied approval before finishing. What is done: (nothing reported)', null, 'subagent').cause, 'denied')
 })
 
 // ---- recovery ----
@@ -211,6 +231,46 @@ t('Try again on a card that fails again brings the card back', async (x) => {
   assert.equal(x.pushes.length, 1) // the owner just tapped it: no second push before the reminder
 })
 
+t('an owner message keeps being the owner\'s through every retry: normal replies, and Try again is an owner turn', async (x) => {
+  on(x)
+  const own = () => x.ctx.tx.page(x.main).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body] : []))
+  await failTurn(x, overloaded())
+  await retryNow(x)
+  await waitFor(() => get(x)?.failures === 2)
+  await idle(x.ctx, x.main)
+  assert.equal(x.claude.calls.at(-1)!.source, 'task') // nobody is there: the retry itself is a background turn
+  assert.equal(get(x)!.source, 'user') // but what failed is still the owner's message
+  x.st.fail = undefined
+  await retryNow(x)
+  await waitFor(() => get(x)?.status === 'resolved')
+  await idle(x.ctx, x.main)
+  assert.equal(get(x)!.retries, 2)
+  assert.deepEqual(own().map((b) => [b.text, 'proactive' in b, 'held' in b]), [['ok', false, false]]) // an answer, not a background message that is held back
+  // The same after a retry failed, on the owner's own tap.
+  await failTurn(x, overloaded(), 'm2')
+  await waitFor(() => get(x)?.status === 'open')
+  await retryNow(x)
+  await waitFor(() => get(x)?.failures === 2)
+  await idle(x.ctx, x.main)
+  x.st.fail = undefined
+  await act(x.ctx, turnId(x.main, x.sid), 'retry')
+  await waitFor(() => get(x)?.status === 'resolved')
+  await idle(x.ctx, x.main)
+  assert.equal(x.claude.calls.at(-1)!.source, 'user')
+  assert.deepEqual(own().map((b) => 'proactive' in b), [false, false])
+})
+
+t('an owner message picked up after a restart that then fails is still the owner\'s', async (x) => {
+  x.ctx.msgs.append(x.sid, { role: 'user', content: [{ type: 'text', text: 'do the thing' }] })
+  kvSet(x.ctx.db, `inflight:${x.main}`, JSON.stringify({ session: x.sid, source: 'user' })) // the app went down in the middle of the turn
+  x.st.fail = overloaded()
+  x.ctx.loop.resume()
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
+  assert.equal(x.claude.calls.at(-1)!.source, 'task')
+  assert.equal(get(x)!.source, 'user')
+})
+
 // ---- what is never retried ----
 
 t('a rejected sign-in and a denial are never run again by Tabs', async (x) => {
@@ -255,6 +315,11 @@ t('Ask first on the Bot, and a message from another Bot, are never retried by Ta
   x.ctx.agents.update(x.main, { autonomy: 'high', autoMode: true } as never)
   assert.ok(again({ messageId: 'c' }))
   assert.equal(again({ messageId: 'd', source: 'agent' }), undefined) // its hop count is gone: two Bots could keep each other going
+  await act(x.ctx, turnId(x.main, x.sid), 'retry') // the owner's own try, which fails too: still that Bot's message
+  await waitFor(() => get(x)?.status === 'open')
+  await idle(x.ctx, x.main)
+  assert.equal(get(x)!.source, 'agent')
+  assert.equal(get(x)!.retryAt, undefined)
 })
 
 t('a retried turn starts with what its chat had read from outside', async (x) => {
@@ -431,6 +496,41 @@ t('a job that later finishes, or that the Bot dealt with, is resolved and its ca
   assert.equal(x.pushes.length, 1) // only the first job's card; nothing after either was resolved
 })
 
+t('a worker the Bot waited for is handled in that turn: no card and no push, by default', async (x) => {
+  const stream = x.claude.stream.bind(x.claude)
+  x.claude.stream = async (req, h) => {
+    if (req.sessionId!.startsWith('sub:')) throw new ProviderError('fake', 400, 'bad request in the worker')
+    return stream(req, h)
+  }
+  x.st.script = [[toolUse('tu1', 'task', { description: 'look up prices', prompt: 'look them up', background: false }) as never], [text('The worker failed, so I looked it up myself: 4 dollars.')]]
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'what is the price' })
+  await idle(x.ctx, x.main)
+  assert.deepEqual(x.ctx.tasks.list(x.main).map((j) => [j.kind, j.status]), [['subagent', 'failed']])
+  assert.match(JSON.stringify(x.ctx.msgs.load(x.sid)), /task failed because.*looked it up myself/)
+  assert.deepEqual(issues(x.ctx).list(), [])
+  for (const h of [0, 1, 5, 29, 101]) await tick(x.ctx, x.clock.t + POLICY.taskGraceMs + h * 3600_000)
+  assert.deepEqual(openCards(x), [])
+  assert.equal(x.pushes.length, 0)
+  // One that is already open (it failed in the background first) still counts the failure of a follow-up the Bot waited for.
+  const { task } = x.ctx.tasks.start(x.main, 'subagent', 'look up prices', 'w1')
+  endFailed(x, task.id, 'boom')
+  const id = taskId(x.ctx.tasks.get(task.id)!)
+  assert.equal(get(x, id)!.failures, 1)
+  x.ctx.tasks.finish(x.ctx.tasks.start(x.main, 'subagent', 'look up prices', 'w1').task.id, 'failed', 'boom', false)
+  assert.equal(get(x, id)!.status, 'open')
+  assert.equal(get(x, id)!.failures, 2)
+})
+
+t('a failed command\'s card says what it printed last, not a guess about the model', async (x) => {
+  const id = taskId(failTask(x, { title: 'npm publish', result: 'npm error code E401\nnpm error 401 Unauthorized - PUT https://registry.example/x' }))
+  await tick(x.ctx, x.clock.t + POLICY.taskGraceMs)
+  const d = cards(x, id)[0]!.body as { data: { title: string; summary: string; actions: { id: string }[] } }
+  assert.match(d.data.title, /failed: it ended with an error/)
+  assert.match(d.data.summary, /Last report: npm error 401 Unauthorized/)
+  assert.deepEqual(d.data.actions.map((a) => a.id), ['investigate', 'snooze', 'snooze-day', 'dismiss']) // no Open Settings
+  assert.doesNotMatch(x.pushes[0]!.message, /provider|sign.?in|401/i)
+})
+
 // ---- coding sessions ----
 
 t('a coding session whose provider kept failing is resumed with a cap; a limit, a stop or Stop all never is', async (x) => {
@@ -604,6 +704,58 @@ t('the coding plugin is asked through its own serve hook: a real session is cont
     assert.equal(get(x, taskId(gone))!.status, 'cancelled')
     assert.equal(x.pushes.length, 0)
   } finally { fake.restore() }
+})
+
+/** A session whose process dies on a provider error at every start: the runner starts it again five times in each run. */
+async function dying(x: X, fn: (id: string, processes: () => number, ended: (before: number) => Promise<unknown>) => Promise<void>): Promise<void> {
+  setup(x.ctx, x.root)
+  const scale = timing.retryScale
+  timing.retryScale = 0.0005
+  const fake = installFake(Array.from({ length: 60 }, () => [init('sdk-1'), { throw: new Error('API Error: 529 overloaded_error') }]))
+  const rec = newRec(x.main, x.root, { state: 'idle', sdkSessionId: '11111111-2222-3333-4444-555555555555' })
+  sessions(x.ctx).put(rec)
+  try { await fn(rec.id, () => fake.fakes.length, (n) => waitFor(() => fake.fakes.length > n && sessions(x.ctx).get(rec.id)?.state === 'failed', 15_000)) } finally { timing.retryScale = scale; fake.restore(); await new Promise((r) => setTimeout(r, 50)) }
+}
+
+t('the real runner: a session whose process keeps dying is carried on three times in all, then the owner gets the card', async (x) => {
+  on(x)
+  await dying(x, async (sid, processes, ended) => {
+    await resume(x.ctx, sid, 'go on', undefined, undefined, { from: 'owner' })
+    await ended(0)
+    const each = processes()
+    assert.ok(each > 1) // the runner restarted its process: those restarts are part of one failure
+    const id = issues(x.ctx).list()[0]!.id
+    for (let k = 1; k <= POLICY.codingRetryMs.length; k++) {
+      assert.deepEqual([get(x, id)!.failures, get(x, id)!.retries, get(x, id)!.retryAt! - x.clock.t], [k, k - 1, POLICY.codingRetryMs[k - 1]!])
+      const before = processes()
+      await retryCoding(x, id)
+      await ended(before)
+    }
+    assert.deepEqual([get(x, id)!.failures, get(x, id)!.retries, get(x, id)!.retryAt], [4, 3, undefined])
+    await tick(x.ctx, x.clock.t)
+    await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+    assert.equal(processes(), each * 4) // nothing after the third
+    assert.equal(issues(x.ctx).list().length, 1)
+    assert.deepEqual(openCards(x), [cardId(id)])
+    assert.match((cards(x, id)[0]!.body as { data: { summary: string } }).data.summary, /Failed 4 times \(3 automatic retries\)/)
+    assert.deepEqual(x.pushes.map((p) => p.title), ['A coding session failed']) // the reminder; the coding plugin pushed the failure itself
+  })
+})
+
+t('the real runner, switch off: a second failed run adds to the open card instead of replacing it', async (x) => {
+  await dying(x, async (sid, processes, ended) => {
+    for (let k = 1; k <= 2; k++) {
+      const before = processes()
+      await resume(x.ctx, sid, 'go on', undefined, undefined, { from: 'owner' })
+      await ended(before)
+      await tick(x.ctx, x.clock.t)
+    }
+    const [i, ...more] = issues(x.ctx).list()
+    assert.deepEqual([i!.status, i!.failures, more.length], ['open', 2, 0])
+    assert.deepEqual(openCards(x), [cardId(i!.id)])
+    assert.match((cards(x, i!.id).at(-1)!.body as { data: { summary: string } }).data.summary, /Failed 2 times/)
+    assert.equal(x.ctx.db.prepare("SELECT count(*) n FROM audit WHERE kind='failure_closed'").pluck().get(), 0)
+  })
 })
 
 // ---- reminders and the owner's buttons ----
