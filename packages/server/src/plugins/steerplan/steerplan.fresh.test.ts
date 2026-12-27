@@ -4,6 +4,7 @@ import type { Entry } from '@boathouse/protocol'
 import { clearCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import type { TurnRequest } from '../../claude.js'
 import { kvSet } from '../../db.js'
+import { Inbox } from '../../inbox.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import steerplan from './index.js'
@@ -187,7 +188,7 @@ test('a job that ends or stalls with the plan open reminds the Bot on its wake m
     assert.ok(line.length < 850)
     assert.equal(s.statuses(), 'in_progress,pending,pending')
     // A coding session wakes the Bot through its own message, not as a job: the same reminder.
-    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'code', text: 'The coding session "Fix it" finished.', initiator: 'task', hidden: true, plain: true })
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'code', text: 'The coding session "Fix it" finished.', initiator: 'task', reportsWork: true, hidden: true, plain: true })
     await s.ctx.loop.idle(s.main.id)
     assert.match(tail(wakes[2]!), /open-plan/)
     // The owner stopped the plan: a job that ends later does not tell the Bot to go on with it.
@@ -196,6 +197,28 @@ test('a job that ends or stalls with the plan open reminds the Bot on its wake m
     await waitFor(() => wakes.length === 4)
     await s.ctx.loop.idle(s.main.id)
     assert.doesNotMatch(tail(wakes[3]!), /open-plan/)
+  } finally { s.cleanup() }
+})
+
+test('a task turn that reports no ended work is not reminded of the plan: the owner\'s Retry of a failed job, an app notice', async () => {
+  const wakes: TurnRequest[] = []
+  const s = setup([[toolUse('p', 'todo_write', { todos: steps() })], [text('Waiting on the build?')], ...Array.from({ length: 3 }, () => (req: TurnRequest) => { wakes.push(req); return [text('noted')] })])
+  const next = async (n: number) => { await waitFor(() => wakes.length === n); await s.ctx.loop.idle(s.main.id); return tail(wakes[n - 1]!) }
+  try {
+    await send(s, 'u', 'go')
+    await s.ctx.loop.idle(s.main.id)
+    const id = job(s)
+    s.ctx.tasks.finish(id, 'failed', 'No such folder', true, undefined, { tool: 'run_in_background', input: { command: 'make site' } })
+    assert.match(await next(1), /<open-plan>/, 'the failure itself does')
+    assert.equal(s.ctx.tasks.retry(id), true)
+    const retry = await next(2)
+    assert.match(retry, /with exactly this input and do nothing else/)
+    assert.doesNotMatch(retry, /open-plan|todo_write/)
+    await new Inbox(s.ctx).sendWake(s.main.id, 'The app noted this (not the owner\'s words):\n- Gmail needs you to sign in again', []) // the app's own sender: the test ctx replaces it with a recorder
+    const notice = await next(3)
+    assert.match(notice, /sign in again/)
+    assert.doesNotMatch(notice, /open-plan|todo_write/)
+    assert.equal(s.statuses(), 'in_progress,pending,pending')
   } finally { s.cleanup() }
 })
 

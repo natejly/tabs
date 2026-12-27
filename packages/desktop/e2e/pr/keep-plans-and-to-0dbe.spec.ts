@@ -3,7 +3,8 @@ import { openSessions } from '../stage'
 
 // The coding tab's checklist through a whole piece of work, in a STUBBED session whose event log grows by stage (localStorage `__stage`, so it survives a reload):
 // 0 three tasks created, 1 the first started, 2 a command passed, the first done and the second started, 3 the turn failed, 4 a retry finished the second,
-// 5 the first was deleted, the conversation cleared, and two tasks of the next one made (their numbers start again).
+// 5 the owner has the session open now and its turn ended with the third in progress (it stays live, and the server's phase for a live session is 'running'), 6 its next turn failed (live as well),
+// 7 the first was deleted, the conversation cleared, and two tasks of the next one made (their numbers start again).
 async function boot(page: any, env: any) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
@@ -23,16 +24,19 @@ async function boot(page: any, env: any) {
       [use('b1', 'Bash', { command: 'pnpm test' }), res('b1', 'all tests passed'), use('u2', 'TaskUpdate', { taskId: '1', status: 'completed' }), res('u2', 'Updated task #1 status'), use('u3', 'TaskUpdate', { taskId: '2', status: 'in_progress' }), res('u3', 'Updated task #2 status')],
       [{ kind: 'result', failed: true }, { kind: 'status', state: 'failed' }],
       [{ kind: 'note', text: 'Owner: continue', from: 'owner' }, { kind: 'status', state: 'running' }, use('u4', 'TaskUpdate', { taskId: '2', status: 'completed' }), res('u4', 'Updated task #2 status'), use('u5', 'TaskUpdate', { taskId: '3', status: 'in_progress' }), res('u5', 'Updated task #3 status')],
-      [use('u6', 'TaskUpdate', { taskId: '1', status: 'deleted' }), res('u6', 'Updated task #1 deleted'), { kind: 'note', text: 'Context cleared. The next message starts a fresh conversation in this same session.' },
+      [{ kind: 'text', text: 'Shall I run them all?' }, { kind: 'result' }, { kind: 'status', state: 'idle' }],
+      [{ kind: 'note', text: 'Owner: yes', from: 'owner' }, { kind: 'status', state: 'running' }, { kind: 'result', failed: true }, { kind: 'status', state: 'idle' }],
+      [{ kind: 'note', text: 'Owner: leave it', from: 'owner' }, { kind: 'status', state: 'running' }, use('u6', 'TaskUpdate', { taskId: '1', status: 'deleted' }), res('u6', 'Updated task #1 deleted'), { kind: 'note', text: 'Context cleared. The next message starts a fresh conversation in this same session.' },
         use('n1', 'TaskCreate', { subject: 'Read the next issue', activeForm: 'Reading the next issue' }), res('n1', 'Task #1 created successfully: Read the next issue'),
         use('n2', 'TaskCreate', { subject: 'Answer it' }), res('n2', 'Task #2 created successfully: Answer it'), use('u7', 'TaskUpdate', { taskId: '1', status: 'in_progress' }), res('u7', 'Updated task #1 status')],
     ]
     const events = () => steps.slice(0, stage() + 1).flat().map((e: any, i: number) => ({ seq: i + 1, at: now - (200 - i) * 1000, ...e }))
-    const failed = () => stage() === 3
+    const failed = () => stage() === 3 // closed by its failure, as a session a Bot started is
+    const between = () => stage() === 5 || stage() === 6
     const session = () => ({
       id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Fix the greeting', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'cc/fix-greeting',
-      state: failed() ? 'failed' : 'running', live: !failed(), phase: failed() ? 'failed' : 'running', step: 'Working', files: ['src/greeting.ts'], costUsd: 0.42, turns: 1 + stage(), tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      createdAt: now - 300_000, startedAt: now - 300_000, control: { holder: 'owner', since: now }, ...(failed() ? { error: 'The provider is overloaded' } : {}),
+      state: failed() ? 'failed' : between() ? 'idle' : 'running', live: !failed(), phase: failed() ? 'failed' : 'running', ...(between() ? {} : { step: 'Working' }), files: ['src/greeting.ts'], costUsd: 0.42, turns: 1 + stage(), tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      createdAt: now - 300_000, startedAt: now - 300_000, control: { holder: 'owner', since: now }, ...(failed() || stage() === 6 ? { error: 'The provider is overloaded' } : {}),
     })
     const data = () => ({ sessionId: 's1', title: 'Fix the greeting', repo: 'repo', branch: 'cc/fix-greeting', state: session().state, live: session().live, phase: session().phase, step: 'Working', files: [], filesCount: 1, costUsd: 0.42, turns: 1, startedAt: now - 300_000 })
     window.fetch = async (input: any, init?: any) => {
@@ -101,8 +105,22 @@ test('checklist: follows the task calls as they arrive, keeps its progress throu
   await expect(todos).toContainText('Running the tests')
   await expect(todos).not.toContainText('Not finished')
 
-  // a cleared conversation numbers its tasks from 1 again: a new list, whole from its first task
+  // the owner's own session stays live between turns: once the turn ends (no reload), and after one that failed, the open item is not being worked on
+  const session = page.getByTestId('code-session')
+  await expect(session).toHaveAttribute('data-status', 'running')
   await stage(page, 5)
+  await expect(session).toHaveAttribute('data-status', 'idle', { timeout: 20_000 })
+  await expect(session).toHaveAttribute('data-phase', 'running')
+  await expect(todos).toContainText('Not finished: Running the tests')
+  await expect(todos).toContainText('2 of 3')
+  await page.screenshot({ path: info.outputPath('checklist-idle.png') })
+  await stage(page, 6)
+  await expect(session).toHaveAttribute('data-status', 'failed', { timeout: 20_000 })
+  await expect(todos).toContainText('Not finished: Running the tests')
+
+  // a cleared conversation numbers its tasks from 1 again: a new list, whole from its first task
+  await stage(page, 7)
   await expect(todos).toContainText('0 of 2', { timeout: 20_000 })
   await expect(todos).toContainText('Reading the next issue')
+  await expect(todos).not.toContainText('Not finished', { timeout: 20_000 })
 })

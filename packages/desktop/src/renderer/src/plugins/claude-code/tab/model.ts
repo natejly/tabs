@@ -1,4 +1,5 @@
 import { CODE_TASK_LIST_TOOLS, codeChecklist, codeTodoSummary, codeTodosFrom, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type CodeTodo, type EntryBody } from '@boathouse/protocol'
+import type { StatusKind } from '../status'
 import { isStatusNote, visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -262,8 +263,8 @@ export const todosFrom = codeTodosFrom
 export const TASK_LIST_TOOLS = CODE_TASK_LIST_TOOLS
 export const todosOf = codeChecklist
 export const todoSummary = codeTodoSummary
-/** No turn, ask or agent is running, so nothing is working on an item still marked in progress. */
-export const todosIdle = (phase: CodePhase, agentsUp: number): boolean => agentsUp === 0 && phase !== 'running' && phase !== 'needs_you'
+/** No turn, ask or agent is running, so nothing is working on an item still marked in progress. Asks the header's status, not the stored phase: that one says 'running' for every live session, also between turns. */
+export const todosIdle = (status: StatusKind, agentsUp: number): boolean => agentsUp === 0 && status !== 'running' && status !== 'needs-you' && status !== 'waiting'
 /** What the collapsed line says next to the count: the item in progress (`unfinished` when nothing is working on it), or that all are done. Never "done" for an item the engine left open. */
 export function todoHead(todos: Todo[], idle: boolean): { done: number; total: number; current?: string; unfinished: boolean; allDone: boolean } {
   const s = todoSummary(todos)
