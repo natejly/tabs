@@ -2856,6 +2856,10 @@ export interface DesktopApi {
   onOfficeChanged(cb: (e: { id: string; size: number }) => void): () => void
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Whether `copyFile` would take this path: a regular file (links resolved) under the home or temp folder. Desktop only. */
+  canCopyFile(file: string): Promise<boolean>
+  /** Put the file itself on the system clipboard, to paste into a file manager or a chat app. false = a folder, a missing file, or one outside the home and temp folders. Desktop only. */
+  copyFile(file: string): Promise<boolean>
   /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
   hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
