@@ -41,6 +41,10 @@ export class Capture {
   recent(n = 2000): string {
     return tailOf(this.tail || this.head, n)
   }
+  /** Was anything left out of the middle? */
+  get cut(): boolean {
+    return this.dropped > 0
+  }
   toString(): string {
     return this.dropped ? `${this.head}\n...[${this.dropped} chars truncated]...\n${this.tail}` : this.head + this.tail
   }
