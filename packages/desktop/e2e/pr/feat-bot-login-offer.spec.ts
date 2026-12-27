@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
@@ -9,7 +9,6 @@ import { openSettingsPage } from '../settingsNav'
 // A Bot's browser hits a sign-in wall and hands off with reason "login". When the owner already has a login for that site in their Browser tab, the card offers "Use my <site> login";
 // one click shares that site's login into the Bot's browser (grant in Settings > Browser > Shared with Bots), reloads the tab and the Bot carries on signed in. With no login the card is today's.
 // 127.0.0.1 and localhost fixtures only (two different sites, so the owner's cookie for one is no login for the other); no real site, no Chrome (the e2e app has no daemon).
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/login-offer'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const SECRET = 'owner-session-value-9f31'
 let srv: Server, port = 0
@@ -63,9 +62,8 @@ async function setup(page: Page, env: Env) {
   return { api, id, start, idle, outputs, openBot }
 }
 
-test('no login for the site: the waiting card offers Take over and Skip, no login', async ({ page, env, theme, size: vp }) => {
+test('no login for the site: the waiting card offers Take over and Skip, no login', async ({ page, env }) => {
   test.setTimeout(240_000)
-  mkdirSync(SHOTS, { recursive: true })
   const { start, idle, openBot, outputs, id } = await setup(page, env)
   const site = `http://localhost:${port}` // a different site from the one the owner is signed in on below
   script(env, { 'lo-none': { match: 'lo no login', steps: [step({ action: 'navigate', url: `${site}/` }), step({ action: 'wait_for', url: `${site}/`, text: 'Password' }), step({ action: 'handoff', reason: 'login' }), step({ action: 'get_text' })] } })
@@ -75,16 +73,15 @@ test('no login for the site: the waiting card offers Take over and Skip, no logi
   await chatShows(page, env, id, page.getByTestId('page-card').getByRole('button', { name: 'Skip' }))
   await expect(page.getByRole('button', { name: /^Use my .* login$/ })).toHaveCount(0)
   await expect(page.getByText('Sign in to localhost.').last()).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-no-login-${theme}.png` })
+  await page.screenshot({ path: test.info().outputPath('no-login.png') })
   await page.getByTestId('page-card').getByRole('button', { name: 'Skip' }).click()
   await idle(); stop()
   expect((await outputs()).some((o) => /The owner skipped this/.test(o))).toBe(true)
 })
 
-test('the owner is signed in on the site in their Browser tab: the card offers it, one click signs the Bot in, and the login is in Settings > Shared with Bots', async ({ page, env, theme, size: vp }) => {
+test('the owner is signed in on the site in their Browser tab: the card offers it, one click signs the Bot in, and the login is in Settings > Shared with Bots', async ({ page, env }) => {
   test.setTimeout(300_000)
-  mkdirSync(SHOTS, { recursive: true })
-  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
+  const shot = (n: string) => page.screenshot({ path: test.info().outputPath(`${n}.png`) })
   const { start, idle, openBot, outputs, id } = await setup(page, env)
   const site = `http://127.0.0.1:${port}`
   script(env, { 'lo-offer': { match: 'lo offer login', steps: [step({ action: 'navigate', url: `${site}/` }), step({ action: 'wait_for', url: `${site}/`, text: 'Password' }), step({ action: 'handoff', reason: 'login' }), step({ action: 'get_text' })] } })
