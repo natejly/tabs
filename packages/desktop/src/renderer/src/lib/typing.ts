@@ -1,4 +1,4 @@
-export interface TypingEntry { entryId?: string; agentId: string; authorAgentId?: string; sessionId?: string; body: { kind: string; streaming?: boolean; text?: string; from?: unknown } }
+export interface TypingEntry { entryId?: string; agentId: string; authorAgentId?: string; sessionId?: string; body: { kind: string; streaming?: boolean; text?: string; from?: unknown; /** A steer acknowledgement: posted beside the running turn, so it says nothing about the turn's own text. */ ack?: boolean } }
 
 /** Last-write-wins per bot: 'streaming' = tokens flowing, 'empty' = stream open but no text, 'done' = reply finished.
  *  Undefined (key absent) means no assistant_text entry exists in this session yet. */
@@ -13,7 +13,7 @@ function textStateMap(entries: TypingEntry[], sessionId?: string): Map<string, T
     const id = e.authorAgentId ?? e.agentId
     // Work after a finished reply ("I'll build X…" then minutes of tools) brings the status row back until the next text streams.
     if (e.body.kind === 'tool_call' || e.body.kind === 'thinking') { if (state.get(id) === 'done') state.delete(id); continue }
-    if (e.body.kind !== 'assistant_text') continue
+    if (e.body.kind !== 'assistant_text' || e.body.ack) continue
     if (e.body.streaming) {
       state.set(id, e.body.text ? 'streaming' : 'empty')
     } else {
@@ -50,7 +50,7 @@ export function openText(entries: TypingEntry[], sessionId?: string): Map<string
     if (e.body.kind === 'user_message' && !e.body.from) { open.clear(); continue }
     const id = e.authorAgentId ?? e.agentId
     if (e.body.kind === 'tool_call' || e.body.kind === 'thinking') { open.delete(id); continue }
-    if (e.body.kind !== 'assistant_text') continue
+    if (e.body.kind !== 'assistant_text' || e.body.ack) continue
     const text = e.body.text ?? ''
     if (e.body.streaming && text.trim()) open.set(id, { key: e.entryId ?? id, len: text.length })
     else open.delete(id)

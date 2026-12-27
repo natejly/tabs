@@ -11,7 +11,7 @@ const openBot = async (page: Page, name: string) => {
 }
 
 test.describe('timestamps + short-chat message nav', () => {
-  test('messages show no time but keep a tooltip, and Option+Up/Down works when the transcript does not overflow @quarantine', async ({ page, env }) => {
+  test('messages show no time, and Option+Up/Down works when the transcript does not overflow @quarantine', async ({ page, env }) => {
     // No Bot is named 'Bot 03' (the seed gives #3 a long title), so the palette fell through to the main chat, whose transcript depends on every earlier spec. Own a fresh Bot: a short chat by construction.
     const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
     const id = (await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Short Chat Bot' }) })).json() as { id: string }).id
@@ -19,11 +19,11 @@ test.describe('timestamps + short-chat message nav', () => {
       await openBot(page, 'Short Chat Bot')
       await send(page, 'short chat ts')
       await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'short chat ts' }).last()).toBeVisible({ timeout: 20_000 })
-      // no visible time; each message keeps it as a tooltip
+      // no visible time, and no row-wide tooltip with it (that covered the bubble's words; the time is in the hover action bar)
       await expect(page.locator(`${SHOWN_CHAT} .msg-time`)).toHaveCount(0)
       for (const row of [page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).first(), page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).last()]) {
-        await expect(row).toHaveAttribute('title', /\d{1,2}:\d{2}/)
-        await expect(row.locator('time')).toHaveCount(0) // the fake reply echoes a clock in its body, so check for the element, not text
+        await expect(row).not.toHaveAttribute('title', /.+/)
+        await expect(row.locator('time:not(.reaction-time)')).toHaveCount(0) // the fake reply echoes a clock in its body, so check for the element, not text
       }
       // short chat: nothing scrolls
       expect(await page.evaluate(() => { const t = document.querySelector<HTMLElement>('.cs-chat .chat:not([hidden] *) .transcript')!; return t.scrollHeight <= t.clientHeight + 1 })).toBe(true)

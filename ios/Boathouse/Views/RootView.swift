@@ -82,16 +82,8 @@ struct RootView: View {
         } message: {
             Text("A link asked to open the microphone and talk to your Bot.")
         }
-        .overlay(alignment: .bottom) {
-            if let t = state.toast {
-                Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
-                    .card(Theme.surface2, radius: Theme.radiusLg).padding(.bottom, 90)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: state.toast)
+        .overlay(alignment: .bottom) { ToastView(text: state.toast) }
         .onChange(of: state.toast) { _, t in if let t { UIAccessibility.post(notification: .announcement, argument: t) } }
-        .animation(.easeInOut(duration: 0.2), value: state.talk)
     }
 
     /// Names every server a link would pair with, so the owner sees where this phone's name and messages would go.
@@ -106,6 +98,22 @@ struct RootView: View {
         if id == "preview" { return PreviewTerminalSource() }
         #endif
         return state.api
+    }
+}
+
+/// The one-line notice over every screen. Its fade is its own: on the root it would animate whatever else changed at that moment.
+struct ToastView: View {
+    let text: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        ZStack {
+            if let text {
+                Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+                    .card(Theme.surface2, radius: Theme.radiusLg).padding(.bottom, 90)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: text)
     }
 }
 
