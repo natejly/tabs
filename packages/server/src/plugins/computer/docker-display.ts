@@ -14,6 +14,8 @@ const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
 export const MAX_TYPE_CHARS = 2000
 const START_BACKSTOP_MS = 150_000
 const INPUT_BACKSTOP_MS = 90_000
+/** Base64 of one picture. A busy screen is well over the 100,000 characters kept of ordinary output, and a cut JPEG shows only its top. */
+const PICTURE_CHARS = 8_000_000
 const CLEAR_LOCK = 'pgrep -r R,S,D -u chrome -x Xvfb >/dev/null || rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; exec box-display'
 
 type Spawn = (cmd: string, args: string[]) => ChildProcess
@@ -203,9 +205,9 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', `f=$(mktemp /tmp/s.XXXXXX.png) && trap 'rm -f "$f"' EXIT && scrot -o ${opt.pointer ? '-p ' : ''}"$f" && convert "$f" -resize "\${1}x" -quality 70 jpg:- | base64 -w0${opt.pixels ? ` && printf '\\n' && { identify -format '%#' "$f" 2>/dev/null || true; }` : ''}`, 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', `f=$(mktemp /tmp/s.XXXXXX.png) && trap 'rm -f "$f"' EXIT && scrot -o ${opt.pointer ? '-p ' : ''}"$f" && convert "$f" -resize "\${1}x" -quality 70 jpg:- | base64 -w0${opt.pixels ? ` && printf '\\n' && { identify -format '%#' "$f" 2>/dev/null || true; }` : ''}`, 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS, maxOutput: PICTURE_CHARS })
       const [b64 = '', pixels = ''] = r.stdout.trim().split('\n')
-      if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
+      if (r.code !== 0 || !b64 || r.cut) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || (r.cut ? 'the picture is too large' : `exit code ${r.code}`)}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width), ...(pixels ? { pixels } : {}) }
     },
     async zoom(id, region, opt = {}) {
@@ -213,9 +215,9 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       opt.signal?.throwIfAborted()
       await awake(id)
       // The five integers are positional parameters: no value is ever part of the script text.
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o -p "$f" && convert "$f" -crop "${3}x${4}+${1}+${2}" +repage -resize "${5}x>" -quality 70 jpg:- | base64 -w0', 'sh', x, y, w, h, mw], { killAfterMs: INPUT_BACKSTOP_MS, signal: opt.signal })
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o -p "$f" && convert "$f" -crop "${3}x${4}+${1}+${2}" +repage -resize "${5}x>" -quality 70 jpg:- | base64 -w0', 'sh', x, y, w, h, mw], { killAfterMs: INPUT_BACKSTOP_MS, signal: opt.signal, maxOutput: PICTURE_CHARS })
       const b64 = r.stdout.trim()
-      if (r.code !== 0 || !b64) { const err = new Error(`Zoom failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
+      if (r.code !== 0 || !b64 || r.cut) { const err = new Error(`Zoom failed: ${r.stderr.trim() || (r.cut ? 'the picture is too large' : `exit code ${r.code}`)}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       const width = Math.min(Number(w), Number(mw))
       return { jpegBase64: b64, width, height: Math.round((Number(h) * width) / Number(w)) }
     },

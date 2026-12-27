@@ -6,7 +6,7 @@ import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/type
 import { controlFor } from './control.js'
 import { ComputerOff } from './off.js'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw } from '../../tools/range.js'
+import { CUT_FILE, LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -24,8 +24,8 @@ export function showWrap(command: string): string {
 
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
-const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes; a foreground command is stopped after at most 9 minutes.'
-const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
+const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box): scripting, installs, builds, experiments. Returns stdout/stderr and the exit code. Long jobs: background=true returns a task id at once and messages you at the end; a foreground command is stopped after at most 9 minutes.'
+const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen), never headless Chromium. A browser you script opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
 /** box_shell for models that have no `computer` tool: the browsing sentences are left out. */
 export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
 
@@ -39,11 +39,11 @@ export const boxTools: ToolDef[] = [
     name: 'box_shell',
     description: SHELL_BASE + SHELL_BROWSING,
     properties: {
-      command: S('Bash command to run (executed with bash -lc)'),
-      description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
+      command: S('Command (run with bash -lc)'),
+      description: S("Short plain reason shown to the owner, e.g. 'List files to find the settings code'"),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
-      background: { type: 'boolean', description: 'Run as an async task and return immediately' },
-      show: { type: 'boolean', description: 'Also show this command and its output live in the Terminal window on your screen, so the owner can watch. Foreground only.' },
+      background: { type: 'boolean', description: 'Return a task id at once' },
+      show: { type: 'boolean', description: 'Also show it live in the Terminal window on your screen, so the owner can watch (foreground only)' },
     },
     required: ['command'],
     surface: 'box_shell',
@@ -87,6 +87,7 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_read_file',
+    noCut: READ_LESS,
     description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
     properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],
@@ -124,6 +125,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
+      refuseCutCopy('box_write_file', content)
       await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
     },
@@ -141,7 +143,7 @@ export const boxTools: ToolDef[] = [
       const path = str(i.path, 'path')
       const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
       const text = await box.readFile(c.t.agent.id, path, { signal: c.signal })
-      if (/\n\[truncated: only the first \d+ MB of this file is shown\]$/.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
+      if (CUT_FILE.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
       requireUtf8('box_edit_file', text)
       const r = replaceText('box_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
       await box.writeFile(c.t.agent.id, path, r.text, { signal: c.signal })

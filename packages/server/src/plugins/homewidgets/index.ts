@@ -4,7 +4,7 @@ import { widgetTools } from './tools.js'
 import { widgetsOf } from './store.js'
 
 const TYPE = 'homewidgets.card'
-const GUIDE = 'Home Screen widgets: widget_set makes a glanceable phone widget (text, metrics, gauges, checklists, counters, buttons) and posts a card with "Add to Home Screen". widget_list shows them, including what the owner ticked or counted on the phone; widget_delete removes one you made. A widget shows what you last wrote; to refresh it on a schedule, make a routine that calls widget_set with its id.'
+const GUIDE = 'Home Screen widgets: widget_set makes a glanceable phone widget (text, metrics, gauges, checklists, counters, buttons) and posts a card to add it. widget_list shows them, with what the owner ticked or counted on the phone. To refresh one on a schedule, make a routine that calls widget_set with its id.'
 
 const homewidgets: PluginManifest = {
   id: 'homewidgets',

@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw } from '../../tools/range.js'
+import { LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -118,6 +118,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_file',
+    noCut: READ_LESS,
     description: "Read a text file on a paired computer (see `machine`). Needs the owner's approval. from/to (1-based lines) read part of it.",
     properties: { path: S('Path on that computer'), ...LINE_PROPS },
     required: ['path'],
@@ -214,6 +215,7 @@ export const hostTools: ToolDef[] = [
     undo: undoWrite,
     async run(i, c) {
       const content = str(i.content, 'content')
+      refuseCutCopy('host_write_file', content)
       const r = await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
       const tail = r && r.undoId ? `\nUndo id: ${r.undoId} (host_undo_write puts the previous version back)` : r && r.note ? `\n(${r.note})` : ''
       return `Wrote ${content.length} characters to ${i.path}${tail}`

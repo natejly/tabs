@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
@@ -137,6 +137,8 @@ const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string
 /** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
 export const tailnetSeam = { callerAt }
 const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
+/** A tailnet computer asking for itself: a request with a forwarding header came through a proxy, so the socket does not say who asks. */
+const directTailnet = (c: Context): boolean => isTailnet(c) && !['forwarded', 'x-forwarded-for', 'x-real-ip', 'via'].some((h) => c.req.header(h) !== undefined)
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
 /** Why this machine id cannot be paired now, if so. */
@@ -218,10 +220,10 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     return c.json(out)
   })
   // Opt-in, off by default: the owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), and tailscaled here says whose machine it is.
-  app.get('/pair/tailnet', (c) => c.json({ on: isTailnet(c) && autoPairOn(ctx) }))
+  const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
+  app.get('/pair/tailnet', (c) => (directTailnet(c) ? c.json({ on: autoPairOn(ctx) }) : c.json(no, 403)))
   app.post('/pair/tailnet', async (c) => {
-    const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
-    if (!isTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
+    if (!directTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
     const ip = clientKey(c)
     if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).

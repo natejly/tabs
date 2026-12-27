@@ -233,8 +233,8 @@ export const PLAN_HOST = 'api.anthropic.com'
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages. The first choice for reading a page; use a browser only when the page needs a sign-in, a click or script. Not for search-engine result pages: use web_search.',
-  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
+  description: 'Read a public web page or PDF as text. The first choice for reading a page; use a browser only when the page needs a sign-in, a click or script. Not for search-engine result pages: use web_search.',
+  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
   observation: (i) => `${String(i.url ?? '')}|${String(i.page ?? i.pages ?? '')}|${String(i.offset ?? '')}`,
