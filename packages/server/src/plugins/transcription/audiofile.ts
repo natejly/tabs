@@ -38,7 +38,7 @@ export function audioProblem(ctx: Ctx): string | undefined {
   const s = localStatus(ctx)
   if (s.ready) return undefined
   if (s.installing || s.download) return `Speech to text is still being set up in ${SETTINGS_PATHS.voice}. Try again when it is done.`
-  return s.binary ? `No speech model is downloaded on this computer. Download one in ${SETTINGS_PATHS.voice}.` : `Speech to text is not set up on this computer. Set it up in ${SETTINGS_PATHS.voice}.`
+  return s.binary ? `No speech model is downloaded on this computer. Download one in ${SETTINGS_PATHS.voice}, under More.` : `Speech to text is not set up on this computer. Set it up in ${SETTINGS_PATHS.voice}.`
 }
 
 /** Runs a program at low priority (live dictation goes first), a stdout line at a time. `onLine` returning true ends it early. Rejects with its last stderr, on a stall, or when `signal` aborts. */
