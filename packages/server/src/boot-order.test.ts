@@ -12,6 +12,7 @@ import { FakeClaude, text, waitFor } from './testutil.js'
 
 test('with no settings: every migration, then plugin starts, then waiting turns, then booted hooks, then the scheduler and what was due', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-order-'))
+  process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }))
   const seen: string[] = []
   const probe = (id: string, more: Partial<PluginManifest> = {}): PluginManifest => ({
     id, name: id, icon: 'x', version: '1.0.0', description: id, tools: [], hot: [], outbound: [], hidden: true, suggestable: false, halt: () => 0,
@@ -51,5 +52,5 @@ test('with no settings: every migration, then plugin starts, then waiting turns,
     assert.ok(seen.indexOf('turn queued message') > seen.indexOf('bb start'), 'a restored message waits for the plugins')
     assert.ok(seen.indexOf('turn routine') > seen.indexOf('scheduler'))
     assert.equal(ctx.agents.get(main)!.status, 'idle')
-  } finally { close(ctx); fs.rmSync(root, { recursive: true, force: true }) }
+  } finally { close(ctx) }
 })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import { BootState, onHold } from './bootstate.js'
 import { HaltedError } from './claude.js'
 import { loadConfig } from './config.js'
@@ -16,7 +16,7 @@ import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const made: string[] = []
-after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
+process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) }) // not after(): a plugin may still write its status file into a closed one
 const folder = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-hold-')); made.push(d); return d }
 const close = (c: Ctx) => { c.tasks.stop(); void c.plugins.stop(); c.scheduler.stop(); c.db.close() }
 
