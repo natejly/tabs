@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
+import { FOLDER_FILE } from '@boathouse/protocol/dataroot'
 import { deniedCommand, deniedPath } from '../../../../daemon/src/deny.js'
 import type { PolicyInput } from './policy.js'
 
@@ -22,7 +23,7 @@ after(() => { process.env.HOME = realHome; fs.rmSync(root, { recursive: true, fo
 const deny = { home, dataRoot: data }
 const pi = (toolName: string, toolInput: Record<string, unknown>, extra: Partial<PolicyInput> = {}): PolicyInput => ({ toolName, toolInput, cwd: wt, dataRoot: data, ...extra })
 const all = [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY]
-const link = (rel: string) => `link-${all.indexOf(rel)}`
+const link = (rel: string) => `link-${all.includes(rel) ? all.indexOf(rel) : rel}`
 const plant = (rel: string, name: string): void => { fs.mkdirSync(path.join(home, rel), { recursive: true }); fs.writeFileSync(path.join(home, rel, 'a.txt'), 'x'); for (const at of [wt, home]) fs.symlinkSync(path.join(home, rel), path.join(at, name)) }
 for (const rel of all) plant(rel, link(rel))
 const PLAIN = 'Documents/notes' // an ordinary folder, linked the same way: shows that a refusal is about the place and not about the link
@@ -62,4 +63,17 @@ test('a place marked coding side only is refused whole to coding sessions; the h
   const files = ['.claude/.credentials.json', '.docker/config.json', '.cache/huggingface/token', '.cache/huggingface/stored_tokens', '.terraform.d/credentials.tfrc.json']
   for (const f of files) { assert.ok(deniedPath(path.join(home, f), deny), `helper ${f}`); assert.ok(deniedCommand(`cat ~/${f}`, deny), `helper cat ${f}`) }
   assert.deepEqual(HOME_SECRETS_CODING_ONLY.filter((d) => !files.some((f) => f.startsWith(`${d}/`))), [], 'each has its sign-in file on the helper side')
+})
+
+test('a folder that was the data folder before, or is about to be, is refused by both sides like the one in use', () => {
+  const used = 'Tabs Restore', next = 'Next one', dir = (d: string) => path.join(home, d)
+  for (const d of [used, next]) plant(d, `link-${d}`)
+  const all = () => [used, next].flatMap((d) => [deniedPath(path.join(dir(d), 'a.txt'), deny), deniedCommand(`cat "$HOME/${d}/a.txt"`, deny), !!secretDest(data, dir(d)), denyPaths(data, home).includes(dir(d))])
+  assert.deepEqual(new Set(all()), new Set([false]))
+  fs.rmSync(path.join(home, FOLDER_FILE), { recursive: true }) // planted as a folder above, like every name in the list
+  fs.writeFileSync(path.join(home, FOLDER_FILE), JSON.stringify({ next: { root: dir(next), seq: 0 }, before: [dir(used)] }))
+  try {
+    assert.deepEqual(new Set(all()), new Set([true]))
+    codingRefuses(used)
+  } finally { fs.rmSync(path.join(home, FOLDER_FILE)) }
 })

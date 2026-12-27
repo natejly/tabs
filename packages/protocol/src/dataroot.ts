@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { basename, join, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 
 export const DATA_DIR = '.boathouse'
 /** Previous data directory. Used when it already has data and the new directory does not. */
@@ -28,9 +28,56 @@ const lastDamage = (dir: string) => Math.max(0, ...damagedDbs(dir).map((n) => ma
 const lastCopy = (dir: string) => Math.max(0, ...dbCopies(dir).map((n) => madeAt(join(dir, 'backups', n))))
 /** The latest time this folder is known to have held a database. */
 const lastLived = (dir: string) => Math.max(writtenAt(join(dir, 'server.db')), writtenAt(join(dir, 'server.db-wal')), lastDamage(dir), lastCopy(dir))
+/** There is something to open here: a database, a damaged one that was moved aside, or a copy to restore. */
+export const holdsData = (dir: string): boolean => hasData(dir) || dbCopies(dir).length > 0
+
+/** Says which folder is used in place of the one in the home folder. Beside the data folders, so it outlives each of them; protected like them (secretPaths.ts). Written by the server only (packages/server/src/datafolder.ts). */
+export const FOLDER_FILE = '.boathouse-folder.json'
+export interface FolderChoice {
+  /** The folder in use. Unset: the one in the home folder. */
+  root?: string
+  /** What the next start opens instead. `seq`: the newest stream position clients may hold from the data in use when it was asked for. */
+  next?: { root: string; seq: number }
+  /** `next` is being opened. Still set at a start: the last one ended before its server was up. */
+  trying?: boolean
+  /** Folders used before, the last one first. */
+  before?: string[]
+  /** The last folder that could not be opened, and why, until the owner has read it. */
+  failed?: { root: string; why: string; at: number }
+}
+const isPath = (x: unknown): x is string => typeof x === 'string' && isAbsolute(x)
+/** Empty when there is no file, or none that can be read: then the folder in the home folder is used. */
+export function readFolderChoice(home = homedir()): FolderChoice {
+  let c: Partial<FolderChoice> | null
+  try { c = JSON.parse(readFileSync(join(home, FOLDER_FILE), 'utf8')) as Partial<FolderChoice> | null } catch { return {} }
+  if (!c || typeof c !== 'object') return {}
+  return {
+    ...(isPath(c.root) && { root: c.root }),
+    ...(isPath(c.next?.root) && { next: { root: c.next.root, seq: Number(c.next.seq) || 0 }, ...(c.trying === true && { trying: true }) }),
+    ...(Array.isArray(c.before) && { before: c.before.filter(isPath) }),
+    ...(isPath(c.failed?.root) && { failed: { root: c.failed.root, why: String(c.failed.why), at: Number(c.failed.at) || 0 } }),
+  }
+}
+/** Every folder this computer has had as its data folder besides the home folder's own, or is about to: each holds a full set of sign-ins, so what is kept out of the data folder is kept out of these too. */
+export const chosenRoots = (home = homedir()): string[] => { const c = readFolderChoice(home); return [...new Set([c.root, c.next?.root, ...(c.before ?? []), c.failed?.root])].filter((d): d is string => !!d && !isHomeFolder(d, home)) }
+/** One of the two folders in the home folder. Only these can be stood in for: a path the owner set to any other folder is used as it is. */
+export const isHomeFolder = (root: string, home = homedir()): boolean => [DATA_DIR, LEGACY_DATA_DIR].some((d) => resolve(root) === join(home, d))
+/** The name a data folder goes by when that must not change with the folder in use (a background service): the one in the home folder for the one used in its place, else the folder itself. */
+export const lastingRoot = (root: string, home = homedir()): string => (resolve(root) === readFolderChoice(home).root ? homeDataRoot({}, home) : root)
+
 /** Written into the new dir by the owner's (future) migration; until it exists the legacy dir stays the data root. */
 export const MIGRATED_MARKER = '.migrated-from-grokbot-clone'
 const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARKER))
+
+/**
+ * The data folder: `homeDataRoot`, or the folder chosen in its place (FOLDER_FILE) while that one has data. An explicit path to a folder in the home folder counts as that folder, wherever its data is
+ * now: the app, its daemon and the background service pass the path on. Any other explicit path is used as it is.
+ */
+export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+  const root = homeDataRoot(env, home)
+  const chosen = isHomeFolder(root, home) ? readFolderChoice(home).root : undefined
+  return chosen && holdsData(chosen) ? chosen : root
+}
 
 /**
  * Explicit BOATHOUSE_DATA_ROOT, else GROKBOT_DATA_ROOT, else ~/.boathouse.
@@ -38,7 +85,7 @@ const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARK
  * (a stray boot without BOATHOUSE_DATA_ROOT creates files there and must not hide the owner's chats). Nothing is moved here.
  * With its DB gone, what is left there (a damaged file, copies) wins only if ~/.boathouse has held no database since: after a move by hand it is a leftover.
  */
-export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+export function homeDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const explicit = env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT
   if (explicit) return explicit
   const next = join(home, DATA_DIR), prev = join(home, LEGACY_DATA_DIR)

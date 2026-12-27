@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { HOME_SECRET_DIRS } from './secretpaths.js'
+import { secretRoots } from './secretpaths.js'
 import { FileRefused, listDir, readFile, readRange, readRaw, type Confine } from './worktreefiles.js'
 
 /**
@@ -29,7 +28,7 @@ export function addHostRoot(ctx: Ctx, picked: unknown): HostRoot {
   if (!r) throw new HttpError(400, 'That folder does not exist')
   if (!fs.statSync(r).isDirectory()) throw new HttpError(400, 'That is not a folder')
   if (r === path.parse(r).root) throw new HttpError(400, 'Pick a folder, not the top of the disk')
-  const secrets = [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ctx.cfg.dataRoot].flatMap((d) => [d, real(d) ?? d])
+  const secrets = secretRoots(ctx.cfg)
   if (secrets.some((d) => under(r, d))) throw new HttpError(400, 'That folder holds secrets or Tabs\'s own data and cannot be opened here')
   const same = hostRoots(ctx).find((x) => x.path === r)
   if (same) return same

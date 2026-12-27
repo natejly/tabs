@@ -1,4 +1,5 @@
 import type { Agent, RecoveryItem } from '@boathouse/protocol'
+import { lastingRoot } from '@boathouse/protocol/dataroot'
 import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
@@ -145,19 +146,20 @@ const recovery: PluginManifest = {
       settings(ctx).put({ id: 'main', autoResume: b.autoResume })
       return c.json({ autoResume: b.autoResume })
     })
-    // P28: the server as a login-start background service (macOS or Linux, off by default).
-    app.get('/api/recovery/service', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(service.status(ctx.cfg.dataRoot, ctx.cfg.port)) }) // names the plist path under the owner's home
+    // P28: the server as a login-start background service (macOS or Linux, off by default). Named after the home folder's data folder also while another one is used in its place: one service, whichever that is.
+    const root = () => lastingRoot(ctx.cfg.dataRoot)
+    app.get('/api/recovery/service', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(service.status(root(), ctx.cfg.port)) }) // names the plist path under the owner's home
     app.put('/api/recovery/service', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const b = (await c.req.json().catch(() => ({}))) as { installed?: unknown }
       if (typeof b.installed !== 'boolean') throw new HttpError(400, 'installed must be true or false')
       ctx.audit.log('server_service', undefined, { installed: b.installed })
-      return c.json(b.installed ? service.install(ctx.cfg.dataRoot, ctx.cfg.port) : service.uninstall(ctx.cfg.dataRoot, ctx.cfg.port))
+      return c.json(b.installed ? service.install(root(), ctx.cfg.port) : service.uninstall(root(), ctx.cfg.port))
     })
     app.post('/api/recovery/service/restart', (c) => {
       const no = denyNonOwner(c); if (no) return no
       ctx.audit.log('server_service', undefined, { restart: true })
-      return c.json(service.restart(ctx.cfg.dataRoot, ctx.cfg.port))
+      return c.json(service.restart(root(), ctx.cfg.port))
     })
     app.post('/api/recovery/resume-all', async (c) => {
       const no = denyNonOwner(c); if (no) return no

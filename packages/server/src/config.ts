@@ -64,14 +64,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: stri
 }
 
 /** .env files checked in order: cwd, repo root, repo's parent folder, then the data root (so a packaged install can be configured there). */
-export const envPaths = (): string[] => {
+export const envPaths = (dataRoot = resolveDataRoot()): string[] => {
   const here = import.meta.dirname // packages/server/src
-  return [path.resolve('.env'), path.resolve(here, '../../../.env'), path.resolve(here, '../../../../.env'), path.join(resolveDataRoot(), '.env')]
+  return [path.resolve('.env'), path.resolve(here, '../../../.env'), path.resolve(here, '../../../../.env'), path.join(dataRoot, '.env')]
 }
 
 /** Load .env files in order. Never overrides vars already set. */
-export function loadEnvFiles(): void {
-  for (const f of envPaths()) {
+export function loadEnvFiles(dataRoot?: string): void {
+  for (const f of envPaths(dataRoot)) {
     try {
       if (fs.existsSync(f)) process.loadEnvFile(f)
     } catch {

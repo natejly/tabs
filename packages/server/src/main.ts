@@ -8,6 +8,7 @@ import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { IN_USE_EXIT } from '@boathouse/protocol/datalock'
 import { inUseText, lockDataRoot } from './datalock.js'
+import { startFolder } from './datafolder.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { keyForBase, localBaseFor } from './plugins/local/index.js'
@@ -25,24 +26,28 @@ const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawn
 if (left) log.info('server', `[server] ${left}`)
 const split = dataRootWarning()
 if (split) log.error('server', `[server] ${split}`)
-loadEnvFiles()
+const folder = await startFolder(Number(process.env.PORT ?? 4000)) // when another data folder was chosen: before that folder's .env is read
+/** A start that fails on a folder it opens for the first time notes why; whoever keeps the server running starts it again, on the folder used before. */
+const onFolder = async <T>(fn: () => T | Promise<T>): Promise<T> => { try { return await fn() } catch (e) { if (folder?.failed(e)) process.exit(1); throw e } }
+loadEnvFiles(folder?.root)
 rememberEnvSecrets()
-const cfg = loadConfig()
+const cfg = await onFolder(() => loadConfig(process.env, folder?.root))
 // Before the database is opened: recover() ends the jobs and replays the messages of a server that still runs.
-const lock = await lockDataRoot(cfg.dataRoot, cfg.port)
+const lock = folder?.lock ?? await lockDataRoot(cfg.dataRoot, cfg.port)
 if (lock.inUse) {
   log.error('server', inUseText(cfg.dataRoot, lock.inUse.by))
   process.exit(IN_USE_EXIT)
 }
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
-await recover(ctx)
+ctx = await onFolder(() => createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) }))
+await onFolder(() => recover(ctx))
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)
 const app = createApp(ctx, token)
 const onUp = upgradeListener(ctx)
 const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST }, (info) => {
+  folder?.up() // first: from here on the app looks for this folder's server
   log.info('server', `[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
   attachBind(info.port, app.fetch, onUp)
   // The tailnet address may not be assigned yet at boot (Tailscale still starting): retry on a backoff while the saved host stays unbound.
@@ -61,6 +66,7 @@ server.on('upgrade', onUp)
 // A second server on a taken port (pnpm dev while the installed app holds 4000) died as a bare uncaughtException that was retried 8 times.
 server.on('error', (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EADDRINUSE') throw e
+  folder?.failed(new Error(busyPortText(cfg.port)))
   log.error('server', busyPortText(cfg.port), { fatal: true }) // the desktop's start dialog shows a fatal line's words
   process.exit(1)
 })

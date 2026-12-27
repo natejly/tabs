@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, sep } from 'node:path'
 import { APP_PROFILES, HOME_SECRETS } from '@boathouse/protocol'
+import { chosenRoots } from '@boathouse/protocol/dataroot'
 import { dataRoot } from './settings.js'
 
 export const DENIED_PATH = 'Tabs never touches that location'
@@ -32,8 +33,9 @@ function roots(ctx: DenyCtx) {
   const data = ctx.dataRoot ?? dataRoot()
   const list = HOME_REL.map((e) => ({ rel: e.rel, prefix: !!e.prefix, open: e.open ?? [], abs: join(home, e.rel), tilde: true }))
   // data root under home also gets the ~/ and $HOME/ spellings (default ~/.boathouse)
-  list.push({ rel: data.startsWith(home + sep) ? data.slice(home.length + 1) : '', prefix: false, open: [], abs: data, tilde: data.startsWith(home + sep) })
-  return { home, list, dataRels: new Set(['.grokbot', '.grokbot-clone', '.boathouse', data.startsWith(home + sep) ? data.slice(home.length + 1) : '\0']), data }
+  const datas = [data, ...chosenRoots(home)]
+  for (const d of datas) list.push({ rel: d.startsWith(home + sep) ? d.slice(home.length + 1) : '', prefix: false, open: [], abs: d, tilde: d.startsWith(home + sep) })
+  return { home, list, dataRels: new Set(['.grokbot', '.grokbot-clone', '.boathouse', data.startsWith(home + sep) ? data.slice(home.length + 1) : '\0']), datas }
 }
 
 /** `realPath` must already be symlink-resolved. Matches the lexical and the realpath'd form of each protected root. */
@@ -90,7 +92,7 @@ export function deniedCommand(cmd: string, ctx: DenyCtx = {}): boolean {
 
 /** The refusal text for a denied command (the data folder gets its own, actionable one), or undefined when allowed. Same matching as `deniedCommand`. */
 export function commandDenial(cmd: string, ctx: DenyCtx = {}): string | undefined {
-  const { list, dataRels, data } = roots(ctx)
+  const { list, dataRels, datas } = roots(ctx)
   let other = CMD.some((re) => re.test(cmd))
   for (const r of list) {
     const forms = [r.abs, real(r.abs)]
@@ -98,7 +100,7 @@ export function commandDenial(cmd: string, ctx: DenyCtx = {}): string | undefine
     for (const f of forms) {
       const named = [...cmd.matchAll(new RegExp(esc(f) + (r.prefix ? '' : END), 'g'))]
       if (named.every((m) => staysOpen(cmd, m.index, m.index + m[0].length, r.open))) continue
-      if (r.abs === data || dataRels.has(r.rel)) return DENIED_DATA_ROOT // wins over the generic rules: `cat ~/.boathouse/.env` is a data-folder read first
+      if (datas.includes(r.abs) || dataRels.has(r.rel)) return DENIED_DATA_ROOT // wins over the generic rules: `cat ~/.boathouse/.env` is a data-folder read first
       other = true
     }
   }

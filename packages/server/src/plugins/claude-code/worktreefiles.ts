@@ -1,4 +1,4 @@
-import { HOME_SECRET_DIRS } from './secretpaths.js'
+import { secretRoots } from './secretpaths.js'
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -49,7 +49,7 @@ export function resolveIn(c: Confine, rel: string): Resolved {
   const back = path.relative(root, abs).split(path.sep).join('/')
   const again = secretReason(back) // a link inside the worktree that points at .git or a secret
   if (again) throw new FileRefused(403, again)
-  const secrets = [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(c.dataRoot ? [c.dataRoot] : [])].flatMap((d) => [d, real(d)])
+  const secrets = secretRoots(c)
   if (!under(abs, root) || (secrets.some((d) => under(abs, d)) && !secrets.some((d) => under(root, d)))) throw new FileRefused(403, 'Hidden: a folder of secrets or credentials')
   return { abs, rel: back, root }
 }

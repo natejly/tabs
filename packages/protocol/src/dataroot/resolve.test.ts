@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataRootId, dataRootWarning, resolveDataRoot } from '../dataroot.js'
+import { dataRootId, dataRootWarning, FOLDER_FILE, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot } from '../dataroot.js'
 
 const touch = (home: string, dir: string, ...files: string[]) => {
   mkdirSync(join(home, dir), { recursive: true })
@@ -123,4 +123,45 @@ test('dataRootId: 12 hex, stable, path-normalised, differs per root', () => {
   assert.match(dataRootId('/a/b'), /^[0-9a-f]{12}$/)
   assert.equal(dataRootId('/a/b'), dataRootId('/a/b/../b'))
   assert.notEqual(dataRootId('/a/b'), dataRootId('/a/c'))
+})
+
+const choose = (home: string, c: unknown) => writeFileSync(join(home, FOLDER_FILE), typeof c === 'string' ? c : JSON.stringify(c))
+
+test('resolveDataRoot: a folder chosen in place of the home folder is used while it has data, also when the app names the home folder', () => {
+  const home = mk()
+  touch(home, '.boathouse', 'server.db')
+  touch(home, 'Restored', 'server.db')
+  const own = join(home, '.boathouse'), other = join(home, 'Restored')
+  choose(home, { root: other, before: [own] })
+  assert.equal(resolveDataRoot({}, home), other)
+  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: own }, home), other)
+  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: join(home, '.grokbot-clone') }, home), other)
+  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/somewhere' }, home), '/somewhere', 'a path of the owner\'s own is never redirected')
+  rmSync(join(other, 'server.db'))
+  assert.equal(resolveDataRoot({}, home), own, 'gone (a drive that is not connected): the earlier data')
+})
+
+test('resolveDataRoot: a folder that is only asked for is not used yet, and a file that cannot be read changes nothing', () => {
+  const home = mk()
+  touch(home, '.boathouse', 'server.db')
+  touch(home, 'Restored', 'server.db')
+  const own = join(home, '.boathouse')
+  for (const c of [{ next: { root: join(home, 'Restored'), seq: 5 } }, '{"root":"/x', 'null', '7', { root: 7 }, { root: 'relative/path' }]) {
+    choose(home, c)
+    assert.equal(resolveDataRoot({}, home), own, JSON.stringify(c))
+  }
+  choose(home, { root: '/a', next: { root: '/b', seq: 'x' }, trying: 'yes', before: ['/c', 3], failed: { root: '/d', why: 1, at: 2 }, more: 1 })
+  assert.deepEqual(readFolderChoice(home), { root: '/a', next: { root: '/b', seq: 0 }, before: ['/c'], failed: { root: '/d', why: '1', at: 2 } })
+})
+
+test('lastingRoot: the chosen folder goes by the name of the one it stands in for; any other keeps its own', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
+  const own = join(home, '.grokbot-clone')
+  assert.equal(lastingRoot('/restored', home), '/restored')
+  choose(home, { root: '/restored' })
+  assert.equal(lastingRoot('/restored', home), own)
+  assert.equal(lastingRoot('/elsewhere', home), '/elsewhere')
+  assert.equal(lastingRoot(own, home), own)
+  assert.deepEqual([own, join(home, '.boathouse'), join(home, 'Restored'), '/restored'].map((d) => isHomeFolder(d, home)), [true, true, false, false])
 })

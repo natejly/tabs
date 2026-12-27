@@ -12,8 +12,8 @@ export const APP_PROFILES: readonly string[] = appData('Boathouse', 'Tabs', 'boa
 
 /** Refused on both sides: the file or folder itself and everything under it. */
 export const HOME_SECRETS: readonly string[] = [
-  // Tabs' own data, signing key and browser profile
-  '.boathouse', '.grokbot-clone', '.grokbot', '.boathouse-signing', ...APP_PROFILES,
+  // Tabs' own data, the file that says which folder holds it (dataroot.ts), signing key and browser profile
+  '.boathouse', '.boathouse-folder.json', '.grokbot-clone', '.grokbot', '.boathouse-signing', ...APP_PROFILES,
   // keys, cloud and package sign-ins
   '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.pki', '.netrc', '.vault-token', '.password-store', '.local/share/keyrings', 'Library/Keychains',
   '.config/gcloud', '.config/gh', '.config/op', '.git-credentials', '.npmrc', '.pypirc', '.cargo/credentials.toml', '.supabase', '.local/share/com.vercel.cli', 'Library/Application Support/com.vercel.cli',

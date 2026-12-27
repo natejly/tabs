@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { chosenRoots } from '@boathouse/protocol/dataroot'
 import { envPaths } from '../../config.js'
 import { real } from '../claude-code/realpath.js'
 import { HOME_SECRET_DIRS, under } from '../claude-code/secretpaths.js'
@@ -18,7 +19,7 @@ export const PROFILE = 'boathouse'
 /** Absolute and realpath'd, once each: the owner's secrets (the shared HOME_SECRET_DIRS), the data root and every .env Boathouse loads (a file, not its folder: the repo can live in that folder). */
 export function denyPaths(dataRoot: string, home = os.homedir(), remote = false): string[] {
   if (remote) return [...new Set(HOME_SECRET_DIRS.map((d) => path.posix.join(home, d)))] // another computer: only its own home's secret folders (nothing of this server's, no local realpath)
-  const all = [dataRoot, path.join(dataRoot, 'code-scratch-git'), path.join(dataRoot, 'engine-profiles'), ...HOME_SECRET_DIRS.map((d) => path.join(home, d)), ...envPaths()].map((p) => path.resolve(p))
+  const all = [dataRoot, path.join(dataRoot, 'code-scratch-git'), path.join(dataRoot, 'engine-profiles'), ...HOME_SECRET_DIRS.map((d) => path.join(home, d)), ...chosenRoots(home), ...envPaths()].map((p) => path.resolve(p))
   return [...new Set(all.flatMap((p) => [p, real(p)]))]
 }
 
