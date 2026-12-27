@@ -90,11 +90,12 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
 function copyFinding(ctx: Ctx): Finding | undefined {
   const p = lastBackupProblem(ctx.db), root = ctx.cfg.dataRoot
   if (!p) return
-  const newest = p.backupAt ? `Newest good copy: ${copyDate(ctx, p.backupAt)}.` : 'There is no good copy.'
-  if (!p.damaged) return { id: 'db-copy', parts: ['failed'], title: 'The daily copy of the database failed', summary: `"${p.error.slice(0, 80)}". ${newest} Fix: check that the disk with ${root} works. Tabs tries again every hour.` }
+  const newest = p.backupAt ? `Newest good copy: ${copyDate(ctx, p.backupAt)}.` : p.unchecked ? 'No good copy was found, but some could not be checked.' : 'There is no good copy.'
+  const disk = `Fix: check that the disk with ${root} works. Tabs tries again every hour.`
+  if (!p.damaged) return { id: 'db-copy', parts: ['failed'], title: 'The daily copy of the database failed', summary: `"${p.error.slice(0, 80)}". ${newest} ${disk}` }
   return {
     id: 'db-copy', parts: ['damaged'], title: 'The database may be damaged',
-    summary: `Its daily copy failed a check. ${newest} Fix: ${p.backupAt ? `to go back to it, quit Tabs, move server.db out of its folder and start Tabs again. Anything newer is lost. The folder is ${root}.` : `restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
+    summary: `Its daily copy failed a check. ${newest} ${p.backupAt ? `Fix: to go back to it, quit Tabs, move server.db out of its folder and start Tabs again. Anything newer is lost. The folder is ${root}.` : p.unchecked ? disk : `Fix: restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
   }
 }
 

@@ -6,7 +6,7 @@ import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dat
 import { errMsg } from './util.js'
 import { log } from './log.js'
 import { freeBytes } from './uploads/blobs.js'
-import { pluginWorker } from './uploads/extract.js'
+import { soloWorker } from './uploads/extract.js'
 import { DISK_BACKUP_MIN_FREE, ON_DEMAND_TIMEOUT_MS } from './uploads/limits.js'
 
 export type DB = Database.Database
@@ -204,7 +204,7 @@ const CHECK = new URL('./dbcheck.worker.ts', import.meta.url).href
 /** What is wrong with a database file, '' when nothing is. Reads all of it on a worker thread, so a large one does not freeze requests. Throws when it could not be checked. */
 async function damageIn(file: string): Promise<string> {
   const left = ['-wal', '-shm'].map((x) => file + x).filter((f) => !fs.existsSync(f)) // opening a WAL database read-only leaves these behind
-  try { return await pluginWorker<string>(CHECK, { file }, ON_DEMAND_TIMEOUT_MS) } finally { for (const f of left) fs.rmSync(f, { force: true }) }
+  try { return await soloWorker<string>(CHECK, { file }, ON_DEMAND_TIMEOUT_MS) } finally { for (const f of left) fs.rmSync(f, { force: true }) }
 }
 
 /**
@@ -228,15 +228,19 @@ export async function backupDbAsync(db: DB, dataRoot: string, tag: string): Prom
   return out
 }
 
-/** Why the last daily copy was not kept. `damaged`: the database, or the copy of it, has damage in it; else the copy could not be made or checked. `backup`: the newest copy that passes the same check. */
-export interface BackupProblem { at: number; error: string; damaged: boolean; backup?: string; backupAt?: number }
+/** Why the last daily copy was not kept. `damaged`: the database, or the copy of it, has damage in it; else the copy could not be made or checked. `backup`: the newest copy that passes the same check. `unchecked`: none did, but at least one could not be checked, so there may be a good one. */
+export interface BackupProblem { at: number; error: string; damaged: boolean; backup?: string; backupAt?: number; unchecked?: boolean }
 const PROBLEM_KEY = 'backupProblem'
 /** Set by a daily run that failed, gone after the next good one. Stays across restarts. */
 export const lastBackupProblem = (db: DB): BackupProblem | undefined => { const v = kvGet(db, PROBLEM_KEY); return v ? (JSON.parse(v) as BackupProblem) : undefined }
 
-async function newestGood(dataRoot: string): Promise<Pick<BackupProblem, 'backup' | 'backupAt'>> {
-  for (const c of newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))) if (!(await damageIn(c.f))) return { backup: c.n, backupAt: c.m }
-  return {}
+/** Goes on past a copy it cannot check, as a restore does. */
+async function newestGood(dataRoot: string): Promise<Pick<BackupProblem, 'backup' | 'backupAt' | 'unchecked'>> {
+  let unchecked = false
+  for (const c of newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))) {
+    try { if (!(await damageIn(c.f))) return { backup: c.n, backupAt: c.m } } catch (e) { unchecked = true; log.warn('backup', `[backup] could not check ${c.n}:`, { extra: errMsg(e) }) }
+  }
+  return unchecked ? { unchecked } : {}
 }
 
 /** Keep the newest `keep` files in dir matching `re`; other files are never touched. */
@@ -265,7 +269,7 @@ export function startDbBackups(db: DB, dataRoot: string, { everyMs = DAY, keep =
     } catch (e) {
       log.error('backup', '[backup] failed:', { extra: errMsg(e) })
       try {
-        const good = await newestGood(dataRoot).catch(() => ({}))
+        const good = await newestGood(dataRoot)
         kvSet(db, PROBLEM_KEY, JSON.stringify({ at: Date.now(), error: errMsg(e), damaged: corrupt(e), ...good } satisfies BackupProblem))
       } catch (x) { log.error('backup', '[backup] could not save why:', { extra: errMsg(x) }) }
     }

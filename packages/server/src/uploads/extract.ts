@@ -103,5 +103,7 @@ export const gridFile = (kind: UploadKind, path: string, sheet?: string): Promis
  * A worker file of a plugin's own, run with the same queue, heap cap and timeout as extraction, so a hostile file can only stall that thread. `entry` is the plugin's `<name>.worker.ts` (it posts `{ok}` like
  * extract.worker.ts); the packaged app has it bundled as `<name>.worker.mjs` beside the server, so a new one also needs a line in scripts/package.mjs.
  */
-export const pluginWorker = <T>(entry: string, data: Record<string, unknown>, ms = 20_000): Promise<T> =>
-  bundled ? runWorker<T>(new URL(`./${basename(entry, '.ts')}.mjs`, import.meta.url), data, ms) : runWorker<T>(BOOT, { ...data, entry }, ms)
+export const pluginWorker = <T>(entry: string, data: Record<string, unknown>, ms = 20_000): Promise<T> => runWorker<T>(...own(entry, data), ms)
+/** `pluginWorker` outside the queue: it neither waits for files being read nor holds them up. Only for a job of the server's own that never runs twice at once. */
+export const soloWorker = <T>(entry: string, data: Record<string, unknown>, ms: number): Promise<T> => spawnWorker<T>(...own(entry, data), ms)
+const own = (entry: string, data: Record<string, unknown>): [URL, unknown] => (bundled ? [new URL(`./${basename(entry, '.ts')}.mjs`, import.meta.url), data] : [BOOT, { ...data, entry }])

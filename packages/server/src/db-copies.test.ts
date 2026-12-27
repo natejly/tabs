@@ -6,6 +6,7 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 import Database from 'better-sqlite3'
 import { kvGet, kvSet, lastBackupProblem, lastRestore, openDb, startDbBackups, type DB } from './db.js'
+import { runWorker } from './uploads/extract.js'
 
 const DAY = 24 * 3600_000
 const made: string[] = []
@@ -22,6 +23,7 @@ async function folder(ages: number[]): Promise<{ d: string; good: string[] }> {
   const db = openDb(d)
   const add = db.prepare("INSERT INTO entries(entry_id,agent_id,session_id,seq,updated_seq,kind,data) VALUES(?,'a','s',?,?,'note',?)")
   db.transaction(() => { for (let i = 0; i < 2000; i++) add.run(`e${i}`, i, i, JSON.stringify({ body: { text: 'x'.repeat(500) } })) })()
+  kvSet(db, 'marker', 'VALUE') // for damageIndex
   await run(db, d)
   db.close()
   const [first] = copies(d), dir = path.join(d, 'backups')
@@ -35,6 +37,16 @@ function damage(file: string): void {
   const fd = fs.openSync(file, 'r+'), page = Math.floor(fs.fstatSync(fd).size / 4096 / 2)
   fs.writeSync(fd, Buffer.alloc(4096, 0xab), 0, 4096, page * 4096)
   fs.closeSync(fd)
+}
+/** One wrong letter in a key of an index (the only place `marker` is without its value). Every page still reads fine, so quick_check passes it. */
+function damageIndex(file: string): void {
+  const b = fs.readFileSync(file)
+  let hits = 0
+  for (let i = -1; (i = b.indexOf('marker', i + 1)) >= 0; ) if (b.toString('latin1', i + 6, i + 11) !== 'VALUE') { b[i + 5] = 's'.charCodeAt(0); hits++ }
+  fs.writeFileSync(file, b)
+  const db = new Database(file, { readonly: true })
+  assert.deepEqual([hits > 0, db.pragma('quick_check', { simple: true }), db.pragma('integrity_check', { simple: true }) === 'ok'], [true, 'ok', false])
+  db.close()
 }
 
 test('damage in the middle of the database: eight runs keep all seven good copies and one failed one', async () => {
@@ -76,6 +88,66 @@ test('the copy named as good is one that passes: older copies were never checked
   const db = openDb(d)
   await run(db, d)
   assert.equal(lastBackupProblem(db)!.backup, good[0])
+  db.close()
+})
+
+test('an index that no longer matches its table: the copy fails, as it would in a restore', async () => {
+  const { d, good } = await folder([7, 6, 5, 4, 3, 2, 1])
+  damageIndex(path.join(d, 'server.db'))
+  let db = openDb(d)
+  for (let i = 0; i < 8; i++) await run(db, d)
+  assert.deepEqual(copies(d).filter((n) => n.endsWith('.db')), good)
+  const p = lastBackupProblem(db)!
+  assert.deepEqual([p.damaged, p.backup], [true, good[6]])
+  db.close()
+  fs.rmSync(path.join(d, 'server.db'))
+  db = openDb(d)
+  assert.equal(lastRestore(db)!.backup, good[6])
+  db.close()
+})
+
+test('the copy named as good is the one a restore uses', async () => {
+  const { d, good } = await folder([30, 2, 1])
+  damage(path.join(d, 'server.db'))
+  for (const n of good.slice(1)) damageIndex(path.join(d, 'backups', n))
+  let db = openDb(d)
+  await run(db, d)
+  assert.equal(lastBackupProblem(db)!.backup, good[0])
+  db.close()
+  fs.rmSync(path.join(d, 'server.db'))
+  db = openDb(d)
+  assert.equal(lastRestore(db)!.backup, good[0])
+  db.close()
+})
+
+test('a copy that cannot be read is passed over, and none readable is not the same as none good', async () => {
+  const { d, good } = await folder([3, 2, 1])
+  damage(path.join(d, 'server.db'))
+  const unreadable = (n: string) => { const f = path.join(d, 'backups', n); fs.rmSync(f); fs.mkdirSync(f) } // fails for root too, which chmod does not
+  unreadable(good[2]!)
+  let db = openDb(d)
+  await run(db, d)
+  let p = lastBackupProblem(db)!
+  assert.deepEqual([p.damaged, p.backup, p.unchecked], [true, good[1], undefined])
+  unreadable(good[1]!)
+  damage(path.join(d, 'backups', good[0]!))
+  await run(db, d)
+  p = lastBackupProblem(db)!
+  assert.deepEqual([p.damaged, p.backup, p.unchecked], [true, undefined, true])
+  for (const n of good.slice(1)) fs.rmdirSync(path.join(d, 'backups', n))
+  await run(db, d)
+  p = lastBackupProblem(db)!
+  assert.deepEqual([p.damaged, p.backup, p.unchecked], [true, undefined, undefined], 'every copy was read and none is good')
+  db.close()
+})
+
+test('files being read do not hold up or fail the check', { timeout: 60_000 }, async () => {
+  const { d, good } = await folder([1])
+  const db = openDb(d), stop = new AbortController()
+  const reads = [1, 2].map(() => runWorker(new URL('./uploads/fixtures/stuck.worker.mjs', import.meta.url), {}, 600_000, stop.signal).catch(() => {})) // both slots of the upload queue
+  try { await run(db, d) } finally { stop.abort() }
+  await Promise.all(reads)
+  assert.deepEqual([copies(d).length, copies(d)[0], lastBackupProblem(db)], [2, good[0], undefined])
   db.close()
 })
 

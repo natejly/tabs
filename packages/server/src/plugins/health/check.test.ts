@@ -447,6 +447,21 @@ test('the daily database copy: one finding while it fails, with the newest good 
     s.pass()
     assert.notEqual(s.row()!.revision, revision, 'another problem is')
 
+    // Older copies that cannot be read are not reported as bad ones. A folder under a copy's name fails to open for every user.
+    const kept = path.join(root, 'backups', 'server-auto-2026-12-03T13-10-00-000Z.db')
+    fs.renameSync(kept, `${kept}.away`)
+    fs.mkdirSync(kept)
+    await run()
+    const again = `Fix: check that the disk with ${root} works. Tabs tries again every hour.`
+    assert.equal(found()[0]![2], `"disk I/O error". No good copy was found, but some could not be checked. ${again}`)
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
+    await run()
+    assert.equal(found()[0]![2], `Its daily copy failed a check. No good copy was found, but some could not be checked. ${again}`)
+    fs.rmdirSync(kept)
+    await run()
+    assert.equal(found()[0]![2], 'Its daily copy failed a check. There is no good copy. Fix: restore an earlier backup in Settings > Safety, if you have one.')
+    fs.renameSync(`${kept}.away`, kept)
+
     s.ctx.db.backup = backup
     await wait(); n = 0
     await run()
