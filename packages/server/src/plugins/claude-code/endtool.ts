@@ -19,7 +19,7 @@ export function endWords(i: Record<string, unknown>): string[] {
 }
 
 const classify = (ctx: Ctx, botId: string, s: Rec): EndTarget => {
-  const was = wasOf(liveRec(ctx, s.id) ?? s)
+  const was = wasOf(ctx, liveRec(ctx, s.id) ?? s)
   if (s.peer) return { s, was, gated: true, whose: 'peer' }
   if (codeBotsOf(s).includes(botId)) return { s, was, gated: ownerActive(liveRec(ctx, s.id) ?? s), whose: 'own' } // its own, or one it joined: the owner's typing in the last 10 minutes still asks
   return originOf(s) === 'user' ? { s, was, gated: true, whose: 'owner' } : { s, was, gated: true, whose: 'bot', bot: ctx.agents.get(s.agentId)?.name ?? 'another Bot' } // never another Bot's without the owner's card

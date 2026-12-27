@@ -9,7 +9,7 @@ import { runAutomatic, settling, stopActions } from './projectactions.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
 import { removeTaskRepos } from './taskfolder.js'
-import { liveRec, note, save, settled, stop } from './runner.js'
+import { liveRec, note, save, sealingRec, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
 const POLL_MS = 120_000
@@ -108,11 +108,12 @@ export async function refresh(ctx: Ctx, id: string): Promise<Rec> {
 
 /** The owner's Discard: stop it if live, mark it done, then the same safe cleanup. Never deletes unpushed commits or a dirty tree. */
 export async function discard(ctx: Ctx, id: string): Promise<Rec> {
-  const s = cur(ctx, id)
+  const sealing = sealingRec(ctx, id) // its turn's checkpoint is being saved: the idle that follows is saved from this record, so mark this one and stop it, or the session comes back
+  const s = sealing ?? cur(ctx, id)
   if (!s) throw new Error('No such session')
   s.discardedAt ??= clock.now() // before the stop, so the stop's own save and measure keep it
   save(ctx, s, true)
-  if (s.live) await stop(ctx, id)
+  if (s.live || sealing) await stop(ctx, id)
   await settled(id)
   const c = cur(ctx, id)!
   if (!c.live && fs.existsSync(c.cwd)) {
