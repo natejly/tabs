@@ -3,7 +3,7 @@
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
 // Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
 // review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
-// Step: { hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
+// Step: { model?: the model message_start says answered, hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
 import http from 'node:http'
 import readline from 'node:readline'
@@ -109,7 +109,7 @@ function main() {
   const se = (event) => emit({ type: 'stream_event', event })
 
   async function playMessage(step, n) {
-    se({ type: 'message_start', message: { id: `msg_${n}`, usage: { input_tokens: 5, output_tokens: 1, ...step.usage0 } } })
+    se({ type: 'message_start', message: { id: `msg_${n}`, ...(step.model ? { model: step.model } : {}), usage: { input_tokens: 5, output_tokens: 1, ...step.usage0 } } })
     if (step.hold) {
       if (step.partial) { se({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }); se({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step.partial } }) }
       await new Promise((r) => { wake = r; setTimeout(r, step.hold) })

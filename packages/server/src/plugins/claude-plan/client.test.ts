@@ -16,7 +16,7 @@ import { planLimitedUntil, resetPlanLimit } from './client.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs, TOOL_NAMES_NOTE } from './client.js'
 import { contextWindow } from '../../context.js'
-import { initLog } from '../../log.js'
+import { initLog, log } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
 import { FAKE } from './rig.js'
@@ -915,6 +915,30 @@ test('a seed keeps the current turn\'s tool results whole up to 100k, caps older
     assert.deepEqual(rest, { reason: 'tools', toolsBefore: 1, toolsAfter: 2, messages: 9 })
     assert.ok(chars > 100_000)
     assert.ok(!JSON.stringify(lines).includes('SECRET-QUESTION'), 'no content in the log')
+  } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
+})
+
+test('an answer on another model than the one asked for is logged by name, once per pair; the same model under another spelling is not', async () => {
+  const on = (model: string) => [{ ...T('ok'), model }]
+  const r = rig({ turns: [on('claude-sonnet-5-5'), on('claude-sonnet-5-5-20260915'), on('claude-haiku-5-5'), on('claude-haiku-5-5'), [T('no model named')]], review: { extra: { modelUsage: { 'claude-haiku-5-5': {}, 'claude-sonnet-5-5[1m]': {} } } } })
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-log-'))
+  const swaps = () => fs.readFileSync(path.join(logDir, 'logs', 'server.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.scope === 'claude-plan' && e.level === 'warn').map((e) => [e.msg, e.fields])
+  const line = (asked: string, ran: string) => ['Claude Code answered on another model than the one asked for', { asked, ran }]
+  initLog(logDir)
+  try {
+    log.info('claude-plan', 'start')
+    const ask = (sessionId: string) => r.client.stream(req({ sessionId }), handlers().h)
+    await ask('s1'); await ask('s2')
+    assert.deepEqual(swaps(), [])
+    const m = await ask('s3')
+    assert.equal(m.model, 'claude-cli:claude-sonnet-5-5', 'the chat keeps the model that was picked')
+    await ask('s4'); await ask('s5')
+    assert.deepEqual(swaps(), [line('claude-sonnet-5-5', 'claude-haiku-5-5')])
+    const review = (model: string) => r.client.review({ model, system: 's', user: 'u', schema: {} })
+    await review('claude-cli:claude-sonnet-5-5') // answered on it, with a helper call on Haiku
+    assert.equal(swaps().length, 1)
+    await review('claude-cli:claude-opus-5-6')
+    assert.deepEqual(swaps()[1], line('claude-opus-5-6', 'claude-haiku-5-5, claude-sonnet-5-5[1m]'))
   } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
 })
 
