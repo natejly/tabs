@@ -16,8 +16,8 @@ export function putBlob(root: string, bytes: Buffer): string {
   if (!fs.existsSync(f)) {
     fs.mkdirSync(dir(root), { recursive: true, mode: 0o700 })
     const tmp = `${f}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, bytes, { mode: 0o600 })
-    fs.renameSync(tmp, f)
+    if (bytes.length >= CHECK_EVERY) assertRoomFor(root, bytes.length)
+    try { fs.writeFileSync(tmp, bytes, { mode: 0o600 }); fs.renameSync(tmp, f) } catch (e) { fs.rmSync(tmp, { force: true }); throw diskError(e, root) }
     trackIo('blob.write', 'write', bytes.length)
   }
   return id

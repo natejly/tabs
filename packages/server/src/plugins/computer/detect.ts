@@ -1,5 +1,4 @@
 import path from 'node:path'
-import { COPY_FILE_MAX } from './docker.js'
 
 /** What the end-of-turn scan looks under, and the types that always earn a card. */
 export const SCAN_ROOTS = ['/home/box', '/tmp/outputs']
@@ -9,10 +8,10 @@ export const MAX_OFFER = 50
 
 export interface Found { path: string; size: number }
 
-/** True for a file the owner might want: under a scan root, no dotfile or cache directory on the way, not empty, within the copy cap. */
+/** True for a file the owner might want: under a scan root, no dotfile or cache directory on the way, not empty. */
 export function keep(f: Found): boolean {
   const root = SCAN_ROOTS.find((r) => f.path.startsWith(`${r}/`))
-  if (!root || f.size <= 0 || f.size > COPY_FILE_MAX || f.path.length > 600) return false
+  if (!root || f.size <= 0 || f.path.length > 600) return false
   return !f.path.slice(root.length + 1).split('/').some((s) => s.startsWith('.') || SKIP_DIRS.has(s))
 }
 export const isMedia = (p: string): boolean => MEDIA_EXT.has(path.posix.extname(p).slice(1).toLowerCase())
@@ -38,7 +37,7 @@ export function offer(found: Found[], finalText: string, delivered: ReadonlySet<
  * before the first, so what a login shell's profile prints does not become a part of it (as in expandScript).
  */
 export const scanScript = (turnSeconds: number): string =>
-  `printf '\\0'; since=$(( $(date +%s) - ${Math.max(1, Math.ceil(turnSeconds))} - 2 )); find ${SCAN_ROOTS.join(' ')} \\( -name '.*' -o -name node_modules -o -name __pycache__ \\) -prune -o -type f -size -${COPY_FILE_MAX + 1}c -size +0c -newermt "@$since" -printf '%s\\t%p\\0' 2>/dev/null | head -z -n 400; true`
+  `printf '\\0'; since=$(( $(date +%s) - ${Math.max(1, Math.ceil(turnSeconds))} - 2 )); find ${SCAN_ROOTS.join(' ')} \\( -name '.*' -o -name node_modules -o -name __pycache__ \\) -prune -o -type f -size +0c -newermt "@$since" -printf '%s\\t%p\\0' 2>/dev/null | head -z -n 400; true`
 
 export function parseScan(output: string): Found[] {
   const out: Found[] = []
