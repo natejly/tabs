@@ -17,11 +17,11 @@ const mark = (scope: Locator): Promise<string[]> => scope.locator('select').eval
   })
 })
 
-/** Waits until no placeholder is left and the selects and their options stop changing. A section that shows nothing while it loads has to be waited for by name in the test. */
+/** Waits until no placeholder is left (pictures aside: they load only near the screen) and the selects and their options stop changing. A section that shows nothing while it loads has to be waited for by name in the test. */
 async function settled(scope: Locator): Promise<void> {
   let last = ''
   await expect.poll(async () => {
-    const now = await scope.evaluate((b) => JSON.stringify([b.querySelectorAll('.skeleton, .skeleton-line').length, [...b.querySelectorAll('select')].map((s) => [s.disabled, s.value, s.options.length])]))
+    const now = await scope.evaluate((b) => JSON.stringify([b.querySelectorAll('.skeleton:not(.lib-card-wait, .file-thumb-wait), .skeleton-line').length, [...b.querySelectorAll('select')].map((s) => [s.disabled, s.value, s.options.length])]))
     const same = now === last && now.startsWith('[0,')
     last = now
     return same

@@ -33,14 +33,31 @@ test.describe('select sweep (e2e/sweepSelects.ts)', () => {
   })
 
   test('selects that ask only on the way back are put back', async ({ page }) => {
-    // By its tab, so More stays folded: Session terminal and Default Bot for sessions in there do not save a new choice (the handler reads the select after React has put the old value back).
-    await openSettingsPage(page, 'General')
-    await page.locator('.set-nav').getByRole('tab', { name: 'Coding', exact: true }).click()
+    await openSettingsPage(page, 'Coding') // opens its More group
     const body = page.locator('.settings-body')
     const mode = body.getByLabel('When a session wants to act'), terminals = body.getByLabel('Terminal approvals')
     const before = [await mode.inputValue(), await terminals.inputValue()]
     expect((await sweepSelects(page, body)).asked).toEqual(expect.arrayContaining(['When a session wants to act', 'Terminal approvals']))
     expect([await mode.inputValue(), await terminals.inputValue()]).toEqual(before)
+  })
+
+  test('Session terminal and Default Bot for sessions keep what is picked, also on the server', async ({ page, env }) => {
+    const saved = async () => (await api(env, 'GET', '/api/claude-code/config')) as { interactive?: boolean; defaultAgentId?: string }
+    const bot = await api(env, 'POST', '/api/agents', { name: 'Session host', purpose: 'test' }) as { id: string }
+    const before = await saved()
+    await openSettingsPage(page, 'Coding')
+    const body = page.locator('.settings-body')
+    const terminal = body.getByLabel('Session terminal'), host = body.getByLabel('Default Bot for sessions')
+    await terminal.selectOption('live')
+    await expect.poll(async () => (await saved()).interactive).toBe(true)
+    await expect(terminal).toHaveValue('live')
+    await host.selectOption(bot.id)
+    await expect.poll(async () => (await saved()).defaultAgentId).toBe(bot.id)
+    await expect(host).toHaveValue(bot.id)
+    expect((await saved()).interactive, 'the second save keeps the first').toBe(true)
+    await terminal.selectOption('headless')
+    await host.selectOption('')
+    await expect.poll(async () => { const c = await saved(); return [!!c.interactive, c.defaultAgentId ?? ''] }).toEqual([!!before.interactive, before.defaultAgentId ?? ''])
   })
 
   test('approvals by area: the group is rebuilt and folds shut under the sweep, and every area is still swept', async ({ page, env }) => {
