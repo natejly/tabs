@@ -45,7 +45,12 @@ const core: PluginManifest = {
   turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
   defaultEnabled: true,
   guide: CORE_GUIDE,
-  migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateShortcutsSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
+  // Each step on its own: one that fails (a skill over its size limit) must not cost the others. The first error is still the start's to log.
+  migrate: (ctx) => {
+    const failed: unknown[] = []
+    for (const step of [migrateGuide, migrateAppSkill, migrateShortcutsSkill, migrateOfficeSkills, migrateFold, migrateSections]) try { step(ctx) } catch (e) { failed.push(e) }
+    if (failed.length) throw failed[0]
+  },
   // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),

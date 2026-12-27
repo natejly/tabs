@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import { createApp } from './http.js'
 import { recover } from './ctx.js'
-import { migrateGuide, GUIDE_SKILL, guideText } from './plugins/core/guide.js'
+import { migrateGuide, GUIDE_SKILL, guideSkill, guideText } from './plugins/core/guide.js'
+import core from './plugins/core/index.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -33,6 +34,32 @@ test('the guide skill is installed, enabled for existing and later Bots, and pin
   migrateGuide(ctx)
   assert.deepEqual(ctx.agents.get(late.id)!.skills, [])
   assert.ok(ctx.skills.verified(GUIDE_SKILL))
+  cleanup()
+})
+
+test('the guide skill holds every section once, each in reach by its title, and has room to grow', async () => {
+  const { body, files } = guideSkill()
+  const sections = guideText().split(/^(?=## )/m).slice(1)
+  for (const s of sections) assert.equal([body, ...Object.values(files)].filter((t) => t.includes(s.trimEnd())).length, 1, s.slice(0, 40))
+  for (const [f, t] of Object.entries(files)) assert.ok(body.includes(`\`${f}\`: ${/^## (.*)/.exec(t)![1]!.trim()}`), `${f} is not in the list`)
+  assert.ok(body.length < 30_000, `SKILL.md is ${body.length} characters: every question about the app loads it`)
+  // Two sections of one name, and a guide of any length.
+  const long = guideSkill(`# G\n\n${['Vault', 'Vault', 'A/B: c?'].map((t) => `## ${t}\n\n${t.repeat(60_000)}\n\n`).join('')}`)
+  assert.deepEqual(Object.keys(long.files), ['vault.md', 'vault-2.md', 'a-b-c.md'])
+  // What a Bot does with it.
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  migrateGuide(ctx)
+  assert.deepEqual(ctx.skills.get(GUIDE_SKILL)!.files, ['SKILL.md', ...Object.keys(files)].sort())
+  assert.equal(fs.readFileSync(`${ctx.skills.dir(GUIDE_SKILL)}/vault.md`, 'utf8'), files['vault.md'])
+  cleanup()
+})
+
+test('a built-in skill that cannot be installed does not cost a new Bot the others', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const real = ctx.skills.ensureBuiltin.bind(ctx.skills)
+  ctx.skills.ensureBuiltin = (name, ...rest) => { if (name === GUIDE_SKILL) throw new Error('too big'); return real(name, ...rest) }
+  await assert.rejects(async () => core.migrate!(ctx), /too big/)
+  for (const n of ['how-boathouse-works', 'keyboard-shortcuts', 'pptx', 'docx', 'xlsx']) assert.ok(ctx.skills.verified(n), n)
   cleanup()
 })
 
