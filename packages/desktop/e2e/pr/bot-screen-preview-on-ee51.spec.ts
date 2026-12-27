@@ -8,7 +8,7 @@ import { openNewTab } from '../stage'
 // The New tab's Computer tile shows a small still of the Bot's screen while the computer is on.
 // The screen is MOCKED: /api/agents/:id/box and /display/screenshot are stubbed at fetch (no real box, scrot or VNC), and the picture is drawn on a canvas in the page.
 const PEEK_MS = 5000 // plugins/computer/useScreenPeek.ts
-type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[]; /** /box requests made, for any Bot. */ boxes: number; /** How long /box and a peek take to answer (ms); a hung /box answers when `boxHung` is false again. */ boxMs: number; shotMs: number; boxHung: boolean; /** Pictures given, and when the last was. */ oks: number; okAt: number; /** Another window on the same Bot looks this long before this page's next look, and every PEEK_MS from then on. */ rival: number }
+type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[]; /** /box requests made, for any Bot. */ boxes: number; /** How long /box and a peek take to answer (ms); a hung /box answers when `boxHung` is false again. */ boxMs: number; shotMs: number; boxHung: boolean; /** Pictures given, and when the last was. */ oks: number; okAt: number; /** Another window on the same Bot looks this long before this page's next look, and every PEEK_MS from then on. */ rival: number; /** Looks the server would have refused: under a second after the one before, by when it handled them. */ early: number }
 const scr = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { __scr: Scr }).__scr }))
 const set = (page: Page, patch: Partial<Scr>) => page.evaluate((p) => { Object.assign((window as unknown as { __scr: Scr }).__scr, p) }, patch)
 
@@ -22,7 +22,7 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
     g.fillStyle = '#d0d0d0'; g.fillRect(60, 40, 360, 22)
     g.fillStyle = '#222'; g.font = '16px sans-serif'; g.fillText('Mock screen', 76, 100)
     const jpeg = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.8))
-    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [], boxes: 0, boxMs: 0, shotMs: 0, boxHung: false, oks: 0, okAt: 0, rival: 0 }
+    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [], boxes: 0, boxMs: 0, shotMs: 0, boxHung: false, oks: 0, okAt: 0, rival: 0, early: 0 }
     let taken = 0, rivalAt = 0 // the server's rule, one look a second per Bot whoever asks: when the last one went through, and when the other window looks next
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     ;(window as unknown as { __scr: Scr }).__scr = s
@@ -47,6 +47,7 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
           const now = Date.now()
           if (s.rival) { rivalAt = (s.okAt ? s.okAt + every : now) - s.rival; s.rival = 0 }
           for (; rivalAt && rivalAt <= now; rivalAt += every) if (rivalAt - taken >= 1000) taken = rivalAt
+          if (now - taken < 1000) s.early++
           if (rivalAt && now - taken < 1000) return json({ error: 'stub' }, 429)
           taken = now
           if (s.box !== 'running' || s.shot === 204) return new Response(null, { status: 204 }) // what the server answers a peek when the screen is off
@@ -326,4 +327,27 @@ test('nothing under the tile moves when the picture lands: its room is held, and
   expect(await open(none)).toEqual([full, 32])
   await away()
   expect(await open(none)).toEqual([32])
+})
+
+test('New tabs opened one after another never ask too soon, also when the server is slow to handle a look or the page that asked is gone', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await stubScreen(page, env.throwaway, 'running')
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  const { tile, peek } = parts(page)
+  const away = async () => { await tile.click(); await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0) }
+  /** Opens a New tab and waits until its first look is on its way. */
+  const look = async () => { const n = (await scr(page)).shots; await openNewTab(page); await expect.poll(async () => (await scr(page)).shots, { timeout: 4000, intervals: [50] }).toBeGreaterThan(n) }
+  // Handled 1.6 s after it was sent; the next page opens as soon as the answer is in.
+  await set(page, { shotMs: 1600 })
+  await look()
+  await expect(peek).toBeVisible()
+  await away()
+  await look()
+  // Closed with its look unanswered: the next page waits for that answer, and then gets its picture without waiting for a whole refresh.
+  await away()
+  const { oks } = await scr(page)
+  await openNewTab(page)
+  await expect.poll(async () => (await scr(page)).oks, { timeout: 8000 }).toBeGreaterThanOrEqual(oks + 2)
+  await expect(peek).toBeVisible()
+  expect((await scr(page)).early).toBe(0)
 })

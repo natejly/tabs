@@ -5,9 +5,11 @@ import { onWindowShown, windowShown } from '../../lib/windowShown'
 
 /** How often a preview looks at the Bot's screen (and the New tab asks whether the computer is on). */
 export const PEEK_MS = 5000
-/** The server answers one peek a second per Bot, whichever window asks: a page shown again right after it was hidden waits this out instead of asking too soon. */
+/** The server answers one peek a second per Bot, whichever window asks: a page opened or shown again right after another's look waits this out instead of asking too soon. Counted from the answer: a look can queue for a second or two before the server handles it. */
 const GAP_MS = 1200
 const lastLook = new Map<string, number>()
+/** Bots with a look on its way, a closed page's included. */
+const looking = new Set<string>()
 
 interface Shape { width: number; height: number }
 /** `url` null: the picture is on its way and this is the room it will take. */
@@ -36,9 +38,11 @@ export function useScreenPeek(agentId: string | null, on: boolean, known = true)
     let dead = false, busy = false, failed = 0, timer: ReturnType<typeof setTimeout> | undefined
     const next = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => { next(PEEK_MS); void look() }, ms) }
     const look = async () => {
-      if (busy || !windowShown() || Date.now() - (lastLook.get(agentId) ?? 0) < GAP_MS) return
+      if (busy || !windowShown()) return
+      const wait = looking.has(agentId) ? GAP_MS : GAP_MS - (Date.now() - (lastLook.get(agentId) ?? 0))
+      if (wait > 0) return next(wait + 20) // too soon: not a whole PEEK_MS more
       busy = true
-      lastLook.set(agentId, Date.now())
+      looking.add(agentId)
       let url: string | null = null
       try {
         url = await api.displayPeek(agentId)
@@ -54,10 +58,10 @@ export function useScreenPeek(agentId: string | null, on: boolean, known = true)
         if (url) URL.revokeObjectURL(url)
         if (dead) return
         // Another window looked just before: keep what we have and look again soon. The random part moves this window's clock away from the other's: staying within a second of it, this one would be refused every time.
-        if (e instanceof ApiError && e.status === 429) next(GAP_MS * (1 + Math.random()))
+        if (e instanceof ApiError && e.status === 429) next(GAP_MS * (1 + Math.random()) + 20)
         // Anything else (a broken frame, the server is away): the second in a row ends the preview.
         else if (++failed > 1) { lastShape.set(agentId, null); none(agentId) }
-      } finally { busy = false }
+      } finally { busy = false; looking.delete(agentId); lastLook.set(agentId, Date.now()) }
     }
     next(Math.max(0, GAP_MS + 20 - (Date.now() - (lastLook.get(agentId) ?? 0))))
     const off = onWindowShown(() => void look())
