@@ -102,12 +102,19 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 .top-rail .bs-ug { --g-min: 32px; --g-max: 116px; --g-front-min: 128px; --g-front-max: 168px; display: grid; grid-auto-flow: column; align-items: end; flex: 0 1 auto; }
 .top-rail .bs-ug > .bs-tab { width: auto; min-width: 0; max-width: none; z-index: 1; }
 .top-rail .bs-ug > .bs-tab.on { z-index: 2; }
+.top-rail .bs-ug > .bs-tab.on:not([data-pinned]) { min-width: var(--g-front-min); } /* a held, squished tab picked next still shows its name */
 /* Closing with the mouse holds every width (lib/stripMotion.ts holdWidths): the columns then follow the held tabs. */
 .top-rail .bs-ug:has(> .bs-tab[data-held]) { flex: none; grid-template-columns: none !important; grid-auto-columns: max-content; }
 .top-rail .bs-ug > .bs-tab::after, .top-rail .bs-tab:has(+ .bs-ug)::after { content: none; }
 .top-rail .bs-ug > .bs-tab:not(.on):hover::before { border-radius: var(--r-card); background: color-mix(in srgb, var(--tg) 24%, transparent); }
 .top-rail .bs-ug > .bs-tab:not(.on) { color: var(--text-2); }
 .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-x { display: none; } /* a resting grouped tab gives the room to its name */
+/* ...so its sound and recording marks move to that edge, with room kept after the name. Icon-only tabs keep the rule above (64px). */
+@container (min-width: 65px) { .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-alerts { right: 6px; } }
+@container (min-width: 73px) {
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-alerts) .bs-body { padding-right: 26px; }
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-rec):has(.bs-aud) .bs-body { padding-right: 44px; }
+}
 .top-rail .bs-ug > .bs-ghw { margin-bottom: 11px; align-self: end; }
 .top-rail .bs-ug::after { content: none; } /* the band says it: an underline at the rail's foot would float clear of it */
 /* A group snaps as one, from its chip: a member's own snap point would pull a group at the strip's edge past its name. */
