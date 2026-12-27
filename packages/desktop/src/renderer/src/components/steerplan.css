@@ -39,5 +39,5 @@
 
 /* The dock arrives instead of blinking in. Entry only, a transition (a fast re-show retargets); keyboard-driven turns stay instant. */
 .sp-dock { transition: opacity var(--dur-pop) var(--ease-out), translate var(--dur-pop) var(--ease-out); }
-@starting-style { html:not([data-input='key']) .sp-dock { opacity: 0; translate: 0 4px; } }
+@starting-style { html:not([data-input='key']) .sp-dock:not([data-shown]) { opacity: 0; translate: 0 4px; } }
 @media (prefers-reduced-motion: reduce) { @starting-style { .sp-dock { translate: none; } } }

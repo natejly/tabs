@@ -376,7 +376,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
   const arriveGen = useRef(0)
   const resetArrive = loaded && arriveGen.current !== loadGen
   if (resetArrive) arriveGen.current = loadGen
-  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
+  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive || !vis }) // a hidden chat's replies count as seen: coming back does not raise them again
   if (arrived !== arrive.current) arrive.current = arrived
 
   const empty = loaded && !error && (entries.length === 0 || (cut.seq > 0 && feed.length === 0 && !working)) // just cleared: the same fresh start as a new chat

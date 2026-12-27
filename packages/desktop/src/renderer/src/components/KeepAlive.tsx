@@ -13,11 +13,16 @@ export const StreamSlot = createContext(true)
 /** Gate a view's event stream on this, not on ViewActive alone: shown, and holding a slot. */
 export const useStreamActive = (): boolean => useViewActive() && useContext(StreamSlot)
 
+/** What has an entrance and can be on screen when its view is hidden. Hiding is display:none, which restarts animations and @starting-style transitions on the way back. */
+const ENTERS = '.chat, .page, .setup-shell, .stage-item:not(.kept, .pane-empty), .approval, .approval-line, .collapse.open .tool-group-body > *, .tl-in, .collapse.open .tl-list > *, .sp-dock, .queued-actions, .jump-latest, .stage-toast, .web-find, .wtb-reload svg, .wtb-zoom, .wtb-popup, .wtb-more-update, .canvas-tools, .canvas-zoom, .canvas-chip'
+/** Call as `root` is hidden: what it has drawn is marked, and motion.css leaves a marked element still. Never cleared, so nothing replays. */
+export function markShown(root: HTMLElement): void { for (const el of root.querySelectorAll(ENTERS)) el.setAttribute('data-shown', '') }
+
 /** One kept view. On hiding, what it has drawn is marked, so coming back doesn't fade it in from blank. The elements are marked, not the wrapper: what mounts here later has not been shown and still fades. */
 function Kept({ on, live, children }: { on: boolean; live: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (!on) for (const el of ref.current!.querySelectorAll('.chat, .page, .setup-shell, .stage-item:not(.kept, .pane-empty)')) el.setAttribute('data-shown', '') // never cleared, so nothing replays
+    if (!on) markShown(ref.current!)
   }, [on])
   // display:contents keeps the visible view a direct flex child of .main
   return <div ref={ref} hidden={!on} style={on ? { display: 'contents' } : undefined}><ViewActive.Provider value={live}>{children}</ViewActive.Provider></div>

@@ -33,7 +33,7 @@ import { BookmarksHost } from './BookmarksHost'
 import { HistoryDialog } from './HistoryDialog'
 import { TaskManagerDialog } from './TaskManagerDialog'
 import { step as historyStep, visit as historyVisit } from '../lib/stageHistory'
-import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
+import { useViewActive, ViewActive, KeepAlive, markShown, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
 import { PanePicker } from './PanePicker'
@@ -442,6 +442,7 @@ export function ChatStage() {
   useEffect(() => { if (!narrow || !on_) setNarrowChat(false) }, [narrow, on_])
   const chatOver = narrow && on_ && narrowChat
   const chatHidden = narrow && on_ && !narrowChat
+  useLayoutEffect(() => { if (chatHidden && winRef.current) markShown(winRef.current) }, [chatHidden]) // hidden like a kept view: coming back replays nothing
   // The Bot name in Full: the chat comes over the Stage as a window, or, in a narrow window, back as the view (Chat only).
   const onChat = () => { if (N.current) setLayout('hidden'); else flip() }
   return (

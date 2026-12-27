@@ -897,7 +897,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 /* Under a waiting bubble: Send now (into the running turn) and Don't send. Quiet, right-aligned like the bubble, arrives with it. */
 .queued-actions { display: flex; justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
 .queued-actions .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
-@starting-style { html:not([data-input='key']) .queued-actions { opacity: 0; } }
+@starting-style { html:not([data-input='key']) .queued-actions:not([data-shown]) { opacity: 0; } }
 .queued-actions { transition: opacity var(--dur-pop) var(--ease-out); }
 .steer-chip { align-self: flex-end; font-size: var(--t-13); color: var(--text-3); margin-top: 2px; }
 .approval.bad { border-left-color: var(--bad); }
