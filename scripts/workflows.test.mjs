@@ -2,7 +2,7 @@
 // No YAML dependency at the repo root, so a small indentation parser reads the mapping structure (keys, nesting, scalars); lists and block scalars are kept as raw text.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
@@ -100,6 +100,55 @@ const job = (n, name) => {
   return lines.slice(from, len < 0 ? undefined : from + 1 + len).join('\n')
 }
 const commands = (text) => [...text.matchAll(/^\s+(?:- )?run: ([^|\s].*)$/gm)].map((m) => m[1])
+
+const scripts = { root: JSON.parse(read('package.json')).scripts, desktop: JSON.parse(read('packages/desktop/package.json')).scripts }
+/** Does this command line build the desktop app? Follows `pnpm <script>` and `node scripts/<file>` to the renderer build itself, so a new caller is seen without being listed here. */
+function buildsDesktop(cmd, seen = new Set()) {
+  if (seen.has(cmd)) return false
+  seen.add(cmd)
+  if (/electron-vite build/.test(cmd)) return true
+  return cmd.split('&&').some((part) => {
+    const node = /\bnode (scripts\/[\w-]+\.mjs)/.exec(part)?.[1]
+    if (node) { try { const src = read(node); return /'electron-vite', 'build'|desktop', 'build'/.test(src) } catch { return false } }
+    const words = part.trim().split(/\s+/)
+    if (words[0] !== 'pnpm') return false
+    const filter = words.findIndex((w) => w === '--filter' || w === '-F')
+    const pkg = filter < 0 ? 'root' : /desktop$/.test(words[filter + 1] ?? '') ? 'desktop' : undefined
+    const name = words.filter((w, i) => i > 0 && !w.startsWith('-') && w !== 'run' && !(filter >= 0 && i === filter + 1))[0]
+    const next = pkg && scripts[pkg][name]
+    return !!next && buildsDesktop(next, seen)
+  })
+}
+
+test('every job that builds the desktop app has the memory for it', () => {
+  // the reader above, on commands whose answer is known
+  for (const c of ['pnpm package', 'pnpm test:full', 'pnpm e2e', 'pnpm smoke', 'pnpm test:scoped', 'pnpm --filter @boathouse/desktop build']) assert.equal(buildsDesktop(c), true, c)
+  for (const c of ['pnpm typecheck', 'pnpm chaos', 'pnpm i18n:check', 'pnpm install --frozen-lockfile', 'pnpm --filter @boathouse/desktop build:canvas-kit']) assert.equal(buildsDesktop(c), false, c)
+  const found = []
+  for (const n of readdirSync(resolve(root, '.github/workflows'))) {
+    const y = parseMap(wf(n))
+    for (const name of Object.keys(y.jobs)) {
+      if (!job(n, name).split('\n').some((l) => buildsDesktop(l.replace(/^\s*(- )?(run: )?/, '')))) continue // every line, so a command inside a `run: |` block counts too
+      found.push(`${n} ${name}`)
+      const heap = Number(/--max-old-space-size=(\d+)/.exec(y.jobs[name].env?.NODE_OPTIONS ?? y.env?.NODE_OPTIONS ?? '')?.[1])
+      assert.ok(heap >= 4096, `${n}, job ${name}: set NODE_OPTIONS: --max-old-space-size=4096, or the renderer build runs out of memory on the runner`)
+    }
+  }
+  assert.deepEqual(found.sort(), ['full-e2e.yml full', 'pr.yml scoped', 'release.yml practice', 'release.yml release'])
+})
+
+test('the crash tests of every package run nightly, from a file of their own, and a failure counts', () => {
+  const t = wf('crash-tests.yml'), y = parseMap(t)
+  assert.match(t, /^ {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'/m)
+  assert.deepEqual(y.permissions, { contents: 'read' })
+  // GitHub switches a workflow off as a whole: in the file of the slow suite they would go off with it
+  assert.deepEqual(Object.keys(y.jobs), ['crash'])
+  const withChaos = readdirSync(resolve(root, 'packages')).filter((p) => { try { return !!JSON.parse(read(`packages/${p}/package.json`)).scripts?.chaos } catch { return false } })
+  assert.deepEqual(/^\s+pkg: \[(.*)\]$/m.exec(t)?.[1].split(', ').sort(), withChaos.sort())
+  assert.ok(commands(job('crash-tests.yml', 'crash')).includes('pnpm --filter ./packages/${{ matrix.pkg }} chaos'))
+  assert.match(t, /fail-fast: false/)
+  assert.ok(!/continue-on-error|\|\|/.test(job('crash-tests.yml', 'crash')))
+})
 
 test('release.yml: a practice run cannot release', () => {
   const t = wf('release.yml'), y = parseMap(t), p = job('release.yml', 'practice')
