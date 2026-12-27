@@ -2,7 +2,7 @@ import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { labelledSource } from '../memory/facts.js'
+import { labelledSource, writtenSource } from '../memory/facts.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { ownerBlockReason, ownerWriteBlock, seenAtCall } from '../memory/gate.js'
@@ -58,7 +58,8 @@ const tools: ToolDef[] = [
         if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
         throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
       }
-      const { text, cut } = fitLine((seenAtCall(c).tainted ? `[unverified: ${seenAtCall(c).sources[0] ?? 'outside'}] ` : '') + str(i.text, 'text'))
+      const source = writtenSource(seenAtCall(c))
+      const { text, cut } = fitLine((source ? `[unverified: ${source}] ` : '') + str(i.text, 'text'))
       m.putNode(a, lo, hi, text)
       const nap = m.nextNap(a)
       const note = cut ? `, cut from ${cut.from} to ${Buffer.byteLength(text)} bytes at ${cut.at} (the limit is ${ENTRY_BYTES}). Saved: "${text}". If that lost something, memory_forget {range: "${idOf(lo, hi)}"${scope === 'owner' ? ', scope: "owner"' : ''}} and send a shorter one` : ''
