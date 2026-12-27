@@ -148,3 +148,17 @@ test('a press on a tab right after closing a pane lands', async ({ page, env }) 
     await expect(page.getByTestId('split-group')).toHaveCount(0)
   }
 })
+
+test('a dragged tab let go the moment it enters its new place lands there', async ({ page, env }) => {
+  await width(env, page, 1600)
+  await open(page, nums(4))
+  const order = () => tabs(page).locator('.bs-title').allTextContents()
+  for (const [from, to, side, want] of [['Page-1', 'Page-3', 0.8, ['Page-2', 'Page-3', 'Page-1', 'Page-4']], ['Page-4', 'Page-2', 0.2, ['Page-4', 'Page-2', 'Page-3', 'Page-1']]] as const) {
+    const a = (await named(page, from).boundingBox())!, b = (await named(page, to).boundingBox())!, y = a.y + a.height / 2
+    await page.mouse.move(a.x + 30, y); await page.mouse.down(); await page.mouse.move(a.x + 45, y, { steps: 3 })
+    await page.mouse.move(b.x + b.width * side, y) // one jump: the tab is entered, and the pointer never moves inside it
+    await page.mouse.up()
+    await expect.poll(order, { message: `${from} dropped on ${to}` }).toEqual(want)
+    await settled(page)
+  }
+})
