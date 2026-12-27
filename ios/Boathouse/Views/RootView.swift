@@ -56,7 +56,7 @@ struct RootView: View {
             .fullScreenCover(item: $s.screen) { route in ScreenView(agentId: route.id) }
             .sheet(item: $s.terminals) { route in
                 if let source = terminalSource(route.id) {
-                    TerminalsPanel(agentId: route.id, source: source) { state.terminals = nil }
+                    TerminalsPanel(agentId: route.id, source: source, limited: state.limited) { state.terminals = nil }
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }

@@ -448,7 +448,7 @@ test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then move
   const i = args.indexOf('sh', args.indexOf('timeout'))
   assert.equal(args.at(-1), '/home/box/x.md')
   const script = args[i + 2]!
-  assert.match(script, /cat > "\$t" && mv -f "\$t" "\$1"/)
+  assert.match(script, /cat > "\$t" && \{ \[ \$\(wc -c < "\$t"\) -eq 3 \] \|\| .* && mv -f "\$t" "\$1"$/)
   // Run the same script locally against a temp dir: success replaces the file, a kill mid-write keeps the old one and removes the tmp.
   const dir = mkdtempSync(join(tmpdir(), 'bw-')), target = join(dir, 'f.txt')
   writeFileSync(target, 'old')

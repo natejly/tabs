@@ -41,7 +41,7 @@ import { TOOL_DEADLINE_MS, type Target, type ToolCtx, type ToolDef, type TurnSta
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
 import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
-import { HttpError, cap, errMsg, uid } from './util.js'
+import { CUT_RESULT, HttpError, MAX_OUTPUT, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { checkable, turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
@@ -2238,6 +2238,8 @@ export class Loop {
       }
       this.taint(snap, turn, u.name)
       taintFromResult(snap, turn, u.name, out)
+      const cutForCode = bridged && out.length > MAX_OUTPUT
+      if (cutForCode && def.noCut) throw new Error(`${u.name} failed because the text is too long: one call returns at most ${MAX_OUTPUT} characters. ${def.noCut}`)
       if (side) this.noteEffect(t, turn, u.name, input, out, hard && !HOLD_TEXT.test(out)) // reversible calls only refresh the step result; refusals are never memoised
       // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
       const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''
@@ -2247,7 +2249,8 @@ export class Loop {
         const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name), turn.tainted ? [...turn.sources] : undefined) // a spill from a tainted turn taints whoever reads it back
         return finish('done', out, false, spillView(out, id, spill) + undoNote)
       }
-      return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
+      const kept = cutForCode ? `${CUT_RESULT}\n${cap(out)}` : cap(out)
+      return finish('done', kept, false, undoNote ? kept + undoNote : undefined)
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true, began ? INTERRUPTED_RAN : INTERRUPTED_NOT_RUN)
       const err = scrub(errMsg(e))
