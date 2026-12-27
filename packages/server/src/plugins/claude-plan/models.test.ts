@@ -40,7 +40,7 @@ test('parseModels: a row the CLI does not resolve is the model its name spells, 
 })
 
 test('withBuiltIn: a built-in model the menu lacks is added, newest of its family first; one the CLI names, dated or not, is not repeated', () => {
-  // Claude Code 2.1.307's own menu, read on 2026-12-27; it sends each of the three newer ids on as asked
+  // Claude Code 2.1.307's own menu, read on 2026-12-27; it sends each of the three newer ids on as asked, with its fallback limits
   assert.deepEqual(withBuiltIn(['claude-opus-5-5', 'claude-fable-5-1', 'claude-sonnet-5-5', 'claude-haiku-5-5']),
     ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
   // a menu that is ahead of the app keeps its order and its newer model
@@ -138,7 +138,7 @@ test('providerInfo: the plan offers the CLI\'s models, the newest of each family
   } finally { setCliProvider(async () => ({ enabled: false, state: 'not_installed' })); cleanup() }
 })
 
-test('an older Claude Code keeps the default model: its list has the built-in models, so nothing steps back to the Opus it names', async () => {
+test('an older Claude Code: the pickers offer the newer built-in models, and the default still steps back to the newest Opus it names', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const r = rig({ turns: [], models: [row('opus', 'claude-opus-5-5'), row('sonnet', 'claude-sonnet-5-5')] } as never)
   try {
@@ -150,6 +150,6 @@ test('an older Claude Code keeps the default model: its list has the built-in mo
     assert.deepEqual(p.models.filter((m) => m.group === 'latest').map((m) => m.label), ['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2', 'Claude Haiku 5.5'])
     assert.deepEqual(p.models.filter((m) => m.group === 'older').map((m) => m.label), ['Claude Opus 5.5', 'Claude Sonnet 5.5'])
     setRoutes(ctx, [p])
-    assert.equal(routeModel(ctx), undefined)
+    assert.equal(routeModel(ctx), 'claude-cli:claude-opus-5-5', 'it runs Opus 5.6 with 200k of context and 32k of output, so only a pick does that')
   } finally { setRoutes(ctx, undefined); setCliProvider(async () => ({ enabled: false, state: 'not_installed' })); forgetPlanModels(); r.cleanup(); cleanup() }
 })

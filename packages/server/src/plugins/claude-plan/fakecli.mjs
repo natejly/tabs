@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scripted stand-in for the `claude` binary, for tests. Speaks the stream-json protocol the Claude plan backend relies on and calls its MCP
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
-// Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
+// Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, modelUsage?: what each turn's result says per model, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
 // review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
 // Step: { model?: the model message_start says answered, hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
@@ -185,7 +185,7 @@ function main() {
         if (step.resultError) { emit({ type: 'result', subtype: 'error', is_error: true, result: step.resultError }); errored = true; break }
         if (await playMessage(step, ++n) === 'interrupted') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'interrupted' }); errored = true; break }
       }
-      if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [] })
+      if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [], ...(script.modelUsage ? { modelUsage: script.modelUsage } : {}) })
     }
     busy = false
   }

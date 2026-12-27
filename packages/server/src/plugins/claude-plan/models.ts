@@ -10,7 +10,7 @@ import { cliEnv, sameModel } from './client.js'
 
 /**
  * Which Claude models the owner's plan can run, asked of the CLI that runs them (its `initialize` answer: no prompt, no model call), so a new model shows up as soon as the CLI knows it.
- * The built-in list is added to the answer: a CLI also passes on a model id its menu does not name (2.1.307 lists Opus 5.5 as its newest and requests Opus 5.6 when asked for it).
+ * The built-in list is added to the answer, for picking: a CLI also passes on a model id its menu does not name. It runs that model with fallback limits (2.1.307 names Opus 5.5 and gives it 1M context and 128k output; Opus 5.6 gets 200k and 32k), so what nobody picked goes by `namedModels`.
  * The last good answer is kept in the plugin's kv row: a chat's model pick must not look disconnected while a restarted server asks again, or because one ask failed.
  */
 const KV = 'claudeplan:models'
@@ -86,6 +86,9 @@ function stored(ctx: Ctx): { ids: string[]; at?: number } {
     return { ids: Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [], ...(typeof at === 'number' ? { at } : {}) }
   } catch { return { ids: [] } }
 }
+
+/** The models Claude Code itself named the last time it answered, without the built-in ones. Empty when it has not said. */
+export const namedModels = (ctx: Ctx): string[] => (offline() ? [] : stored(ctx).ids)
 
 /** The models to offer, and where they came from. The first look, and the first after the CLI changed, wait for the answer (a fraction of a second); after that the known list is served while a stale one refreshes. `fresh`: ask again now and wait. */
 export async function planModels(ctx: Ctx, bin: string, fresh = false): Promise<{ ids: string[]; list: ClaudeModelList }> {

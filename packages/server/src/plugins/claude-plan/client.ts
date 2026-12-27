@@ -286,6 +286,9 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     swaps.set(k, Date.now())
     log.warn('claude-plan', 'Claude Code answered on another model than the one asked for', { asked: asked.replace(/^claude-cli:/, ''), ran: ids.join(', ') })
   }
+  /** The context window the CLI itself works with, per model, as its last answer said. One too old to know a model takes 200k, and past that it would summarise the chat on its own, before we compact. */
+  const windows = new Map<string, number>()
+  const windowOf = (model: string): number => Math.min(contextWindow(model), windows.get(model) ?? Infinity)
   /** A stop the owner must see that landed after its message was already returned (a rate limit right behind message_stop): the chat's next call gets it. */
   const sticky = new Map<string, Error>()
 
@@ -507,6 +510,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'allowed' && i?.isUsingOverage !== true && planOut) planOut = 0; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i), 'plan_limit', noteOut(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
+        const w = Number(ev.modelUsage?.[s.reqModel.replace(/^claude-cli:/, '')]?.contextWindow)
+        if (w > 0) windows.set(s.reqModel, w)
         if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
@@ -644,8 +649,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       if (mode === 'seed' && why === 'new') why = 'history'
     }
     // Compact: any call boundary is safe, since a seed carries the pending tool results and the loop never re-runs a tool. A session already seeded big must grow 25% before it compacts again.
-    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * contextWindow(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
-      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: contextWindow(model), messages: msgs.length })
+    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * windowOf(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
+      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: windowOf(model), messages: msgs.length })
       mode = 'seed'; why = 'compact'
     }
     if (mode === 'seed') {

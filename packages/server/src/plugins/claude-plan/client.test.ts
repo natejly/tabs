@@ -651,8 +651,8 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
 })
 
 test('compact: a big last request respawns the CLI once from the seed; a small one keeps the process', async () => {
-  const run = async (inTok: number) => {
-    const r = rig({ turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
+  const run = async (inTok: number, modelUsage?: Record<string, unknown>) => {
+    const r = rig({ modelUsage, turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
     try {
       const h: Msg[] = [{ role: 'user', content: 'hi' }]
       for (const next of ['again', 'third']) {
@@ -669,6 +669,11 @@ test('compact: a big last request respawns the CLI once from the seed; a small o
   const big = await run(Math.ceil(window * COMPACT_AT) + 1)
   assert.equal(big.starts, 2, 'above it: one respawn')
   assert.match(big.last, /prior_conversation/, 'seeded from the server history')
+  // What Claude Code 2.1.307 answers for a model it does not know: it would summarise the chat itself at 180k, so ours comes first.
+  const own = req().model.slice('claude-cli:'.length), tokens = Math.ceil(200_000 * COMPACT_AT) + 1
+  assert.equal((await run(tokens, { [own]: { contextWindow: 200_000 } })).starts, 2, 'the smaller window the CLI works with counts')
+  assert.equal((await run(tokens, { [own]: { contextWindow: window }, 'claude-haiku-5-5': { contextWindow: 200_000 } })).starts, 1, 'a helper model\'s window does not')
+  assert.equal((await run(Math.ceil(window * COMPACT_AT) + 1, { [own]: { contextWindow: window * 2 } })).starts, 2, 'a bigger one never raises ours')
 })
 
 test('tools: a changed tool set between turns spawns a new process and seeds; an unchanged one reuses it', async () => {
