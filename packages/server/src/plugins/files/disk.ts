@@ -224,11 +224,11 @@ export class FileStore {
   }
   /** A blob-backed file whose disk copy changed and whose new blob is not stored yet. */
   stale(id: string): boolean { this.load(); return !!this.byId.get(id)?.entries.get(id)?.stale }
-  /** The disk copy of a blob-backed file when it no longer matches the index (rewritten outside, not yet re-adopted); undefined otherwise. */
+  /** The disk copy of a blob-backed file when it no longer matches the index (rewritten outside, not yet re-adopted); undefined otherwise, and for an empty one: what a failed command leaves behind never stands in for the stored original. */
   freshBytes(id: string): Buffer | undefined {
     this.load()
     const o = this.byId.get(id), c = o && this.changed(o, o.entries.get(id))
-    return c && readFileSafe(c.abs, READ_MAX)
+    return c?.st.size ? readFileSafe(c.abs, READ_MAX) : undefined
   }
   /** The folder holds other content (of any size) than the stored original: `copy` takes that, a row on the same blob would not. */
   newer(id: string): boolean {
@@ -656,7 +656,7 @@ export class FileStore {
     for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
     return n
   }
-  /** Blob ids that older versions of blob-backed files hold, live and trashed (the blob sweep must keep them: they are what Restore brings back). */
+  /** Blob ids that older versions of files hold, live and trashed (the blob sweep must keep them: they are what Restore brings back). */
   versionBlobs(): string[] {
     this.load()
     const out: string[] = []
@@ -665,11 +665,18 @@ export class FileStore {
       for (const v of Object.values(meta ?? {})) if (v?.x?.blobId) out.push(v.x.blobId)
     }
     for (const o of this.all()) {
-      // 'other' without a blob: a file with saved originals that was then replaced by one too big to store
-      for (const e of o.entries.values()) if (e.blobId || e.kind === 'other') read(o.hist(e.path))
-      for (const [tid, r] of o.trashRecs) if (r.entry.blobId || r.entry.kind === 'other') read(path.join(o.trashDir, tid, 'history'))
+      // Also rows without a blob: a stored file can be replaced by one too big to store, and a long table by a short one that is plain text.
+      for (const e of o.entries.values()) read(o.hist(e.path))
+      for (const tid of o.trashRecs.keys()) read(path.join(o.trashDir, tid, 'history'))
     }
     return out
+  }
+  /** The original of a row that is about to lose it becomes a version, unless one holds it already (an upload has none): the blob sweep would take it otherwise. */
+  private keepOriginal(o: Owner, e: Entry): void {
+    const f = e.blobId && blobPath(this.root, e.blobId), st = f ? fs.statSync(f, { throwIfNoEntry: false }) : undefined
+    const meta = readJson<Record<string, { x?: VersionBlob } | null>>(path.join(o.hist(e.path), 'meta.json')) ?? {}
+    if (!st || Object.values(meta).some((v) => v?.x?.blobId === e.blobId)) return
+    this.snap(o, e, { version: e.version, text: this.text(o, e).slice(0, MAX_TEXT), name: baseName(e.path), author: e.author === 'bot' ? 'agent' : 'owner', createdAt: e.updatedAt, label: 'original', x: blobPart({ ...e, size: st.size }) })
   }
   /** The newest original the versions of a file hold that is still stored. The box can write `.history`: nothing read from it is taken to be well-formed. */
   private savedOriginal(o: Owner, rel: string): (VersionBlob & { size: number }) | undefined {
@@ -727,7 +734,7 @@ export class FileStore {
         if (now - d.st.mtimeMs < SETTLE_MS && k !== done) { waiting = true; continue } // still being written: look again once it is quiet
         const { h } = this.hash(d.abs, d.st, o.files)
         if (this.copyIs(o, d.rel, e.blobId)) { e.mt = d.st.mtimeMs; e.size = d.st.size; e.h = h; delete e.stale; touched = true; continue } // touched, not changed
-        if (d.st.size > READ_MAX) { e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
+        if (d.st.size > READ_MAX) { this.keepOriginal(o, e); e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
         else e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
         e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
         if (by.source) e.source = by.source

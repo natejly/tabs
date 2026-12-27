@@ -617,6 +617,56 @@ test('versions: a Word file replaced by one too big to store, which then leaves 
   assert.equal(files(ctx).byPath(ref, 'plain.zip'), undefined, 'one that never had an original is gone, as before')
 }))
 
+test('versions: an upload that was never edited is kept as a version when a file too big to store takes its name, and is back when that one leaves the folder', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  for (const [name, bytes, kind] of [['report.pdf', hello(), 'pdf'], ['memo.docx', docx(), 'docx'], ['data.csv', csvOf('1'), 'csv']] as const) {
+    const abs = path.join(dir, name), up = await upload(app, a, name, bytes)
+    assert.equal(versions(ctx).list(up.id).some((v) => (v as { blobId?: string }).blobId), false, 'an upload has no saved original of its own')
+    const was = files(ctx).get(up.id)!
+    for (const round of [1, 2]) {
+      sparse(abs); diskFiles(ctx).reconcile(ref, { author: 'bot' }); sweep(ctx)
+      assert.deepEqual([files(ctx).get(up.id)!.kind, files(ctx).get(up.id)!.blobId], ['other', undefined])
+      assert.deepEqual(versions(ctx).list(up.id).map((v) => [v.version, (v as { blobId?: string }).blobId]), [[up.version, up.blobId]], `${name}: kept once, in round ${round}`)
+      fs.rmSync(abs); diskFiles(ctx).reconcile(ref); sweep(ctx)
+      const now = files(ctx).get(up.id)!
+      assert.deepEqual([now.kind, now.blobId, now.size, now.pages, now.text], [kind, up.blobId, bytes.length, was.pages, was.text], name)
+      assert.ok((await bytesAt(app, up.id)).equals(bytes))
+    }
+    sparse(abs); diskFiles(ctx).reconcile(ref); sweep(ctx) // and while the big one is still there, the owner can take the upload back
+    const r = await post(app, `/api/files/${up.id}/restore`, { version: up.version })
+    assert.equal(r.status, 200, await r.clone().text())
+    diskFiles(ctx).reconcile(ref); sweep(ctx)
+    assert.deepEqual([files(ctx).get(up.id)!.kind, (await bytesAt(app, up.id)).equals(bytes)], [kind, true])
+  }
+  assert.deepEqual(diskFiles(ctx).trash(ref).map((t) => [t.path, t.size]).sort(), [['data.csv', READ_LIMIT + 1], ['memo.docx', READ_LIMIT + 1], ['report.pdf', READ_LIMIT + 1]])
+}))
+
+test('versions: a long table that was uploaded can still be restored after a too big one and then a short one took its name', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'data.csv'), up = await upload(app, a, 'data.csv', csvOf('1'))
+  sparse(abs); diskFiles(ctx).reconcile(ref)
+  quiet(abs, Buffer.from('a,b\n1,2\n')); diskFiles(ctx).reconcile(ref); sweep(ctx)
+  assert.deepEqual([files(ctx).get(up.id)!.kind, files(ctx).get(up.id)!.text], ['csv', 'a,b\n1,2\n'])
+  const r = await post(app, `/api/files/${up.id}/restore`, { version: up.version })
+  assert.equal(r.status, 200, await r.clone().text())
+  sweep(ctx)
+  assert.ok((await bytesAt(app, up.id)).equals(csvOf('1')))
+  assert.deepEqual(trashed(ctx, ref).map((t) => String(t.bytes)), ['a,b\n1,2\n'], 'the short one is in the Trash')
+}))
+
+test('an empty copy a failed command left in the folder never stands in for the stored original: not in a backup, a copy or a web page', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'report.pdf')
+  quiet(abs, hello())
+  const row = await adoptDelivered(ctx, a, 'report.pdf')
+  const c = { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's', mSessionId: 's' }, turn: { sources: new Set() } } as unknown as ToolCtx
+  quiet(abs, Buffer.alloc(0))
+  for (const when of ['before the folder is read', 'after']) {
+    const f = files(ctx).get(row.id)!
+    assert.equal(diskFiles(ctx).freshBytes(row.id), undefined, when)
+    for (const got of [fileBytes(ctx, f)!, libraryBytes(ctx, f), fs.readFileSync(stage(c, f)), await bytesAt(app, row.id)]) assert.ok(got.equals(hello()), when)
+    diskFiles(ctx).reconcile(ref)
+  }
+  assert.equal(fs.statSync(abs).size, 0, 'the copy in the folder is only read')
+}))
+
 test('a stored PDF over the size that is read whole keeps its original when its copy in the folder is only touched', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir, app }) => {
   const abs = path.join(dir, 'v.pdf'), big = Buffer.alloc(READ_LIMIT + 1_048_577, 7)
   hello().copy(big)
