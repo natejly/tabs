@@ -3,7 +3,7 @@ import type { TurnState } from '../../tools/types.js'
 import { DEFAULT_LIMITS, MAX_CALLS } from './loop.js'
 import { flat } from './prompt.js'
 import { commandTask } from './routes.js'
-import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun, stoppedHere, taskTooLong } from './runs.js'
+import { botAct, enabled, expectedFor, MAX_TASK_CHARS, plannerModel, refusal, report, startRun, stoppedHere, taskTooLong } from './runs.js'
 
 /** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
 const spent = new WeakMap<TurnState, number>()
@@ -11,7 +11,7 @@ const spent = new WeakMap<TurnState, number>()
 /** The owner's /screenagent messages a run was started for, per turn, each with the reply (`TurnState.round`) that started it. */
 const ran = new WeakMap<TurnState, Map<string, number>>()
 
-/** Tasks the Bot was asked about because the owner had written on after a command (`changed`), each with the reply it came in. They hold until the turn reads another message (`read`: how many it had). */
+/** Tasks the Bot was asked about because a command of the owner's was still open (`ask`), each with the reply it came in. They hold until the turn reads another message (`read`: how many it had). */
 const asked = new WeakMap<TurnState, { read: number; tasks: Map<string, number> }>()
 /** Ask about this task, unless the Bot has read that question already: true when the task came in an earlier reply too. The same words twice in one reply are no answer. */
 function answered(turn: TurnState, read: number, task: string, now: number): boolean {
@@ -36,18 +36,17 @@ const commandsIn = (all: Said[]): Command[] => all.filter((m): m is Command => m
 const wroteAfter = (all: Said[], cmd: Command): boolean => { const at = all.indexOf(cmd); return all.some((m, i) => (m.seq === undefined ? i > at : m.seq > cmd.seq)) }
 
 /**
- * The command a call answers: its text runs, not the Bot's version of it, so a limit the owner wrote is not lost. The only one left is meant whatever the Bot wrote, unless the owner
- * wrote something after it: that may correct or withdraw it (`changed`), so the Bot is asked once about each task in other words, and one it then repeats is its own. Of several commands,
- * only the one it repeats word for word: a guess could run one the owner has replaced since. Once the newest has run, other words are the Bot's own too.
+ * The command a call answers: its text runs, not the Bot's version of it, so a limit the owner wrote is not lost. In the turn that was told to start it (`waiting`), it is meant
+ * whatever the Bot wrote. Read any other way, or with something written after it, it may be done already, replaced or taken back: the Bot is asked once about each task in other words
+ * (`ask`), and one it then repeats is its own. Once the newest has run, other words are the Bot's own too.
  */
-function commandFor(all: Said[], done: ReadonlyMap<string, number>, task: string): Command | 'which' | 'changed' | undefined {
+function commandFor(all: Said[], done: ReadonlyMap<string, number>, task: string, waiting: (id: string) => boolean): Command | 'ask' | undefined {
   const cmds = commandsIn(all)
   const newest = cmds.at(-1)
   const left = cmds.filter((m) => !done.has(m.id) && !taskTooLong(m.task))
   const same = left.find((m) => flat(m.task) === flat(task))
   if (same || !newest || left.at(-1) !== newest) return same
-  if (wroteAfter(all, newest)) return 'changed'
-  return left.length === 1 ? newest : 'which'
+  return waiting(newest.id) && !wroteAfter(all, newest) ? newest : 'ask'
 }
 
 /** A Bot hands a screen task to the screen agent loop on its own computer. The tool itself is not gated: every click and key it makes is a `computer` call through the turn's own pipeline. */
@@ -78,10 +77,10 @@ export const screenAgentTool: ToolDef = {
     if (taskTooLong(commandsIn(all).at(-1)?.task ?? '')) return `Not started: the task in the owner's /screenagent message is over ${MAX_TASK_CHARS} characters. Do not shorten it yourself and do not do it another way; ask them to send a shorter one.`
     const did = ran.get(c.turn) ?? new Map<string, number>()
     const now = c.turn.round ?? 0
-    const meant = commandFor(all, did, task)
-    const own = meant === 'changed' && answered(c.turn, all.length, task, now) ? undefined : meant
-    if (own === 'which') return 'Not started: the owner sent more than one /screenagent command, and this task is none of them word for word. Call screenagent_run again with the text after "/screenagent" of the one to run now, unchanged.'
-    if (own === 'changed') return 'Not started: the owner wrote again after their /screenagent command, and this task is not its text. If the command still stands, call screenagent_run again with the text after "/screenagent", unchanged. If what they wrote since changes it, call again with the task as they want it now, and keep every limit they set. If they took it back, do not run it. If this task is what they want, or something else they asked for, call again with the same words. Any other words are asked about once like this.'
+    const meant = commandFor(all, did, task, (id) => expectedFor(c.ctx, id)?.status === 'starting')
+    const own = meant === 'ask' && answered(c.turn, all.length, task, now) ? undefined : meant
+    // The count makes the text differ when the owner writes on and it is asked again: the server blocks a call repeated for the same answer (stuck.ts).
+    if (own === 'ask') return `Not started: the owner sent a /screenagent command that no run was started for, and this task is not its text (messages read in this turn: ${all.length}). If the command still stands, call screenagent_run again with the text after "/screenagent", unchanged; of several commands, the one to run now. If what they wrote since changes it, call again with the task as they want it now, and keep every limit they set. If they took it back, or you have done it already, do not run it. If this task is what they want, or something else they asked for, call again with the same words. Any other words are asked about once like this.`
     // Written before the Bot could read which task that run did: this may be the command again, without its limits.
     if (!own && [...did.values()].includes(now)) return 'Not started: the owner\'s /screenagent command was run in this same reply of yours. Read what came of it first, then call again if there is something left to do.'
     if (!own && task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)

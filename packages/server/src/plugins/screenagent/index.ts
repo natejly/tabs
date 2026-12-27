@@ -57,7 +57,7 @@ const screenagent: PluginManifest = {
     if (!task) return undefined
     const long = taskTooLong(task)
     const cannot = (why: string): string => `The owner typed a /screenagent command, but it cannot start: ${why} Tell them that in one sentence`
-    // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start, but one the Bot starts there runs this text, unless the owner wrote something after it (tool.ts).
+    // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start one, and a run in other words than these is asked about first (tool.ts).
     // One that is too long is refused all the same (tool.ts holds the Bot to it), and other work goes on. As a preface: a message read in the middle of a turn comes without its note.
     if (busy) return long ? { preface: `${cannot(long)}, do not start a shorter one and do not do its task another way. Then go on with anything else they asked for.` } : undefined
     const no = refusal(ctx, agent)?.message ?? long
