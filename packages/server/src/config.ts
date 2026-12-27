@@ -14,16 +14,16 @@ export interface Config {
   /** Most desktops (running boxes) at once; unset means sized from the machine's memory. */
   maxBoxes?: number
 
-  // For a server that runs with nobody at the computer. All off unless set. Nothing obeys them yet: the behavior of each one is added separately.
+  // For a server that runs with nobody at the computer. All off unless set. Nothing obeys `exec`, `tls`, `tailnetIface` and `standby` yet: what each does is added separately.
   /** BOATHOUSE_EXEC=strict: no command that a Bot, a repository or a plugin chose runs without a sandbox. */
   exec?: 'strict'
   /** BOATHOUSE_REQUIRE_DATA=1: a data folder without a server.db stops the start, instead of getting a new, empty one. */
   requireData?: boolean
-  /** BOATHOUSE_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. */
+  /** BOATHOUSE_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. It is read through before it is opened for writing. */
   dbCorrupt?: 'stop'
-  /** BOATHOUSE_DRAIN_MS: how long a stop waits for running turns. */
+  /** BOATHOUSE_DRAIN_MS: how long a stop waits for running turns. What arrives meanwhile is kept for the next start. */
   drainMs?: number
-  /** BOATHOUSE_HOLD_FILE: while this file (a full path) exists, the server migrates and answers health checks but starts no work. */
+  /** BOATHOUSE_HOLD_FILE: while this file (a full path) exists, a server that starts migrates and answers health checks but starts no work. It goes on when the file is removed; making the file later changes nothing. */
   holdFile?: string
   /** BOATHOUSE_TLS=1: the tailnet address is served over TLS, with the server's own key. */
   tls?: boolean

@@ -11,6 +11,7 @@ import { IN_USE_EXIT } from '@boathouse/protocol/datalock'
 import { inUseText, lockDataRoot } from './datalock.js'
 import { onHold } from './bootstate.js'
 import { startDbBackups } from './db.js'
+import { drain } from './drain.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { keyForBase, localBaseFor } from './plugins/local/index.js'
 import { planFor } from './plugins/chatgpt/session.js'
@@ -80,6 +81,7 @@ const shutdown = async () => {
   stopping = true
   ctx.boot.to('stopping')
   stopBackups()
+  if (cfg.drainMs) await drain(ctx, cfg.drainMs)
   ctx.tasks.stop()
   await ctx.plugins.stop() // async stops (child kill escalation) get up to 3 s before exit
   ctx.scheduler.stop()

@@ -211,6 +211,7 @@ export class Triggers {
   private waits = new Set<() => void>()
   /** Waits out a retry's delay. False = the app closed first. */
   private pause(ms: number): Promise<boolean> {
+    if (this.ctx.boot.quiet) return Promise.resolve(false)
     return new Promise((res) => {
       const end = (ranOut: boolean): void => { clearTimeout(t); this.waits.delete(closed); res(ranOut) }
       const closed = (): void => end(false)
@@ -249,6 +250,8 @@ export class Triggers {
 
   /** Is this routine running now? */
   busy = (id: string): boolean => this.running.has(id)
+  /** Is any routine running now? */
+  working = (): boolean => this.running.size > 0
 
   /** Where an event stands: still on its way, kept after a run that did not succeed, or done with. */
   eventState(routineId: string, ref: string): 'running' | 'held' | 'done' {
@@ -286,7 +289,7 @@ export class Triggers {
   /** Run a routine in an isolated quiet session and wait for it. Never throws. `manual` (Run now) ignores paused state and carries any held events. */
   async fireRoutine(id: string, payload?: Payload, o: { manual?: boolean } = {}): Promise<void> {
     const g = this.ctx.scheduler.get(id) as Stored | undefined
-    if (g?.gate && !o.manual && !payload && (g.trigger.kind === 'cron' || g.trigger.kind === 'once')) {
+    if (g?.gate && !o.manual && !payload && !this.ctx.boot.quiet && (g.trigger.kind === 'cron' || g.trigger.kind === 'once')) {
       const out = await this.gate(g)
       if (out.why) {
         if (out.state !== undefined) setGateState(this.ctx, g.id, g.agentId, out.state) // nothing to lose: no run follows
@@ -309,6 +312,7 @@ export class Triggers {
       ctx.audit.log('trigger_dropped', r.agentId, { routineId: r.id, reason: 'halted' })
       return false
     }
+    if (ctx.boot.quiet) return this.later(r, payload)
     if (!agent) {
       if (this.running.has(r.id)) {
         const q = this.pending.get(r.id) ?? []
@@ -343,6 +347,18 @@ export class Triggers {
     if (r.code) return this.fireCode(r, payload)
     if (r.reminder) return this.fireReminder(r, agent, !!o.manual)
     return this.execute(r, agent, payload)
+  }
+
+  /** The server is on hold or stopping: keep the event and run it at the next start. False: its sender keeps it (`fire`'s `kept`), or nobody waits for it. */
+  private later(r: Stored, payload?: Payload): Promise<void> | false {
+    const { ctx } = this
+    if (payload?.refs?.length) {
+      const kept = holdOf(ctx, r.id)?.events.map((e) => e.ref) ?? []
+      if (!payload.refs.some((x) => kept.includes(x))) return false
+    } else if (payload) keepEvent(ctx, r.id, r.agentId, payload)
+    else if (r.trigger.kind === 'once') return false // still due: the tick after the start runs it
+    setResume(ctx, r.id, r.agentId, this.now())
+    return Promise.resolve()
   }
 
   /** The checks every run passes, first try, retry and catch-up alike. True = not now (already logged and told). */
