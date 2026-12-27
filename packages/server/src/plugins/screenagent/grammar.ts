@@ -51,27 +51,43 @@ const NOT_HERE: Record<string, string> = {
   highlight: 'drawing on the screen is not available here', label: 'drawing on the screen is not available here', answer: 'use say "..." to answer',
 }
 
-const SMART: Record<string, string> = { '“': '"', '”': '"', '„': '"', '‘': "'", '’': "'" }
 const clean = (line: string): string =>
-  line.replace(/[“”„‘’]/g, (c) => SMART[c]!).replace(/^\s*(?:[-*•>]+\s*|\d+[.)]\s+)?`*/, '').replace(/`+\s*$/, '').trim()
+  line.replace(/^\s*(?:[-*•>]+\s*|\d+[.)]\s+)?`*/, '').replace(/`+\s*$/, '').trim()
 
-/** The quoted string at the start of `s` (with \n, \t, \" and \\ read), and what follows it. `bare`: an unquoted tail counts as the whole text (never for typing: prose such as "type the name" must not be typed). */
-function quoted(s: string, bare = false): { text: string; rest: string } | undefined {
-  const t = s.trim()
-  const q = t[0]
-  if (q !== '"' && q !== "'") return bare && t ? { text: t, rest: '' } : undefined
-  let out = ''
-  for (let i = 1; i < t.length; i++) {
-    const c = t[i]!
-    if (c === '\\' && i + 1 < t.length) {
-      const n = t[++i]!
-      out += n === 'n' ? '\n' : n === 't' ? '\t' : n
+const QUOTES = /["'“”„‘’]/g
+/** The marks that may close what each one opened. A straight quote closes only itself, so curly ones inside it are text; a curly one may be closed by any of its kind. */
+const CLOSERS: Record<string, string> = { '"': '"', "'": "'", '“': '”"“', '„': '“”"', '”': '”"', '‘': "’'", '’': "’'" }
+
+/**
+ * `s` as one quoted string with \n, \t, \" and \\ read; `inner`: there are unescaped quotes inside it, so where it ends is a guess.
+ * Otherwise what it is instead: no quote at the start (`bare`), none that closes it (`open`: the reply was cut mid-line), or words behind the last one (`after`). Never the text up to some quote: a line is taken whole or not at all.
+ */
+function quoted(s: string): { text: string; inner: boolean } | 'bare' | 'open' | 'after' {
+  const close = CLOSERS[s[0] ?? '']
+  if (!close) return 'bare'
+  let text = ''
+  let inner = false
+  for (let i = 1; i < s.length; i++) {
+    const c = s[i]!
+    if (c === '\\' && i + 1 < s.length) {
+      const n = s[++i]!
+      text += n === 'n' ? '\n' : n === 't' ? '\t' : n
       continue
     }
-    if (c === q) return { text: out, rest: t.slice(i + 1).trim() }
-    out += c
+    if (close.includes(c)) {
+      if (i === s.length - 1) return { text, inner }
+      inner = true
+    }
+    text += c
   }
-  return undefined // no closing quote: the reply was cut mid-line
+  return inner ? 'after' : 'open'
+}
+/** Text to type, or why the line is refused. Prose such as "type the name" must not be typed, and neither must half a text. */
+function typed(s: string): { text: string } | { why: string } {
+  const q = quoted(s)
+  if (q === 'after' || (typeof q === 'object' && q.inner)) return { why: 'takes one text in quotes and nothing after it; write \\" for a quote inside the text' }
+  if (typeof q === 'string' || !q.text) return { why: 'needs the text in quotes, opened and closed on one line' }
+  return q.text.length > MAX_TYPE_CHARS ? { why: `is limited to ${MAX_TYPE_CHARS} characters` } : q
 }
 
 const nums = (s: string, n: number): number[] | undefined => {
@@ -80,6 +96,7 @@ const nums = (s: string, n: number): number[] | undefined => {
   const out = parts.slice(0, n).map(Number)
   return out.every((v) => Number.isFinite(v)) ? out.map(Math.round) : undefined
 }
+/** The words after the first `n`. One that means nothing here refuses the line: it said something the action would not do. */
 const tail = (s: string, n: number): string[] => s.replace(/[(),]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(n)
 
 export interface ParseOpts { width: number; height: number; /** Element numbers the planner was shown; element lines naming another are refused. Undefined: no list this turn. */ elements?: ReadonlySet<number> }
@@ -94,9 +111,10 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
   verb = ALIASES[verb] ?? verb
   const rest = m[2]!.trim()
   const no = (reason: string): Rejected => ({ rejected: true, raw, reason })
-  if (NOT_HERE[verb] && /^["'#\d(]|^(add|activate|done)\b/.test(rest)) return no(NOT_HERE[verb]!)
+  if (NOT_HERE[verb] && /^["'“”„‘’#\d(]|^(add|activate|done)\b/.test(rest)) return no(NOT_HERE[verb]!)
   if (!VERBS.has(verb)) return undefined
   const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < o.width && y < o.height
+  const extra = (n: number): Rejected | undefined => (tail(rest, n).length ? no(`${verb} takes ${n} numbers and nothing after them`) : undefined)
   const outside = `coordinates must be inside the ${o.width}x${o.height} screenshot`
 
   const el = /^#(\d{1,6})\b\s*(.*)$/s.exec(rest)
@@ -106,11 +124,11 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
     if (!o.elements) return no('no element list was shown this turn; use coordinates')
     if (!o.elements.has(n)) return no(`there is no element #${n} in the list`)
     if (verb === 'type') {
-      const q = quoted(el[2]!)
-      if (!q || !q.text) return no('type #N needs the text in quotes')
-      if (q.text.length > MAX_TYPE_CHARS) return no(`type is limited to ${MAX_TYPE_CHARS} characters`)
+      const q = typed(el[2]!.trim())
+      if ('why' in q) return no(`type #N ${q.why}`)
       return { verb: 'el_type', element: n, text: q.text, raw }
     }
+    if (el[2]!.replace(/[.,;:)]+$/, '')) return no(`${verb} #N takes nothing after the number; for another button or a double click use click X Y right or click X Y x2`)
     return { verb: verb === 'focus' ? 'el_focus' : 'el_press', element: n, raw }
   }
 
@@ -118,6 +136,7 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
     case 'move': {
       const v = nums(rest, 2)
       if (!v) return no('move needs X Y')
+      if (extra(2)) return extra(2)
       return inside(v[0]!, v[1]!) ? { verb: 'move', x: v[0]!, y: v[1]!, raw } : no(outside)
     }
     case 'click': case 'double': case 'rightclick': {
@@ -137,30 +156,32 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
     case 'drag': {
       const v = nums(rest, 4)
       if (!v) return no('drag needs X1 Y1 X2 Y2')
+      if (extra(4)) return extra(4)
       return inside(v[0]!, v[1]!) && inside(v[2]!, v[3]!) ? { verb: 'drag', x: v[0]!, y: v[1]!, toX: v[2]!, toY: v[3]!, raw } : no(outside)
     }
     case 'scroll': {
       const v = nums(rest, 4)
       if (!v) return no('scroll needs X Y DX DY')
+      if (extra(4)) return extra(4)
       if (!inside(v[0]!, v[1]!)) return no(outside)
       if (!v[2] && !v[3]) return no('scroll needs a non-zero DX or DY')
       return { verb: 'scroll', x: v[0]!, y: v[1]!, dx: v[2]!, dy: v[3]!, raw }
     }
     case 'type': {
-      const q = quoted(rest)
-      if (!q || !q.text) return no('type needs the text in quotes')
-      if (q.text.length > MAX_TYPE_CHARS) return no(`type is limited to ${MAX_TYPE_CHARS} characters`)
+      const q = typed(rest)
+      if ('why' in q) return no(`type ${q.why}`)
       return { verb: 'type', text: q.text, raw }
     }
     case 'press': {
-      const keys = rest.replace(/["']/g, '').split('+').map((k) => k.trim().toLowerCase()).filter(Boolean)
+      const keys = rest.replace(QUOTES, '').split('+').map((k) => k.trim().toLowerCase()).filter(Boolean)
       if (!keys.length || keys.length > 5 || !keys.every((k) => /^[a-z0-9_\-=.,/\\;'[\]`]{1,20}$/.test(k))) return no('press needs KEY or KEY+KEY, e.g. press ctrl+l')
       return { verb: 'press', keys, raw }
     }
     case 'hold': case 'release': {
-      const words = rest.replace(/["']/g, '').toLowerCase().split(/\s+/).filter(Boolean)
+      const words = rest.replace(QUOTES, '').toLowerCase().split(/\s+/).filter(Boolean)
       if (words[0] === 'mouse') {
         const b = words[1] ?? 'left'
+        if (words.length > 2) return no(`${verb} mouse takes one button and nothing after it`)
         if (b !== 'left' && b !== 'right' && b !== 'middle') return no(`${verb} mouse takes left, right or middle`)
         return { verb: verb === 'hold' ? 'hold_mouse' : 'release_mouse', button: b, raw }
       }
@@ -168,21 +189,23 @@ export function parseLine(line: string, o: ParseOpts): Parsed | undefined {
       return { verb, key: words[0]!, raw }
     }
     case 'wait': {
-      const v = nums(rest.replace(/ms$/i, ''), 1)
-      if (!v || v[0]! < 0) return no('wait needs milliseconds')
+      const v = nums(rest.replace(/\s*ms$/i, ''), 1)
+      if (!v || v[0]! < 0 || tail(rest.replace(/\s*ms$/i, ''), 1).length) return no('wait needs milliseconds, e.g. wait 2000')
       return { verb: 'wait', ms: Math.min(v[0]!, MAX_WAIT_MS), raw }
     }
     case 'inspect': {
       const v = nums(rest, 4)
       if (!v) return no('inspect needs X Y W H')
+      if (extra(4)) return extra(4)
       const [x, y, w, h] = v as [number, number, number, number]
       if (!inside(x, y) || w < 16 || h < 16 || x + w > o.width || y + h > o.height) return no(`inspect needs a region of at least 16x16 inside the ${o.width}x${o.height} screenshot`)
       return { verb: 'inspect', x, y, width: w, height: h, raw }
     }
     case 'say': case 'note': case 'done': {
-      const q = quoted(rest, true)
-      if (!q && verb !== 'done') return no(`${verb} needs the text in quotes`)
-      return { verb, text: (q?.text ?? '').slice(0, MAX_SAY_CHARS), raw }
+      const q = quoted(rest)
+      if (q === 'open' || (!rest && verb !== 'done')) return no(`${verb} needs the text in quotes, opened and closed on one line`)
+      const text = typeof q === 'string' ? rest : q.text // no quotes, or words behind them: the line as it stands
+      return { verb, text: text.length > MAX_SAY_CHARS ? `${text.slice(0, MAX_SAY_CHARS - 1)}…` : text, raw }
     }
     case 'focus': return no('focus needs an element number: focus #N')
   }

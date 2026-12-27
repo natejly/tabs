@@ -21,6 +21,7 @@ test('grammar: every acting verb parses, with the forms models actually write', 
   assert.deepEqual(toComputer(cmd('type "hello\\nworld"')), [{ action: 'type', text: 'hello\nworld' }])
   assert.deepEqual(toComputer(cmd('type “smart quotes”')), [{ action: 'type', text: 'smart quotes' }])
   assert.deepEqual(toComputer(cmd('press ctrl+l')), [{ action: 'key', text: 'ctrl+l' }])
+  assert.deepEqual(toComputer(cmd('press “ctrl+l”')), [{ action: 'key', text: 'ctrl+l' }])
   assert.deepEqual(toComputer(cmd('press return')), [{ action: 'key', text: 'Return' }])
   assert.deepEqual(toComputer(cmd('press cmd+shift+t')), [{ action: 'key', text: 'super+shift+t' }])
   assert.deepEqual(toComputer(cmd('hold shift')), [{ action: 'key_down', text: 'shift' }])
@@ -33,6 +34,39 @@ test('grammar: every acting verb parses, with the forms models actually write', 
   assert.equal((cmd('done') as { text: string }).text, '')
   assert.equal((cmd('say I need the password') as { text: string }).text, 'I need the password')
   assert.deepEqual(cmd('inspect 0 0 100 50'), { verb: 'inspect', x: 0, y: 0, width: 100, height: 50, raw: 'inspect 0 0 100 50' })
+})
+
+test('grammar: quoted text is taken whole or the line is refused, never up to a quote inside it', () => {
+  const said = (line: string): string => (cmd(line) as { text: string }).text
+  const el = { ...O, elements: new Set([3]) }
+  for (const verb of ['done', 'say', 'note']) {
+    assert.equal(said(`${verb} "The title is “Example Domain”."`), 'The title is “Example Domain”.')
+    assert.equal(said(`${verb} "The title is "Example Domain"."`), 'The title is "Example Domain".')
+    assert.equal(said(`${verb} "The title is \\"Example Domain\\"."`), 'The title is "Example Domain".')
+    assert.equal(said(`${verb} “Which one: “Work” or “Home”?”`), 'Which one: “Work” or “Home”?')
+    assert.equal(said(`${verb} 'it’s open'`), 'it’s open')
+    assert.equal(said(`${verb} "all set" (both pages)`), '"all set" (both pages)') // nothing the planner wrote is dropped
+    assert.match(why(`${verb} "The title is Exam`), /closed on one line/) // the end is missing
+    assert.equal(said(`${verb} "${'x'.repeat(700)}"`), `${'x'.repeat(599)}…`) // a cut shows
+  }
+  for (const [line, want] of [['"She said “hello” and left"', 'She said “hello” and left'], ["'it’s fine'", 'it’s fine'], ['"“Hello”"', '“Hello”'], ['"say \\"hi\\" now"', 'say "hi" now'], ['“smart quotes”', 'smart quotes'], ['„Hallo“', 'Hallo'], ["\"it's fine\"", "it's fine"]] as const) {
+    assert.deepEqual(toComputer(cmd(`type ${line}`)), [{ action: 'type', text: want }], line)
+    const p = parseLine(`type #3 ${line}`, el)
+    assert.ok(p && !isRejected(p) && p.verb === 'el_type' && p.text === want, line)
+  }
+  for (const line of ['"say "hi" now"', '"hello" and press return', '"hello" # greeting', "'it's fine'", '“a” and “b”', '"mixed”', '"cut']) {
+    assert.match(why(`type ${line}`), /quotes/, line)
+    assert.match(why(`type #3 ${line}`, el), /^type #N .*quotes/, line)
+  }
+})
+
+test('grammar: a word an action would not carry out refuses the line', () => {
+  const el = { ...O, elements: new Set([3]) }
+  for (const line of ['click #3 right', 'click #3 x2', 'press #3 twice', 'focus #3 "Save"']) assert.match(why(line, el), /nothing after the number/, line)
+  assert.deepEqual(toComputer(cmd('press #3.', el)), [{ action: 'press_element', element: 3 }])
+  for (const line of ['drag 1 2 3 4 right', 'move 1 2 3', 'scroll 1 2 0 300 down', 'inspect 0 0 100 50 x2', 'hold mouse left now']) assert.match(why(line), /nothing after/, line)
+  assert.match(why('wait 2 seconds'), /milliseconds/)
+  assert.equal((cmd('wait 500 ms') as { ms: number }).ms, 500)
 })
 
 test('grammar: coordinates scale back to the real screen', () => {
@@ -57,6 +91,7 @@ test('grammar: voice, overlay and Mac-app verbs are refused by name', () => {
   assert.match(why('task add "buy milk"'), /no task list/)
   assert.match(why('point "Click the Apply button"'), /pointer lane/)
   assert.match(why('open "Safari"'), /not available/)
+  assert.match(why('open “Safari”'), /not available/)
   assert.match(why('box 1 2 3 4 "here"'), /drawing/)
   assert.match(why('answer "it is 4"'), /say/)
 })

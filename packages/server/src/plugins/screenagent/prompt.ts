@@ -13,7 +13,7 @@ click X Y [left|right|middle] [xN]   (xN: x2 double click, x3 triple click)
 double X Y
 drag X1 Y1 X2 Y2
 scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels)
-type "text"               (types into the focused field; \\n for newline)
+type "text"               (types into the focused field; \\n for newline, \\" for a quote inside the text)
 press KEY[+KEY]           (e.g. press ctrl+l, press return, press ctrl+shift+t)
 hold KEY | release KEY    (modifiers only, release what you hold)
 hold mouse [left|right|middle] | release mouse
