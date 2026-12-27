@@ -98,3 +98,4 @@ Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MI
 - `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
 - `docs/cloud-sync.md`: Tabs Cloud. `docs/cli.md`: the `tabs` command.
 - `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.
+- `docs/screen-agent.md`: the screen agent for Bot computers (the `screenagent` plugin, off by default).
