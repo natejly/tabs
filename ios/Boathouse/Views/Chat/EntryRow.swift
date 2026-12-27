@@ -34,7 +34,7 @@ struct EntryRow: View, Equatable {
             // Simple chat shows the bubble once it is finished (desktop visibility.ts); no placeholder row while it streams.
             if m.streaming != true, !NoReply.strip(m.text).isEmpty {
                 AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), run: run, reply: $reply, scrollTo: scrollTo)
-                    .entrance(rise, y: Motion.msgRise, animation: Motion.snappy(Motion.spring), once: "msg:\(entry.entryId)")
+                    .entrance(rise, y: Motion.msgRise, animation: Motion.easeOut(Motion.enter), once: "msg:\(entry.entryId)")
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
