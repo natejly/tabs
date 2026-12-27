@@ -1042,8 +1042,7 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
 const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
 /** When a turn is over, so is what it waited for: a task outside the level whose main-thread call got its result, or one marked foreground, unless an agent still in the background is what waits for it. */
 function settleForeground(ctx: Ctx, l: Live): void {
-  const level = l.bgLevel
-  if (!level) return
+  const level = l.bgLevel ?? new Set(runningTasks(l.rec).filter((t) => !t.foreground).map((t) => t.id)) // no level yet (an older CLI, or a process just taken over): only what is marked foreground is known to be over
   const up = new Map((l.rec.tasks ?? []).map((t) => [t.id, t.parentId]))
   const behind = (id: string): boolean => { for (let p = up.get(id), n = 0; p && n < 20; p = up.get(p), n++) if (level.has(p)) return true; return false }
   if (settleTasks(ctx, l.rec, 'stopped', (t) => !level.has(t.id) && ((!!t.toolUseId && !!l.mainDone?.has(t.toolUseId)) || (!!t.foreground && !behind(t.id))))) save(ctx, l.rec)
@@ -1507,7 +1506,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
     ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
-  settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none
+  if (!taken) settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none. One taken over never stopped, so its tasks go on until it says they ended
   s.live = true
   delete s.limitWait
   if (withContract) s.contractSent = true
