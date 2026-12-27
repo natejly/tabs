@@ -8,11 +8,12 @@ const ON = JSON.stringify({ Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { P
 
 function fake(opts: { served: boolean; out?: string; err?: string; code?: number | null; hang?: boolean }) {
   const calls: string[][] = []
+  const asked: string[] = []
   const state = { killed: false }
   const deps: ServeDeps = {
     cli: '/bin/tailscale',
     timeoutMs: 50,
-    run: async (_c, args) => (args[0] === 'status' ? ST : opts.served ? ON : '{}'),
+    run: async (c, args) => (asked.push(c), args[0] === 'status' ? ST : opts.served ? ON : '{}'),
     spawn: ((_c: string, args: string[]) => {
       calls.push(args)
       const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => { state.killed = true } })
@@ -24,7 +25,7 @@ function fake(opts: { served: boolean; out?: string; err?: string; code?: number
       return c
     }) as unknown as ServeDeps['spawn'],
   }
-  return { deps, calls, state }
+  return { deps, calls, asked, state }
 }
 
 const WARN = 'Warning: client version "1.102.5" != tailscaled server version "1.102.4"\n'
@@ -41,8 +42,9 @@ test('unserve: timeout kills and throws', async () => {
 })
 
 test('unserve runs serve --https=443 off', async () => {
-  const { deps, calls } = fake({ served: false, err: WARN, code: 0 })
+  const { deps, calls, asked } = fake({ served: false, err: WARN, code: 0 })
   const st = await unserve('4000', deps)
   assert.deepEqual(calls[0], ['serve', '--https=443', 'off'])
   assert.equal(st.serveUrl, undefined)
+  assert.deepEqual(asked, ['/bin/tailscale', '/bin/tailscale'], 'the status comes from the same CLI, not from whatever this computer has installed')
 })

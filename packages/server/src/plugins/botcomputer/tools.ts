@@ -33,7 +33,7 @@ export const botComputerTools: ToolDef[] = [
   },
   {
     name: 'ws_run', strictLast: true,
-    description: 'Run a shell command on your own computer (a folder only you can use; your HOME). Commands that could affect anything outside it (push to main, send a message, delete elsewhere, spend money, use the owner\'s accounts) are not run: they are queued for the owner and you are told. Foreground by default (up to 9 minutes); background:true starts a long process that keeps running when the app is closed.',
+    description: 'Run a shell command on your own computer (your HOME). One that could affect anything outside it is not run but queued for the owner, and you are told. Foreground up to 9 minutes; background:true starts a long process that keeps running when the app is closed.',
     properties: { command: S('Shell command'), cwd: S('Folder inside your home, e.g. "repos/app" (default: home)'), background: { type: 'boolean', description: 'Start it and return at once' }, timeout_sec: { type: 'number', description: 'Foreground limit in seconds (default 120)' } },
     required: ['command'],
     summary: (i) => `Run on my computer: ${String(i.command ?? '').slice(0, 100)}`,
@@ -41,14 +41,14 @@ export const botComputerTools: ToolDef[] = [
   },
   {
     name: 'ws_clone', strictLast: true,
-    description: 'Clone a git repository into repos/<name> on your computer (https URL, a path inside your home, or a local repository the owner allowed). Then work on a branch named bot/<topic> and use ws_run with cwd.',
-    properties: { source: S('https URL or local path'), name: S('Folder name under repos/ (default: the repository name)') }, required: ['source'],
+    description: 'Clone a git repository into repos/<name> on your computer. Work in it with ws_run and cwd.',
+    properties: { source: S('https URL, a path inside your home, or a local repository the owner allowed'), name: S('Folder name under repos/ (default: the repository name)') }, required: ['source'],
     summary: (i) => `Clone ${String(i.source ?? '').slice(0, 100)} onto my computer`,
     async run(i, c) { return cloneForBot(c.ctx, { agentId: sid(c), source: str(i.source, 'source'), name: typeof i.name === 'string' ? i.name : undefined, tainted: c.turn.tainted || !!c.readBefore || c.source === 'routine' }, c.signal) },
   },
   {
     name: 'ws_pr_open', strictLast: true,
-    description: 'Ask to open a pull request from a branch of a clone on your computer. It uses the owner\'s GitHub sign-in, so it is queued for their approval and runs only when they approve. The branch must not be a protected one (main, master, build, release...); name it bot/<topic>.',
+    description: 'Ask to open a pull request from the bot/<topic> branch (never a protected one) of a clone on your computer. It uses the owner\'s GitHub sign-in, so it is queued and runs only when they approve.',
     properties: { repo: S('Clone folder, e.g. "repos/app"'), title: S('PR title'), body: S('PR description: what changed and how you checked it'), base: S('Branch to merge into (default main)') }, required: ['repo', 'title', 'body'],
     summary: (i) => `Open a PR: ${String(i.title ?? '').slice(0, 100)}`,
     async run(i, c) {
@@ -97,7 +97,7 @@ export const botComputerTools: ToolDef[] = [
   },
   {
     name: 'computer_note', strictLast: true,
-    description: 'Add a line to your activity log, which becomes the owner\'s "While you were away" digest. Say what you found or did in plain words (what changed, what you fixed, what needs them). Use it at the end of every unattended piece of work.',
+    description: 'Add a line to your activity log, which becomes the owner\'s "While you were away" digest, at the end of every unattended piece of work: what changed, what you did, what needs them.',
     properties: { text: S('One or two plain sentences'), important: { type: 'boolean', description: 'Include it in the digest (default true)' } }, required: ['text'],
     summary: (i) => `Note: ${String(i.text ?? '').slice(0, 100)}`,
     async run(i, c) { logActivity(c.ctx, sid(c), 'note', str(i.text, 'text'), i.important !== false); return 'Logged.' },

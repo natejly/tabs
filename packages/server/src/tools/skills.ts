@@ -18,7 +18,7 @@ export const skillTools: ToolDef[] = [
   {
     name: 'skill',
     readOnly: true,
-    description: 'Load one of your enabled skills by name (listed in your instructions). Returns its instructions and the files that ship with it. Scripts are never run automatically; run them yourself on your computer if the skill says so.',
+    description: 'Load one of your enabled skills (listed in your instructions): its instructions and the files that ship with it. Scripts never run by themselves; run them on your computer if the skill says so.',
     properties: { name: S('Skill name') },
     required: ['name'],
     summary: (i) => `Load skill ${i.name}`,
