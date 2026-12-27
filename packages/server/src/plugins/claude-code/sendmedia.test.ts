@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { disk } from '../../uploads/blobs.js'
 import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, pageText, storePage, summarize, tempOf } from './sendmedia.js'
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32, 1)])
-const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sendmedia-')))
+const made: string[] = []
+const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sendmedia-'))); made.push(d); return d }
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) }) // some hold big files
 const fake = (dataRoot: string, settings: Record<string, unknown> = {}): Ctx => ({ cfg: { dataRoot }, settings: { pluginSetting: (_i: string, k: string) => settings[k] } }) as unknown as Ctx
 const rec = (cwd: string) => ({ id: 'sess1', cwd })
 const refusal = (f: () => unknown, re: RegExp): void => assert.throws(f, (e) => e instanceof Refused && re.test(e.message))
