@@ -52,6 +52,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
+      - name: Dependency security check # before the install: it reads the lockfile, and nothing with a known hole should be built or signed
+        run: pnpm audit:deps
       - run: pnpm install --frozen-lockfile
       - name: Check version matches channel
         run: node scripts/release-check.mjs version "$CHANNEL" >> "$GITHUB_ENV"

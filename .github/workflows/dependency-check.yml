@@ -1,0 +1,19 @@
+name: Dependency security check
+# Its own file, not a job in full-e2e.yml: a workflow is switched off as a whole, and that one is slow enough to be switched off.
+on:
+  schedule:
+    - cron: '23 8 * * *' # nightly; GitHub runs the schedule of the copy on the default branch, build
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: build }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm audit:deps # reads the lockfile: no install
