@@ -19,6 +19,14 @@ test('renders title, summary, items with secondary and meta, and the actions', (
   assert.ok(!h.includes('Server title'))
 })
 
+test('a card just answered keeps its waiting look, with every button off', () => {
+  const p = mk(P, { grant: true, toolName: 'gmail_archive' }), foot = (h: string) => h.slice(h.indexOf('approval-actions')).match(/<button[^>]*>/g) ?? []
+  const waiting = html(p), h = html(p, false, { answered: true })
+  assert.ok(foot(waiting).length >= 2 && foot(waiting).every((b) => !b.includes('disabled')))
+  assert.ok(foot(h).length === foot(waiting).length && foot(h).every((b) => b.includes('disabled=""')), foot(h).join())
+  assert.equal(h.replaceAll(' disabled=""', '').replace(' aria-busy="true"', ''), waiting)
+})
+
 test('raw JSON is hidden outside Dev mode and collapsed inside it', () => {
   assert.ok(!html(mk(P), false, { detailsOpen: true }).includes('raw'))
   const t = html(mk(P), true, { detailsOpen: true })

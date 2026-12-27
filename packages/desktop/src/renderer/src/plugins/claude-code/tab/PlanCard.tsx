@@ -1,6 +1,7 @@
 import type { CodeSession } from '@boathouse/protocol'
 import { useState } from 'react'
 import { errText } from '../../../api'
+import { noteAnswered } from '../../../lib/inlineAsks'
 import { Banner, Button } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { tabApi } from './api'
@@ -38,7 +39,7 @@ export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?
   const long = shown.length >= LONG
   const answer = async (decision: 'accept' | 'reject', plan?: string) => {
     setBusy(true); setErr(null)
-    try { await tabApi.plan(s.id, { decision, ...(askId ? { approvalId: askId } : {}), ...(decision === 'accept' && plan === undefined ? { textHash: await sha256(text) } : {}), ...(plan !== undefined ? { plan } : {}), ...(decision === 'reject' && reason.trim() ? { reason: reason.trim() } : {}) }); setMode('read'); onDone() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+    try { await tabApi.plan(s.id, { decision, ...(askId ? { approvalId: askId } : {}), ...(decision === 'accept' && plan === undefined ? { textHash: await sha256(text) } : {}), ...(plan !== undefined ? { plan } : {}), ...(decision === 'reject' && reason.trim() ? { reason: reason.trim() } : {}) }); if (askId) noteAnswered(askId); setMode('read'); onDone() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const lab = LABEL[status]
   return (

@@ -4,8 +4,10 @@ export function nearBottom(el: { scrollHeight: number; scrollTop: number; client
 }
 
 /** Scroll an approval card into view inside `.transcript`, clear of the floating composer and title (their room comes from the CSS scroll-padding).
- *  A card taller than what is left shows its buttons instead, so Approve is never the part that is hidden. */
+ *  A card taller than what is left shows its buttons instead, so Approve is never the part that is hidden.
+ *  One that was just answered (still in its waiting look, busy) is left where it is: it needs nobody. */
 export function revealCard(card: HTMLElement, behavior: ScrollBehavior = 'auto'): void {
+  if (card.matches('.pending[aria-busy]')) return
   const target = card.offsetHeight > roomOf(card) ? card.querySelector<HTMLElement>('.approval-actions') ?? card : card
   target.scrollIntoView({ block: 'nearest', behavior })
 }

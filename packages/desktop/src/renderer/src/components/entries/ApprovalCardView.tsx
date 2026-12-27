@@ -9,6 +9,7 @@ import { onPastedKey } from '../../lib/secretPaste'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
 import { revealCard } from '../../lib/transcriptScroll'
 import { emit } from '../../lib/bus'
+import { noteAnswered } from '../../lib/inlineAsks'
 import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'
@@ -250,7 +251,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 const WAITING = '.approval.pending:not([aria-busy])'
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview, answered }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean; /** The ask is answered and the card only waits to go: its buttons are off and it asks for nothing. */ answered?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation && { ...approval.presentation, summary: plainAct(approval.presentation.summary ?? '', approval.command ?? approval.detail) }
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
@@ -259,7 +260,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const via = /^[^(:]+ \(([^)]*)\)/.exec(engineTitle)?.[1] // a subagent's ask must still say it is the subagent asking
   const engineWho = splitEngineTitle(engineTitle)?.who.concat(via ? ` (${via})` : '')
   const context = [engineWho, approval.context].filter(Boolean).join(' · ')
-  const [busy, setBusy] = useState(false)
+  const [sending, setBusy] = useState(false)
+  const busy = sending || !!answered
   const [guess, setGuess] = useState<Approval['status'] | null>(null) // the owner's own answer, shown before the server's entry update lands (fullPreview); rolled back on error
   const [open, setOpen] = useState(false)
   const [undone, setUndone] = useState(false)
@@ -334,7 +336,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           setGuess(null)
           setBusy(false)
           emit('refresh-chat', { agentId })
-        }
+        } else noteAnswered(approval.approvalId)
       }
     } catch (e) {
       setGuess(null)
@@ -368,11 +370,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
 
   // Tell a screen reader a card is waiting; the region lives in App so it exists before the text changes.
   useEffect(() => {
-    if (!pending) return
+    if (!pending || answered) return
     const live = document.getElementById('a11y-live')
     if (live) live.textContent = `Approval needed: ${title}. Press ${isMac() ? 'Command Shift A' : 'Control Shift A'} to jump to it.`
     return () => { if (live?.textContent?.startsWith('Approval needed')) live.textContent = '' }
-  }, [pending, title])
+  }, [pending, answered, title])
   // Tab from an empty composer lands on the newest waiting card (it sits earlier in the DOM, so Tab would skip past it).
   useEffect(() => {
     if (!viewActive || !pending || request) return

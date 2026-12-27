@@ -326,8 +326,8 @@ function SendChip({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   return t ? <div className="steer-chip hint" role="status">{t}</div> : null
 }
 
-/** `noByline`: the group-chat sender run already shows the name and avatar. */
-export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
+/** `noByline`: the group-chat sender run already shows the name and avatar. `leaving`: a card just answered, folding away in its waiting look. */
+export const EntryView = memo(function EntryView({ entry, showAuthor, noByline, leaving }: { entry: Entry; showAuthor: boolean; noByline?: boolean; leaving?: boolean }) {
   const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
   const names = useMentionNames()
   const b = entry.body
@@ -414,7 +414,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
     case 'tool_call':
       return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} agentId={entry.agentId} /></>
     case 'approval':
-      return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
+      return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} leaving={leaving} /></>
     case 'routine_event':
       return (
         <div className="meta-row hint">{t('Routine {event} · {name}', { event: b.event, name: b.name })}</div>

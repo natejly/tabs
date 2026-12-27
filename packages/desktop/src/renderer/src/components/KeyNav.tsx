@@ -135,7 +135,7 @@ export function KeyNav() {
         else emit('focus-composer')
       }
       else if (a === 'focus-approval') {
-        const w = document.querySelectorAll<HTMLElement>('.approval.pending')
+        const w = document.querySelectorAll<HTMLElement>('.approval.pending:not([aria-busy])')
         const card = w[w.length - 1]
         if (!card) return false
         card.focus(); card.scrollIntoView({ block: 'nearest' })

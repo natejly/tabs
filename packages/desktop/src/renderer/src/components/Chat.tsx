@@ -477,7 +477,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
             const held = leaving.get(it.entry.entryId) // just answered: this same card folds away, still in its waiting look
             const row = (
               <ErrorBoundary fallback={(e) => <div className="sysline" role="status">{t('This item could not be shown.{v0}', { v0: devMode && ` ${redact(e.message)}` })}</div>}>
-                <EntryView entry={held ? { ...it.entry, body: held } : it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
+                <EntryView entry={held ? { ...it.entry, body: held } : it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} leaving={!!held} />
               </ErrorBoundary>
             )
             const view = (

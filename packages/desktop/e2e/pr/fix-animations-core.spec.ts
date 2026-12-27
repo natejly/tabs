@@ -1,9 +1,12 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, shownChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, SHOWN_CHAT, shownChat, test } from '../fixtures'
 import { openLibraryTab } from '../library'
-import { gotoUrl, openSessions, showChat } from '../stage'
+import { gotoUrl, openSessions, openSessionTab, showChat } from '../stage'
 
 // Motion (docs/motion.md): nothing stays invisible while the app is in the background, nothing replays on a return, a card leaves as one piece, and what the keyboard opened is there in its first frame.
 deleteBotsItCreates()
@@ -184,6 +187,98 @@ test('an answered card folds away as one piece, from its full height', async ({ 
   expect(leaving.every((x, i) => i === 0 || x[1] <= leaving[i - 1]![1] + 1), 'it only gets smaller').toBe(true)
   expect(gap).toBeGreaterThan(0)
   expect(leaving.at(-1)![5] + gap, 'the gap under it is folded too: nothing below jumps when the card goes').toBeLessThan(gap / 2)
+})
+
+type Answered = { same: boolean; grew: number; cards: number; scrolls: number; moved: number; said: string[] }
+/** Watches the row of an ask that is about to be answered, from its waiting look (`sel`) on: does it grow, become or gain a card, scroll the chat, or get announced again? */
+const watchAnswer = (page: Page, sel: string) => page.evaluate(([chatSel, s]) => {
+  const w = window as any, chat = document.querySelector(chatSel)!, sc = chat.querySelector('.transcript')!, live = document.getElementById('a11y-live')!
+  const look = [...chat.querySelectorAll<HTMLElement>(s)].at(-1)!, row = look.closest<HTMLElement>('[id^="entry-"]')!
+  const high = () => row.offsetHeight + parseFloat(getComputedStyle(row).marginBottom) // the list's gap folds inside the row
+  const was = high(), top = sc.scrollTop, had = new Set(chat.querySelectorAll('.approval'))
+  const out = { grew: 0, cards: 0, scrolls: 0, said: [] as string[] }
+  const look2 = () => { if (row.isConnected) out.grew = Math.max(out.grew, Math.round(high() - was)); for (const c of chat.querySelectorAll('.approval')) if (!had.has(c)) { had.add(c); out.cards++ } }
+  const seen = new MutationObserver(look2); seen.observe(chat, { childList: true, subtree: true })
+  const heard = new MutationObserver(() => { if (live.textContent) out.said.push(live.textContent) }); heard.observe(live, { childList: true, characterData: true, subtree: true })
+  const real = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function (o?: any) { if (chat.contains(this)) out.scrolls++; real.call(this, o) }
+  w.__answer = () => { look2(); return { ...out, same: look.isConnected, moved: Math.round(sc.scrollTop - top) } }
+  w.__answerEnd = () => { seen.disconnect(); heard.disconnect(); Element.prototype.scrollIntoView = real }
+}, [SHOWN_CHAT, sel] as const)
+const answer = (page: Page): Promise<Answered> => page.evaluate(() => (window as any).__answer())
+
+for (const late of [false, true]) test(`an ask answered in its session tab, ${late ? 'and the chat beside it hears of that last' : 'and the tab lets go of it while the chat folds the row'}: the quiet line stays that line, with no card, scroll or announcement`, async ({ page, env }, info) => {
+  test.skip(await page.evaluate(() => innerWidth < 960), 'a narrow window shows the tab or the chat, not both')
+  test.setTimeout(150_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // the tab's git header asks for what this repo does not have
+  await page.addInitScript(() => { // on a busy computer the chat's own stream can bring the answer later than the tab reads it: `__late` keeps its entries back
+    const w = window as any, Real = window.EventSource; w.__kept = []
+    window.EventSource = class extends Real {
+      addEventListener(type: string, fn: any, o?: any) { super.addEventListener(type, (e: any) => { if (w.__late && type.startsWith('entry') && this.url.includes('agentId=')) w.__kept.push(() => fn(e)); else fn(e) }, o) }
+    }
+  })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await pick(page, (await api<{ id: string; isMain?: boolean }[]>(env, '/api/agents')).find((a) => a.isMain)!.id) // a session the owner starts asks in the main Bot's chat
+  await showChat(page)
+  const chat = shownChat(page), line = chat.in('[data-testid="approval-elsewhere"]'), tab = page.locator('.stage-item:not(.kept)').getByTestId('code-session')
+  const had = await chat.in('.assistant').count()
+  for (const n of [1, 2]) { await say(page, `long ${n} ${'one two three four five '.repeat(180)}`); await expect(chat.in('.assistant')).toHaveCount(had + n, { timeout: 30_000 }) }
+  const repo = mkdtempSync(join(tmpdir(), 'an-ask-'))
+  for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: repo })
+  const s = await api<{ id: string }>(env, '/api/claude-code/sessions', 'POST', { path: repo, engine: 'claude-code', workspace: 'current', mode: 'ask', prompt: 'hello', title: 'Ask' })
+  await openSessionTab(page, s.id)
+  await expect(tab.locator('.ct-title')).toBeVisible({ timeout: 20_000 })
+  await api(env, `/api/claude-code/sessions/${s.id}/send`, 'POST', { text: 'this needs approval', steer: true })
+  const approve = tab.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first()
+  await expect(approve).toBeVisible({ timeout: 25_000 })
+  await expect(line).toBeVisible()
+  const top = () => chat.transcript.evaluate((e) => e.scrollTop)
+  const still = () => expect(async () => { const a = await top(); await page.waitForTimeout(200); expect(await top()).toBe(a) }).toPass({ timeout: 10_000 })
+  await still() // it scrolled to the ask as it came
+  const end = await top()
+  await chat.transcript.hover(); await page.mouse.wheel(0, -600)
+  await expect.poll(top, 'the reader scrolls up').toBeLessThan(end - 100)
+  await still()
+  await watchAnswer(page, '[data-testid="approval-elsewhere"]')
+  if (late) await page.evaluate(() => { (window as any).__late = true })
+  else await slow(page, { '--dur-enter': '20000ms' }) // however slow this computer is, the tab lets go while the row folds
+  await approve.click()
+  await expect(tab.locator('.ct-ask'), 'the tab lets go of the ask').toHaveCount(0, { timeout: 15_000 })
+  await page.waitForTimeout(500) // a card that came back would have scrolled and spoken by now
+  await expect(chat.in('.entry-leave')).toHaveCount(late ? 0 : 1)
+  expect(await answer(page)).toEqual({ same: true, grew: 0, cards: 0, scrolls: 0, moved: 0, said: [] })
+  if (late) { // now it hears
+    await page.evaluate(() => { const w = window as any; w.__late = false; for (const f of w.__kept.splice(0)) f() })
+    await expect(line).toHaveCount(0)
+    expect(await answer(page)).toEqual({ same: false, grew: 0, cards: 0, scrolls: 0, moved: 0, said: [] })
+  }
+  await page.evaluate(() => (window as any).__answerEnd())
+  await api(env, `/api/claude-code/sessions/${s.id}/stop`, 'POST')
+})
+
+test('a card answered somewhere else folds away as that card with its buttons off: no scroll, and nothing says it still needs an answer', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await openChat(page, env, 'Bot 17')
+  const id = await botId(env, 'Bot 17'), chat = shownChat(page), card = chat.in('.approval.pending'), live = page.locator('#a11y-live')
+  await say(page, 'an write')
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(live).toContainText('Approval needed')
+  await page.waitForTimeout(600) // its own entrance is over
+  await watchAnswer(page, '.approval.pending')
+  await slow(page, { '--dur-enter': '20000ms' })
+  await page.evaluate(() => { document.documentElement.dataset.input = 'pointer' }) // the message was sent by keyboard, and what the keyboard does never folds
+  const ask = (await api<{ approvalId: string; botId: string; actionHash?: string }[]>(env, '/api/approvals')).find((a) => a.botId === id)!
+  await api(env, `/api/approvals/${ask.approvalId}/resolve`, 'POST', { resolution: 'deny', actionHash: ask.actionHash ?? '' })
+  await expect(chat.in('.entry-leave .approval.pending')).toHaveCount(1)
+  await expect(live).toHaveText('')
+  expect(await card.locator('.approval-actions button').evaluateAll((bs) => bs.map((b) => (b as HTMLButtonElement).disabled))).not.toContain(false)
+  await chat.box.fill('a\nb\nc\nd\ne\nf\ng\nh') // a taller message box brings a waiting card back into view: not this one
+  await page.waitForTimeout(500)
+  const { moved: _bottom, ...rest } = await answer(page) // the reader is at the bottom, so the chat follows its end
+  expect(rest).toEqual({ same: true, grew: 0, cards: 0, scrolls: 0, said: [] })
+  await page.evaluate(() => (window as any).__answerEnd())
+  await chat.box.fill('')
 })
 
 test('find in a chat puts the match on screen at once', async ({ page, env }) => {

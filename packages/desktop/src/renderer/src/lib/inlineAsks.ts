@@ -20,5 +20,9 @@ const inline = makeShown(), bar = makeShown()
 
 /** Approvals an open tab already shows inline (a coding session tab in front). The Stage's needs-you toast skips these, and the chat's card folds up. */
 export const showInline = inline.show, useInlineAsks = inline.use
+const answered = new Set<string>()
+/** The owner answered this ask here and the server took it. The chat hears of that from its own stream, which can come later than the tab letting go of the ask: until then it must not read as waiting again. */
+export const noteAnswered = (approvalId: string): void => void answered.add(approvalId)
+export const wasAnswered = (approvalId: string): boolean => answered.has(approvalId)
 /** Approvals the Bot's page in front asks in the bar under its toolbar. The toast skips these too; the chat's card stays as it is. */
 export const showBarAsk = bar.show, useBarAsks = bar.use
