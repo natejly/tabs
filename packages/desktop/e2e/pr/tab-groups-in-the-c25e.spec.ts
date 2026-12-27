@@ -199,7 +199,8 @@ test('a group moves by its name, beside another group and never into it; a click
 test('a tab let go in the slot the others opened lands there, in or out of the group; the very end is out', async ({ page }) => {
   test.setTimeout(120_000)
   await open(page, ['Ant', 'Bee', 'Cat', 'Dog'])
-  await makeGroup(page, ['Bee', 'Cat'], 'Work')
+  await makeGroup(page, ['Bee'], 'Work')
+  await menu(page, tab(page, 'Cat'), 'Add tab to group…'); await page.getByRole('menuitem', { name: 'Work' }).click()
   await tab(page, 'Dog').locator('.bs-body').click()
   const is = async (want: string[], inside: string[]) => { await expect.poll(() => order(page)).toEqual(want); expect(await members(page, 'Work')).toEqual(inside) }
   // Picked up and let go on its own place: it stays there, and in its group.
