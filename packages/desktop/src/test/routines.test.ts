@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PluginInfo, Routine } from '@boathouse/protocol'
-import { routineBlocker, PROMPT_MAX, statusLine, buildCron, parseCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
+import { routineBlocker, PROMPT_MAX, statusLine, buildCron, parseCron, humanCron, lastText, maskUrl, nextText, pluginEvents, routineSubtitle, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
+import { ciTriggerField, repoTriggerField } from '../renderer/src/plugins/watches/triggerField'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const base: Routine = {
@@ -50,6 +51,25 @@ test('add form: cron is built from picks; plugin events come from the catalog', 
   assert.equal(buildCron('weekly', '18:15', '5'), '15 18 * * 5')
   assert.equal(buildCron('hourly', '00:20'), '20 * * * *')
   assert.deepEqual(pluginEvents([gmail, { id: 'x', name: 'X' } as PluginInfo]).map((e) => [e.value, e.label, e.keys.length]), [['google|gmail.new_mail', 'New email (Google Workspace)', 1]])
+  assert.equal(pluginEvents([gmail])[0]!.keyDefault, undefined) // this choice may be left at "Anything"
+  const cal = { id: 'google', name: 'Google Workspace', state: 'available', triggers: [{ event: 'calendar.starts_soon', label: 'Calendar event starting', description: 'd', keyLabel: 'How long before', keyDefault: '15', keyOptions: [{ value: '15', label: '15 minutes before' }] }] } as unknown as PluginInfo
+  const [e] = pluginEvents([cal])
+  assert.deepEqual([e!.keyDefault, e!.keyLabel, e!.app, e!.state], ['15', 'How long before', 'Google Workspace', 'available'])
+})
+
+test('an app event shows the words the server gives it', () => {
+  const x = r({ trigger: { kind: 'plugin', pluginId: 'watches', event: 'github.ci', key: 'failed@o/n' }, triggerText: 'CI fails in o/n' })
+  assert.equal(triggerChip(x), 'CI fails in o/n')
+  assert.equal(routineSubtitle(x), 'CI fails in o/n')
+  assert.equal(routineSubtitle({ ...x, needs: 'Needs Watches' }), 'Needs Watches')
+})
+
+test('the GitHub fields: the key they make, and what Save waits for', () => {
+  assert.equal(repoTriggerField.compose('opened', 'o/n'), 'opened@o/n')
+  assert.equal(repoTriggerField.compose('', 'o/n'), '@o/n')
+  assert.equal(ciTriggerField.compose('failed', 'o/n:release/1'), 'failed@o/n:release/1')
+  for (const bad of ['', 'o', 'o/', 'o/n:', 'o/n:-x', 'a/b/c']) assert.match(repoTriggerField.missing(bad)!, /Pick a repository/, bad)
+  for (const ok of ['o/n', 'my-org/a.b_c', 'o/n:main']) assert.equal(ciTriggerField.missing(ok), null, ok)
 })
 
 test('status line reads naturally for every state', () => {

@@ -30,13 +30,13 @@ const nextLabel = (ms: number, now: number) => (ms - now > 3_600_000 ? when(ms) 
 export const triggerLabels = (plugins: PluginInfo[]): Record<string, string> =>
   Object.fromEntries(plugins.flatMap((p) => (p.triggers ?? []).map((t) => [`${p.id}.${t.event}`, t.label] as const)))
 
-/** The short chip: `Weekdays at 9:00 AM`, `Once · Tue 3:00 PM`, `Webhook`, `New email`. */
+/** The short chip: `Weekdays at 9:00 AM`, `Once · Tue 3:00 PM`, `Webhook`, `New email`, `15 minutes before a calendar event`. */
 export function triggerChip(r: Routine, labels: Record<string, string> = {}): string {
   const t = r.trigger
   if (t.kind === 'cron') return humanCron(t.cron) ?? 'Custom schedule'
   if (t.kind === 'once') return `Once · ${when(t.at)}`
   if (t.kind === 'webhook') return 'Webhook'
-  return labels[`${t.pluginId}.${t.event}`] ?? t.event
+  return r.triggerText ?? labels[`${t.pluginId}.${t.event}`] ?? t.event
 }
 
 /** The muted line under a routine name: `Paused`, `Every 10 minutes`, `Once October 21 at 8:00 PM`. */
@@ -108,8 +108,9 @@ export function parseCron(cron: string): { freq: Frequency; time: string; dow: s
 }
 
 /** Plugin events the owner can pick: only plugins that declare triggers. */
-export function pluginEvents(plugins: PluginInfo[]): { value: string; label: string; keys: { value: string; label: string }[] }[] {
-  return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [] })))
+export interface PluginEvent { value: string; label: string; keys: { value: string; label: string }[]; /** The option to start with when one is always needed, and what to call the choice. */ keyDefault?: string; keyLabel?: string; app: string; state?: PluginInfo['state'] }
+export function pluginEvents(plugins: PluginInfo[]): PluginEvent[] {
+  return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [], app: p.name, state: p.state, ...(t.keyDefault === undefined ? {} : { keyDefault: t.keyDefault, keyLabel: t.keyLabel }) })))
 }
 
 /** A datetime-local value ("2026-11-22T09:00") for an epoch-ms time, in the owner's zone. */

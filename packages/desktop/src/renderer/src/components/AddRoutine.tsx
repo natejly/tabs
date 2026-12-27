@@ -5,7 +5,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKDAYS, type Frequency, type RoutinePrefill } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
-import { Field, Button, Checkbox, Select, Dialog } from '../ui'
+import { Banner, Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
 import { CodeTargetFields, codeBlocker, codeOf, EMPTY_CODE, type CodeForm } from '../plugins/routines/CodeTarget'
 import { t } from '../../../shared/i18n'
@@ -44,7 +44,12 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)
-  useEffect(() => { api.plugins().then(setPlugins).catch(() => {}) }, [])
+  const botId = bots.some((a) => a.id === bot) ? bot : undefined // a crew has no app list of its own
+  useEffect(() => {
+    let dead = false
+    api.plugins(botId).then((p) => { if (!dead) setPlugins(p) }).catch(() => {})
+    return () => { dead = true }
+  }, [botId])
   const events = useMemo(() => pluginEvents(plugins), [plugins])
   const ev = events.find((e) => e.value === kind)
   const TriggerField = triggerFields[kind]
@@ -68,7 +73,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  const blocker = (!reminderMode && codeBlocker(code)) || routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
+  const blocker = (!reminderMode && codeBlocker(code)) || routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined }) || (TriggerField?.missing?.(acct) ?? null)
   const ready = !blocker
   const promptOver = !reminderMode && !!prompt.trim() && !!blocker && blocker.includes('over the')
   return (
@@ -102,7 +107,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
         : <Field label={t('What should the Bot do?')}>{(id) => <><textarea id={id} className="textarea" rows={3} value={prompt} aria-invalid={promptOver || undefined} onChange={(e) => setPrompt(e.target.value)} />{promptOver && <p className="error-text" role="alert">{blocker}</p>}</>}</Field>}
       <Field label={t('When')}>
         {(id) => (
-          <Select id={id} label={t('When')} value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={[
+          <Select id={id} label={t('When')} value={kind} onChange={(v) => { setKind(v); setKey(events.find((e) => e.value === v)?.keyDefault ?? ''); setAcct('') }} options={[
             { value: 'schedule', label: t('On a schedule') }, { value: 'once', label: t('Once, at a set time') },
             ...(reminderMode ? [] : [{ value: 'webhook', label: t('When a web link is called (webhook)') }, ...events.map((e) => ({ value: e.value, label: e.label }))]),
           ]} />
@@ -117,14 +122,16 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
       )}
       {kind === 'once' && <Field label={t('Date and time')}>{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
       {kind === 'webhook' && <p className="hint">{t('You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {advanced} for it to work.', { advanced: SETTINGS_PATHS.advanced })}</p>}
+      {ev?.state === 'needs_connection' && <Banner kind="warn">{t('{app} is not connected, so this will not run yet. Connect it on the Apps page.', { app: ev.app })}</Banner>}
+      {ev?.state === 'available' && botId && <Banner kind="warn">{t('{app} is off for this Bot, so this will not run until you turn it on.', { app: ev.app })}</Banner>}
       {ev && ev.keys.length > 0 && (
-        <Field label={t('Only for')}>{(id) => <Select id={id} label={t('Only for')} value={key} onChange={setKey} options={[{ value: '', label: t('Anything') }, ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
+        <Field label={ev.keyLabel ?? t('Only for')}>{(id) => <Select id={id} label={ev.keyLabel ?? t('Only for')} value={key} onChange={setKey} options={[...(ev.keyDefault === undefined ? [{ value: '', label: t('Anything') }] : []), ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
       )}
       {TriggerField && <TriggerField value={acct} onChange={setAcct} />}
       {reminderMode
         ? <p className="hint">{t('The Bot sends this exact message at that time. No model run.')}</p>
         : <>
-            <CodeTargetFields value={code} onChange={setCode} bot={bots.some((a) => a.id === bot)} />
+            <CodeTargetFields value={code} onChange={setCode} bot={!!botId} />
             <Checkbox checked={until} onChange={(v) => setUntil(v)} label={t('Keep watching until done')} />
             <p className="hint">{t('Runs are silent unless the Bot decides you should know.')}</p>
           </>}

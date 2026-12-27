@@ -56,7 +56,7 @@ export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('ki
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
   z.object({ kind: z.literal('once'), at: z.number().int() }),
   z.object({ kind: z.literal('webhook') }),
-  z.object({ kind: z.literal('plugin'), pluginId: z.string().min(1).max(100), event: z.string().min(1).max(100), key: z.string().max(200).optional() }),
+  z.object({ kind: z.literal('plugin'), pluginId: z.string().min(1).max(100), event: z.string().min(1).max(100), key: z.string().max(300).optional() }),
 ])
 
 /** Where a push goes. A later capability-slots refactor makes this the notify slot. */

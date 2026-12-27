@@ -4,7 +4,7 @@
 
 ## Routines
 
-Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
+Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event: new mail, a calendar event that is about to start, or a GitHub pull request, issue or CI run. Calendar and GitHub events need no web link. A **reminder** just sends your text at the time.
 
 A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. Each routine shows what it used.
 

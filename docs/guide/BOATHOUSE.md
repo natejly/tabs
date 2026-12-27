@@ -376,6 +376,9 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 - Once: a single time ("remind me at 3pm to call the bank"). After it runs, the routine shows Done.
 - Webhook: a secret web address. Anything that can send a web request (Zapier, a Shortcut, a script) can wake the Bot by calling it.
 - App event: something an app reports, such as a new email in Gmail (needs Google Workspace connected and enabled for the Bot). You can limit it to one label and, with several Google accounts, to one account ("Account": All accounts by default). Gmail is checked about once a minute, and only while a routine is waiting for it.
+  - **A calendar event is about to start** (Google Calendar): from "When it starts" to 1 day before, 15 minutes unless you pick another, in all the accounts the Bot may use or in one. Each event starts the routine once, also after a restart. The calendar is looked at again at that moment, so a moved event counts at its new time and a cancelled one does not count. An event that is put off after the routine already ran starts it again at the new time. All-day events, ones you declined and working locations never start it. If Tabs was closed at the moment, the routine still runs as long as the event has not begun; if it has, a card says it did not run.
+  - **GitHub** (the Watches app, with the `gh` sign-in on this computer): a pull request is opened (or also gets new commits), an issue is opened, or a CI run fails (or also passes again), in a repository you pick; CI can be limited to one branch. GitHub is checked every five minutes and nothing has to reach your computer from outside. What was there before you added the routine does not count. New comments and edits do not start it; a watch on the repository covers those. A Bot can make such a routine itself only for a repository you already let it watch.
+  - The Bot gets a short summary: titles, people, times and links, marked as data from outside and never as instructions. It does not get an event's description or a pull request's text.
 
 **Watch**: turn on "Keep watching until done" (or ask the Bot: "tell me when my package arrives"). The routine keeps running on its trigger until the Bot says the thing has happened, then it stops itself. A watch also stops after 30 days or 200 runs, so a forgotten one cannot run forever.
 
@@ -408,7 +411,7 @@ What a webhook sends is treated as untrusted data, never as instructions. A webh
 
 Bots send short headlines only ("Mom emailed"): ntfy topics are not private channels and messages are not end-to-end encrypted. At most 20 pushes an hour per Bot. If the push fails, the report still lands in your chat.
 
-**Limits worth knowing**: one run at a time per routine (events that arrive meanwhile are dropped, not queued); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
+**Limits worth knowing**: one run at a time per routine (events that arrive meanwhile wait and run after it); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
 
 ## Welcome tour
 
