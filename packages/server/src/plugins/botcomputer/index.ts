@@ -40,7 +40,7 @@ const botcomputer: PluginManifest = {
     const done = actionsOf(ctx).list(agent.id).filter((a) => a.status !== 'pending').sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)).slice(0, 3)
     return [
       `<computer home="${homeOf(ctx, agent.id)}" autonomy="${s.autonomy}" isolation="${isolation}">`,
-      isolation === 'sandbox' ? 'Nothing outside your computer is reachable.' : 'This machine has no filesystem sandbox: only a command policy applies, and your folder is not walled off. Never read or touch anything outside it.',
+      isolation === 'sandbox' ? 'Nothing outside your computer is reachable.' : 'No filesystem sandbox here, only a command policy: your folder is not walled off. Never read or touch anything outside it.',
       `Autonomy: ${AUTONOMY[s.autonomy].label}. ${AUTONOMY[s.autonomy].says}`,
       `Protected branches (never push; queue for the owner): ${[...PROTECTED_DEFAULT, ...s.extraProtected].join(', ')}. Your branches: bot/<topic>.`,
       s.paused ? `PAUSED (${s.paused.reason}): do not start new work.` : '',

@@ -73,7 +73,7 @@ export function listFiles(root: string, skip: string[]): string[] {
   const out: string[] = []
   const walk = (dir: string) => {
     let ents: fs.Dirent[]
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { if (dir === root) throw e; return } // a folder that vanished or is unreadable mid-walk is skipped, not fatal
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { if (dir === root) throw e; return void out.push(path.relative(root, dir) + path.sep) } // not fatal: `backup` finds out whether it vanished or cannot be read
     for (const e of ents) {
       if (dir === root && (e.name === LOCK_FILE || e.name === LOCK_NOTE)) continue // reading the lock file here would free the lock (datalock.ts)
       const abs = path.join(dir, e.name)
@@ -89,7 +89,9 @@ export function listFiles(root: string, skip: string[]): string[] {
   return out
 }
 
-export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[]; /** Files left out because they vanished, could not be read or were too large. */ skipped: string[] }
+/** A file that is not in the snapshot, and why: over what one read can hold (2 GB), or not readable. A folder that could not be read ends in a slash. */
+export interface LeftOut { path: string; why: 'large' | 'read' }
+export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[]; skipped: LeftOut[] }
 
 /**
  * One snapshot: `db` is a consistent copy of server.db (path), `files` are data-root-relative. A file whose size and mtime match the newest
@@ -99,7 +101,7 @@ export interface BackupResult { snapshot: string; files: number; newObjects: num
 export async function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[], secrets: Secrets = {}): Promise<BackupResult> {
   const entries: Entry[] = []
   const added: string[] = []
-  const skipped: string[] = []
+  const skipped: LeftOut[] = []
   const prev = new Map<string, Entry>()
   const last = snapshots(repo)[0]
   if (last) try { for (const e of readSnapshot(repo, key, last)) prev.set(e.path, e) } catch { /* unreadable: read everything */ }
@@ -121,8 +123,12 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
   await add('server.db', dbCopy, false)
   for (const f of files) {
     try { await add(f, path.join(root, f), true) } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'EISDIR' || code === 'ERR_FS_FILE_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE') skipped.push(f) // one bad file never fails the whole snapshot
+      const { code, path: at } = e as NodeJS.ErrnoException
+      if (at?.startsWith(repo + path.sep)) throw e // the backup folder's own trouble, not this file's
+      if (code === 'ENOENT') continue // deleted since the list was made: nothing is missing
+      const large = code === 'ERR_FS_FILE_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE'
+      const folder = f.endsWith(path.sep) // could not be listed: whatever the reason (a dead mount gives EIO or ENOTCONN), the rest is still backed up
+      if (large || folder || code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') skipped.push({ path: f.split(path.sep).join('/'), why: large ? 'large' : 'read' }) // one bad file never fails the whole snapshot
       else throw e
     }
   }
@@ -133,8 +139,13 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
   return { snapshot, files: count, newObjects: added.length, added, skipped }
 }
 
-export const snapshots = (repo: string): string[] =>
-  fs.existsSync(snapDir(repo)) ? fs.readdirSync(snapDir(repo)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4)).sort().reverse() : []
+/** Newest first. One dated over a day ahead was made while the clock was wrong: it comes last, as with the daily database copies, so it cannot pass for the newest or push a new one out. */
+export const snapshots = (repo: string): string[] => {
+  if (!fs.existsSync(snapDir(repo))) return []
+  const all = fs.readdirSync(snapDir(repo)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4)).sort().reverse()
+  const ahead = new Date(Date.now() + 24 * 3600_000).toISOString().replace(/:/g, '-')
+  return [...all.filter((id) => id <= ahead), ...all.filter((id) => id > ahead)]
+}
 
 const SNAP = /^[\w.-]+$/
 export function readSnapshot(repo: string, key: Buffer, id: string): Entry[] {
