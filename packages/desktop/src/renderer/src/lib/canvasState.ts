@@ -21,7 +21,7 @@ export function parseCanvasMsg(d: unknown): CanvasMsg | null {
 
 /** Host side of canvas persistence: answers the frame's ready with the saved state, debounces its changes into a PUT. Per frame; two views of one canvas don't sync live.
  *  Returns the first error the page on screen reported ('' while it is fine), and takes its draft(text) after a click inside it. */
-export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvasId: string, enabled = true): { error: string } {
+export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvasId: string, enabled = true, inplace = false): { error: string } {
   const ctx = useAppOptional(), app = useRef(ctx)
   app.current = ctx
   const [error, setError] = useState('')
@@ -44,14 +44,14 @@ export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvas
   // Theme goes to every frame (raw html too), on load, kit ready, and app theme change.
   useEffect(() => {
     const el = frame.current
-    const send = () => { try { frame.current?.contentWindow?.postMessage({ t: 'canvas-theme', ...currentCanvasTheme() }, '*') } catch { /* frame gone */ } }
+    const send = () => { try { frame.current?.contentWindow?.postMessage({ t: 'canvas-theme', ...currentCanvasTheme(), ...(inplace ? { inplace: true } : {}) }, '*') } catch { /* frame gone */ } }
     const mo = new MutationObserver(send)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-id', 'style'] })
     const onMsg = (e: MessageEvent) => { if (e.source === frame.current?.contentWindow && (e.data as { t?: string } | null)?.t === 'canvas-ready') send() }
     el?.addEventListener('load', send)
     window.addEventListener('message', onMsg)
     return () => { mo.disconnect(); el?.removeEventListener('load', send); window.removeEventListener('message', onMsg) }
-  }, [frame])
+  }, [frame, inplace])
   useEffect(() => {
     if (!enabled) return
     let state: Record<string, unknown> = {}

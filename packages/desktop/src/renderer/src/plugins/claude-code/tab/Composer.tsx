@@ -1,7 +1,7 @@
 import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
 import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeWithdrawn, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { emit, on, requestCodeComposer } from '../../../lib/bus'
@@ -14,7 +14,7 @@ import { mentionsOf, NOT_RECALLING, recallKey, rememberMentions } from './recall
 import { sessionVariant } from '../../../lib/sendVariants'
 import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
-import { getDraft, setDraft } from '../../../lib/composerDrafts'
+import { getDraft, onDraftReplaced, replaceDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, modeOf } from '../../../lib/composerMode'
 import { ccModeOf } from './claude'
@@ -64,7 +64,7 @@ function usePermission(s: CodeSession) {
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   const me = agents.find((a) => a.id === s.agentId)
-  const botSkip = !!me?.skipPermissions
+  const botSkip = !!me?.skipPermissions && !s.noSkip && !(picked ? picked !== 'skip' : s.ownerMode) // a stricter pick for this session wins over its Bot's Skip
   const own = picked ?? s.startMode
   const base: CodeMode = own ?? modeOf(me, settings.autonomy)
   const cc = picked ? 'default' : ccModeOf(s) // Claude Code's own mode, set by an older session or a start option
@@ -79,7 +79,7 @@ function usePermission(s: CodeSession) {
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
-  const items = codeModeEntries(mode, (m) => void pick(m), { botSkip, botStarted: s.origin !== 'user' })
+  const items = codeModeEntries(mode, (m) => void pick(m), { workflow: !!s.noSkip })
   return { mode, label: permissionLabel(mode), err, items }
 }
 
@@ -103,10 +103,11 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  * Queue holds it on the server until the turn ends; ⌘Enter does the other one. ⌘Enter on an empty box sends what is already queued, now (nothing, while idle). Esc interrupts a running turn
  * (the @ and / lists take Esc first).
  */
-/** The box's placeholder while a turn runs: what each Enter does under the owner's two settings. */
-const followUpHint = (engine: string, mode: 'queue' | 'steer', mac: boolean, needsMod: boolean): string => {
+/** The send button's tip while a turn runs: what each Enter does under the owner's two settings. */
+const followUpHint = (mode: 'queue' | 'steer', mac: boolean, needsMod: boolean): string => {
   const mod = mac ? '⌘' : 'Ctrl+', send = needsMod ? `${mod}Enter` : 'Enter', other = needsMod ? `${mod}${mac ? '⇧' : 'Shift+'}Enter` : `${mod}Enter`
-  return `Message ${engine}: ${mode === 'steer' ? `${send} queues, ${other} after turn` : `${send} after turn, ${other} queues`}, Esc interrupts` // short: the narrow box truncates it
+  const step = t('Read after the current step'), turn = t('Waits for this turn to end')
+  return mode === 'steer' ? `${step} (${send}). ${turn} (${other})` : `${turn} (${send}). ${step} (${other})`
 }
 /** A Files-tree row dragged onto the composer carries its worktree path under this type (Files.tsx). */
 const TREE_FILE = 'application/x-tabs-file'
@@ -123,6 +124,9 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
+  useLayoutEffect(() => onDraftReplaced(draftKey, (from, to) => setText((t) => (t === from ? to : t))), [draftKey]) // layout: registered before a list mounting with it expires drafts
+  // Words the session accepted are no longer a draft. Cleared in the store, which clears the box: it may have left the page while the send was in flight, or hold newer words by now.
+  const sent = () => replaceDraft(draftKey, text, '')
   const restoreFiles = useRef<(refs: CodeAttachmentRef[]) => void>(() => {})
   // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
   const [editing, setEditing] = useState<CodeWithdrawn | null>(null)
@@ -300,13 +304,13 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
       setGitBusy(true); setGit({ text: 'Running\u2026' })
-      try { setGit({ text: bashLine(await tabApi.bash(s.id, bash)) }); setText('') } catch (e) { setGit({ text: errText(e), error: true }) } finally { setGitBusy(false) }
+      try { setGit({ text: bashLine(await tabApi.bash(s.id, bash)) }); sent() } catch (e) { setGit({ text: errText(e), error: true }) } finally { setGitBusy(false) }
       return
     }
     const g = parseGoal(t)
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
-    if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { sent(); setRefs([]) } return }
     if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
     const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
@@ -315,7 +319,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
     rememberMentions(s.id, msg, { refs: mentioned, picked, pickedMachs, pickedModels, pickedPrs })
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
     const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}), ...(machines.length ? { machines } : {}) }
-    if (att.ids.length) { if (await send(msg, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
+    if (att.ids.length) { if (await send(msg, extras)) { sent(); if (next) openNext(); clearSent(s.id); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
     setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
     if (!(await send(msg, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
@@ -389,12 +393,12 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
       </>}
       send={<>
         {dictOn && <DictateButton target={dictId} />}
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? t('Force stop') : stopping ? t('Stopping') : t('Stop')} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit || followUp(settings.followUpDefault, false) === 'queue' ? t('Queue') : t('Send after the current step')) : t('Send')} tip={running ? (limit ? 'Queue until the limit lifts' : followUp(settings.followUpDefault, false) === 'queue' ? t('Waits for this turn to end') : t('Read after the current step')) : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy || !!tooLong} onClick={() => void go()} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? t('Force stop') : stopping ? t('Stopping') : t('Stop')} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn (Esc)'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit || followUp(settings.followUpDefault, false) === 'queue' ? t('Queue') : t('Send after the current step')) : t('Send')} tip={running ? (limit ? 'Queue until the limit lifts' : followUpHint(followUp(settings.followUpDefault, false), mac, !enterSends(settings.sendShortcut, false, text))) : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy || !!tooLong} onClick={() => void go()} />}
       </>}
     >
       <ComposerField
         ref={area} rich={useApp().settings.richComposer === true} surface="coding-composer" pickerOpen={open} dictating={() => dictOn && getDictation().target === dictId} agentId={s.agentId} ariaLabel="Message to the session" editing={editing !== null} value={text}
-        placeholder={ghost ? `${visible(ghost)}  ⇥` : s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : running ? followUpHint(engineLabel(s), followUp(settings.followUpDefault, false), mac, !enterSends(settings.sendShortcut, false, text)) : t('Ask anything. @ files, $ skills, / commands')}
+        placeholder={ghost ? `${visible(ghost)}  ⇥` : s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : s.waiting && s.waiting.kind !== 'resume' ? t('{engine} reads this after your answer', { engine: engineLabel(s) }) : running ? t('Message {engine}', { engine: engineLabel(s) }) : t('Ask anything. @ files, $ skills, / commands')}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}
         onPaste={(e) => { const link = parseThreadLink(e.clipboardData.getData('text/plain')); if (link) { e.preventDefault(); pasteThreadLink(s, link.sessionId, e.clipboardData.getData('text/plain').trim(), mentionSession, (x) => setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${x}`)); return } const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f); return } if (pasted.paste(e, pasteInline.current) || !s.live) return; const long = pastedTextFile(e.clipboardData.getData('text/plain'), text, pasteInline.current, settings.largePasteAttach !== false); if (long) { e.preventDefault(); take([long]) } }}

@@ -35,6 +35,8 @@ export interface Work {
   exit?: number
   /** A thought's text. */
   text?: string
+  /** A subagent's own message (not thinking): WorkRow shows it open, as markdown. */
+  reply?: boolean
   /** Subagent card: what it was asked to do, and the calls made inside it. */
   detail?: string
   children?: Work[]
@@ -351,7 +353,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
       if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)
     } else if (r.kind === 'thought') {
-      const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.agent ? { agent: r.agent } : {}) }
+      const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.reply ? { reply: true } : {}), ...(r.agent ? { agent: r.agent } : {}) }
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
       if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)

@@ -1,5 +1,5 @@
 import type { ImportResult } from './components/onboarding/sections/projectsLogic'
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
@@ -322,8 +322,7 @@ export const api = {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
       rows: u?.rows ?? [],
-      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
-      budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {} },
       breakdown: u?.breakdown,
     }
   },
@@ -635,7 +634,7 @@ export const api = {
   providerCaps: () => req<ModelCapsInfo[]>('GET', '/api/providers/caps'),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
-  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Devices code is the one a phone scans: only a code minted with `phone` may pair as one
+  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Serving code is the one a phone scans: only a code minted with `phone` may pair as one
   instance: () => req<InstanceInfo>('GET', '/api/instance'),
   renameDevice: (id: string, name: string | null) => req<{ id: string; label: string }>('PUT', `/api/devices/${id}/name`, { name }),
   setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${id}/commands`, { setting }),

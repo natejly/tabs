@@ -1,5 +1,6 @@
 import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
 import { SkillChips } from './SkillChips'
+import { skillBlurb, skillTitle } from '../lib/skillText'
 import { ComposerField, type FieldHandle } from './composer/ComposerField'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
@@ -52,7 +53,7 @@ import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
-import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
+import { getDraft, onDraftReplaced, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
 import { t } from '../../../shared/i18n'
 
@@ -62,7 +63,7 @@ interface Doc { key: string; name: string; size: number; kind: UploadKind; progr
 type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean; /** The page chip as sent: its text goes up as one more attachment at send time (marked as untrusted web content). */ page?: PageContext }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file', other: 'file' }
 
-type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
+type Item = { key: string; left: ReactNode; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
 export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
@@ -199,6 +200,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
+  useLayoutEffect(() => onDraftReplaced(agentId, (from, to) => setText((t) => (t === from ? to : t))), [agentId]) // discarded or brought back from a list; layout: registered before a list mounting with it expires drafts
   // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
   useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 
@@ -237,11 +239,12 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if ((!typing && !skillMenu) || isCrew || (typing && settings.slashSkills === false) || !botSkills?.length) return
     void api.skills().then((all) => setSkills(all.filter((k) => botSkills.includes(k.name)))).catch(() => {})
   }, [typing, skillMenu, isCrew, botSkills?.join(','), settings.slashSkills]) // eslint-disable-line react-hooks/exhaustive-deps
+  const skillLine = (d: string) => devMode ? d : skillBlurb(d)
   const asFound: EngineCommand[] = skills.map((k) => ({ name: k.name, desc: k.description, source: 'skill', scope: 'user' }))
-  const dollarItems: Item[] = dq ? rankSkills(asFound, dq.query, hiddenSkills).map((k) => ({ key: `dollar-${k.name}`, left: `$${k.name}`, right: k.desc, pick: () => {
+  const dollarItems: Item[] = dq ? rankSkills(asFound, dq.query, hiddenSkills).map((k) => ({ key: `dollar-${k.name}`, left: `$${k.name}`, right: skillLine(k.desc), pick: () => {
     const word = `$${k.name}`, c = dq.start + word.length + 1
     setText(`${text.slice(0, dq.start)}${word} ${text.slice(caret)}`); pendingCaret.current = c; setCaret(c); area.current?.focus()
-  } })) : xq ? asFound.filter((k) => !hiddenSkills.includes(k.name) && k.name.toLowerCase().startsWith(xq.query.toLowerCase())).slice(0, 20).map((k) => ({ key: `expand-${k.name}`, left: `:${k.name}`, right: `Paste its instructions: ${k.desc}`, pick: () => {
+  } })) : xq ? asFound.filter((k) => !hiddenSkills.includes(k.name) && k.name.toLowerCase().startsWith(xq.query.toLowerCase())).slice(0, 20).map((k) => ({ key: `expand-${k.name}`, left: `:${k.name}`, right: `Paste its instructions: ${skillLine(k.desc)}`, pick: () => {
     const from = xq.start, to = caret
     void api.skill(k.name).then((d) => { setText((t) => `${t.slice(0, from)}${d.body.trim()}${t.slice(to)}`); area.current?.focus() }).catch((e) => setError(errText(e)))
   } })) : []
@@ -253,7 +256,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     : [
       ...matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run: boolean) => pickCommand(c, run) })),
       // The Bot's installed skills, after the commands: picking one asks the Bot to use it.
-      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => k.name.toLowerCase().startsWith(text.slice(1).toLowerCase()) && !COMMANDS.some((c) => c.name === k.name) && !hiddenSkills.includes(k.name)).map((k) => ({ key: `skill-${k.name}`, left: `/${k.name}`, right: k.description, pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
+      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => [k.name, skillTitle(k.name).replace(/ /g, '-')].some((n) => n.toLowerCase().startsWith(text.slice(1).toLowerCase())) && !COMMANDS.some((c) => c.name === k.name) && !hiddenSkills.includes(k.name)).map((k) => ({ key: `skill-${k.name}`, left: devMode ? `/${k.name}` : <span className="slash-name">{skillTitle(k.name)}</span>, right: skillLine(k.description), pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
     ]
   // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
   const mq = typing || modelArg || argChoices.length || skillMenu ? null : mentionQuery(text, caret)

@@ -74,10 +74,10 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--tex
 }
 .btn:hover:not(:disabled) { background-color: var(--glass-bg); background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
 .btn.primary {
-  background-color: var(--accent); background-image: none; color: var(--accent-fg); /* the one primary: near-white ink with dark text (dark theme), flat */
-  border-color: var(--accent); box-shadow: none;
+  background-color: var(--accent-fill); background-image: none; color: var(--accent-fill-fg);
+  border-color: var(--accent-fill); box-shadow: none;
 }
-.btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); background-image: none; border-color: var(--accent-hover); }
+.btn.primary:hover:not(:disabled) { background-color: var(--accent-fill-hover); background-image: none; border-color: var(--accent-fill-hover); }
 .btn.danger { background-color: transparent; background-image: none; box-shadow: none; }
 .btn.danger.primary { background-color: var(--bad); background-image: none; box-shadow: none; }
 .btn.ghost, .btn.ghost:hover:not(:disabled) { box-shadow: none; }
@@ -99,7 +99,7 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--tex
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search']),
 .input, .select, select { border-radius: var(--radius-sm); padding-inline: var(--s-3); }
 input[type='search'] { border-radius: var(--radius-sm); padding-inline: var(--s-3); }
-select, .select { padding-right: var(--s-8); background-position: calc(100% - 20px) 14px, calc(100% - 15px) 14px; }
+select, .select { padding-right: var(--s-8); }
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), .input, .select, .textarea, select, textarea {
   background-color: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: none;
 }

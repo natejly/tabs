@@ -241,7 +241,7 @@ export async function unlinkPeer(ctx: Ctx, id: string, by: string): Promise<void
   const p = peerById(ctx, id)
   if (!p) throw new HttpError(404, 'No such linked server')
   let revoked = false
-  try { revoked = (await call(ctx, p, '/api/devices/me', { method: 'DELETE' }, 5000)).ok } catch { /* offline: the other server's owner can revoke it in Settings > Devices */ }
+  try { revoked = (await call(ctx, p, '/api/devices/me', { method: 'DELETE' }, 5000)).ok } catch { /* offline: the other server's owner can revoke it in Settings > Serving */ }
   rows(ctx).del(id)
   cache(ctx).delete(id)
   links.get(ctx)?.delete(id)

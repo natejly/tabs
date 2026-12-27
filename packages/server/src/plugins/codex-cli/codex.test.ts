@@ -1255,6 +1255,16 @@ t('model switch: Codex gets the new model and effort on the next turn/start only
   assert.deepEqual(sent().at(-1), {}) // applied once: the thread keeps it
 })
 
+t('a message Codex refuses to start a turn for ends the wait with an error: the session reads idle, not running until Stop', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  fs.writeFileSync(`${logFile}.mode`, 'nostart')
+  await steer(x.ctx, id, 'REFUSED please')
+  await waitFor(() => !!x.get(id).error, 10_000)
+  assert.equal(x.get(id).state, 'idle')
+  assert.match(x.get(id).error ?? '', /turn refused/)
+})
+
 t('a usage-limit failure carries when the limit lifts, from the rate-limit snapshot, in the form the runner\'s limit wait reads', async (x) => {
   const id = await x.start({ prompt: 'LIMIT now' })
   await idle(x, id)
@@ -1347,6 +1357,15 @@ t('a steer Codex rejects falls back to a new turn with the words; the bubble sti
   await waitFor(() => x.get(id).state === 'idle' && x.get(id).lastText === 'echo: also do Y', 10_000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).lastText}`) })
   await waitFor(() => sentCount(x, id) === 1, 3000)
   assert.ok(!lines().some((l) => l.steer !== undefined))
+})
+
+// Codex's reply and the whole turn it starts can be one chunk (INSTANT): the echo must still come before the result, or the runner holds `running` for the steer grace (30 s).
+t('a message that starts a turn which finishes in the same chunk: the session reads idle at once, not after the steer grace', async (x) => {
+  const id = await x.start({ prompt: 'HOLD NOSTEER this one' })
+  await running(x, id, 'HOLD')
+  await steer(x.ctx, id, 'INSTANT also do Z', 'next')
+  await waitFor(() => x.get(id).state === 'idle', 5000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).lastText}`) })
+  assert.equal(sentCount(x, id), 1)
 })
 
 t('a Bot message and a goal while a Codex turn runs are still held; they go out after the turn', async (x) => {

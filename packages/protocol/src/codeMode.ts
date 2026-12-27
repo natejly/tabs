@@ -1,6 +1,6 @@
 import type { PermissionStep } from './index.js'
 
-/** A coding session's permission mode: the chat's three levels, Auto-accept edits (`edits`), and Full access (`skip`: the owner's own session only; sends as you, payments and saved secrets still ask). */
+/** A coding session's permission mode: the chat's three levels, Auto-accept edits (`edits`), and Full access (`skip`: only the owner turns it on; sends as you, payments and saved secrets still ask). */
 export type CodeMode = PermissionStep | 'edits' | 'skip'
 export const CODE_MODES = ['ask', 'edits', 'review', 'act', 'skip'] as const satisfies readonly CodeMode[]
 
@@ -11,6 +11,8 @@ export const CODE_PERMISSIONS = [
   { id: 'review', label: 'Auto', desc: 'A reviewer checks each risky step and asks you when unsure.' },
   { id: 'skip', label: 'Full access', desc: 'Runs any command and changes any file without asking. Sends as you, payments and saved secrets still ask.' },
 ] as const satisfies readonly { id: CodeMode; label: string; desc: string }[]
+/** Why a workflow's session has no Full access: its steps run with nobody watching. */
+export const CODE_WORKFLOW_WHY = 'A workflow runs this session, so it cannot have Full access.'
 export type CodePermissionId = (typeof CODE_PERMISSIONS)[number]['id']
 /** What the owner may set as the default for new sessions. */
 export const CODE_DEFAULT_MODES = ['ask', 'edits', 'review', 'skip'] as const satisfies readonly CodePermissionId[]

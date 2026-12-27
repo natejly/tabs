@@ -335,6 +335,18 @@ t('a model Cursor lists is used (by id or alias); one it does not list falls to 
   assert.equal(x.get(b).error, undefined)
 })
 
+t('the Bot\'s coding model is used when its coding engine is Cursor SDK, and ignored when it is another engine\'s', async (x) => {
+  x.ctx.agents.update(x.agentId, { codingEngine: 'cursor', codingModel: 'fake-model' })
+  const a = await x.start({ prompt: 'say hi' })
+  await x.settle(a)
+  assert.equal(lines().find((l) => l.create)!.create.model.id, 'fake-model')
+  fs.rmSync(logFile, { force: true })
+  x.ctx.agents.update(x.agentId, { codingEngine: 'codex' })
+  const b = await x.start({ prompt: 'say hi' })
+  await x.settle(b)
+  assert.equal(lines().find((l) => l.create)!.create.model.id, 'default')
+})
+
 t('a second message starts a new turn on the same agent; stop then resume continues that agent', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await x.settle(id)

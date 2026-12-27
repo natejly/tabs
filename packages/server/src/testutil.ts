@@ -123,7 +123,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   return { ctx, root, wakes, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true }), roots.delete(root)) }
 }
 
-/** Gives `model` a list price so the ledger and caps can count dollars for it. Real calls are plan- or local-billed ($0), so a test of the metering itself has to meter on purpose. */
+/** Gives `model` a list price so the ledger can count dollars for it. Real calls are plan- or local-billed ($0), so a test of the metering itself has to meter on purpose. */
 export function priceModel(ctx: Ctx, model: string, priceIn: number, priceOut: number): void {
   ctx.settings.put({ modelOverrides: { ...ctx.settings.get().modelOverrides, [model]: { priceIn, priceOut } } }, 'owner')
 }

@@ -61,10 +61,10 @@ export function effective(ctx: Ctx, repoId: string | undefined, key: ProjectScal
 
 /** A new session on an engine this project switched off is refused (running ones finish). */
 export function engineProblem(repo: CodeRepo | undefined, engine: CodeEngineId, label: string): string | undefined {
-  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > Project defaults, or pick another engine.` : undefined
+  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > New sessions, or pick another engine.` : undefined
 }
 
-/** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Tools alike. */
+/** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Connections alike. */
 export function dropOff<T extends Record<string, unknown>>(o: NonNullable<CodeProjectDefaults['mcp']>, servers: T): T {
   return Object.fromEntries(Object.entries(servers).filter(([n]) => o[n]?.enabled !== false)) as T
 }

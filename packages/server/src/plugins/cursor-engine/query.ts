@@ -291,7 +291,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     void worker.exited.then((code) => fail(new Error(`Cursor stopped unexpectedly (status ${code})`), true))
     worker.onLine((l) => { const m = parseLine(l); if (m) onEvent(m) }) // a line that is not an event is ignored
     const ready = new Promise<void>((r) => { opened = r })
-    const want = options.model ?? ctx.agents.get(rec.agentId)?.model
+    const bot = ctx.agents.get(rec.agentId)
+    // The Bot's coding model counts only when its coding engine is Cursor SDK: another engine's ids are not Cursor's.
+    const want = options.model ?? ((bot?.codingEngine === 'cursor' && bot.codingModel) || bot?.model)
     // A rewind (rewind.ts) names the run the conversation goes back to; the worker moves the agent's checkpoint head there before it is opened.
     if (options.resume && rec.cursorKeep) {
       const keep = rec.cursorKeep

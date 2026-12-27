@@ -47,7 +47,8 @@ export function computePosition(o: { anchor: Rect; w: number; h: number; vw: num
   }
   x = Math.max(pad, Math.min(x, vw - w - pad))
   y = Math.max(pad, Math.min(y, vh - h - pad))
-  const maxHeight = Math.max(96, side === 'top' ? a.top - offset - pad : side === 'bottom' ? vh - a.bottom - offset - pad : vh - 2 * pad)
+  const point = a.left === a.right && a.top === a.bottom // a right-click menu has no button to keep clear of: the clamp above slides it up, so it may use the whole height
+  const maxHeight = Math.max(96, point ? vh - 2 * pad : side === 'top' ? a.top - offset - pad : side === 'bottom' ? vh - a.bottom - offset - pad : vh - 2 * pad)
   return { x, y, side, maxHeight }
 }
 
@@ -70,7 +71,11 @@ export function usePlacement(floating: RefObject<HTMLElement | null>, anchor: Re
     const run = () => {
       const el = 'current' in anchor ? anchor.current : null
       const rect = el ? rectOf(el.getBoundingClientRect()) : { left: ax, top: ay, right: ax, bottom: ay }
-      if (o.sameWidth && el) f.style.minWidth = `${rect.right - rect.left}px`
+      if (o.sameWidth && el) {
+        const wide = rect.right - rect.left
+        f.style.minWidth = `${wide}px`
+        if (wide >= 320) f.style.maxWidth = `${wide}px` // a full field: the list ends where the field ends; a small select's list may still grow to its words
+      }
       // the laid-out size: getBoundingClientRect is scaled down while the box is opening, which put a box above its anchor a few px over it
       const w = f.offsetWidth, h = Math.min(f.offsetHeight, f.scrollHeight)
       const at = computePosition({ anchor: rect, w, h, vw: window.innerWidth, vh: window.innerHeight, side: o.side, align: o.align, offset: el ? o.offset : 0, pad: o.pad })

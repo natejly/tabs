@@ -39,11 +39,10 @@ final class AppState {
     var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
-    /// Today's spend and the daily budget, for the widgets (refreshed with the Bots).
+    /// Today's spend, for the widgets (refreshed with the Bots).
     var todaySpend: Double?
     /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
     var homeWidgets: [HomeWidget] = []
-    var dailyBudget: Double?
     /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
     var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
@@ -58,6 +57,8 @@ final class AppState {
     var retryAt: Date?
     /// This phone's token acts as the owner (paired with `pnpm pair --owner`); false = limited device (some routes refuse).
     var isOwner = false
+    /// The server said this token is a limited device's: controls it always refuses are not offered. False until it has answered.
+    var limited = false
     /// GET /api/instance of the active backend, and the paired devices/computers, for machine names.
     var instance: InstanceInfo?
     var devices: [Device] = []
@@ -323,7 +324,7 @@ final class AppState {
     }
 
     private func validate(_ api: BoathouseAPI, _ url: URL?) async {
-        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
+        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; limited = !me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
         catch APIError.unauthorized { tokenDied(url) }
         catch { noteFailure(error) }
     }
@@ -614,7 +615,7 @@ final class AppState {
         background()
         if !keepData {
             agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; outboxSending = []; pendingList = []; previews = [:]
-            instance = nil; devices = []; isOwner = false
+            instance = nil; devices = []; isOwner = false; limited = false
             cursor.reset(); sinceSnapshot = 0; staleChats.clear()
             path = []
             openStores(for: c?.url)

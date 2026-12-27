@@ -20,14 +20,14 @@ import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
 import { useLeavingCards } from '../lib/leavingCards'
 import { promptHistory } from '../lib/composerPrefs'
-import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries, toolCalls } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
+import { Avatar, Banner, ChatIdentity, EmptyState, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { ComposerBannerStack } from './ComposerBanners'
 import { useStreamActive, useViewActive } from './KeepAlive'
@@ -45,8 +45,6 @@ import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, createChatEntriesStore } from './entries/reactions'
 import { SelectionQuote } from './entries/SelectionQuote'
-import { QuestionRail } from './QuestionRail'
-import { railQuestions } from '../lib/questionRail'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
@@ -356,14 +354,14 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const zen = settings.toolCallFilter === 'zen' && !devMode && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
-  const showTools = settings.showBotToolCalls === true && !zen // off by default: a missing value hides them too
+  const zen = settings.toolCallFilter === 'zen' && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
+  const calls = toolCalls(settings, 'bot')
+  const showTools = calls !== 'hidden' && !zen
   const ordered = useMemo(() => (zen ? zenEntries(chatOrder(shownEntries)) : chatOrder(shownEntries)), [shownEntries, zen])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
-  const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
+  const failuresOnly = calls === 'failures', paragraphs = settings.responseStreaming === 'paragraph'
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
-  const questions = useMemo(() => railQuestions(feed), [feed])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
   const [pending, setPending] = useState(false)
@@ -518,7 +516,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
         <div className="transcript-col" ref={col}>
           {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">{t('Show earlier messages')}</Button>}
           {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">{t('Load earlier messages')}</Button>}
-          {!loaded && <SkeletonList rows={4} />}
+          {!loaded && <div className="chat-loading" aria-busy="true" aria-label={t('Loading')}><span /><span /></div>}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {crew && loaded && !error && entries.length === 0 && <EmptyState title={t('No messages yet')} desc={t('Say something and the crew answers.')} />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}
@@ -534,7 +532,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
         <SelectionQuote agentId={agentId} root={scroller} />
         </ChatEntries.Provider>
       </div>
-      {questions.length >= 4 && <QuestionRail items={questions} root={scroller} ready={!tail} onJump={() => { atBottom.current = false; setShowJump(true) }} />}
       {showJump && <JumpToLatest onClick={jump} className={glass ? 'chat-jump g-round lg' : 'chat-jump'} />}
       </div>
 

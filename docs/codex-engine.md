@@ -12,7 +12,7 @@ Local smoke check with Codex 0.177.4 found 11 models, received a text reply and 
 
 Researched against **codex-cli 0.164.0** (`/opt/homebrew/bin/codex`, 2026-11-18) from its own `--help`, `codex app-server generate-ts` / `generate-json-schema` (the full protocol), and a no-login probe in an isolated `CODEX_HOME` (`initialize`, `account/read`, `model/list`; `thread/start` only to read the reply shape). No turn was run: a turn needs an OpenAI sign-in, and none was used or read.
 
-Codex is an engine under the existing Claude Code sessions: the runner, cards, approvals, the Computer tab, budgets and boot recovery are unchanged. Plugin `plugins/codex-cli/`, engine id `codex`.
+Codex is an engine under the existing Claude Code sessions: the runner, cards, approvals, the Computer tab and boot recovery are unchanged. Plugin `plugins/codex-cli/`, engine id `codex`.
 
 ## Protocol chosen: `codex app-server` (JSON-RPC over stdio)
 
@@ -107,7 +107,7 @@ Verified against the generated protocol of codex 0.164.0 (`codex app-server gene
 
 ## Model selection
 
-`options.model`, else the Bot's model, is used only when `model/list` offers it (`openai:` and `codex:` prefixes are dropped). A Claude alias or another provider's id falls to Codex's own default, with a line in the session log. Costs are not known to Boathouse (Codex reports tokens only), so `costUsd` stays 0 and the per-session USD budget is not enforced for Codex; tokens are recorded.
+`options.model`, else the Bot's model, is used only when `model/list` offers it (`openai:` and `codex:` prefixes are dropped). A Claude alias or another provider's id falls to Codex's own default, with a line in the session log. Costs are not known to Boathouse (Codex reports tokens only), so `costUsd` stays 0; tokens are recorded.
 
 ## Plugin id
 
@@ -130,7 +130,7 @@ Codex can run on a paired computer (the coding start box's Computer picker, or a
 
 ## Not supported
 
-The owner's MCP servers beyond per-call gating, `acceptForSession`, steering priority (`next`), a USD budget, the Codex desktop app's daemon, and anything needing a real sign-in was untested (see below).
+The owner's MCP servers beyond per-call gating, `acceptForSession`, steering priority (`next`), the Codex desktop app's daemon, and anything needing a real sign-in was untested (see below).
 
 ## Tests
 

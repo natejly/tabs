@@ -149,7 +149,6 @@ export function ccWords(cc: CodeCcOptions | undefined): string[] {
   if (cc.addDirs?.length) w.push(`${cc.addDirs.length} more ${cc.addDirs.length === 1 ? 'folder' : 'folders'}`)
   if (cc.env && Object.keys(cc.env).length) w.push('env')
   if (cc.maxTurns) w.push(`${cc.maxTurns} turns max`)
-  if (cc.maxBudgetUsd) w.push(`$${cc.maxBudgetUsd} cap`)
   if (cc.autocompact !== undefined) w.push(cc.autocompact === 'auto' ? 'auto-compact' : `compact at ${cc.autocompact}`)
   for (const [k, word] of [['debug', 'debug'], ['sandbox', 'sandbox'], ['bare', 'bare'], ['restricted', 'restricted'], ['safeMode', 'safe mode'], ['disableSlashCommands', 'no slash commands'], ['brief', 'brief'], ['strictMcp', 'strict MCP'], ['promptSuggestions', 'suggestions'], ['forwardSubagentText', 'subagent text'], ['continueLatest', 'continued']] as const) if (cc[k]) w.push(word)
   if (cc.pluginDirs?.length) w.push(`${cc.pluginDirs.length} plugin ${cc.pluginDirs.length === 1 ? 'folder' : 'folders'}`)

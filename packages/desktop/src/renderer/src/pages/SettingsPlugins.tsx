@@ -1,5 +1,5 @@
 import type { AppRow, CapabilitySlot, CatalogEntry, PackageInfo, PackagePreview, StageResponse } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { AppIcon } from '../components/apps/AppIcon'
 import { stagePicked } from '../components/plugins/InstallDialog'
@@ -10,6 +10,7 @@ import { originLabel } from '../lib/plugins'
 import { Banner, EmptyState, Field, Switch, Button } from '../ui'
 import { SearchModelStatus } from '../components/LocalFallbacks'
 import { ErrorBanner, Sec } from './common'
+import { SettingRow } from './settingRow'
 import { rich } from '../lib/i18nRich'
 import { t } from '../../../shared/i18n'
 
@@ -107,6 +108,11 @@ function LlamaHint() {
   return <>{l && <span className="hint">{t('llama-server {v0}{path}', { v0: l.version && `b${l.version} · `, path: l.path })}</span>}<SearchModelStatus /></>
 }
 
+/** Picked elsewhere (Voice > Transcribe with, Bot computers run in) or not a service. */
+const OWN_ROW = ['local-runtime', 'transcriber', 'sandbox']
+/** The slots Advanced > Services offers: none whose every choice belongs to another platform. */
+export const serviceSlots = (slots: CapabilitySlot[]) => visibleSlots(slots).filter((s) => !OWN_ROW.includes(s.id) && s.providers.some((p) => p.available))
+
 /** Which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
 export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
   const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
@@ -120,35 +126,34 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
     return confirmText(slot.id, from, next) ? setAsk({ slot, to }) : set(slot, to)
   }
   return (
-    <section className="stack gap" aria-label={t('Engines')} data-setting="apps.engines">
-      <h3 className="sec-title">{t('Engines')}</h3>
-      <p className="hint desc">{t('Which service does each job. A change takes effect at the next turn.')}</p>
-      <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {
+    <Sec title={t('Services')} setting="apps.engines">
+      <p className="hint">{t('Which service does each job. A change takes effect at the next turn.')}</p>
+      {serviceSlots(slots).map((s) => {
         const value = s.global
         const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))
         const pending = ask?.slot.id === s.id ? ask : null
+        const label = (id: string) => s.providers.find((p) => p.id === id)?.label ?? id
+        const hint = shown?.state === 'needs_connection' ? shown.hint : undefined
         return (
-          <li key={s.id}>
-            <div className="grow stack">
-              <span className="row gap wrap"><strong>{s.label}</strong>
-                <select aria-label={`${s.label} engine`} value={value} onChange={(e) => change(s, e.target.value)}>
-                  {s.side !== 'server' && <option value="auto">{autoLabel(s)}</option>}
-                  {s.providers.map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== value}>{optionLabel(p)}</option>)}
-                </select>
-                {shown && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}</span>
-              {shown?.description && <span className="hint">{shown.description}</span>}
-              {s.id === 'retrieval' && shown?.id === 'local' && <LlamaHint />}
-              {shown?.state === 'needs_connection' && shown.hint && <span className="hint" role="status">{shown.hint}</span>}
-              {pending && (
-                <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, s.providers.find((p) => p.id === s.global)?.label ?? s.global, s.providers.find((p) => p.id === pending.to)?.label ?? pending.to)}</span>
-                  <Button type="button" onClick={() => set(s, pending.to)} variant="primary" size="sm">{t('Switch')}</Button>
-                  <Button type="button" onClick={() => setAsk(null)} size="sm">{t('Cancel')}</Button></span>
-              )}
-            </div>
-          </li>
+          <Fragment key={s.id}>
+            <SettingRow label={s.label} desc={shown?.description}>
+              {shown && providerPill(shown).label !== 'Ready' && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}
+              <select aria-label={`${s.label} engine`} value={value} onChange={(e) => change(s, e.target.value)}>
+                {s.side !== 'server' && <option value="auto">{autoLabel(s)}</option>}
+                {s.providers.filter((p) => p.available || p.id === value).map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== value}>{optionLabel(p)}</option>)}
+              </select>
+            </SettingRow>
+            {s.id === 'retrieval' && shown?.id === 'local' && <LlamaHint />}
+            {hint && <span className="hint" role="status">{hint}</span>}
+            {pending && (
+              <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, label(s.global), label(pending.to))}</span>
+                <Button type="button" onClick={() => set(s, pending.to)} variant="primary" size="sm">{t('Switch')}</Button>
+                <Button type="button" onClick={() => setAsk(null)} size="sm">{t('Cancel')}</Button></span>
+            )}
+          </Fragment>
         )
-      })}</ul>
-    </section>
+      })}
+    </Sec>
   )
 }
 

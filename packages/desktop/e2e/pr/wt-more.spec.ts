@@ -6,14 +6,14 @@ test('More menu ends with New bot, New routine (New crew is Dev mode only); inst
   await expect(page.getByRole('option', { name: 'Meetings', exact: true })).toHaveCount(0)
   await page.locator('.palette input').fill('>') // commands only
   const labels = (await page.locator('.palette-list [role=option] .truncate').allTextContents()).map((s) => s.trim())
-  expect(labels.filter((l) => ['New bot', 'New crew', 'Routines', 'New routine'].includes(l)).sort()).toEqual(['New bot', 'New crew', 'New routine', 'Routines']) // New crew is in ⌘N for everyone now
+  expect(labels.filter((l) => ['New Bot', 'New crew', 'Routines', 'New routine'].includes(l)).sort()).toEqual(['New Bot', 'New crew', 'New routine', 'Routines']) // New crew is in ⌘N for everyone now
   await page.locator('.palette input').fill('Meetings')
   await expect(page.getByRole('option', { name: 'Google Workspace', exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: /^Meetings\b/ }).first().click() // the row's name carries its shortcut or verb hint
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   await expect(page.getByRole('dialog').locator('textarea')).toBeVisible()
   await page.keyboard.press('Escape')
 

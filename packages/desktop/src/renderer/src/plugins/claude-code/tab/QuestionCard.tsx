@@ -42,6 +42,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
     }
   }
   const detach = (qid: string, id: string) => { setFiles((p) => ({ ...p, [qid]: (p[qid] ?? []).filter((f) => f.id !== id) })); void tabApi.unattach(sessionId, id).catch(() => undefined) }
+  const asks = x.id !== 'decision' // the engine's own question is the card's title; the card after a restart (server: resumeQuestion) has a title of its own over what it asks
   const here = (picks[x.id]?.length ?? 0) > 0 || (others[x.id] ?? '').trim() !== ''
   const send = async (body: { answers?: string; dismiss?: boolean }) => {
     setBusy(true); setErr(null)
@@ -59,10 +60,9 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   }
   return (
     <section className="ct-question ct-askroot" data-testid="ct-question" aria-label={t('Question from the agent')} tabIndex={-1} onKeyDown={onKey}>
-      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong>{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
+      <header className="ct-plan-head">{asks ? folded ? <strong className="truncate">{visible(x.question)}</strong> : <div className="ct-q-title"><PlainMarkdown text={visible(x.question)} /></div> : <strong>{visible(q.title)}</strong>}{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
       {!folded && <><div key={x.id} className="ct-q">
-        {x.header && <span className="ct-q-head">{visible(x.header)}</span>}
-        <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>
+        {!asks && <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>}
         {x.multi
           ? x.options.map((o, n) => <Checkbox key={o.id} label={`${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}`} checked={(picks[x.id] ?? []).includes(o.id)} onChange={() => pick(o.id)} />)
           : <RadioGroup label={visible(x.question)} value={picks[x.id]?.[0] ?? ''} options={x.options.map((o, n) => ({ value: o.id, label: `${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}` }))} onChange={pick} />}

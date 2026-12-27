@@ -14,7 +14,7 @@ const reopen = async (page: Page, name: string) => {
 
 test('Phone alerts and quiet hours are on General, and quiet hours save to the server', async ({ page, env }) => {
   await openSettingsPage(page, 'General')
-  await expect(page.locator('[data-setting="general.notifications"]')).toContainText('Phone alerts')
+  await expect(page.locator('[data-setting="general.notifications"]')).toContainText('Send alerts')
   const row = page.locator('[data-setting="general.quiet-hours"]')
   await row.getByRole('switch').click()
   await page.getByLabel('Quiet from').fill('21:30')

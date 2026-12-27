@@ -44,13 +44,13 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {s.status === 'open' && (
         <div className="approval-actions">
-          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">{t('Accept')}</Button>
-          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">{t('Make it a routine')}</Button>}
           <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">{t('Dismiss')}</Button>
+          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">{t('Edit first')}</Button>}
+          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">{s.payload.kind === 'routine' ? t('Add routine') : t('Accept')}</Button>
         </div>
       )}
       {making && s.payload.kind === 'routine' && (
-        // Owner-made, so no second approval; the card is settled once it is saved so Accept cannot add a duplicate.
+        // Owner-made, so no second approval; the card is settled once it is saved so Add routine cannot add a duplicate.
         <AddRoutineDialog agentId={bot?.id} initial={suggestionPrefill(s.payload)} onClose={() => setMaking(false)} onSaved={() => void api.dismissSuggestion(s.suggestionId).catch(() => {})} />
       )}
       {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (

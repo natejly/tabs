@@ -44,8 +44,10 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
+/** Main model for a fresh install (Opus 5.6). Per-provider defaults live in server providers/models.ts TIERS. */
+export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-6'
+/** The main model a fresh install had before it: a stored one moves to DEFAULT_MODEL once (settings.ts), later picks of it stay. */
+export const PREVIOUS_DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
@@ -122,7 +124,7 @@ export interface AcpRegistryEntry { id: string; name: string; description: strin
 export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
 export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; signIn?: string; project?: string; location?: string; launchArgs?: string; enabled: boolean }
-/** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
+/** What Settings > Coding shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
 export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
@@ -351,6 +353,9 @@ export interface Settings {
   codeTheme: string
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running ("Hide successful"). */
   toolCallFilter: 'all' | 'failures' | 'zen'
+  /** Only failed and running tool calls, per surface, while they are shown. Unset: follows `toolCallFilter` === 'failures'. */
+  botToolFailuresOnly?: boolean
+  codeToolFailuresOnly?: boolean
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
   /** Clicking a subagent in a coding transcript opens its timeline as a tab beside the session (`tab`) or expands it in place (`main`); ⌘/Ctrl-click or middle-click does the other. */
@@ -426,7 +431,7 @@ export interface Settings {
   toolPolicy: Record<string, ToolPolicy>
   /** Capability slot -> provider id; a missing slot uses its default. */
   capabilities: Partial<Record<SlotId, string>>
-  budget: Budget
+  budget: PhoneAlerts
   halted: boolean
   /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
   disabledPlugins: string[]
@@ -563,16 +568,10 @@ export interface ActivitySettings {
 }
 export type ConciergeMode = 'off' | 'suggest' | 'auto'
 export interface CrewSettings {
-  /** Most a crew thread may spend on one owner message, in USD. */
-  costCapUsd: number
   /** Whether the main Bot routes to other Bots and crews: Off, Suggest only, Auto. */
   concierge: ConciergeMode
-  /** Most Bot-started floors (a Bot wrote into an idle crew) may spend in one crew per rolling hour, in USD. */
-  botHourlyUsd: number
-  /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
-  botGlobalHourlyUsd: number
 }
-export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 1, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { concierge: 'auto' }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
@@ -662,10 +661,9 @@ export const DEFAULT_LOOP: LoopSettings = {
   jobStallMin: 10,
   profile: '',
 }
-export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
-export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
-/** The budget feature a usage `source` counts toward. */
-export function featureOf(source: string): BudgetFeature {
+export type LedgerFeature = 'chat' | 'routines' | 'tasks' | 'heartbeat' | 'agents' | 'claude-code' | 'background'
+/** The feature a usage `source` counts toward. */
+export function featureOf(source: string): LedgerFeature {
   switch (source) {
     case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice, tts and realtime are historical ledger rows (archived voice feature); stt is Meetings transcription
     case 'codex': case 'cursor': return 'claude-code' // cursor: historical ledger rows (removed engine)
@@ -677,19 +675,12 @@ export function featureOf(source: string): BudgetFeature {
     default: return 'background'
   }
 }
-/** Daily USD limits, 0/absent = off. */
-export interface Budget {
-  dailyUsdPerBot: number
-  dailyUsdTotal: number
-  perProvider: Partial<Record<ProviderId, number>>
-  perFeature: Partial<Record<BudgetFeature, number>>
-  /** false = limits only alert, calls keep going. */
-  hardStop: boolean
+/** The phone alerts switch. Stored under `settings.budget`: phones already in use read and patch it there. */
+export interface PhoneAlerts {
   /** Also push alerts to the phone (notify plugin). */
   ntfy: boolean
 }
-export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20, perProvider: {}, perFeature: {}, hardStop: true, ntfy: true }
-export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
+export const DEFAULT_PHONE_ALERTS: PhoneAlerts = { ntfy: true }
 /** The host's current IANA zone, read at call time. */
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
@@ -827,7 +818,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autonomyOverride: false,
   toolPolicy: {},
   capabilities: {},
-  budget: DEFAULT_BUDGET,
+  budget: DEFAULT_PHONE_ALERTS,
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
@@ -886,7 +877,7 @@ export interface Agent {
   codeRunsOn?: CodeRunsOn
   /** Where this Bot's host tools run when it names no machine: `cloud` (the server's own computer), `local` (where the owner is using Tabs). Missing = Settings.runOn. `agentBox` (a specific machine) beats it. */
   runOn?: RunOn | null
-  /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
+  /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Coding). */
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
@@ -898,6 +889,8 @@ export interface Agent {
   autoMode?: boolean
   /** `autoMode` as the Bot had it before a per-chat pick (Ask, Act, Skip) changed it; a new chat puts it back. */
   autoBase?: boolean
+  /** The Bot's own lasting level, set from Bot settings (`lasting` patch): a new chat puts it back instead of clearing the per-chat `autonomy`. */
+  autonomyBase?: Autonomy
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
   allowTools?: string[]
   lastHeartbeatAt?: number
@@ -979,7 +972,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'runOn' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
-> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | ''; /** '' clears it (back to the engine's own default model). */ codingModel?: string }
+> & { /** With `autonomy`/`autoMode`: this is the Bot's own value (Bot settings), kept across New chat, Start fresh and restart; without it the pick is for this chat only. */ lasting?: boolean; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | ''; /** '' clears it (back to the engine's own default model). */ codingModel?: string }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
@@ -1405,7 +1398,7 @@ export interface JoinResult { name: string; url: string; ok: boolean; error?: st
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
-/** What each pairing scope reaches, as Settings > Devices words it. */
+/** What each pairing scope reaches, as Settings > Serving words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
@@ -1427,9 +1420,7 @@ export type MeshJoinResult = MeshServer & { deviceId?: string; deviceToken?: str
 export interface MeshJoinResponse { serverId: string; servers: MeshJoinResult[] }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
-  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
-  enableUrl?: string }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 /** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
 export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean }
 /** A paired computer offering its own server, so the pairing works both ways. `ask`: the owner answers in the app first. */
@@ -1894,8 +1885,7 @@ export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
-  budget: Settings['budget']
+  today: { total: number; perBot: Record<string, number> }
 }
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
 export const USAGE_RANGES = ['today', '7d', '30d', 'month', '90d'] as const
@@ -1934,7 +1924,7 @@ export interface UsageLimitAccount {
   provider: 'claude' | 'codex' | 'cursor' | 'grok' | 'http'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number
   /** True when the numbers come from parsing a CLI's text output, or an outside source, that has not been checked against the real thing. */
   unverified?: boolean
-  /** Banked reset credits, when Settings > Models > Usage allows reading them. */
+  /** Banked reset credits, when Settings > Usage allows reading them. */
   resetCredits?: UsageResetCredits
   /** Which outside source reported the account (Usage sources), and the id the source gave it. Missing for the local plan. */
   source?: { id: string; label: string; accountId: string }
@@ -2514,8 +2504,6 @@ export interface DesktopApi {
   workLocally?(): Promise<void>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
-  /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
-  tailscaleServe?(): Promise<TailscaleStatus>
   /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
   tailscaleUnserve?(): Promise<TailscaleStatus>
   /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
@@ -2691,9 +2679,19 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
-    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
-    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
+  }
+  /** Passkeys Tabs keeps itself (main/passkeys.ts). Keys never reach the renderer. */
+  passkeys?: {
+    list(): Promise<PasskeyInfo[]>
+    remove(id: string): Promise<void>
+    status(): Promise<PasskeyStatus>
+    /** Resolves with what is wrong, or null when it changed. */
+    changePin(old: string, next: string): Promise<string | null>
+    onAsk(cb: (e: PasskeyAsk) => void): () => void
+    onEnd(cb: (e: { id: string }) => void): () => void
+    /** Resolves with what is wrong (the prompt stays open), or null when it was taken. */
+    answer(id: string, reply: PasskeyReply): Promise<string | null>
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
   webProfiles?: {
@@ -3130,7 +3128,7 @@ export type RecommendedHow =
   | { kind: 'navigate'; target: string; label: string }
   | { kind: 'mcp'; url: string; note?: string }
   | { kind: 'local'; command: string; args: string[]; envNames: string[]; note?: string }
-/** One suggestion in Settings > Connections > Recommended (`GET /api/recommended`). `available: false` carries a plain `reason`. */
+/** One suggestion in Settings > Connections (`GET /api/recommended`). `available: false` carries a plain `reason`. */
 export interface RecommendedItem { id: string; name: string; benefit: string; homepage?: string; icon: string; how: RecommendedHow; available: boolean; reason?: string; relevant?: boolean }
 export interface RecommendedResponse { items: RecommendedItem[]; /** Items the owner hid that would otherwise show. */ hidden: number }
 /** One service in the integrations catalog (`GET /api/integrations`). `needs` entries are listed with their `blocker`, never offered. Owner-only fields are absent for a paired device; no token, secret, query or stored server id is ever in it. */
@@ -3652,6 +3650,10 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The permission step the owner picked when they started it from the New tab; it decides for this session in place of the Bot's and the global level (Skip on the home Bot does not override it). Missing = follows the Bot as before. */
   startMode?: CodeMode
+  /** The owner picked `startMode` in the session's own Permissions menu and it asks more than Full access: it wins over the Bot's Skip permissions, whoever started the session. */
+  ownerMode?: true
+  /** A workflow step's session: Full access never covers it or its helpers. */
+  noSkip?: true
   /** The engine that runs it. Missing = 'claude-code' (every record from before engines). */
   engine?: CodeEngineId
   /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */
@@ -3999,3 +4001,11 @@ export interface CloudSession {
   /** This computer already has a session continued from it. */
   here: boolean
 }
+
+/** A passkey as Settings lists it. */
+export interface PasskeyInfo { id: string; site: string; name: string; createdAt: number; usedAt?: number }
+export interface PasskeyStatus { ok: boolean; /** Linux without a keyring: the file is only lightly protected. */ weak: boolean; unlock: 'touchid' | 'pin'; pinSet: boolean }
+/** A site asked to make or use a passkey. `exists`: there is one already. `none`: a sign-in Tabs has no passkey for. */
+export interface PasskeyAsk { id: string; kind: 'create' | 'get' | 'exists' | 'none'; site: string; account: string; accounts: { id: string; name: string }[]; verify: 'touchid' | 'pin' | 'new-pin' | 'none'; weak: boolean; /** The page, for "Open in Chrome". */ url: string; /** The tab that asked: a tab nobody is looking at gets no prompt. */ guestId: number }
+/** `key`: use a security key instead. */
+export type PasskeyReply = { t: 'ok'; account?: string; pin?: string } | { t: 'key' | 'cancel'; account?: undefined; pin?: undefined }

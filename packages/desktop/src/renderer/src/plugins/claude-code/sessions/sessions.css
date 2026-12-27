@@ -41,6 +41,7 @@
 .ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
 .ss-scope { flex: none; align-self: flex-start; max-width: 100%; }
 .ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
+.ss-draft-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2, 8px); }
 .ss-search:not(#x) { width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--t-13); }
 .ss-search::placeholder { color: var(--text-3); }
 .ss-search:hover:not(:focus):not(#x), .ss-search:focus:not(#x) { background: var(--surface); }

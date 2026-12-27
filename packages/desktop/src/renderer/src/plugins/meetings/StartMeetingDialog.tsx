@@ -47,6 +47,7 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
   const auto = rows.find((x) => x.id === autoProvider(rows, client))
   const blocked = setup ? !setup.transcriber.ready : false
   const starting = r.phase === 'starting'
+  const unread = !consent && !blocked // the recording note above is all that keeps Start off
 
   const start = () => {
     setErr(null)
@@ -59,8 +60,9 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
   return (
     <Modal title={t('Start a meeting')} onClose={() => recorder.closeDialog()} footer={
       <>
+        {unread && <span className="hint grow" id="mt-why" role="status">{t('Press Got it to start.')}</span>}
         <Button onClick={() => recorder.closeDialog()} variant="ghost">{t('Cancel')}</Button>
-        <Button disabled={blocked || !setup || !consent || starting} loading={starting} onClick={start} variant="primary">{t('Start')}</Button>
+        <Button disabled={blocked || !setup || !consent || starting} aria-describedby={unread ? 'mt-why' : undefined} loading={starting} onClick={start} variant="primary">{t('Start')}</Button>
       </>
     }>
       <div className="mt-dialog">

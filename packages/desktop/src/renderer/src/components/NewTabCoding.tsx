@@ -11,7 +11,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines, useFilesHere } from '../plugins/claude-code/useCodeMachines'
-import { chooseMachine, forPicker, reposOn } from '../lib/codeMachines'
+import { chooseMachine, forPicker, reposOn, serverMachineId } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { enterSends, folderPathText, promptLengthError } from '../lib/composerPrefs'
@@ -26,6 +26,7 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../lib/fieldExtensions'
 import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
 import { dictateShortcut, getDictation } from '../lib/dictation'
+import { ComposerShell } from './ComposerShell'
 import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
@@ -74,14 +75,14 @@ const CC_FIX = 'Fix the Claude Code options first'
 /** The last list each other computer gave (this window's session): the box opens on it and refreshes in place. */
 const awayEngines = new Map<string, CodeEngineView[]>()
 
-/** A quiet chip above the card: a label, a chevron, and a menu. `name` is the accessible name. */
+/** A quiet chip above the card: a label, a down chevron, and a menu. `name` is the accessible name. */
 function CtxChip({ text, name, icon, items, side = 'bottom' }: { text: string; name: string; icon?: IconName; items: MenuEntry[]; side?: 'bottom' | 'top' }) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
       <Button ref={btn} variant="ghost" size="sm" className={`ncs-ctx${open ? ' on' : ''}`} aria-label={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {icon && <Icon name={icon} size={14} />}<span className="truncate">{text}</span><Icon name="chevron" size={11} />
+        {icon && <Icon name={icon} size={14} />}<span className="truncate">{text}</span><Icon name="chevronDown" size={11} />
       </Button>
       {open && <Menu anchor={btn} side={side} align="start" label={name} items={items} onClose={() => setOpen(false)} />}
     </>
@@ -89,18 +90,18 @@ function CtxChip({ text, name, icon, items, side = 'bottom' }: { text: string; n
 }
 
 /** The round + under the card's left edge: things to add that a start can take (a file or project mention, a command, a Bot to work alongside). Files are staged until the session starts. */
-function PlusMenu({ items }: { items: MenuEntry[] }) {
+function PlusMenu({ items, className = '' }: { items: MenuEntry[]; /** `cshell-icon`, with the round glass class the shell adds. */ className?: string }) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" icon="plus" className={`ncs-plus${open ? ' on' : ''}`} aria-label={t('Add context or options')} aria-haspopup="menu" aria-expanded={open} tip="Add context or options" onClick={() => setOpen((o) => !o)} />
+      <Button ref={btn} variant="ghost" size="sm" icon="plus" className={`${className} ncs-plus${open ? ' on' : ''}`} aria-label={t('Add context or options')} aria-haspopup="menu" aria-expanded={open} tip="Add context or options" onClick={() => setOpen((o) => !o)} />
       {open && <Menu anchor={btn} side="bottom" align="start" label={t('Add')} items={items} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-/** One list of models in the chat composer's picker card (modelpicker.css), whichever engine runs them; an engine with efforts adds that row. The trigger reads `<model> <effort> ⌄`. */
+/** One list of models in the chat composer's picker card (modelpicker.css), whichever engine runs them; an engine with efforts adds that row. The trigger is the session composer's: the maker's logo, the model, the effort. */
 function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: CodeEngineId, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -119,11 +120,11 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   return (
     <span className="mp">
       <Tip label={label} side="top">
-        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger cshell-txt cshell-model ncs-engine${open ? ' on' : ''}`} aria-label={`Model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+          <ProviderLogo model={model ?? 'default'} engine={engine.id} size={14} fallback={<Icon name="code" size={14} />} />
           <span className="mp-name truncate">{name}</span>
-          {effort && <span className="ncs-effort-v">{cap(effort)}</span>}
-          {!!extras.length && <span className="ncs-effort-v" data-testid="ncs-extras">+{extras.length}</span>}
-          <Icon name="chevron" size={11} />
+          {effort && <span className="ct-model-eff">{cap(effort)}</span>}
+          {!!extras.length && <span className="ct-model-eff" data-testid="ncs-extras">+{extras.length}</span>}
         </Button>
       </Tip>
       {open && (
@@ -154,7 +155,7 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   )
 }
 
-/** The mode chip in the chat composer's look (folds into "…" when narrow): the three levels and Skip permissions, which is red on the chip while it is on. */
+/** The mode chip in the session composer's look (folds into "…" when narrow): the three levels and Skip permissions, which is red on the chip while it is on. */
 function ModeChip({ mode, open, setOpen, onMode }: { mode: CodeMode; open: boolean; setOpen(v: boolean): void; onMode(m: CodeMode): void }) {
   const anchor = useRef<HTMLElement | null>(null)
   const label = permissionLabel(mode)
@@ -162,8 +163,8 @@ function ModeChip({ mode, open, setOpen, onMode }: { mode: CodeMode; open: boole
   const from = (e: { currentTarget: HTMLElement }) => { anchor.current = e.currentTarget; setOpen(!open) }
   return (
     <>
-      <Button variant="ghost" size="sm" className={`mode-chip composer-chip${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'lock'} size={14} /><span className="mode-text">{label}</span></Button>
-      <Button variant="ghost" size="sm" className={`mode-more composer-chip${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'moreH'} size={14} /></Button>
+      <Button variant="ghost" size="sm" className={`mode-chip cshell-txt cshell-perm${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}>{skip && <Icon name="warn" size={14} />}<span className="mode-text">{label}</span></Button>
+      <Button variant="ghost" size="sm" className={`mode-more cshell-txt cshell-perm${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'moreH'} size={14} /></Button>
       {open && <Menu anchor={anchor as React.RefObject<HTMLElement>} side="bottom" align="end" label={t('Permissions')} items={codeModeEntries(mode, onMode)} onClose={() => setOpen(false)} />}
     </>
   )
@@ -176,7 +177,7 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
  * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
 export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Agent; /** The start screen: the question over the box, naming the project. */ headline?: boolean; onStarted(item: OpenItem): void }) {
-  const { settings, navigate, agents, instance } = useApp()
+  const { settings, navigate, agents } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   // Engines, folders and computers come from the shared cache (lib/startCoding.ts): the box renders at once from what the app prefetched, and updates in place when the quiet refresh differs.
   const cfgC = useCell(startConfig)
@@ -311,6 +312,9 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const att = useAttach({ id: 'start', engine: engine?.id, live: true }, io)
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const set = (p: Partial<Prefs>) => setPrefs((c) => { const n = { ...c, ...p }; keep(n); return n })
+  // "No Repo" is a folder made on the server's computer: when another computer is the one chosen, move to the server instead of leaving the box unable to start.
+  const serverId = serverMachineId(env.machines)
+  useEffect(() => { if (prefs.repoId === SCRATCH && away && serverId) setPickedMachine(serverId) }, [prefs.repoId, away, serverId])
   const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   const repoKey = scratch ? SCRATCH : repo?.id
   useEffect(() => { setPicked(undefined); setModelTouched(false) }, [repoKey])
@@ -465,7 +469,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   const repoItems: MenuEntry[] = [
-    ...(!machine || machine.server ? [{ label: t('No Repo'), desc: t('A scratch folder, no project'), checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
+    { label: t('No Repo'), desc: away ? t('A scratch folder on the server, no project') : t('A scratch folder, no project'), checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry,
     ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: t('Not a git folder') } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
     { label: t('Choose a folder…'), icon: 'plus', onSelect: () => void addRepo() },
@@ -484,15 +488,14 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
     : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
       ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
   const where = scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label
-  const computers = env.machines.length > 1 // one computer: the chip names it, and there is nothing to pick
+  const computers = env.machines.length > 1 // one computer: there is nothing to pick
   const plusItems: MenuEntry[] = [
     { label: t('Attach files…'), icon: 'attach', onSelect: () => pickFile.current?.click() },
     ...(filesHere && window.desktop.pickFolder ? [{ label: t('Folder…'), desc: t('Add its path to the request'), icon: 'folder', onSelect: () => void window.desktop.pickFolder().then(addPath).catch(() => undefined) } satisfies MenuEntry] : []),
     { label: t('Mention a file or project'), shortcut: '@', onSelect: () => insertAt('@') },
     { label: t('Commands and skills'), shortcut: '/', onSelect: () => insertAt('/') },
     'sep',
-    { label: t('With: nobody'), desc: t('Only you'), checked: withBot === 'none', onSelect: () => setWithBot('none') },
-    ...bots.map((a): MenuEntry => ({ label: `With: ${a.name}`, desc: t('Joins the session at start'), checked: withBot === a.id, onSelect: () => setWithBot(a.id) })),
+    { label: t('With a Bot'), icon: 'bot', sub: [{ label: t('Nobody'), checked: withBot === 'none', onSelect: () => setWithBot('none') }, ...bots.map((a): MenuEntry => ({ label: a.name, checked: withBot === a.id, onSelect: () => setWithBot(a.id) }))] },
   ]
   const hasContent = !!text.trim()
   return (
@@ -500,7 +503,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
       {headline && <h2 className="ncs-headline" data-testid="ncs-headline">{scratch || !repo ? t('What should we build?') : t('What should we build in {v0}?', { v0: repo.label })}</h2>}
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon={computers ? 'folder' : 'laptop'} name={`Workspace: ${where}`} text={computers ? where : machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon="folder" name={`Workspace: ${where}`} text={where} items={whereItems} />
         {!scratch && !plain && !away && !existingWt && !continuing && workspace === 'new' && refs.length > 0 && (
           <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: t('The base set for this project'), checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
         )}
@@ -510,13 +513,29 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
-        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
+        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { if (prefs.repoId === SCRATCH && id !== serverId) set({ repoId: undefined }); setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
       </div>
-      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
+      <ComposerShell className="ncs-card" barClass="ncs-bar" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}
+        top={<>
         {folder.dialog}
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? t('Skills') : at ? t('Files and projects') : t('Commands')} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         {dictOn && <DictateStatus target={DICTATE_ID} />}
+        <AttachStrip items={att.items} onRemove={att.remove} />
+        {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
+        {tooLong && <p className="error-text ct-att-notice" role="alert" data-testid="ct-too-long">{tooLong}</p>}
+        </>}
+        left={<PlusMenu className="cshell-icon" items={plusItems} />}
+        right={<>
+          {engine?.decides
+            ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="cshell-txt cshell-perm ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
+            : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
+        </>}
+        send={<>
+          {dictOn && <DictateButton target={DICTATE_ID} disabled={busy} />}
+          <Button size="sm" variant="primary" icon="send" className="cshell-send ncs-send" aria-label={t('Start coding session')} tip={hasContent ? forPlatform('Start (Enter). ⌘Enter starts in the background') : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
+        </>}>
         {(() => { const field = (
         <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} placeholder={t('Ask anything. @ files, $ skills, / commands')} disabled={busy}
           onChange={(e) => { fieldInput(fx.textarea, e); setText(e.target.value); setCaret(e.target.selectionStart) }}
@@ -540,9 +559,6 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
             }
           }} />
         ); return fx.wrap ? <div className="field-wrap">{field}{fx.textarea.map((c, i) => <Fragment key={i}>{c.overlay()}</Fragment>)}</div> : field })()}
-        <AttachStrip items={att.items} onRemove={att.remove} />
-        {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
-        {tooLong && <p className="error-text ct-att-notice" role="alert" data-testid="ct-too-long">{tooLong}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} {t('This runs in your current checkout.')}</p>}
@@ -552,17 +568,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
             <Button type="button" size="sm" variant="ghost" data-testid="ncs-setup-cancel" disabled={setup.cancelled} onClick={() => setupId && void codeApi.setupCancel(setupId).catch(() => undefined)}>{setup.cancelled ? t('Cancelling') : t('Cancel')}</Button>
           </div>
         )}
-        <div className="ncs-bar">
-          <PlusMenu items={plusItems} />
-          <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
-          {engine?.decides
-            ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><Icon name="lock" size={14} /><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
-            : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          {dictOn && <DictateButton target={DICTATE_ID} disabled={busy} />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? forPlatform('Start (Enter). ⌘Enter starts in the background') : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
-        </div>
-      </div>
+      </ComposerShell>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}
       {ccOn && ccOpen && <CcStartOptions id={ccId} value={cc} onChange={setCc} caps={caps.caps} capsErr={caps.err} errors={ccErrs} />}
       {continuing && <p className="ncs-note" role="status" data-testid="ncs-continue">{t('Continuing the most recent conversation: this runs in the current checkout.')}</p>}

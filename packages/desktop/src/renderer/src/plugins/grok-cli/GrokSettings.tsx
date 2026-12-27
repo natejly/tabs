@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
 import { grokApi } from './api'
-import { rich } from '../../lib/i18nRich'
 import { t } from '../../../../shared/i18n'
 
 const BADGE: Record<GrokStatus['state'], { text: string; cls: string }> = { ready: { text: 'Ready', cls: 'ok' }, not_installed: { text: 'Not installed', cls: '' }, signed_out: { text: 'Not signed in', cls: '' }, error: { text: 'Problem', cls: 'bad' } }
@@ -25,7 +24,7 @@ export function GrokSettings() {
   return (
     <div className="card" role="group" aria-label={t('Grok')} data-setting="models.grok">
       <div className="row gap"><strong className="grow">{t('Grok')}</strong>{badge && <span className={`badge ${badge.cls}`.trim()}>{badge.text}</span>}</div>
-      <p className="hint">{rich('Runs coding sessions with your own Grok sign-in (the <c>grok</c> CLI). Pick it as a coding engine above or in a Bot\'s settings. Grok runs headless: it edits files in the session folder, and a shell command that is not read-only is refused unless the session skips permissions.', { c: (x) => <code>{x}</code> })}</p>
+      <p className="hint">{t('Uses your Grok sign-in. Shell commands that change things are refused.')}</p>
       {!st && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.hint && <p className="hint" role={st.state === 'error' ? 'alert' : undefined}>{st.hint}</p>}
       {st?.version && <p className="hint">{t('Grok {version}{v1}{v2}', { version: st.version, v1: st.path ? ` · ${st.path}` : '', v2: st.account ? ` · signed in as ${st.account}` : st.state === 'ready' ? ' · signed in' : '' })}</p>}

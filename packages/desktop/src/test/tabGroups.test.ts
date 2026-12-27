@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { dropGroup, placeBeforeGroup, addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { groupColumns, dropGroup, placeBeforeGroup, addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -31,4 +31,14 @@ test('tab groups: dropping on the chip joins at the start; dropping past the las
   assert.equal(dropGroup([g], ['a', 'b', 'c'], 'c', true), undefined, 'trailing edge of the last member')
   assert.equal(dropGroup([g], ['a', 'b', 'c'], 'c', false), g)
   assert.equal(dropGroup([g], ['a', 'b', 'c'], 'b', true), g)
+})
+
+test('tab groups: columns keep every member at least icon wide, the front one wider, and a collapsed group only the front one', () => {
+  const m = (on = false, pinned = false, panes = 0) => ({ on, pinned, panes })
+  assert.equal(groupColumns([m(), m(true), m(false, true)], false), 'max-content minmax(var(--g-min), var(--g-max)) minmax(var(--g-front-min), var(--g-front-max)) 64px')
+  assert.equal(groupColumns([m(), m(true), m(false, true)], true), 'max-content minmax(0px, 0px) minmax(var(--g-front-min), var(--g-front-max)) minmax(0px, 0px)')
+  assert.equal(groupColumns([m(false, false, 2), m()], true), 'max-content minmax(0px, 0px)', 'a resting split chip is not drawn, so it has no column')
+  // a split chip shrinks down to its panes' own minimums, as a loose split does
+  assert.equal(groupColumns([m(false, false, 2), m()], false), 'max-content minmax(calc(94px + 34px * 2), 400px) minmax(var(--g-min), var(--g-max))')
+  assert.equal(groupColumns([m(true, false, 3)], true), 'max-content minmax(calc(94px + 34px * 3), 400px)')
 })

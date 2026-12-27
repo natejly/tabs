@@ -1,9 +1,10 @@
-import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
-import type { Agent, Budget, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import type { Agent, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { UsageShowsRow } from '../components/appearance/rows'
 import { UsageModels } from './UsageModels'
 import { UsageLimits } from './UsageLimits'
-import { api, errText } from '../api'
+import { UsageSources } from './UsageSources'
+import { api } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
 import { METRIC_OPTIONS, daysFor, RANGE_HEAD, RANGE_OPTIONS, rangeFromKey, type UsageMetric, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
@@ -11,10 +12,9 @@ import { botColorOf } from '../lib/botColor'
 import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
 import { modelName, useProviders } from '../components/ModelSelect'
-import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
-import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button, Select } from '../ui'
-import { SettingRow, rowShown } from './settingRow'
-import { ErrorBanner, Sec } from './common'
+import { FEATURE_LABELS, formatTokens, formatUsd } from '../lib/format'
+import { Avatar, EmptyState, Field, Segmented, SkeletonList, Button, Select } from '../ui'
+import { ErrorBanner, MoreBlocks, Sec } from './common'
 import { USAGE_OTHER } from '../lib/artColors'
 import { t, tn, localeTag } from '../../../shared/i18n'
 
@@ -60,24 +60,12 @@ function Details({ data }: { data: UsageResponse }) {
   )
 }
 
-function Bar({ spent, cap }: { spent: number; cap: number }) {
-  const b = budgetBar(spent, cap)
-  return (
-    <div className="usage-bar">
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label={b.label}>
-        <div className={`progress-bar ${b.level}`} style={{ '--p': b.pct / 100 } as CSSProperties} />
-      </div>
-      <span className={`usage-bar-label tnum ${b.level === 'ok' ? 'muted' : ''}`}>{b.label}</span>
-    </div>
-  )
-}
-
 /** Chart colour of a Bot id is its Crewmate colour (lib/botColor.ts); unknown ids (deleted Bots, '' = no Bot) are grey. */
 const OTHER = USAGE_OTHER
 
-/** The "See usage" view: spend by day, Bot, model and plan. The limits themselves are in Models > Spending. */
-export function Usage({ onBack }: { onBack?(): void } = {}) {
-  const { agents, settings } = useApp()
+/** The Usage page: today and the chart, the breakdowns, and "More" (model prices, history, other sources). */
+export function Usage() {
+  const { agents, settings, patchSettings } = useApp()
   const { list } = useProviders()
   const [range, setRange] = useState<UsageRange>('7d')
   const [metric, setMetric] = useState<UsageMetric>('cost')
@@ -85,6 +73,7 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
   const [rep, setRep] = useState<UsageRangeResponse | null>(null)
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [again, setAgain] = useState(0) // presses of Refresh, for the Limits view
   const ids = agents.map((a) => a.id)
 
   const load = useCallback(async () => {
@@ -116,43 +105,26 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
   }, [])
 
   const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
+  const nameOf = (m: string) => (list ? modelName(list)(m) : undefined) ?? m.slice(m.indexOf(':') + 1) // a model that is no longer connected keeps its id
   const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
-  const budget = data?.budget ?? settings.budget
-  const total = data?.today.total ?? 0
-  const perBot = data?.today.perBot ?? {}
-  const limitRows = data ? budgetRows(data.today, budget) : []
-  const reached = limitRows.filter((r) => r.cap > 0 && r.spent >= r.cap).map((r) => r.name)
-  const capped = budget.dailyUsdPerBot > 0 ? agents.filter((a) => (perBot[a.id] ?? 0) >= budget.dailyUsdPerBot) : []
-  const totalCapped = budget.dailyUsdTotal > 0 && total >= budget.dailyUsdTotal
   const unavailable = error != null && !rep
 
   return (
     <>
-      {onBack && <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Models')}</Button>}
       <div className="page-head">
-        <h2 className="sec-title">{t('Usage')}</h2>
         <div className="page-actions">
           <Segmented label={t('View')} value={metric} options={METRIC_OPTIONS} onChange={setMetric} />
           <Segmented label={t('Period')} value={range} options={RANGE_OPTIONS} onChange={setRange} />
           {range !== '90d' && range !== 'today' && metric !== 'limits' && <Segmented label={t('Bars')} value={hourly ? 'hour' : 'day'} options={[{ value: 'day', label: t('Daily') }, { value: 'hour', label: t('Hourly') }]} onChange={(v) => setHourly(v === 'hour')} />}
-          <Button onClick={() => { setRep(null); void load() }}>{t('Refresh')}</Button>
+          <Button onClick={() => { setRep(null); void load(); setAgain((n) => n + 1) }}>{t('Refresh')}</Button>
         </div>
       </div>
 
       <ErrorBanner error={error} onRetry={load} />
-      {(capped.length > 0 || totalCapped || reached.length > 0) && (
-        <Banner kind="warn">
-          {[
-            totalCapped ? 'Daily total cap reached' : capped.length > 0 ? `Daily cap reached: ${capped.map((a) => a.name).join(', ')}` : '',
-            reached.length > 0 ? `${budget.hardStop ? 'Limit reached' : 'Over the limit (alerts only)'}: ${reached.join(', ')}` : '',
-          ].filter(Boolean).join('. ')}
-        </Banner>
-      )}
-
-      {metric === 'limits' && <UsageLimits />}
-      {metric !== 'limits' && !unavailable && (!rep ? <SkeletonList rows={4} /> : (
+      {metric === 'limits' && <UsageLimits again={again} />}
+      {metric !== 'limits' && !unavailable && (!rep ? <SkeletonList rows={4} /> : <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} metric={metric} />)}
+      {metric !== 'limits' && !unavailable && rep && (
         <>
-          <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} metric={metric} />
           <div className="u-cols">
             <section className="sec u-card" aria-label={t('By Bot')}>
               <h2 className="sec-title">{t('By Bot')}</h2>
@@ -165,13 +137,13 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
                     <span className="u-num tnum">{formatUsd(b.usd)}</span>
                     <span className="u-track" aria-hidden="true"><span style={{ width: `${(b.usd / (rep.bots[0]!.usd || 1)) * 100}%`, background: colorOf(b.id) }} /></span>
                     <span className="u-share muted">{share(b.usd, rep.total)}</span>
-                    <span className="u-aside muted truncate">{b.topModel && list ? modelName(list)(b.topModel) : b.topModel?.slice(b.topModel.indexOf(':') + 1)}</span>
+                    <span className="u-aside muted truncate">{b.topModel && nameOf(b.topModel)}</span>
                   </div>
                 )
               })}
             </section>
             <section className="sec u-card" aria-label={t('By model')}>
-              <h2 className="sec-title">{t('By model')} <span className="u-legend muted"><i className="u-key main" />{t('Main')} <i className="u-key bg" />{t('Background')}</span></h2>
+              <h2 className="sec-title">{t('By model')} <span className="u-legend muted"><i className="u-key fore" />{t('Main')} <i className="u-key bg" />{t('Background')}</span></h2>
               {rep.models.length === 0 ? <EmptyState title={t('No usage in this period')} /> : rep.models.map((m) => {
                 const max = rep.models[0]!.usd || 1
                 const plan = m.usd === 0 && m.calls > 0
@@ -179,10 +151,10 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
                   <div key={m.model} className="u-row model">
                     <ProviderLogo model={m.model} size={16} fallback={<span className="u-dot" aria-hidden="true" />} />
                     <span className="grow u-model">
-                      <span className="u-name truncate">{list ? modelName(list)(m.model) : m.model.slice(m.model.indexOf(':') + 1)}</span>
+                      <span className="u-name truncate">{nameOf(m.model)}</span>
                       <span className="muted">{plan ? `${m.calls} calls · not priced` : `Main ${formatUsd(m.mainUsd)} · Background ${formatUsd(m.backgroundUsd)}`}</span>
                     </span>
-                    <span className="u-track short" aria-hidden="true"><span className="main" style={{ width: `${(m.mainUsd / max) * 100}%` }} /><span className="bg" style={{ width: `${(m.backgroundUsd / max) * 100}%` }} /></span>
+                    <span className="u-track short" aria-hidden="true"><span className="fore" style={{ width: `${(m.mainUsd / max) * 100}%` }} /><span className="bg" style={{ width: `${(m.backgroundUsd / max) * 100}%` }} /></span>
                     <span className="u-num tnum">{plan ? t('Included') : formatUsd(m.usd)}</span>
                   </div>
                 )
@@ -236,15 +208,18 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
                 </div>
               ))}
               {rep.routes.length === 0 && <EmptyState title={t('Nothing yet')} />}
-              {rep.unpriced && <p className="hint desc">{t('Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.')}</p>}
+              {rep.unpriced && <p className="hint desc">{t('Unpriced models show $0.')}</p>}
             </section>
           </div>
         </>
-      ))}
+      )}
 
-      {metric !== 'limits' && rep && <UsageModels rep={rep} />}
-      {metric !== 'limits' && data?.breakdown && <Sec title={t('Details')}><Details data={data} /></Sec>}
-
+      <MoreBlocks>
+        <Sec title={t('Plan limits')}><UsageShowsRow save={patchSettings} /></Sec>
+        <UsageModels rep={rep} />
+        <UsageSources />
+        {data?.breakdown && <Sec title={t('Details')}><Details data={data} /></Sec>}
+      </MoreBlocks>
     </>
   )
 }
@@ -267,7 +242,7 @@ function Headline({ rep, agents, colorOf, name, metric }: { rep: UsageRangeRespo
   const legend = agents.filter((a) => botIds.includes(a.id))
   const days = rep.range === 'today' ? 1 : hourlyMulti ? n / 24 : n
   return (
-    <section className="sec u-card u-head" aria-label={t('Spend')}>
+    <section className="sec u-card u-head" aria-label={t('Spend')} data-setting="usage.details">
       <div className="u-total">
         <span className="muted">{tok ? head.head.replace('Spent', 'Processed') : head.head}</span>
         <span className="u-big tnum">{fmt(total)}</span>
@@ -296,64 +271,5 @@ function Headline({ rep, agents, colorOf, name, metric }: { rep: UsageRangeRespo
         <tbody>{rep.buckets.map((b) => <tr key={b.key}><td>{bucketLabel(b.key, true)}</td><td>{fmt(val(b))}</td><td>{Object.entries(per(b)).filter(([, v]) => v > 0).map(([id, v]) => `${name(id)} ${fmt(v)}`).join(', ')}</td></tr>)}</tbody>
       </table></div> {/* a table ignores overflow:hidden, so the clip lives on a div */}
     </section>
-  )
-}
-
-const cleaned = (rec: Record<string, string>) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, Number(v)]).filter(([, n]) => n !== 0))
-const toStr = (r: Record<string, number | undefined> | undefined, ids: readonly string[]) => Object.fromEntries(ids.map((k) => [k, String(r?.[k] ?? 0)]))
-
-/** Dev mode, Agent tuning: per-provider and per-feature daily caps. The everyday limits are in Models > Spending. */
-export function DevCaps() {
-  const { settings, patchSettings } = useApp()
-  const sb = settings.budget
-  const [spend, setSpend] = useState<ReturnType<typeof budgetRows>>([])
-  useEffect(() => { api.usage(1).then((d) => setSpend(budgetRows(d.today, d.budget ?? settings.budget))).catch(() => {}) }, [settings.budget])
-  const [prov, setProv] = useState(() => toStr(sb.perProvider, PROVIDER_IDS))
-  const [feat, setFeat] = useState(() => toStr(sb.perFeature, BUDGET_FEATURES))
-  const [err, setErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const bad = (v: string) => v.trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0
-  const invalid = [...Object.values(prov), ...Object.values(feat)].some(bad)
-  const next: Budget = { ...sb, perProvider: cleaned(prov), perFeature: cleaned(feat) }
-  const dirty = JSON.stringify(next) !== JSON.stringify({ ...sb, perProvider: cleaned(toStr(sb.perProvider, PROVIDER_IDS)), perFeature: cleaned(toStr(sb.perFeature, BUDGET_FEATURES)) })
-  const save = async () => {
-    if (invalid) { setErr('Enter amounts of $0 or more'); return }
-    setBusy(true); setErr(null)
-    try { await patchSettings({ budget: next }); setSaved(true); setTimeout(() => setSaved(false), 1800) }
-    catch (e) { setErr(errText(e)) }
-    finally { setBusy(false) }
-  }
-  const row = (kind: string, id: string) => spend.find((r) => r.kind === kind && r.id === id)
-  const num = (label: string, value: string, set: (v: string) => void, r?: ReturnType<typeof row>) => (
-    <div key={label} className="stack gap-1">
-      <Field label={label}>
-        {(id) => <span className="row gap-1"><span aria-hidden="true">$</span><input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} /></span>}
-      </Field>
-      {r && <Bar spent={r.spent} cap={r.cap} />}
-    </div>
-  )
-  return (
-    <Sec title={t('Spending caps')}>
-      <div className="stack">
-        <span className="hint">{t('Per provider, USD per day (0 = off)')}</span>
-        <div className="budget-grid cols-4" data-setting="usage.cap-provider">
-          {PROVIDER_IDS.filter((id) => id !== 'local' && id !== 'claude-cli').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
-        </div>
-        <span className="hint">{t('Per feature, USD per day (0 = off)')}</span>
-        <div className="budget-grid cols-4" data-setting="usage.cap-feature">
-          {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v })), row('feature', id)))}
-        </div>
-        {spend.filter((r) => r.kind === 'provider' && r.id === 'local').map((r) => (
-          <div key={r.id} className="usage-row"><div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">{t('Provider')}</span></div><Bar spent={r.spent} cap={r.cap} /></div>
-        ))}
-        {err && <div className="error-text" role="alert">{err}</div>}
-        <div className="row gap">
-          <span className="grow" />
-          {saved && <span className="hint">{t('Saved')}</span>}
-          <Button onClick={save} disabled={busy || !dirty} loading={busy} variant="primary">{t('Save caps')}</Button>
-        </div>
-      </div>
-    </Sec>
   )
 }

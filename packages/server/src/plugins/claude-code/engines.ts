@@ -63,7 +63,7 @@ const readEngine = (raw: string | undefined, field: string | null): CodeEngineId
   if (!raw) return undefined
   try { const j = JSON.parse(raw); return knownEngine(field ? j?.[field] : j) } catch { return undefined }
 }
-/** The global default for new sessions (Settings > Models). A removed engine's id reads as unset. */
+/** The global default for new sessions (Settings > Coding). A removed engine's id reads as unset. */
 export const defaultEngine = (ctx: Ctx): CodeEngineId | undefined => readEngine(kvGet(ctx.db, DEFAULT_KEY), null) ?? readEngine(kvGet(ctx.db, LEGACY_KEY), 'defaultEngine')
 export const setDefaultEngine = (ctx: Ctx, e: CodeEngineId): void => kvSet(ctx.db, DEFAULT_KEY, JSON.stringify(e))
 
@@ -72,7 +72,7 @@ export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }):
   const id = knownEngine(ctx.agents.get(agentId)?.codingEngine) ?? defaultEngine(ctx) ?? 'claude-code'
   if (id === 'claude-code') return id
   const e = engines.get(id)
-  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Models.`)
+  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Coding.`)
   e.admit(ctx, o) // `remote`: the session will run on another computer, where the CLI is checked instead
   return id
 }

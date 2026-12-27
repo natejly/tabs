@@ -19,7 +19,7 @@ import { CanvasError } from './CanvasError'
 const POINT_MIN_H = 240
 
 function CanvasFrame({ frame, id, title, version, zoom, onHeight, onError }: { frame: RefObject<HTMLIFrameElement>; id: string; title: string; version: number; zoom: number; onHeight(h: number): void; onError(e: string): void }) {
-  const { error } = useCanvasHost(frame, id)
+  const { error } = useCanvasHost(frame, id, true, true) // in place: no page padding
   useEffect(() => onError(error), [error, onError])
   useEffect(() => {
     const on = (e: MessageEvent) => {

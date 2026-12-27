@@ -27,13 +27,14 @@
 .bs-dot.driving { background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
 .bs-dot.yours { background: var(--text); }
 @media (prefers-reduced-motion: reduce) { .bs-dot.driving { animation: none; } }
-.bs-dot.done { width: 12px; height: 12px; right: -7px; top: -7px; background: var(--ok); color: var(--ink-0); }
+.bs-dot.done { width: 12px; height: 12px; right: -7px; top: -7px; background: var(--ok); color: var(--bg); }
 .bs-under.needs { background: var(--warn); }
 .bs-ud { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--info); transition: opacity var(--dur-hover) var(--ease); }
 .bs-tab:hover .bs-ud, .bs-tab.on .bs-ud { opacity: 0; }
 .bs-new { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); pointer-events: none; transition: opacity var(--dur-hover) var(--ease); }
 .bs-tab:hover .bs-new { opacity: 0; }
 .bs-menu { width: 220px; box-sizing: border-box; max-height: calc(100vh - 80px); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); display: flex; flex-direction: column; }
+.bs-menu > * { flex: none; } /* a short window scrolls the menu; the rows keep their height */
 .bs-menu-head { padding: var(--s-2) var(--s-3) var(--s-1); font-size: var(--t-12); font-weight: 600; color: var(--text-3); }
 .bs-menu-item { height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; display: flex; align-items: center; gap: var(--s-3); text-align: left; }
 .bs-menu-item:hover, .bs-menu-item:focus-visible { background: var(--glass-fill-hover); }
@@ -104,19 +105,23 @@
 :is(.bs-ug, .bs-gsw)[data-c='grey'] { --tg: var(--tg-grey); } :is(.bs-ug, .bs-gsw)[data-c='blue'] { --tg: var(--tg-blue); } :is(.bs-ug, .bs-gsw)[data-c='red'] { --tg: var(--tg-red); }
 :is(.bs-ug, .bs-gsw)[data-c='yellow'] { --tg: var(--tg-yellow); } :is(.bs-ug, .bs-gsw)[data-c='green'] { --tg: var(--tg-green); } :is(.bs-ug, .bs-gsw)[data-c='pink'] { --tg: var(--tg-pink); }
 :is(.bs-ug, .bs-gsw)[data-c='purple'] { --tg: var(--tg-purple); } :is(.bs-ug, .bs-gsw)[data-c='cyan'] { --tg: var(--tg-cyan); } :is(.bs-ug, .bs-gsw)[data-c='orange'] { --tg: var(--tg-orange); }
-.bs-ug { position: relative; flex: none; display: flex; align-items: flex-end; margin: 0 16px; }
+.bs-ug { position: relative; flex: none; display: flex; align-items: flex-end; margin: 0 var(--s-2); padding: 0 var(--s-1); }
 .bs-ug::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: var(--r-tick); background: var(--tg); pointer-events: none; }
+/* One compact unit (like a Chrome group): a band tinted with the group's colour behind the chip and the tabs. */
+.bs-ug::before { content: ''; position: absolute; left: 0; right: 0; bottom: 7px; height: 28px; border-radius: var(--r-card); background: color-mix(in srgb, var(--tg) 20%, transparent); pointer-events: none; }
 .bs-ug .bs-tab.on { box-shadow: inset var(--bs-on-edge, 0 0 0 2px) var(--tg); }
 .top-rail { --bs-on-edge: 0 2px 0; } /* joined to the page: the colour runs over its top, not across its open foot */
-.bs-gh { flex: none; align-self: center; height: 20px; max-width: 160px; box-sizing: border-box; padding: 0 6px; margin: 0 var(--s-1) 0 0; border: 0; border-radius: 6px; background: var(--tg); color: var(--tg-ink); font: inherit; font-size: var(--t-12); font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-ghw { position: relative; flex: none; display: flex; align-self: center; margin: 0 var(--s-1) 7px 0; }
+.bs-gh { flex: none; height: 20px; max-width: 120px; box-sizing: border-box; padding: 0 6px; border: 0; border-radius: 6px; background: var(--tg); color: var(--tg-ink); font: inherit; font-size: var(--t-12); font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-gh[data-untitled] { width: 20px; padding: 0; }
-.bs-ug[data-collapsed] { margin-right: 14px; }
-.bs-ug[data-collapsed] .bs-gh { margin-right: 0; }
+.bs-ug[data-collapsed] { margin-right: var(--s-2); }
+.bs-ug[data-collapsed] .bs-ghw { margin-right: 0; }
+.bs-ug { transition: grid-template-columns var(--dur-reveal, 200ms) var(--ease-out, ease-out); }
 /* Collapse: the group's other tabs shrink to nothing over the motion duration (the tab in front stays), then leave the focus order. */
 .bs-ug .bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, ease-out), flex-basis var(--dur-reveal, 200ms) var(--ease-out, ease-out), min-width var(--dur-reveal, 200ms) var(--ease-out, ease-out), width var(--dur-reveal, 200ms) var(--ease-out, ease-out), opacity var(--dur-reveal, 200ms) var(--ease-out, ease-out); }
 .bs-ug[data-collapsed] .bs-tab:not(.on) { flex-basis: 0; min-width: 0; width: 0; opacity: 0; overflow: hidden; pointer-events: none; visibility: hidden; transition-property: background, flex-basis, min-width, width, opacity, visibility; transition-delay: 0s, 0s, 0s, 0s, 0s, var(--dur-reveal, 200ms); }
 .bs-ug[data-collapsed] .bs-group:not(:has(.bs-tab.on)) { display: none; }
-@media (prefers-reduced-motion: reduce) { .bs-ug .bs-tab { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bs-ug, .bs-ug .bs-tab { transition: none; } }
 .bs-gbubble { width: 240px; }
 .bs-gname { width: 100%; height: 32px; box-sizing: border-box; margin-bottom: var(--s-2); padding: 0 var(--s-3); border: var(--hairline) solid var(--border-strong, var(--border)); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); }
 .bs-gcolors { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 0 var(--s-1) var(--s-1); }

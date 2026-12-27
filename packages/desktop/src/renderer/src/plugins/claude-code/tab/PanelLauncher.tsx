@@ -13,7 +13,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { t } from '../../../../../shared/i18n'
 import './panelLauncher.css'
 
-/** The empty panel beside a session: the "+" menu's choices with the same letters. Letters work only while it has the keyboard. */
+/** The empty panel beside a session: every surface the panel can show, each with its letter. Letters work only while it has the keyboard. */
 export function PanelLauncher({ tab, focused, search }: { tab: StageItem; focused: boolean; search(): void }) {
   const { data } = usePoll(() => codeApi.session(tab.ref, true), 10_000, tab.ref)
   return data ? <Choices tab={tab} s={data} focused={focused} search={search} /> : <Spinner label={t('Loading…')} />

@@ -101,6 +101,17 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           }
         } catch (e) { push(say(`Fake render failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const tl = /^tool (\S+) (\{.*\})$/is.exec(t.trim()) // e2e: "tool <name> <json>" calls one of the session's own tools over MCP (permission check first, as the engine would)
+      if (tl && srv && options?.canUseTool) {
+        const args = JSON.parse(tl[2]!) as Record<string, unknown>
+        const ok = await options.canUseTool(`mcp__boathouse__${tl[1]}`, args, { signal: options.abortController!.signal, toolUseID: 'fake-host-tool' } as never)
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: tl[1]!, arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ') : 'not allowed'
+          push(say(`Fake tool ${tl[1]}: ${r.slice(0, 900)}`))
+        } catch (e) { push(say(`Fake tool failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
+      }
       const rn = /^rename (.+)/is.exec(t.trim()) // e2e: "rename <title>" calls the session's own rename_session tool over MCP, with the tool_use and tool_result rows the CLI would show
       if (rn && srv && options?.canUseTool) {
         const args = { title: rn[1]!.trim() }

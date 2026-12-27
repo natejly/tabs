@@ -9,5 +9,5 @@ export function ComputerTab({ tab }: TabViewProps) {
   const { agents } = useApp()
   const agent = agents.find((a) => a.id === tab.ref)
   if (!agent) return <EmptyState title={t('This Bot is gone')} />
-  return <div className="stage-panel computer-tab" data-testid="computer-tab"><ScreenCard key={agent.id} agent={agent} tab /></div>
+  return <div className="stage-panel computer-tab" data-testid="computer-tab"><ScreenCard key={agent.id} agent={agent} /></div>
 }

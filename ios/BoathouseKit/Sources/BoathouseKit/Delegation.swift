@@ -239,7 +239,6 @@ public struct CodeSendBody: Codable, Equatable, Sendable { public var text: Stri
 public struct MissionRow: Codable, Equatable, Identifiable, Sendable {
     public struct Step: Codable, Equatable, Identifiable, Sendable { public var id: String; public var title: String; public var status: String }
     public struct Need: Codable, Equatable, Sendable { public var kind: String?; public var text: String }
-    public struct Budget: Codable, Equatable, Sendable { public var totalUsd: Double; public var dailyUsd: Double }
     public var id: String
     public var crewId: String
     public var title: String
@@ -247,7 +246,6 @@ public struct MissionRow: Codable, Equatable, Identifiable, Sendable {
     public var status: String
     public var need: Need?
     public var plan: [Step]?
-    public var budget: Budget?
     public var spentUsd: Double?
     public var statusLabel: String {
         switch status {
@@ -276,9 +274,14 @@ public struct MissionCreate: Codable, Equatable, Sendable {
 
 /// Plain message for a route that refused this phone's token (403), or nil when the error is something else.
 public enum OwnerOnly {
+    /// Under a control this phone's token can never use.
+    public static func limited(_ what: String) -> String {
+        "This phone has limited access, so it can't \(what). Pair it again with an owner code (run `pnpm pair --owner` on the server) to get full control."
+    }
+    /// Only the server's plain "owner only" refusals. Any other 403 says what to do in its own words (a switch to turn on, everything is stopped), so it is not replaced.
     public static func message(_ e: Error, doing what: String = "do that") -> String? {
-        guard case APIError.server(403, _) = e else { return nil }
-        return "This phone has limited access, so it can't \(what). Pair it again with an owner code (run `pnpm pair --owner` on the server) to get full control."
+        guard case APIError.server(403, let said) = e, said.isEmpty || said.lowercased() == "forbidden" || said.hasPrefix("Only the home device") || said.hasPrefix("Only the owner") else { return nil }
+        return limited(what)
     }
     public static func text(_ e: Error, doing what: String = "do that") -> String { message(e, doing: what) ?? Visibility.errorText(e.localizedDescription) }
 }

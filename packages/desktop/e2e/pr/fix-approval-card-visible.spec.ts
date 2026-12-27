@@ -59,12 +59,12 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await expect(card).toBeVisible({ timeout: 20_000 })
     return card
   }
-  /** Approve is inside the transcript viewport, above the composer; the card's hint does not sit under the "Replying will skip" note. */
+  /** Approve is inside the transcript viewport, above the composer; the card's buttons do not sit under the "Replying will skip" note. */
   const expectClear = (page: Page, card: Locator, msg: string) => expect.poll(async () => {
     const approve = await boxOf(card.getByRole('button', { name: /^Approve/ }))
     const tr = await boxOf(page.locator(`${SHOWN_CHAT} .transcript`)), comp = await boxOf(page.locator(`${SHOWN_CHAT} .composer`))
     const note = page.locator('.slash-hint')
-    const noteHit = (await note.count()) ? hit(await boxOf(card.locator('.approval-hint').first()), await boxOf(note)) : false
+    const noteHit = (await note.count()) ? hit(await boxOf(card.locator('.approval-actions')), await boxOf(note)) : false
     return approve.y >= tr.y - 1 && approve.y + approve.height <= tr.y + tr.height + 1 && approve.y + approve.height <= comp.y + 1 && !noteHit
   }, { message: msg, timeout: 8000 }).toBe(true)
   const leaveAndBack = async (page: Page, back: string, other: string) => { await openBot(page, other); await openBot(page, back) }

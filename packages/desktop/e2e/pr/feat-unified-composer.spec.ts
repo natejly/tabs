@@ -89,7 +89,7 @@ async function openCoding(page: Page, env: { url: string; token: string; throwaw
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const toggle = page.getByTestId('ct-details-toggle')
   await expect(toggle).toBeVisible()
-  await expect(page.locator('.ct-head .ct-actions button')).toHaveCount(3) // terminal, details, add to the panel; the title and switcher sit left of them
+  await expect(page.locator('.ct-head .ct-actions button')).toHaveCount(2) // terminal, details; the title and switcher sit left of them
   if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
   await expect(page.getByTestId('code-details').getByTestId('ct-view-files')).toBeVisible()
   const panel = page.getByTestId('code-details')
@@ -153,7 +153,7 @@ test('both composers: quiet at rest, accent border on file drag, same row order 
   await code.getByRole('textbox').blur()
   const codeIdle = await look(code)
   const codeH = (await code.boundingBox())!.height
-  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toMatch(/^Message Claude Code: Enter queues, .*Esc interrupts$/)
+  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toBe('Message Claude Code')
   const codeModel = (await code.getByTestId('ct-model').locator('.truncate').first().innerText()).trim()
   expect(codeModel, 'coding session keeps its own model').toMatch(/Opus/i)
   expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|openai:/)

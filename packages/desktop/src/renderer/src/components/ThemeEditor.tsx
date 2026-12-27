@@ -1,4 +1,4 @@
-import { CUSTOM_THEME_LIMIT, THEMES, THEME_TOKENS, exportTheme, freeThemeId, parseThemeImport, quickTokens, slugFromName, themeCssBlocked, themeFromCustom, toHex, type CustomTheme, type ThemeToken } from '@boathouse/protocol'
+import { CUSTOM_THEME_LIMIT, THEMES, THEME_TOKENS, exportTheme, freeThemeId, parseThemeImport, quickTokens, slugFromName, themeById, themeCssBlocked, themeFromCustom, toHex, type CustomTheme, type ThemeToken } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Combobox, Dialog, Field, Segmented, Tip, askConfirm } from '../ui'
@@ -23,7 +23,7 @@ const LABEL: Record<ThemeToken, string> = {
   ok: 'Success', warn: 'Warning', bad: 'Error', info: 'Info', synKeyword: 'Keyword', synString: 'String', synComment: 'Comment', synNumber: 'Number',
 }
 const HEX = /^#[0-9a-f]{6}$/i
-const fresh = (list: CustomTheme[]): CustomTheme => ({ id: freeThemeId('My theme', list.map((c) => c.id)), label: t('My theme'), base: 'dark', t: {} })
+const fresh = (list: CustomTheme[]): CustomTheme => ({ id: freeThemeId('My theme', list.map((c) => c.id)), label: t('My theme'), base: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', t: {} }) // light or dark, as the app looks now
 
 /** Download text as a file (the export button): a Blob link, nothing leaves the machine. */
 function saveText(name: string, text: string): void {
@@ -104,7 +104,7 @@ export function ThemeEditor({ id, themes, onSave, onClose }: { id: string; theme
         <Field label={t('Light or dark')}>
           <Segmented<string> label={t('Light or dark')} value={draft.base} options={[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} onChange={(v) => setDraft({ ...draft, base: v as 'light' | 'dark', from: undefined })} />
         </Field>
-        <Field label={t('Start from')}><Combobox label={t('Start from')} value={THEMES.find((t) => t.id === draft.from)?.label ?? `Tabs ${draft.base === 'dark' ? 'Dark' : 'Light'}`} options={startOptions.map((t) => t.label)} onChange={(v) => { const t = startOptions.find((x) => x.label === v); if (t) setDraft({ ...draft, from: t.id }) }} /></Field>
+        <Field label={t('Start from')}><Combobox label={t('Start from')} value={(startOptions.find((x) => x.id === draft.from) ?? themeById(draft.base)).label} options={startOptions.map((t) => t.label)} onChange={(v) => { const t = startOptions.find((x) => x.label === v); if (t) setDraft({ ...draft, from: t.id }) }} /></Field>
         <Segmented<string> label={t('Colours')} value={mode} options={[{ value: 'quick', label: t('Quick') }, { value: 'advanced', label: t('Advanced') }]} onChange={(v) => setMode(v as 'quick' | 'advanced')} />
         <div className="te-inspect">
           <Button variant="secondary" size="sm" icon="pick" onClick={() => { setFound(null); setInspecting((v) => !v) }}>{inspecting ? t('Click an element, Esc cancels') : t('Inspect')}</Button>

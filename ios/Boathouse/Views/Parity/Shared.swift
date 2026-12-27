@@ -58,6 +58,12 @@ struct Pill: View {
 }
 
 /// Inline load error with a retry, and an empty message.
+/// Why the controls beside it are off on a phone paired without an owner code.
+struct LimitedNote: View {
+    let what: String
+    var body: some View { Text(OwnerOnly.limited(what)).font(.footnote).foregroundStyle(Theme.text3) }
+}
+
 struct LoadNote: View {
     let error: String?
     let empty: String?

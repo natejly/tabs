@@ -43,20 +43,9 @@ const AGENT_OWNER_FIELDS = OWNER_AGENT_FIELDS // shared with the plugin scope gu
 /** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
 const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
 const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
-/** A device may tighten spend limits, never loosen them. A cap of 0 means none, so it counts as infinite; a missing key in a per-provider/feature record is no cap. */
-const eff = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : Infinity)
-function loosensSpend(raw: Record<string, unknown>, before: Record<string, unknown>, plugins: readonly PluginManifest[]): boolean {
-  const rb = raw.budget as Record<string, unknown> | undefined, bb = (before.budget ?? {}) as Record<string, unknown>
-  if (rb && typeof rb === 'object') {
-    for (const k of ['dailyUsdPerBot', 'dailyUsdTotal']) if (rb[k] !== undefined && eff(rb[k]) > eff(bb[k])) return true
-    if (rb.hardStop === false && bb.hardStop !== false) return true
-    for (const k of ['perProvider', 'perFeature']) {
-      const n = rb[k] as Record<string, unknown> | undefined, o = (bb[k] ?? {}) as Record<string, unknown>
-      if (n && typeof n === 'object') for (const key of new Set([...Object.keys(o), ...Object.keys(n)])) if (eff(n[key]) > eff(o[key])) return true
-    }
-  }
-  // plugins guard their own settings namespaces (a paired device may only tighten them)
-  for (const p of plugins) for (const [key, loosens] of Object.entries(p.deviceLoosens ?? {})) { const n = raw[key]; if (n && typeof n === 'object' && loosens(n as Record<string, unknown>, (before[key] ?? {}) as Record<string, unknown>)) return true }
+/** Plugins guard their own settings namespaces: a paired device may only tighten them. */
+function loosens(raw: Record<string, unknown>, before: Record<string, unknown>, plugins: readonly PluginManifest[]): boolean {
+  for (const p of plugins) for (const [key, isLooser] of Object.entries(p.deviceLoosens ?? {})) { const n = raw[key]; if (n && typeof n === 'object' && isLooser(n as Record<string, unknown>, (before[key] ?? {}) as Record<string, unknown>)) return true }
   return false
 }
 const agentPatch = z.object({
@@ -89,6 +78,7 @@ const agentPatch = z.object({
   skipPermissions: z.boolean(),
   autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
+  lasting: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
   avatar: z.object({
@@ -504,8 +494,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const top = OWNER_SETTINGS_KEYS.some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
-      const loop = !!rl && typeof rl === 'object' && OWNER_LOOP_KEYS.some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
-      if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && OWNER_ASSISTANT_KEYS.some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      const loop = !!rl && typeof rl === 'object' && OWNER_LOOP_KEYS.some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // the prompt, and the round and subagent limits
+      if (top || loop || loosens(r, b, ctx.plugins.list()) || (r.assistant && OWNER_ASSISTANT_KEYS.some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, appOwner(pc(c).get('principal')) ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}

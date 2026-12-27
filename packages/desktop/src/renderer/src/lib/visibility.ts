@@ -1,5 +1,5 @@
 import { finishedBlocks } from './composerPrefs'
-import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type Settings, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'
@@ -43,11 +43,31 @@ export function isSettledCard(b: EntryBody, dev: boolean): boolean {
   }
 }
 
+/** What a surface shows of its tool calls (Settings > Chat). */
+export type ToolCalls = 'all' | 'failures' | 'hidden'
+export type ToolSurface = 'bot' | 'code'
+type ToolSettings = Pick<Settings, 'showBotToolCalls' | 'showCodeToolCalls' | 'botToolFailuresOnly' | 'codeToolFailuresOnly' | 'toolCallFilter'>
+
+/** Failures only, per surface. A surface with no choice of its own follows the old shared filter. */
+const failuresFor = (s: Partial<ToolSettings>, where: ToolSurface): boolean => (where === 'bot' ? s.botToolFailuresOnly : s.codeToolFailuresOnly) ?? s.toolCallFilter === 'failures'
+export function toolCalls(s: Partial<ToolSettings>, where: ToolSurface): ToolCalls {
+  // Bot chats hide them unless turned on; coding sessions show them unless turned off.
+  const shown = where === 'bot' ? s.showBotToolCalls === true : s.showCodeToolCalls !== false
+  return !shown ? 'hidden' : failuresFor(s, where) ? 'failures' : 'all'
+}
+export function toolCallsPatch(where: ToolSurface, v: ToolCalls): Partial<ToolSettings> {
+  const failures = v === 'failures'
+  if (where === 'bot') return { showBotToolCalls: v !== 'hidden', ...(v === 'hidden' ? {} : { botToolFailuresOnly: failures }) }
+  return { showCodeToolCalls: v !== 'hidden', ...(v === 'hidden' ? {} : { codeToolFailuresOnly: failures }) }
+}
+/** Zen shares `toolCallFilter` with the old failures choice: each surface's choice is written down first, so Zen off brings it back. */
+export const zenPatch = (s: Partial<ToolSettings>, on: boolean): Partial<ToolSettings> => ({ toolCallFilter: on ? 'zen' : 'all', botToolFailuresOnly: failuresFor(s, 'bot'), codeToolFailuresOnly: failuresFor(s, 'code') })
+
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
 export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
 
-/** `showTools` false (Settings > Appearance > Show tool calls (Bot chats)) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
+/** `showTools` false (Settings > Chat > Tool calls in Bot chats: Hidden) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
 export function visibleEntry(e: Entry, dev: boolean, showTools = true, failuresOnly = false, streamParagraphs = false): boolean {
   const b = e.body
   if (!dev && b.kind === 'notice' && classifyNotice(b.text) === 'status') return false // passing status (a fallback model, a retry, a restart) is a toast now; rows older servers stored stay out of the chat
@@ -64,7 +84,7 @@ export function visibleEntry(e: Entry, dev: boolean, showTools = true, failuresO
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call') return showTools && (!failuresOnly || b.status !== 'done') // the command list shows in every mode unless the owner turned tool calls off
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
-  if (!dev && b.kind === 'assistant_text' && b.streaming) return streamParagraphs && !!finishedBlocks(replyText(b)) // simple mode shows the bubble once it is finished
+  if (b.kind === 'assistant_text' && b.streaming) return streamParagraphs && !!finishedBlocks(replyText(b)) // Show replies: when finished, or by paragraph. Dev mode too
   if (dev) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise

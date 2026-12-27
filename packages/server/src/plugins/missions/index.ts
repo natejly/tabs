@@ -11,19 +11,18 @@ import { waivesEdit } from '../workflows/stepmode.js'
 
 const MISSION_TOOLS = new Set(missionTools.map((t) => t.name))
 
-const budget = z.object({ totalUsd: z.number().positive().max(100_000).optional(), dailyUsd: z.number().positive().max(100_000).optional() })
 const stepIn = z.object({
   id: z.string().max(40).optional(), title: z.string().max(MISSION_LIMITS.stepTitle), brief: z.string().max(MISSION_LIMITS.brief), assigneeId: z.string().max(64), dependsOn: z.array(z.string().max(40)).max(MISSION_LIMITS.steps * 2),
   expect: z.string().max(MISSION_LIMITS.expect), review: z.boolean(), effects: z.array(z.enum(MISSION_STEP_EFFECTS as [string, ...string[]])).max(3),
   returns: z.array(z.object({ name: z.string().max(40), type: z.enum(MISSION_RETURN_TYPES as [string, ...string[]]) })).max(10).optional(), workspace: z.string().max(300).optional(), mode: z.enum(MISSION_STEP_MODES as [string, ...string[]]).optional(), modeRequest: z.enum(['auto_accept_edits', 'full_access']).optional(), environment: z.string().max(100).optional(), issue: z.string().max(400).optional(), waitMerged: z.object({ url: z.string().max(300), until: z.enum(['merged', 'checks']).optional() }).optional(),
   baseRef: z.string().max(120).optional(), model: z.string().max(100).optional(), timeoutMin: z.number().min(1).max(1440).optional(),
 })
-const create = z.object({ crewId: z.string().min(1).max(64), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen), leadId: z.string().max(64).optional(), budget: budget.optional() })
+const create = z.object({ crewId: z.string().min(1).max(64), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen), leadId: z.string().max(64).optional() })
 const patch = z.object({
-  title: z.string().trim().min(1).max(MISSION_LIMITS.title), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen), budget,
+  title: z.string().trim().min(1).max(MISSION_LIMITS.title), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen),
   steps: z.array(stepIn).max(MISSION_LIMITS.steps * 2), autoResume: z.boolean(),
 }).partial()
-const answer = z.object({ action: z.enum(['start', 'start_grant', 'replan_grant', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet']), note: z.string().max(1000).optional() })
+const answer = z.object({ action: z.enum(['start', 'start_grant', 'replan_grant', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'resume', 'stop', 'done', 'not_yet']), note: z.string().max(1000).optional() })
 const review = z.object({ stepId: z.string().min(1).max(40), decision: z.enum(['approve', 'changes']), note: z.string().max(1000).optional() })
 
 /** Full app clients only (the Mac, iOS): the web side panel and bridge tokens get 403, and Bots have no way to call these. */

@@ -17,7 +17,7 @@ const THEMES = ['dark', 'light'] as const
 
 async function openNewBot(page: Page) {
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByRole('button', { name: /Skip/ }).click()
   return dlg
