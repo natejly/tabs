@@ -36,7 +36,7 @@ const answered: Ev[] = [
 ]
 const PROMPT = ['Replace the sliding window in the rate limiter with a token bucket.', '', 'Keep `allow()` as it is, so no caller changes.', 'Cover a full burst, a refill and a clock that goes backwards.', '', ...Array.from({ length: 60 }, (_, i) => `Step ${i + 1}: read the module again and check that what it says about refills is still true, then go on to the next one.`), 'Finish with the word periwinkle.'].join('\n')
 const prompted: Ev[] = [
-  { kind: 'note', text: `Bot: ${PROMPT}`, from: 'bot', botId: 'b1', first: true }, ...end('The limiter is a token bucket now.'),
+  { kind: 'note', text: `Bot: ${PROMPT}`, from: 'bot', botId: 'b1', first: true }, ...end('The limiter is a **token bucket** now.'),
   { kind: 'note', text: 'Bot: thanks, that is all', from: 'bot', botId: 'b1' }, owner(Array.from({ length: 6 }, (_, i) => `The owner's own line ${i + 1}`).join('\n')), ...end('Noted.'),
 ]
 const LINES = Array.from({ length: 80 }, (_, i) => `ok ${i + 1} - tests/tide-${i + 1}.test.ts`).join('\n')
@@ -92,6 +92,9 @@ async function openTab(page: any): Promise<Locator> {
 const shot = async (page: any, name: string, info: any) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png` }) } }
 const color = (l: Locator): Promise<string> => l.evaluate((el) => getComputedStyle(el).color)
 const cut = (l: Locator): Promise<boolean> => l.evaluate((el) => el.scrollWidth > el.clientWidth)
+/** The match find is on, when it is inside the transcript's window; else ''. */
+const matchInView = (scroll: Locator): Promise<string> => scroll.evaluate((el) => { const m = [...((CSS as any).highlights.get('thread-find-current') ?? [])][0] as Range | undefined, r = m?.getBoundingClientRect(), b = el.getBoundingClientRect(); return r && r.top >= b.top && r.bottom <= b.bottom ? String(m) : '' })
+const fromFoot = (scroll: Locator): Promise<number> => scroll.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
 const picked = (page: any): Promise<string> => page.evaluate(() => String(getSelection()))
 
 test('a question and its answer are one row that opens to the full text', async ({ page, env }, info) => {
@@ -182,13 +185,61 @@ test('a Bot\u2019s long prompt is one line until opened, by a click or by find; 
   await expect(row).toHaveAttribute('aria-expanded', 'true')
   await expect(long).toContainText('Finish with the word periwinkle.')
   // The match itself is brought into view, though the prompt around it is taller than the window.
-  const inView = () => scroll.evaluate((el) => { const m = [...((CSS as any).highlights.get('thread-find-current') ?? [])][0] as Range | undefined, r = m?.getBoundingClientRect(), b = el.getBoundingClientRect(); return r && r.top >= b.top && r.bottom <= b.bottom ? String(m) : '' })
+  const inView = () => matchInView(scroll)
   const room = (await scroll.boundingBox())!.height
   await expect.poll(async () => (await long.boundingBox())!.height).toBeGreaterThan(room) // once it is open
   await expect.poll(inView).toBe('periwinkle')
   await shot(page, 'find-in-prompt', info)
   await page.locator('.find-bar input').fill('Step 3:')
   await expect.poll(inView).toBe('Step 3:')
+  // A match that is not drawn as one piece of text has no place of its own: its row is shown.
+  await page.locator('.find-bar input').fill('a **token bucket** now')
+  await expect(scroll.locator('.ct-text', { hasText: 'The limiter is a token bucket now.' })).toBeInViewport({ ratio: 1 })
+})
+
+/** Find from where the reader is, with the word put in at once as a paste does: a fold is still opening when the view should move. */
+const find = async (page: any, word: string) => {
+  const tab = page.getByTestId('code-session')
+  await tab.locator('.ct-composer textarea').focus() // the session's own find, not the chat's
+  await page.keyboard.press('ControlOrMeta+f')
+  await tab.locator('.find-bar input').fill(word, { timeout: 5_000 })
+}
+const later = Array.from({ length: 20 }, (_, i): Ev => ({ kind: 'text', text: `Later reply ${i + 1}\n\nand a second paragraph of it` }))
+const folded: Record<string, Ev[]> = {
+  'a Bot prompt': [{ kind: 'note', text: `Bot: ${['Tidy the port list.', '', 'Keep the order as it is.', 'Drop the ports that have closed.', 'Leave the one in Zanzibar alone.', '', 'Say what you dropped.'].join('\n')}`, from: 'bot', botId: 'b1', first: true }],
+  'a question row': [ask('c1', 'Which port stays?', 'Why?'), note('Answered', { id: 'e1', call: 'c1', state: 'answered', questions: ['Which port stays?', 'Why?'], answers: [{ text: 'The one in Zanzibar' }, { text: LONG_A }] }), result('c1', 'User has answered your questions.')],
+}
+for (const [what, first] of Object.entries(folded)) for (const running of [false, true]) test(`find from the foot of ${running ? 'a session that is writing' : 'a session'} shows a match folded in ${what}`, async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await boot(page, env, { running, events: [...first, ...later] })
+  const scroll = await openTab(page)
+  await expect(scroll).toContainText('Later reply 20', { timeout: 15_000 })
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+  if (running) { // a reply every few frames, before the match is found and while the view goes to it
+    await expect.poll(() => page.evaluate(() => typeof (window as any).replied)).toBe('function')
+    await page.evaluate(() => { let n = 0; setInterval(() => { if (n < 100) (window as any).replied(`Streamed reply ${++n}`) }, 40) })
+  }
+  await find(page, 'zanzibar')
+  await expect(scroll.locator('[data-seq="1"] [aria-expanded]')).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => matchInView(scroll)).toBe('Zanzibar')
+  if (running) await expect(scroll).toContainText('Streamed reply 100', { timeout: 15_000 })
+  await page.waitForTimeout(300)
+  expect(await matchInView(scroll)).toBe('Zanzibar') // and it stays there
+})
+
+for (const [what, events, word] of [['at the foot', later, 'reply 20'], ['in a session that does not fill the window', [{ kind: 'text', text: 'The only reply so far' }], 'only reply']] as const) test(`find with its match ${what} goes on following new replies`, async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await boot(page, env, { running: true, events: [...events] })
+  const scroll = await openTab(page)
+  await expect(scroll).toContainText(word, { timeout: 15_000 })
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+  await expect.poll(() => page.evaluate(() => typeof (window as any).replied)).toBe('function')
+  await find(page, word)
+  await expect.poll(() => matchInView(scroll)).toBe(word)
+  await page.waitForTimeout(600) // past the scroll to it
+  for (let i = 1; i <= 24; i++) await page.evaluate((i: number) => (window as any).replied(`Streamed reply ${i}\n\nand a second paragraph`), i)
+  await expect(scroll).toContainText('Streamed reply 24')
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
 })
 
 test('command output is one scroll area with a handle that resizes it', async ({ page, env }, info) => {

@@ -238,6 +238,8 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const at = target === null ? -1 : holder(all, target)
     if (at >= 0 && all.length - at > limit) { stick.current = false; setLimit(all.length - at) }
   }, [target, all]) // eslint-disable-line react-hooks/exhaustive-deps
+  const wentUp = useRef(-Infinity) // when find last sent the view up to a match: a smooth scroll's first frames are still at the foot, and must not start following it again
+  const findUp = useCallback(() => { stick.current = false; wentUp.current = performance.now() }, [])
   const wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -333,9 +335,9 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   [list, ranges, session, sessionId, hasBot, name, planDone, fresh, hasDiff, diff, known, hasQueued, queuedAct, fg, live, rw, cardBelow])
   return (
     <div className="ct-scroll-wrap" ref={wrap}>
-    {finding && <CodingFind rows={findable} root={box} show={setTarget} onClose={() => setFinding(false)} />}
+    {finding && <CodingFind rows={findable} root={box} show={setTarget} onUp={findUp} onClose={() => setFinding(false)} />}
     {sessionId && <ReviewSelection root={box} sid={sessionId} mode="reply" session={session} />}
-    <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
+    <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight, upIntent = performance.now() - wentUp.current < 300; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40, upIntent }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <SideBriefCtx.Provider value={side.brief}>
       <FindTarget.Provider value={target}>
       <RowSession.Provider value={sessionId}>

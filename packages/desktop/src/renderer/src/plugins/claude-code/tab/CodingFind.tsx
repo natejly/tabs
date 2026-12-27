@@ -7,8 +7,11 @@ import type { Row } from './model'
 /** Until the folds that are opening under `el` have their full height: the box cannot scroll to the end of one before. */
 const opened = (el: Element): Promise<unknown> => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows').map((a) => a.finished.catch(() => undefined)))
 
-/** Find in a coding session (⌘F): matches come from the whole history; `show` pulls a match into the drawn window and opens what folds it, then the visible text is highlighted. */
-export function CodingFind({ rows, root, show, onClose }: { rows: readonly Row[]; root: RefObject<HTMLElement>; show(seq: number | null): void; onClose(): void }) {
+/** For a match no single piece of text holds (it runs across a link or bold words): its row. */
+const whole = (el: Element): Range => { const r = document.createRange(); r.selectNode(el); return r }
+
+/** Find in a coding session (⌘F): matches come from the whole history; `show` pulls a match into the drawn window and opens what folds it, then the visible text is highlighted. `onUp`: the view has started up to a match. */
+export function CodingFind({ rows, root, show, onUp, onClose }: { rows: readonly Row[]; root: RefObject<HTMLElement>; show(seq: number | null): void; onUp(): void; onClose(): void }) {
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const input = useRef<HTMLInputElement>(null)
@@ -27,9 +30,7 @@ export function CodingFind({ rows, root, show, onClose }: { rows: readonly Row[]
       paint(rangesIn(box, q), el ? rangesIn(el, q) : [])
       await opened(box)
       if (off || !el) return
-      const match = rangesIn(el, q)[0]
-      if (match) reveal(match, box)
-      else el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (reveal(rangesIn(el, q)[0] ?? whole(el), box)) onUp()
     }, 120)
     return () => { off = true; clearTimeout(t) }
   }, [seq, q, root]) // eslint-disable-line react-hooks/exhaustive-deps

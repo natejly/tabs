@@ -24,15 +24,17 @@ export function paint(all: Range[], current: Range[]): Element | null {
   return first ? (first.startContainer.parentElement) : null
 }
 
-/** Scrolls `match` to the middle of `root`, and of any scrolling box it sits in on the way. By its own place, not its element's: that can be a whole prompt, taller than the window. */
-export function reveal(match: Range, root: HTMLElement): void {
+/** Scrolls `match` to the middle of `root`, and of any scrolling box it sits in on the way. By its own place, not its element's: that can be a whole prompt, taller than the window. True when `root` goes up for it. */
+export function reveal(match: Range, root: HTMLElement): boolean {
   const off = (box: HTMLElement) => { const m = match.getBoundingClientRect(), b = box.getBoundingClientRect(); return { x: m.left < b.left || m.right > b.right ? m.left + m.width / 2 - b.left - box.clientWidth / 2 : 0, y: m.top + m.height / 2 - b.top - box.clientHeight / 2 } }
   for (let n = match.startContainer.parentElement; n && n !== root; n = n.parentElement) {
     if (!/auto|scroll/.test(getComputedStyle(n).overflow)) continue
     const { x, y } = off(n)
     n.scrollLeft += x; n.scrollTop += y
   }
-  root.scrollBy({ top: off(root).y, behavior: 'smooth' })
+  const { y } = off(root)
+  root.scrollBy({ top: y, behavior: 'smooth' })
+  return y < -1 && root.scrollTop > 0
 }
 
 export function clearPaint(): void {
