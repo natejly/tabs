@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { actedPage, countPages, pageExpanded, pageShown, pageState, pageStateLabel } from '../renderer/src/lib/pageCard'
-import { onPage } from '../renderer/src/lib/browserStates'
+import { asksIn, onPage } from '../renderer/src/lib/browserStates'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -77,4 +77,12 @@ test('a run that stops to ask stays on its page until the list says for what; a 
   assert.equal(onPage('waiting', true, [mine], 'b1'), false) // known: this chat's reads Needs you, another chat's leaves the page as it was
   assert.equal(onPage('waiting', false, [], 'b1'), false) // a routine's quiet run asked while the Bot was idle
   assert.equal(onPage('idle', true, [], 'b1'), false)
+})
+
+test('a Bot asks in its own chat, or as a member in a crew\u2019s; not in a routine or another Bot\u2019s chat', () => {
+  assert.equal(asksIn([{ agentId: 'b1', botId: 'b1' }], 'b1', 'b1'), true)
+  assert.equal(asksIn([{ agentId: 'crew', botId: 'b1' }], 'crew', 'b1'), true)
+  assert.equal(asksIn([{ agentId: 'crew', botId: 'b2' }], 'crew', 'b1'), false) // another member
+  assert.equal(asksIn([{ agentId: 'crew', botId: 'b1' }], 'b1', 'b1'), false) // seen from the Bot's own chat
+  assert.equal(asksIn([{ agentId: 'rt:r1', botId: 'b1' }], 'b1', 'b1'), false)
 })

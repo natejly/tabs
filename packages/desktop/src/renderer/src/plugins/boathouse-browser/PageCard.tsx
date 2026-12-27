@@ -5,7 +5,7 @@ import { errText } from '../../api'
 import { answerAsk, askFor } from './asks'
 import { botStyleOf } from '../../lib/botColor'
 import { botWebCtl, useBotWeb, type BotWebEntry } from '../../lib/botWeb'
-import { busy, onPage, pendingFor, useBrowserStates } from '../../lib/browserStates'
+import { asksIn, busy, onPage, useBrowserStates } from '../../lib/browserStates'
 import { usePendingApprovals } from '../../lib/botApprovals'
 import { feedSend, useBrowserFeed } from '../../lib/browserFeed'
 import type { BrowserState } from '../../lib/browserTab'
@@ -93,7 +93,7 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const acted = actedPage(entries, e.agentId, state?.tabId, acts) === e.key
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const ask = live ? askFor(state, tab) : undefined
-  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held && acted, needs: !!pendingFor(pending, e.agentId), working: onPage(bot?.status, ran.current, pending, e.agentId), done: !!done[pageItemId(e)], acted })
+  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held && acted, needs: asksIn(pending, ownerId, e.agentId), working: onPage(bot?.status, ran.current, pending, e.agentId), done: !!done[pageItemId(e)], acted })
   return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} ask={ask} /> : null
 }
 
