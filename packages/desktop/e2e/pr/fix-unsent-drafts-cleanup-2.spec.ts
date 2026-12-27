@@ -88,6 +88,16 @@ test('week-old drafts are deleted, not stashed, with an Undo; Clear all empties 
   await page.screenshot({ path: test.info().outputPath('restored.png') })
 })
 
+test('an old draft in an open message box stays when the list shows', async ({ page, env }) => {
+  await seed(page, { 'b-gone': ['orphan words', 30], [env.throwaway]: ['still writing this', 30] })
+  await openBotChat(page, 'Throwaway')
+  await expect(shownChat(page).box).toHaveValue('still writing this')
+  await openSessions(page)
+  await expect.poll(() => drafts(page)).not.toContain('orphan words') // the list did expire what was stale
+  await expect(page.getByTestId('sessions-drafts')).toContainText('still writing this')
+  await expect(shownChat(page).box).toHaveValue('still writing this')
+})
+
 test('deleting a session or a Bot deletes its draft', async ({ page, env }) => {
   test.setTimeout(150_000)
   const id = await newSession(env, 'doomed job')

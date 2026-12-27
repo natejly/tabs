@@ -199,7 +199,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
-  useEffect(() => onDraftReplaced((id, from, to) => { if (id === agentId) setText((t) => (t === from ? to : t)) }), [agentId]) // discarded or brought back from a list
+  useLayoutEffect(() => onDraftReplaced(agentId, (from, to) => setText((t) => (t === from ? to : t))), [agentId]) // discarded or brought back from a list; layout: registered before a list mounting with it expires drafts
   // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
   useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 
