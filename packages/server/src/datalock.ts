@@ -10,7 +10,7 @@ const WAIT_MS = 5000
 
 export interface DataLock { /** Another server has the folder: this one must not open it. */ inUse?: { by?: LockHolder }; release(): void }
 
-let held: Database.Database | undefined // a collected Database closes its file, which would free the lock
+const held = new Set<Database.Database>() // a collected Database closes its file, which would free the lock. Two for a moment: a start that changes folders keeps the old one until the new one is open (datafolder.ts)
 
 /**
  * Takes the data folder for this process, or says who has it. An exclusive transaction kept open on a tiny SQLite file: a lock the system frees when the process ends
@@ -41,12 +41,11 @@ export async function lockDataRoot(dataRoot: string, port: number, waitMs = WAIT
       await new Promise((r) => setTimeout(r, 50 + Math.random() * 100)) // uneven, so two that wait do not keep bumping into each other
     }
   }
-  held = db
+  held.add(db)
   try { fs.writeFileSync(note, JSON.stringify({ pid: process.pid, port } satisfies LockHolder), { mode: 0o600 }) } catch { /* only for messages */ }
   return {
     release: () => {
-      if (held !== db) return
-      held = undefined
+      if (!held.delete(db)) return
       fs.rmSync(note, { force: true })
       db.close()
     },

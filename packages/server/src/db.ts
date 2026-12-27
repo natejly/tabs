@@ -38,6 +38,22 @@ const RESTORE_KEY = 'dbRestore'
 export const lastRestore = (db: DB): DbRestore | undefined => { const v = kvGet(db, RESTORE_KEY); return v ? (JSON.parse(v) as DbRestore) : undefined }
 export const clearRestore = (db: DB): void => { db.prepare('DELETE FROM settings WHERE key=?').run(RESTORE_KEY) }
 
+const MARK_KEY = 'updatedSeqMark', SKIPPED_KEY = 'updatedSeqSkipped'
+/**
+ * For a database that is older than what clients have seen: they may hold updatedSeq values from data that is not in it. Jumps the counter far past all of them (`seen`: the newest one known from
+ * elsewhere), so none of their cursors sit ahead of the server, and records the range it skipped, so a client whose cursor is in there is told to load everything again (Transcript.replay).
+ */
+export function skipAhead(db: DB, seen = 0): void {
+  const from = (db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0
+  const to = Math.max(from, Number(kvGet(db, MARK_KEY)) || 0, seen) + 1_000_000
+  kvSet(db, MARK_KEY, String(to))
+  kvSet(db, SKIPPED_KEY, JSON.stringify([...skippedSeqs(db), [from, to]].slice(-50)))
+}
+/** Every range skipAhead passed over, as [last value in use, last value skipped]. */
+export const skippedSeqs = (db: DB): [number, number][] => JSON.parse(kvGet(db, SKIPPED_KEY) ?? '[]') as [number, number][]
+/** The newest updatedSeq a client of this database may hold. */
+export const seqMark = (db: DB): number => Number(kvGet(db, MARK_KEY)) || 0
+
 /**
  * Copies one backup to `part` and checks the copy; false = unusable, try an older one. Throws only on a full disk.
  * The record and the cursor jump are written here, before the copy gets its real name, so a restore cut short never opens without them.
@@ -59,8 +75,7 @@ function stageCopy(from: string, part: string, r: DbRestore): boolean {
       ok = db.pragma('integrity_check', { simple: true }) === 'ok' && !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='settings'").get() // an empty file passes integrity_check
       if (ok) db.transaction(() => {
         kvSet(db, RESTORE_KEY, JSON.stringify(r))
-        // Clients may hold updatedSeq values from after this older copy: jump the counter far past anything they could have seen so none of their cursors sit ahead of the server.
-        kvSet(db, 'updatedSeqMark', String((Number(kvGet(db, 'updatedSeqMark')) || 0) + 1_000_000))
+        skipAhead(db)
       })()
     } finally { db.close() }
     if (!ok) return drop(), false

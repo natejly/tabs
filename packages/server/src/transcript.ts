@@ -1,5 +1,5 @@
 import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
-import { kvGet, kvSet, type DB } from './db.js'
+import { kvGet, kvSet, skippedSeqs, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
 import { errMsg, uid } from './util.js'
@@ -26,8 +26,10 @@ export class Transcript {
     // Never lower than a value clients may already hold: the high-water mark outlives deleted Bots (whose rows held the top values) and is reserved ahead, so a restart skips at most RESERVE.
     this.upd = Math.max((db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0, Number(kvGet(db, UPD_KEY)) || 0)
     this.reserved = this.upd
+    this.skipped = skippedSeqs(db)
   }
   private reserved: number
+  private skipped: [number, number][]
   private next(): number {
     if (++this.upd > this.reserved) { this.reserved = this.upd + UPD_RESERVE; kvSet(this.db, UPD_KEY, String(this.reserved)) }
     return this.upd
@@ -121,13 +123,13 @@ export class Transcript {
     return out
   }
 
-  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. `truncated`: older matches were dropped, so the caller must tell the client to refetch. */
+  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. `truncated`: older matches were dropped, or `since` comes from data this server does not have (an older copy is in use now), so the caller must tell the client to refetch. */
   replay(since: number, agentId?: string): { entries: Entry[]; truncated: boolean } {
     const cap = agentId ? 1000 : 200
     const rows = agentId
       ? this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(agentId, since, cap + 1)
       : this.db.prepare('SELECT data FROM entries WHERE updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(since, cap + 1)
-    const truncated = rows.length > cap
+    const truncated = rows.length > cap || since > this.upd || this.skipped.some(([last, to]) => since > last && since <= to)
     return { entries: rows.slice(0, cap).map(row).reverse(), truncated }
   }
 
