@@ -15,8 +15,7 @@ test('showWrap: keeps the exit code and survives quotes and $ in the command', (
   const cmd = `echo "it's $HOME" 'x'; exit 7`
   const w = showWrap(cmd)
   assert.ok(!w.includes(cmd))
-  // skip the xterm-opening line (needs a screen); run the rest against a temp log
-  const lines = w.split('\n').filter((l) => !l.startsWith('pgrep')).join('\n').replace('LOG=/tmp/box-shell.log', 'LOG=$(mktemp)')
+  const lines = w.replace('LOG=/tmp/box-shell.log', 'LOG=$(mktemp)')
   let out = '', code = 0
   try { out = execFileSync('bash', ['-c', lines], { encoding: 'utf8' }) } catch (e) { const x = e as { status: number; stdout: string }; code = x.status; out = x.stdout }
   assert.equal(code, 7)
