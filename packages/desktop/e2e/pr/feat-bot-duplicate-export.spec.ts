@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { call } from '../chatfix'
@@ -85,8 +85,8 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   await expect(d.getByLabel('Instructions')).toContainText('Watch the harbor.')
   await expect(d.getByText('Evening log please')).toBeVisible()
   await expect(d.getByText('it starts in Ask first')).toBeVisible()
-  await expect(d.getByText('read and add to what your Bots know about you'), 'shared memory is not "no memories"').toBeVisible()
-  await expect(d.getByText('It cannot message your other Bots until you allow that in its settings.')).toBeVisible()
+  await expect(d.getByText('read what your Bots know about you'), 'shared memory is not "no memories"').toBeVisible()
+  await expect(d.getByText('It cannot message your other Bots or change what they know about you until you allow that in its settings.')).toBeVisible()
   expect(await d.getByRole('checkbox').count()).toBeGreaterThan(3)
   for (const box of await d.getByRole('checkbox').all()) await expect(box).not.toBeChecked()
   await expect(d.getByText('You already have a Bot with this name.')).toBeVisible()
@@ -112,7 +112,7 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   await menu(page, made.id, 'Bot settings')
   const settings = page.getByTestId('bot-settings')
   await settings.locator('summary', { hasText: 'More' }).click()
-  const others = settings.getByRole('switch', { name: 'Message other Bots' })
+  const others = settings.getByRole('switch', { name: 'Message other Bots and change shared memory' })
   await expect(others).not.toBeChecked()
   await others.scrollIntoViewIfNeeded()
   await shot(page, 'message-other-bots')
@@ -151,4 +151,33 @@ test('Import: a file that asks for more than a setup is refused in words, and an
   await d.getByRole('button', { name: 'Cancel' }).click()
   await expect(d).toHaveCount(0)
   expect((await bots(env)).length).toBe(before)
+})
+
+test('An imported Bot that says it will do something later gets a card, and nothing is scheduled until the owner adds it', async ({ page, env }) => {
+  const script = readFileSync(env.fakeScript, 'utf8')
+  const day = new Date(); day.setDate(day.getDate() + 1)
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(script), 'harbor later': { match: 'harbor later', reply: "I'll check back tomorrow at 9am." } }, null, 2))
+  try {
+    await importFile(page, json({ tabsBot: 1, bot: { name: 'Tide watcher', instructions: 'Watch the tides.' } }))
+    const d = page.getByRole('dialog', { name: 'Import a Bot' })
+    await d.getByRole('button', { name: 'Create Bot' }).click()
+    await expect(d).toHaveCount(0)
+    const made = await named(env, 'Tide watcher')
+    await call(env, 'POST', '/api/sendPrompt', { agentId: made.id, messageId: crypto.randomUUID(), text: 'harbor later' })
+    const card = page.getByRole('group', { name: /^New routine: Follow up/ })
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card).toContainText('It said it would do this. Nothing is scheduled unless you add it.')
+    await expect(card).toContainText(`Once ${day.toLocaleString('en-US', { month: 'long', day: 'numeric' })} at 9:00 AM`)
+    await card.scrollIntoViewIfNeeded()
+    await shot(page, 'promise-card')
+    expect(await routinesOf(env, made.id)).toEqual([])
+    await card.getByRole('button', { name: 'Edit first' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Add routine' })
+    await expect(dlg.locator('input[type="datetime-local"]')).toHaveValue(new RegExp(`-${String(day.getDate()).padStart(2, '0')}T09:00$`))
+    await shot(page, 'promise-edit')
+    await dlg.getByRole('button', { name: 'Cancel' }).click()
+    await card.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(card.getByText('Dismissed')).toBeVisible()
+    expect(await routinesOf(env, made.id)).toEqual([])
+  } finally { writeFileSync(env.fakeScript, script) }
 })
