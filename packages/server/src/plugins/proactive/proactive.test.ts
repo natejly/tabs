@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { proactivityOf } from '../../agents.js'
 import { scheduleCheckin } from '../../feel.js'
-import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
+import type { Block } from '../../claude.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import proactive, { onRoutine, sweep, type Watch } from './index.js'
 
@@ -287,15 +288,19 @@ test('Ask first: a promise still gets its card behind two ignored suggestions, a
   } finally { cleanup() }
 })
 
-/** The real chat loop: what the owner wrote and what the Bot said, `mins` apart, from a Sunday noon so that every day name is ahead. */
-async function chat(level: 'high' | 'careful' | 'balanced', turns: [owner: string, bot: string][], check: (ctx: C, id: string, told: string[]) => void | Promise<void>, mins = 3) {
+type Turn = [owner: string, bot: string, tool?: (ctx: C, id: string) => Block]
+/** The real chat loop: what the owner wrote, the tool the Bot ran (the owner says yes) and what it said, `mins` apart, from a Sunday noon so that every day name is ahead. */
+async function chat(level: 'high' | 'careful' | 'balanced', turns: Turn[], check: (ctx: C, id: string, told: string[]) => void | Promise<void>, mins = 3, before?: (ctx: C, id: string) => void) {
   const now = Date.now, start = now(), day = new Date(start), noon = new Date(day.getFullYear(), day.getMonth(), day.getDate() - day.getDay() + 7, 12).getTime()
   const clock = (late: number) => { Date.now = () => noon + now() - start + late * 60_000 }
   clock(0)
-  const { ctx, cleanup } = makeCtx(new FakeClaude(turns.map(([, bot]) => [text(bot)])))
+  let id = ''
+  const { ctx, cleanup } = makeCtx(new FakeClaude(turns.flatMap(([, bot, tool]) => [...(tool ? [() => [tool(ctx, id)]] : []), [text(bot)]])))
+  const yes = setInterval(() => { for (const p of ctx.approvals.pending()) ctx.approvals.resolve(p.approvalId, 'allow-once') }, 10)
   try {
     ctx.settings.put({ autonomy: level, autonomyOverride: false }, 'owner')
-    const id = ctx.agents.create({ name: 'Bot' }).id
+    id = ctx.agents.create({ name: 'Bot' }).id
+    before?.(ctx, id)
     let told: string[] = []
     for (const [i, [owner]] of turns.entries()) {
       ctx.suggestions.takeNotices(id) // only the last turn's count
@@ -305,7 +310,7 @@ async function chat(level: 'high' | 'careful' | 'balanced', turns: [owner: strin
       told = ctx.suggestions.pendingNotices(id)
     }
     await check(ctx, id, told)
-  } finally { Date.now = now; cleanup() }
+  } finally { clearInterval(yes); Date.now = now; cleanup() }
 }
 const DENTIST = 'Remind me tomorrow at 9am to call the dentist'
 
@@ -395,3 +400,203 @@ test('Ask first: the Bot hears when a card was accepted but nothing is set', asy
     assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled: .*The owner accepted a card for it, but nothing is set/)
   } finally { cleanup() }
 })
+
+/** `days` from now at that hour, on the owner's clock. */
+const on = (days: number, hour: number) => { const n = new Date(Date.now()); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + days, hour).getTime() }
+const CALL = "I'll remind you tomorrow at 9am to call the dentist."
+/** Ask first, one Bot, and the line it said with its card. */
+async function asks(line: string, run: (ctx: C, id: string, card: ReturnType<typeof cards>[number]) => void | Promise<void>) {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const id = ctx.agents.create({ name: 'Asks' }).id
+    say(ctx, id, line)
+    await run(ctx, id, cards(ctx, id)[0]!)
+  } finally { cleanup() }
+}
+/** Add routine, and yes to its approval. */
+async function add(ctx: C, id: string, card: { id: string }) {
+  const had = ctx.scheduler.list(id).length
+  await ctx.suggestions.accept(card.id)
+  await waitFor(() => ctx.approvals.pending().length > 0)
+  ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'allow-once')
+  await waitFor(() => ctx.scheduler.list(id).length > had && !!ctx.suggestions.get(card.id)!.result?.routineId)
+  return ctx.scheduler.list(id).at(-1)!
+}
+const DENIES = /not scheduled|nothing is set|not say it is set/i
+
+test('Ask first: a follow-up the owner changed is never called not set', async () => {
+  // Edit first: the dialog makes the routine and dismisses the card.
+  for (const how of ['more words', 'a reminder', 'every day'] as const) await asks(CALL, (ctx, id, card) => {
+    const p = card.payload as { name: string; prompt: string; at: number }
+    ctx.scheduler.create(id, {
+      name: p.name, prompt: how === 'a reminder' ? 'Reminder' : `${p.prompt} The number is 555 0100.`, ...(how === 'a reminder' ? { reminder: 'Call the dentist, 555 0100.' } : {}),
+      trigger: how === 'every day' ? { kind: 'cron', cron: '0 9 * * *' } : { kind: 'once', at: p.at },
+    }, { principal: 'owner' })
+    ctx.suggestions.dismiss(card.id)
+    ctx.suggestions.takeNotices(id)
+    say(ctx, id, CALL)
+    const told = ctx.suggestions.takeNotices(id).join()
+    assert.doesNotMatch(told, DENIES, how)
+    assert.ok(told.includes(`Already set for that time, and it stays: "${p.name}".`), `${how}: ${told}`)
+    assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 1], how)
+  })
+  // Added, then edited: it is still the routine that card made.
+  await asks(CALL, async (ctx, id, card) => {
+    const r = await add(ctx, id, card)
+    ctx.scheduler.update(r.id, { prompt: 'Tell me to call the dentist, 555 0100.' }, { principal: 'owner' })
+    ctx.suggestions.takeNotices(id)
+    say(ctx, id, CALL)
+    assert.deepEqual([ctx.suggestions.takeNotices(id), cards(ctx, id).length], [[], 0])
+    ctx.scheduler.update(r.id, { trigger: { kind: 'once', at: on(1, 10) } }, { principal: 'owner' }) // moved: 9:00 no longer holds
+    say(ctx, id, CALL)
+    const told = ctx.suggestions.takeNotices(id).join()
+    assert.match(told, /^Not scheduled: .*nothing is set for that time now/)
+    assert.ok(told.endsWith(`Already set for another time: "${r.name}".`), told)
+  })
+})
+
+test('Ask first: a paused or finished follow-up is not taken as set', async () => {
+  for (const state of ['paused', 'done'] as const) await asks(CALL, async (ctx, id, card) => {
+    const r = await add(ctx, id, card)
+    ctx.scheduler.put({ ...ctx.scheduler.get(r.id)!, state })
+    ctx.suggestions.takeNotices(id)
+    say(ctx, id, CALL)
+    assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled: .*The owner accepted a card for it, but nothing is set/, state)
+    say(ctx, id, "I'll remind you tomorrow at 9am to pay the rent.")
+    assert.doesNotMatch(cards(ctx, id)[0]!.reason, /Already set/, state)
+  })
+})
+
+const make = (name: string, trigger: (c: typeof on) => Record<string, unknown>) => () => toolUse('t1', 'routine_create', { name, prompt: `Write the ${name} from the project notes and send it`, trigger: trigger(on) })
+const change = (name: string, to: (c: typeof on) => Record<string, unknown>) => (ctx: C, id: string) => toolUse('t1', 'routine_update', { id: ctx.scheduler.list(id).find((r) => r.name === name)!.id, ...to(on) })
+const brief = (ctx: C, id: string) => { ctx.scheduler.create(id, { name: 'Morning brief', prompt: 'Write the brief', trigger: { kind: 'cron', cron: '0 7 * * *' } }) }
+const dentist = (ctx: C, id: string) => { ctx.scheduler.create(id, { name: 'Dentist', prompt: 'Reminder', reminder: 'Call the dentist.', trigger: { kind: 'once', at: on(1, 9) } }) }
+
+test('Ask first and Auto: a promise beside another routine of the same turn still gets its card', async () => {
+  const PASSPORT = "Done. I'll also remind you tomorrow at 9am about the passport."
+  const lost: [Turn, ((ctx: C, id: string) => void)?][] = [
+    [['pause the morning brief, and my passport closes tomorrow', PASSPORT, change('Morning brief', () => ({ paused: true }))], brief],
+    [['pause the morning brief, and my passport closes tomorrow', PASSPORT, change('Morning brief', () => ({ paused: true }))], (ctx, id) => { brief(ctx, id); dentist(ctx, id) }], // something older is set for that minute
+    [['a weekly report on Fridays, and my passport closes tomorrow', PASSPORT, make('Weekly report', () => ({ kind: 'cron', cron: '0 16 * * 5' }))]],
+    [[`${DENTIST}.\nAnd the rent is due on Friday.`, "Set. I'll remind you on Friday at 9am to pay the rent too."]],
+    [[`${DENTIST}.\nAnd the build is running.`, "Set. I'll tell you once the build lands."]],
+    [['move the brief to 8, and the build is running', "Done. I'll tell you once the build lands.", change('Morning brief', () => ({ cron: '0 8 * * *' }))], brief],
+  ]
+  for (const level of ['careful', 'balanced'] as const) for (const [turn, before] of lost) await chat(level, [turn], (ctx, id, told) => {
+    const why = `${level}: ${turn[0]}`
+    assert.equal(cards(ctx, id).length, 1, `${why}: ${told}`)
+    assert.ok((cards(ctx, id)[0]!.payload as { prompt: string }).prompt.includes(turn[1]), why)
+    assert.match(told.join(), /^Not scheduled yet: /, why)
+  }, 3, before)
+})
+
+test('Ask first and Auto: what the turn itself set for the promise needs no card, and the Bot hears what that is', async () => {
+  const held: [name: string, Turn, ((ctx: C, id: string) => void)?][] = [
+    ['Reminder: to call the dentist', [DENTIST, "Set. I'll remind you tomorrow at 9am to call the dentist."]],
+    ['Reminder: to call the dentist', [DENTIST, "Done, I'll ping you then."]],
+    ['Watch: the PR lands', ['let me know when the PR lands', "Sure, I'll let you know when the PR lands."]],
+    ['Passport', ['my passport closes tomorrow', "I'll remind you tomorrow at 9am about the passport.", make('Passport', (c) => ({ kind: 'once', at: c(1, 9) }))]],
+    ['Build', ['the build is running', "I'll tell you once the build lands.", make('Build', () => ({ kind: 'cron', cron: '0 * * * *' }))]],
+    ['Stretch', ['get me to stretch', "Done. I'll remind you every day at 9am.", make('Stretch', () => ({ kind: 'cron', cron: '0 9 * * *' }))]],
+    ['Dentist', ['the afternoon is better', "Moved. I'll remind you tomorrow at 3 p.m. to call the dentist.", change('Dentist', (c) => ({ trigger: { kind: 'once', at: c(1, 15) } }))], dentist],
+  ]
+  for (const level of ['careful', 'balanced'] as const) for (const [name, turn, before] of held) await chat(level, [turn], (ctx, id, told) => {
+    const why = `${level}: ${turn[1]}`
+    assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 1], why)
+    assert.deepEqual(told, [`Set in that turn: "${name}". If you promised anything else in that reply, no card or follow-up was made for it.`], why)
+  }, 3, before)
+})
+
+test('Ask first: "in 2 hours" is the reminder made at the start of a turn that took a while', async () => {
+  const now = Date.now
+  const { ctx, cleanup } = makeCtx(new FakeClaude([() => { Date.now = () => now() + 4 * 60_000; return [text("I'll remind you in 2 hours.")] }]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const id = ctx.agents.create({ name: 'Asks' }).id
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'Remind me in 2 hours to take the bread out' })
+    await ctx.loop.idle(id)
+    assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 1])
+    assert.match(ctx.suggestions.pendingNotices(id).join(), /^Set in that turn: "Reminder: to take the bread out"/)
+  } finally { Date.now = now; cleanup() }
+})
+
+test('a promise in a turn that read outside content: no routine and no card in any mode, and the Bot hears it without the words', async () => {
+  for (const level of ['high', 'careful'] as const) for (const set of [false, true]) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      ctx.settings.put({ autonomy: level, autonomyOverride: false }, 'owner')
+      const id = ctx.agents.create({ name: 'Reads' }).id, why = `${level}, ${set ? 'something' : 'nothing'} set`
+      if (set) ctx.scheduler.create(id, { name: 'Harbor', prompt: 'look', trigger: { kind: 'once', at: on(1, 9) } })
+      const read = (text: string) => proactive.turnDone!(ctx, { agentId: id, source: 'user', text, messageId: 'm1', messageText: 'any news on the visa?', sources: ['web'] })
+      read('Nothing yet on the page.')
+      assert.deepEqual(ctx.suggestions.pendingNotices(id), [], why)
+      read("Nothing yet on the zebra page. I'll check back tomorrow at 9am.")
+      const told = ctx.suggestions.takeNotices(id)
+      assert.equal(told.length, 1, why)
+      assert.match(told[0]!, /^You promised a follow-up in a turn that read outside content/, why)
+      assert.doesNotMatch(told[0]!, /zebra|Harbor/, why)
+      assert.equal(/Do not say it is set/.test(told[0]!), !set, why)
+      assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, set ? 1 : 0], why)
+    } finally { cleanup() }
+  }
+})
+
+test('Ask first: the very same line on another day is a new promise, and the card for the first day stays', async () => {
+  await chat('careful', [['the dentist closes early', CALL], ['the dentist again', CALL]], (ctx, id, told) => { // Sunday noon and Monday 8am
+    const at = cards(ctx, id).map((s) => (s.payload as { at: number }).at).sort((a, b) => a - b)
+    assert.deepEqual(at, [on(0, 9), on(1, 9)])
+    assert.match(told.join(), /^Not scheduled yet: .*The owner has a card/)
+  }, 20 * 60)
+})
+
+test('Ask first: a late card stays when no new one could be made for it', () => {
+  const now = Date.now
+  return asks("I'll check back.", (ctx, id, late) => {
+    try {
+      Date.now = () => now() + 2 * 3_600_000
+      say(ctx, id, "I'll check back in 5 days.")
+      say(ctx, id, "I'll check back in 6 days.")
+      ctx.suggestions.takeNotices(id)
+      say(ctx, id, "I'll check back.")
+      assert.match(ctx.suggestions.takeNotices(id).join(), /No card was made/)
+      assert.equal(ctx.suggestions.get(late.id)!.status, 'open')
+    } finally { Date.now = now }
+  })
+})
+
+test('Ask first: a schedule that runs at that minute is named too, a hidden check-in is not', async () => {
+  const hint = (ctx: C, id: string, line: string) => { ctx.suggestions.takeNotices(id); say(ctx, id, line); return cards(ctx, id).at(-1)!.reason + ctx.suggestions.takeNotices(id).join() }
+  const bot = async (run: (ctx: C, id: string) => void) => asks('Noted.', run)
+  await bot((ctx, id) => {
+    ctx.scheduler.create(id, { name: 'Take the pills', prompt: 'Reminder', reminder: 'Take the pills', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+    ctx.scheduler.create(id, { name: 'Evening log', prompt: 'log', trigger: { kind: 'cron', cron: '0 18 * * *' } })
+    const seen = hint(ctx, id, "You're welcome! I'll remind you tomorrow at 9am.")
+    assert.match(seen, /Already set for this time: "Take the pills"\. Add this only if it is something else\./)
+    assert.match(seen, /Already set for that time, and it stays: "Take the pills"\./)
+    assert.doesNotMatch(hint(ctx, id, "I'll remind you tomorrow at 6am to call the bank."), /[Aa]lready set/)
+  })
+  await bot((ctx, id) => { // not its next run: the one on that day
+    const day = new Date(on(3, 9)).getDay(), name = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]!
+    ctx.scheduler.create(id, { name: 'Tides', prompt: 'look', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+    ctx.scheduler.create(id, { name: 'Other day', prompt: 'look', trigger: { kind: 'cron', cron: `0 9 * * ${(day + 1) % 7}` } })
+    const seen = hint(ctx, id, `I'll remind you on ${name} at 9am to pay the rent.`)
+    assert.match(seen, /Already set for this time: "Tides"\./)
+  })
+  await bot((ctx, id) => {
+    ctx.scheduler.create(id, { name: 'Check: npm run build', prompt: 'look', trigger: { kind: 'once', at: Date.now() + 20 * 60_000 }, internal: true })
+    assert.doesNotMatch(hint(ctx, id, "The build is running. I'll check back in 20 minutes."), /Already set|npm run build/)
+  })
+})
+
+test('Ask first: the card keeps its advice however many are set for that time', () => asks('Noted.', (ctx, id) => {
+  const long = (n: number) => `Follow up ${n}: ${'send Ann the signed lease before the office closes '.repeat(2)}`.slice(0, 91)
+  for (let n = 1; n <= 4; n++) ctx.scheduler.create(id, { name: long(n), prompt: `p${n}`, trigger: { kind: 'once', at: on(1, 9) } })
+  say(ctx, id, CALL)
+  assert.ok(cards(ctx, id)[0]!.reason.endsWith(`Already set for this time: "${long(1)}", "${long(2)}" and 2 more. Add this only if it is something else.`), cards(ctx, id)[0]!.reason)
+  ctx.scheduler.create(id, { name: 'x'.repeat(400), prompt: 'p', trigger: { kind: 'once', at: on(2, 9) } }) // the Bot's own tool has no limit on a name
+  ctx.scheduler.create(id, { name: 'y'.repeat(400), prompt: 'p', trigger: { kind: 'once', at: on(2, 9) } })
+  const now = Date.now, nine = on(0, 9)
+  try { Date.now = () => nine; say(ctx, id, "I'll remind you in 2 days to call the bank.") } finally { Date.now = now }
+  assert.match(cards(ctx, id).at(-1)!.reason, /Add this only if it is something else\.$/)
+}))

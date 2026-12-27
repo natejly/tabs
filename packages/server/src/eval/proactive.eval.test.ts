@@ -33,6 +33,7 @@ test('eval: a promise becomes one follow-up, and filler is not a check-in', () =
   assert.equal(at("I'll follow up in 3 days"), NOW + 3 * 86_400_000)
   assert.equal(at("I'll remind you tonight"), Date.parse('2026-10-23T23:00:00Z'))
   assert.equal(at("I'll remind you if it comes up"), undefined)
+  for (const s of ["I'll also remind you tomorrow at 3pm", "I'll remind you tomorrow at 3 p.m.", "I'll remind you tomorrow at 3:00 p.m. to call"]) assert.equal(at(s), Date.parse('2026-10-24T19:00:00Z'), s)
   assert.equal(promiseOf("I'll act once the build finishes", NOW)?.what, 'the build')
   assert.equal(promiseOf('Sure, I can do that.'), null)
   assert.equal(promiseOf('Should I check back later?'), null)
