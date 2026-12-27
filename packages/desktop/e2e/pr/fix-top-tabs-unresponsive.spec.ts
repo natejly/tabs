@@ -109,13 +109,16 @@ test('macOS full screen: a press at the very top of the screen is the tab under 
   await open(page, nums(3))
   // the divider before a Bot's tabs, which shares the row's box (a real one needs a Bot with a page open)
   await page.locator('.top-rail .bs-scroll').evaluate((s) => { const d = document.createElement('span'); d.className = 'bs-sep'; d.dataset.testid = 'probe-sep'; s.append(d) })
-  const sepY = async () => (await page.getByTestId('probe-sep').boundingBox())!.y, before = await sepY()
+  await settled(page)
+  // One frame for all of them: the row, the strip, a tab and the divider.
+  const tops = () => page.evaluate(() => Object.fromEntries(Object.entries({ row: '.top-rail', strip: '.top-rail .bs-scroll', tab: '.top-rail .bs-tab[data-tab-id]', divider: '.top-rail .bs-sep' }).map(([k, q]) => [k, document.querySelector(q)!.getBoundingClientRect().y])))
+  const before = await tops()
   await page.evaluate(() => document.documentElement.classList.add('native-fs')) // what main's full screen message sets; a real Space would take the screen
   await settled(page)
   expect((await mask(page)).dead).toEqual([])
-  const b = (await named(page, 'Page-1').boundingBox())!
-  expect(b.y, 'the tab itself did not move').toBeGreaterThan(3)
-  expect(await sepY(), 'nor did the divider').toBe(before)
+  const b = (await named(page, 'Page-1').boundingBox())!, after = await tops()
+  expect(b.y, 'the tab starts below the top of the screen').toBeGreaterThan(3)
+  expect([after.tab, after.divider], `the tab and the divider did not move (before ${JSON.stringify(before)}, after ${JSON.stringify(after)})`).toEqual([before.tab, before.divider])
   await page.getByTestId('probe-sep').evaluate((d) => d.remove())
   await page.mouse.click(b.x + 20, 1)
   await expect(named(page, 'Page-1')).toHaveClass(/\bon\b/)
