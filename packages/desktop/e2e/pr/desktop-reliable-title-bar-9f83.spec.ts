@@ -73,7 +73,7 @@ test('an overflowing tab strip leaves the rest of the title bar draggable; tabs,
         await page.waitForTimeout(300)
         expect(await holes(page), `${w}px ${key} scrolled to the ${at}: no-drag holes outside the strip`).toEqual([])
         // a tab in view is a click target, not a window drag
-        const shown = page.locator('.top-rail .bs-tab:not([data-off])').first()
+        const shown = page.locator('.top-rail .bs-tab').first()
         const tb = (await shown.boundingBox())!, sb = (await scroller.boundingBox())!
         const x = Math.max(tb.x, sb.x) + 20
         expect(await dragAt(page, x, tb.y + tb.height / 2), `${w}px ${key}: a visible tab is no-drag`).toBe(false)
