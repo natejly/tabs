@@ -165,6 +165,14 @@ t('a secret typed as an answer is hidden in the log, also when only the question
   assert.ok(!log.includes(key))
 })
 
+t('a password or key of digits only is hidden in the log too, and a plain number is not', async (x) => {
+  for (const [q, digits] of [['Database password', '20261227'], ['Type the api_key', '9876543210123456']] as const) {
+    assert.deepEqual(await said(x, q, digits), { logged: '[secret hidden]', toModel: digits })
+    assert.ok(!JSON.stringify(events(x.ctx, x.rec.id)).includes(digits))
+  }
+  assert.deepEqual(await said(x, 'Which build number?', '20261227'), { logged: '20261227', toModel: '20261227' })
+})
+
 const LONG_ASK = `${'The staging copy is behind the live one, and the import needs to sign in to it before it can run. '.repeat(4)}Type the staging Database password` // the card keeps the first 300 characters: the words that make the answer a secret are past them
 t('a question longer than its card is judged whole: the answer it makes a secret is hidden, any other is not', async (x) => {
   const pw = 'correct-horse-battery'
