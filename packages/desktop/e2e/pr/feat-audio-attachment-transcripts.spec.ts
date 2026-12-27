@@ -15,7 +15,7 @@ Object.assign(process.env, { BOATHOUSE_WHISPER_CLI: FAKE, FAKE_WHISPER_GO: GO, P
 
 test.use({ loopback: false }) // its own worker, so the server is started with the environment above
 test.describe.configure({ mode: 'serial' })
-test.afterAll(() => rmSync(DIR, { recursive: true, force: true }))
+process.once('exit', () => rmSync(DIR, { recursive: true, force: true })) // not afterAll: the runner's own process loads this file too
 
 /** Two seconds of a quiet tone the player can play, then the word the stand-in acts on. */
 const wav = (says: string) => {
@@ -28,11 +28,12 @@ const wav = (says: string) => {
 const openBot = async (page: Page) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  // The Bot's own row, not Enter on the first hit: the roster may still be loading, and a chat line that mentions the name can outrank it.
+  await page.locator('.palette').getByRole('option').filter({ hasText: /^[\sz]*Bot 01(?![0-9])/ }).filter({ hasNotText: /Main chat|^Ask / }).first().click()
   await expect(page.locator('.composer textarea[placeholder^="Message Bot 01"]')).toBeVisible()
 }
 const attach = (page: Page, name: string, says: string) => page.locator(`${SHOWN_CHAT} .composer input[type="file"]`).setInputFiles([{ name, mimeType: 'audio/wav', buffer: wav(says) }])
-const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${test.info().project.name}-${name}.png`) }) }
 
 test('no speech model: the file still attaches, and its viewer says so and opens Voice settings', async ({ page }) => {
   await openBot(page)
@@ -78,6 +79,7 @@ test('a file that cannot be read says why and offers another try; a silent one i
   await expect(bad.getByRole('alert')).toContainText('This file could not be read as audio.')
   await expect(bad.getByRole('button', { name: 'Try again' })).toBeVisible()
   await shot(page, 'failed')
+  await openBot(page) // a small window shows the viewer in place of the chat
   await attach(page, 'quiet.wav', 'QUIET')
   await page.getByRole('button', { name: 'Preview quiet.wav' }).click()
   await expect(page.locator('.viewer', { has: page.getByLabel('quiet.wav') })).toContainText('No speech found in this recording')
