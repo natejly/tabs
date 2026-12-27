@@ -1,6 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
-import { byName, canHide, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
+import { canHide } from './hide.js'
+import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
 /** `{{vault:name}}` or `{{vault:name.field}}`. */
