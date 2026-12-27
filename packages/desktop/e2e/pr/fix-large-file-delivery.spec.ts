@@ -6,7 +6,7 @@ import { openLibraryTab } from '../library'
 
 // A file only the Bot's folder holds (a zip it wrote, a PDF too big to read) has no text and no stored copy. Download gave an error for it and Save as wrote an empty file.
 const BOT = 'Folder Only'
-const ZIP = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(9000, 7)])
+const ZIP = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.from(Array.from({ length: 9000 }, (_, i) => i % 256))]) // not UTF-8, or it would be taken for a text file
 const NOTE = '# Tide table\n\nHigh water at noon.\n'
 let bot = '', zip = '', zipAt = '', out = ''
 
@@ -23,6 +23,8 @@ test.beforeAll(async ({ env }) => {
     const files = await call('GET', `/api/files?agentId=${bot}`) as { id: string; name: string }[]
     return zip = files.find((f) => f.name === 'photos.zip')?.id ?? ''
   }, { timeout: 15_000 }).not.toBe('')
+  const row = await call('GET', `/api/files/${zip}`)
+  expect([row.kind, row.blobId, row.text, row.size], 'only the folder holds it').toEqual(['other', undefined, '', ZIP.length])
 })
 test.afterAll(() => rmSync(out, { recursive: true, force: true }))
 
@@ -76,6 +78,7 @@ test('a Delivered card: Reveal shows the file in its folder, Save as writes all 
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never
     shell.showItemInFolder = ((p: string) => { (globalThis as { __shown?: string }).__shown = p }) as never
   }, file)
+  await card.locator('.wg-df').hover() // the buttons show on hover
   await card.getByRole('button', { name: /Reveal/ }).click()
   await expect.poll(() => env.app.evaluate(() => (globalThis as { __shown?: string }).__shown)).toBe(zipAt)
   await card.getByRole('button', { name: /Save .* as/ }).click()
