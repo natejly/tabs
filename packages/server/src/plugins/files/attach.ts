@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { AttachmentRef, ImageInput, UploadKind, WebPageRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { BOX_FILES, filesDir, held } from './paths.js'
+import { BOX_FILES, filesDir, held, mkHeld, rmHeld } from './paths.js'
 import { HttpError, uid } from '../../util.js'
 import { assertRoom, blobPath, commitBlob, discardStaged, putBlob, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { detectKind, type Detected } from '../../uploads/detect.js'
@@ -46,19 +46,19 @@ export function materialize(ctx: Ctx, a: Attachment): string | undefined {
       cur = path.join(cur, seg)
       const st = fs.lstatSync(cur, { throwIfNoEntry: false })
       if (!st) break
-      if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { fs.rmSync(cur, { force: true }); break }
+      if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { rmHeld(root, cur); break }
     }
     if (fs.existsSync(dst)) return dst
     const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
     if (!src && !a.text) return undefined
-    fs.mkdirSync(dir, { recursive: true })
+    mkHeld(root, dir)
     held(dst, root, (p) => { if (src) fs.copyFileSync(src, p, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(p, a.text, { flag: 'wx' }) })
     return dst
   } catch { return undefined }
 }
 /** Drops the copy made by `materialize`. */
 export const unmaterialize = (ctx: Ctx, a: Attachment): void => {
-  try { fs.rmSync(path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), { recursive: true, force: true }) } catch { /* nothing to drop */ }
+  try { const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }); rmHeld(root, path.join(root, ATT_DIR, a.id)) } catch { /* nothing to drop */ }
 }
 const line = (s: unknown, n: number): string => String(s ?? '').replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, n)
 /** The page fields a client sent with a `web` upload, bounded and one-line (page data: a page can name itself anything). Undefined when there is no address. */

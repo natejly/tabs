@@ -1,6 +1,8 @@
-import fs from 'node:fs'
+import path from 'node:path'
 import { log } from '../../log.js'
+import { removeTree } from '../../regularfile.js'
 import { errMsg } from '../../util.js'
+import { real } from '../claude-code/realpath.js'
 import type { PluginManifest } from '../types.js'
 import { migrateDefaultOn } from './defaulton.js'
 import { postDigest } from './digest.js'
@@ -8,7 +10,7 @@ import { actionItem, decideAction, limitHit } from './exec.js'
 import { botRoot, ensureHome, homeOf } from './home.js'
 import { AUTONOMY, PROTECTED_DEFAULT } from './policy.js'
 import { remoteInfoOf } from './remote.js'
-import { reconcile, sandboxAvailable, stopAll } from './procs.js'
+import { endAll, reconcile, sandboxAvailable } from './procs.js'
 import { botComputerRoutes } from './routes.js'
 import { actionsOf, computersOf, dropDollarLimit, logOf, settingsOf } from './state.js'
 import { botComputerTools } from './tools.js'
@@ -51,10 +53,10 @@ const botcomputer: PluginManifest = {
   },
   routes: botComputerRoutes,
   principalScopes: { code: ['/api/botcomputer/host/'] }, // a code-linked server may run a Bot computer here only after this computer's owner allowed it (remote.ts)
-  onAgentDelete: (ctx, id) => {
-    stopAll(ctx, id, 'Bot deleted')
+  onAgentDelete: async (ctx, id) => {
+    await endAll(ctx, id, 'Bot deleted')
     for (const c of ['botcomputer', 'botactions', 'botlog', 'botprocs'] as const) ctx.store(c).delByAgent(id)
-    try { fs.rmSync(botRoot(ctx, id), { recursive: true, force: true }) } catch (e) { log.warn('botcomputer', `[botcomputer] remove ${id}: ${errMsg(e)}`) }
+    try { const dir = botRoot(ctx, id); removeTree(path.join(real(path.dirname(dir)), path.basename(dir))) } catch (e) { log.warn('botcomputer', `[botcomputer] remove ${id}: ${errMsg(e)}`) }
   },
   onAgentCreate: (ctx, agent) => { try { ensureHome(ctx, agent.id, agent.name) } catch { /* made on first use */ } },
   jobs: [{

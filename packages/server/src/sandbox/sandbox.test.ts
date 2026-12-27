@@ -6,7 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { IntegrityError, searchDirs, ensureRuntime, fileHash, treeHash, verifyRuntime, runtimeDir, inputsHash, type SandboxLock, type RuntimeDeps } from './runtime.js'
-import { prepareOutDir, runSandboxed } from './sandbox.js'
+import { linkInstead } from '../testexchange.js'
+import { prepareOutDir, runSandboxed, sanitizeOut } from './sandbox.js'
 
 // The runner's file timeout sends SIGTERM; without this the 'exit' hook that reaps sandbox groups wouldn't run.
 process.once('SIGTERM', () => process.exit(143))
@@ -441,4 +442,19 @@ test('toolchain lookup includes the install dirs a Finder-launched app lacks fro
   const old = process.env.PATH, oldB = process.env.BOATHOUSE_BIN_DIRS
   process.env.PATH = '/usr/bin:/bin'; process.env.BOATHOUSE_BIN_DIRS = '/opt/homebrew/bin'
   try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = oldB }
+})
+
+test('cleaning a job folder stays in it when it, or a folder in it, is replaced meanwhile', { skip: process.platform !== 'linux' }, (t) => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'clean-')), at = (n: string) => path.join(root, n)
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.mkdirSync(at('other')); fs.writeFileSync(at('other/a.txt'), 'x'); fs.linkSync(at('other/a.txt'), at('other/b.txt')); fs.symlinkSync('a.txt', at('other/link'))
+  const job = () => { fs.rmSync(at('job'), { recursive: true, force: true }); fs.mkdirSync(at('job/sub'), { recursive: true }); fs.writeFileSync(at('job/sub/keep.txt'), 'x'); fs.symlinkSync('/etc', at('job/sub/evil')); fs.symlinkSync('/', at('job/root')) }
+  job()
+  assert.deepEqual(sanitizeOut(at('job')).sort(), ['root', 'sub/evil']); assert.deepEqual(fs.readdirSync(at('job/sub')), ['keep.txt'])
+  job()
+  const own = fs.lstatSync, m = t.mock.method(fs, 'lstatSync', (p: string) => { const r = own(p); if (p.endsWith('/sub')) { m.mock.restore(); linkInstead(at('job/sub'), at('other')) } return r })
+  assert.throws(() => sanitizeOut(at('job')))
+  fs.rmSync(at('job'), { recursive: true }); fs.symlinkSync(at('other'), at('job'))
+  assert.throws(() => sanitizeOut(at('job')))
+  assert.deepEqual(fs.readdirSync(at('other')).sort(), ['a.txt', 'b.txt', 'link'])
 })

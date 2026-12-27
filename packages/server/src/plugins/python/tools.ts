@@ -7,7 +7,7 @@ import { COPY_FILE_MAX } from '../computer/docker.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
-import { cleanSegment, filesDir, held, readFileSafe, resolveIn } from '../files/paths.js'
+import { cleanSegment, filesDir, held, readFileSafe, resolveIn, rmHeld } from '../files/paths.js'
 import { taint } from '../files/tools.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 
@@ -21,7 +21,7 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 export function dropIfEmptyJob(outDir: string, keepInputs = false): void {
   try {
     if (!fs.readdirSync(outDir).every((n) => n === SCRIPT || (n === IN && !(keepInputs && fs.readdirSync(path.join(outDir, IN)).length)))) return
-    fs.rmSync(outDir, { recursive: true, force: true })
+    rmHeld(path.dirname(path.dirname(outDir)), outDir) // <files>/runs/<job>
     fs.rmdirSync(path.dirname(outDir)) // throws (ignored) unless empty
   } catch { /* gone, or runs/ still has jobs */ }
 }
@@ -114,7 +114,7 @@ const run: ToolDef = {
     atomicWrite(path.join(outDir, SCRIPT), script, files)
     const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, signal: c.signal, ...RUN_LIMITS })
     const changed = changedSince(before, snapshotDir(outDir))
-    const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
+    const rm = (rel: string) => { try { rmHeld(files, path.join(outDir, rel)) } catch { /* the job folder was replaced: what is there now is not this run's */ } }
     if (r.killedFor === 'abort') { changed.forEach(rm); dropIfEmptyJob(outDir, true); throw new Error('The run was stopped') } // Stop: nothing is adopted and no card is posted
     if (r.killedFor === 'size') { changed.forEach(rm); throw failure('The script', r) } // a bomb's output is not kept
     // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.

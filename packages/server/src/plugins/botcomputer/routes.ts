@@ -9,7 +9,7 @@ import { decideAction, limitHit } from './exec.js'
 import { hostChoices, hostLabel, setAlwaysOn } from './hosts.js'
 import { diskUsage, ensureHome, homeOf, wipeHome } from './home.js'
 import { AUTONOMY } from './policy.js'
-import { stopAll } from './procs.js'
+import { endAll, stopAll } from './procs.js'
 import { hostRoutes, syncRemote, wipeRemote } from './remote.js'
 import { actionsOf, logActivity, logOf, saveSettings, settingsOf } from './state.js'
 import { statusOf } from './tools.js'
@@ -67,9 +67,9 @@ export function botComputerRoutes(app: Hono, ctx: Ctx): void {
     const a = bot(ctx, c.req.param('id'))
     const { confirm } = z.object({ confirm: z.literal('wipe') }).parse(await c.req.json())
     void confirm
-    stopAll(ctx, a.id, 'wipe')
-    await new Promise((r) => setTimeout(r, 300))
+    await endAll(ctx, a.id, 'wipe')
     await wipeRemote(ctx, a.id).catch((e) => { throw new HttpError(503, errMsg(e)) }) // the host's folder first; the empty local stand-in is reset too
+    await endAll(ctx, a.id, 'wipe') // what the Bot started while the host was asked
     wipeHome(ctx, a.id, a.name)
     logActivity(ctx, a.id, 'wipe', 'Owner wiped its computer', true)
     return c.json({ ok: true })

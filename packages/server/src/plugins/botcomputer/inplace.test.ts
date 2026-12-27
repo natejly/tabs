@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import cp, { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { exchanging, linkInstead, plantPairs } from '../../testexchange.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { decideAction, queueAction } from './exec.js'
-import { ensureHome, homeOf } from './home.js'
+import { botRoot, ensureHome, homeOf, incomingOf, wipeHome } from './home.js'
 import botcomputer from './index.js'
-import { resetSandboxProbe, sandboxAvailable } from './procs.js'
+import { execQuiet, procsOf, resetSandboxProbe, run, sandboxAvailable, stopAll } from './procs.js'
 import { saveSettings, settingsOf } from './state.js'
 import { botComputerTools } from './tools.js'
 
@@ -37,12 +41,12 @@ function setup() {
   return { ...m, bot, home, elsewhere, call }
 }
 /** Each test runs with the sandbox (where there is one) and without. */
-const both = (name: string, f: (s: ReturnType<typeof setup>, sandbox: boolean) => Promise<void>): void => {
+const both = (name: string, f: (s: ReturnType<typeof setup>, sandbox: boolean, t: TestContext) => Promise<void>): void => {
   for (const sandbox of [true, false]) test(`${name} (${sandbox ? 'sandbox' : 'no sandbox'})`, async (t) => {
     resetSandboxProbe(sandbox ? undefined : false)
     if (sandbox && !sandboxAvailable()) return t.skip('bubblewrap not usable here')
     const s = setup()
-    try { await f(s, sandbox) } finally { resetSandboxProbe(false); s.cleanup() }
+    try { await f(s, sandbox, t) } finally { resetSandboxProbe(false); s.cleanup() }
   })
 }
 
@@ -66,7 +70,13 @@ both('a clone from a repository the owner allowed works, a linked worktree too',
   for (const n of ['main', 'side']) {
     assert.match(await s.call('ws_clone', { source: path.join(s.elsewhere, n), name: n }), /Cloned/)
     assert.equal(fs.readFileSync(path.join(s.home, 'repos', n, 'a.txt'), 'utf8'), 'one')
+    assert.equal(git(path.join(s.home, 'repos', n), 'status', '--porcelain'), '')
   }
+  await assert.rejects(s.call('ws_clone', { source: main, name: 'main' }), /already exists/)
+  assert.deepEqual(fs.readdirSync(incomingOf(s.ctx, s.bot.id)), [], 'nothing is left where clones are made')
+  fs.mkdirSync(path.join(incomingOf(s.ctx, s.bot.id), 'proc-old-00001/repos/half'), { recursive: true }) // a server that stopped halfway
+  await s.call('ws_clone', { source: path.join(s.elsewhere, 'side'), name: 'again' })
+  assert.deepEqual(fs.readdirSync(incomingOf(s.ctx, s.bot.id)), [])
 })
 
 both('git settings kept in the Bot\'s home do nothing outside it', async (s, sandbox) => {
@@ -102,6 +112,19 @@ both('a clone lands in the Bot\'s home', async (s) => {
   assert.deepEqual(fs.readdirSync(path.join(s.elsewhere, 'target')), [])
 })
 
+both('a clone lands in the Bot\'s home or nowhere when the folder is replaced while git runs', async (s, _sandbox, t) => {
+  const allowed = repo(path.join(s.elsewhere, 'allowed'), { 'a.txt': 'one' }), target = path.join(s.elsewhere, 'target'), bin = path.join(s.elsewhere, 'bin')
+  saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), cloneSources: [allowed] })
+  fs.mkdirSync(target); fs.mkdirSync(bin)
+  const own = process.env.PATH, real = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nmv '${s.home}/repos' '${s.home}/repos-was' && ln -s '${target}' '${s.home}/repos'\nexec '${real}' "$@"\n`, { mode: 0o755 }) // the exchange, at the moment git starts
+  t.after(() => { process.env.PATH = own })
+  process.env.PATH = `${bin}:${own}`
+  await assert.rejects(s.call('ws_clone', { source: allowed, name: 'x' }), /repos folder was replaced/)
+  assert.ok(fs.lstatSync(path.join(s.home, 'repos')).isSymbolicLink())
+  assert.deepEqual([fs.readdirSync(target), fs.readdirSync(path.join(s.home, 'repos-was')), fs.readdirSync(incomingOf(s.ctx, s.bot.id))], [[], [], []])
+})
+
 both('setting up a home writes only inside it', async (s) => {
   const made = path.join(s.elsewhere, 'made.txt')
   fs.rmSync(path.join(s.home, '.gitconfig'))
@@ -130,4 +153,68 @@ both('an approved command runs in the folder it was asked for, or not at all', a
   assert.match(done.result ?? '', /outside your computer|moved/)
   assert.deepEqual(fs.readdirSync(s.elsewhere), [])
   assert.ok(homeOf(s.ctx, s.bot.id))
+})
+
+test('an approved command starts in the folder that was checked, also when that is replaced right then', { skip: process.platform !== 'linux' }, async (t) => {
+  const s = setup(), app = path.join(s.home, 'repos', 'app')
+  try {
+    fs.mkdirSync(app)
+    const own = cp.spawn, m = t.mock.method(cp, 'spawn', (...a: Parameters<typeof own>) => { m.mock.restore(); syncBuiltinESMExports(); linkInstead(app, s.elsewhere); return own(...a) })
+    syncBuiltinESMExports()
+    const q = queueAction(s.ctx, { agentId: s.bot.id, kind: 'shell', command: 'echo x > here.txt', cwd: fs.realpathSync(app), risk: 'credentials' as never, why: 'w', title: 't', tainted: false })
+    assert.equal((await decideAction(s.ctx, q.id, 'approve')).status, 'done')
+    assert.deepEqual([fs.readdirSync(s.elsewhere), fs.readdirSync(`${app}-was`)], [[], ['here.txt']])
+    fs.rmSync(app)
+    await assert.rejects(run(s.ctx, { agentId: s.bot.id, command: 'true', cwd: app, ownerEnv: true }), /missing or was replaced/)
+  } finally { s.cleanup() }
+})
+
+test('a wipe removes the home, and nothing its folders can be made to lead to', { skip: process.platform !== 'linux', timeout: 30_000 }, async (t) => {
+  const s = setup(), root = path.dirname(s.home), a = path.join(s.home, 'a')
+  try {
+    fs.mkdirSync(path.join(s.elsewhere, 'photos')); fs.writeFileSync(path.join(s.elsewhere, 'photos/a.jpg'), 'made up')
+    const stop = await exchanging(t, root, plantPairs(root, a, s.elsewhere))
+    if (!stop) return t.skip('no python3 with renameat2 here')
+    let n = 0
+    try {
+      for (const end = Date.now() + 2500; Date.now() < end; n++) { if (!fs.existsSync(a)) plantPairs(root, a, s.elsewhere); try { wipeHome(s.ctx, s.bot.id, 'Rowan') } catch { /* still being changed */ } }
+    } finally { await stop() }
+    assert.ok(n > 10, String(n))
+    assert.deepEqual(fs.readdirSync(s.elsewhere, { recursive: true }).sort(), ['photos', 'photos/a.jpg'])
+    wipeHome(s.ctx, s.bot.id, 'Rowan'); assert.deepEqual(fs.readdirSync(s.home).sort(), ['.config', '.gitconfig', 'repos', 'tmp', 'work'])
+  } finally { s.cleanup() }
+})
+
+both('a wipe and deleting the Bot first end every process, one that ignores TERM too', async (s) => {
+  const token = ensureToken(s.root), app = createApp(s.ctx, token)
+  const api = async (method: string, p: string, body?: unknown) => (await app.request(p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).status
+  const gone = (pid: number): boolean => { try { process.kill(-pid, 0); return false } catch { return true } }
+  const start = async () => {
+    const { rec } = await run(s.ctx, { agentId: s.bot.id, bg: true, command: 'trap "" TERM; while :; do echo x > work/busy; mkdir -p work/more; echo x > work/more/$(date +%N); done', cwd: s.home })
+    for (const end = Date.now() + 10_000; !fs.existsSync(path.join(s.home, 'work/more')) && Date.now() < end;) await new Promise((r) => setTimeout(r, 20))
+    return rec.pid
+  }
+  for (const stopped of [false, true]) { // also one that was told to stop a moment ago
+    const pid = await start()
+    if (stopped) stopAll(s.ctx, s.bot.id, 'owner stop')
+    assert.equal(await api('POST', `/api/botcomputer/${s.bot.id}/wipe`, { confirm: 'wipe' }), 200)
+    assert.ok(gone(pid), 'the process is over when the answer comes')
+    assert.deepEqual(fs.readdirSync(path.join(s.home, 'work')), [])
+  }
+  const pid = await start()
+  assert.equal(await api('DELETE', `/api/agents/${s.bot.id}`), 200)
+  assert.ok(gone(pid)); assert.ok(!fs.existsSync(botRoot(s.ctx, s.bot.id)))
+  assert.deepEqual(procsOf(s.ctx).list(s.bot.id), [])
+})
+
+test('a quiet command gives all of its output, and is not held up by what it leaves running', async () => {
+  const s = setup()
+  resetSandboxProbe(false)
+  try {
+    const quiet = (command: string) => execQuiet(s.ctx, { agentId: s.bot.id, command, cwd: s.home, timeoutMs: 20_000 })
+    assert.deepEqual(await quiet('(sleep 0.3; echo late) & echo early'), { output: 'early\nlate\n', exitCode: 0, timedOut: false })
+    const start = Date.now(), r = await quiet('sleep 8 & echo $!; exit 3')
+    process.kill(Number(r.output), 'SIGKILL')
+    assert.deepEqual([r.exitCode, r.timedOut], [3, false]); assert.ok(Date.now() - start < 7000)
+  } finally { s.cleanup() }
 })

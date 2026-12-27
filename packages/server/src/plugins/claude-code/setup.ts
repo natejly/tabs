@@ -4,8 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeSetup } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { openRegular, readPlain } from '../../regularfile.js'
 import { HttpError } from '../../util.js'
 import { claudeConfigRoot } from './profiles.js'
+import { real } from './realpath.js'
 import { save } from './save.js'
 import { originOf, useGlobalSetup, type Rec } from './store.js'
 import { childEnv } from './term.js'
@@ -16,7 +18,8 @@ import { childEnv } from './term.js'
  * Owner only (the routes say so): the user-level files live in ~/.claude, which no worker or Bot may read.
  */
 type Scope = 'user' | 'project' | 'local'
-const readJson = (f: string): Record<string, unknown> => { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')) as unknown; return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : {} } catch { return {} } }
+// A session can leave anything at these names in its folder. A link is followed (CLAUDE.md is often one, and only the owner sees this), a pipe is not waited for.
+const readJson = (f: string): Record<string, unknown> => { try { const j = JSON.parse(readPlain(f, 4_000_000)) as unknown; return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : {} } catch { return {} } }
 export const userRootOf = (ctx: Ctx, s: Pick<Rec, 'profile' | 'engine'>): string => claudeConfigRoot(ctx, s, os.homedir())
 const settingsFiles = (ctx: Ctx, s: Rec): Record<Scope, string> => ({ user: path.join(userRootOf(ctx, s), 'settings.json'), project: path.join(s.cwd, '.claude', 'settings.json'), local: path.join(s.cwd, '.claude', 'settings.local.json') })
 export const memoryFiles = (ctx: Ctx, s: Rec): { scope: Scope; path: string }[] => [
@@ -49,7 +52,7 @@ export function setupOf(ctx: Ctx, s: Rec): CodeSetup & { userLoaded: boolean } {
   for (const [scope, d] of [['user', path.join(userRootOf(ctx, s), 'agents')], ['project', path.join(s.cwd, '.claude', 'agents')]] as const) {
     let names: string[] = []
     try { names = fs.readdirSync(d).filter((f) => f.endsWith('.md')).slice(0, 100) } catch { /* none */ }
-    for (const f of names) { const fm = frontmatter((() => { try { return fs.readFileSync(path.join(d, f), 'utf8').slice(0, 8192) } catch { return '' } })()); agents.push({ scope, name: fm.name || f.replace(/\.md$/, ''), path: path.join(d, f), ...(fm.description ? { description: fm.description.slice(0, 300) } : {}) }) }
+    for (const f of names) { const fm = frontmatter((() => { try { return readPlain(path.join(d, f), 32_768).slice(0, 8192) } catch { return '' } })()); agents.push({ scope, name: fm.name || f.replace(/\.md$/, ''), path: path.join(d, f), ...(fm.description ? { description: fm.description.slice(0, 300) } : {}) }) }
   }
   const memory = memoryFiles(ctx, s).map((m) => { const st = fs.statSync(m.path, { throwIfNoEntry: false }); return { ...m, exists: !!st?.isFile(), ...(st?.isFile() ? { bytes: st.size } : {}), editable: true } })
   const status = readJson(files.user).statusLine as { command?: unknown } | undefined
@@ -60,7 +63,7 @@ const MEMORY_MAX = 200_000
 export function readMemory(ctx: Ctx, s: Rec, file: string): string {
   const m = memoryFiles(ctx, s).find((x) => x.path === file)
   if (!m) throw new HttpError(400, 'Not one of this session\'s memory files')
-  try { return fs.readFileSync(m.path, 'utf8').slice(0, MEMORY_MAX) } catch { return '' }
+  try { return readPlain(m.path, MEMORY_MAX * 4).slice(0, MEMORY_MAX) } catch { return '' }
 }
 /** Write a memory file (what /memory edits). The folder must already exist: a session's project or the owner's Claude config folder. */
 export function writeMemory(ctx: Ctx, s: Rec, file: string, text: string): void {
@@ -71,7 +74,8 @@ export function writeMemory(ctx: Ctx, s: Rec, file: string, text: string): void 
   if (!fs.existsSync(path.dirname(m.path))) fs.mkdirSync(path.dirname(m.path), { recursive: true })
   const st = fs.lstatSync(m.path, { throwIfNoEntry: false })
   if (st && !st.isFile()) throw new HttpError(409, 'That memory file is not a plain file')
-  fs.writeFileSync(m.path, text, { mode: st ? undefined : 0o644 })
+  const fd = openRegular(path.join(real(path.dirname(m.path)), path.basename(m.path)), fs.constants.O_WRONLY | fs.constants.O_CREAT, { mode: 0o644, hardLinks: true })
+  try { fs.ftruncateSync(fd, 0); fs.writeFileSync(fd, text) } finally { fs.closeSync(fd) }
 }
 
 /** Test seam: how the status line command runs. */

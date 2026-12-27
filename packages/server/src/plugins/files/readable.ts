@@ -4,7 +4,7 @@ import { kvGet, kvSet } from '../../db.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { attachments } from './attach.js'
 import { UNKNOWN_SOURCE } from './disk.js'
-import { filesDir } from './paths.js'
+import { filesDir, rmHeld } from './paths.js'
 import { files, taint } from './tools.js'
 
 /**
@@ -18,13 +18,13 @@ export function taintReadable(c: ToolCtx): void {
   const id = c.t.agent.id, rows = attachments(c.ctx)
   for (const a of rows.list()) if (a.agentId === id && a.source && (a.blobId || a.text)) taint(c, a.source)
   for (const f of files(c.ctx).list(id)) taint(c, f.source)
-  const dir = path.join(filesDir(c.ctx.cfg.dataRoot, { id, shared: false }), '.attachments')
+  const root = filesDir(c.ctx.cfg.dataRoot, { id, shared: false }), dir = path.join(root, '.attachments')
   let names: string[] = []
   try { names = fs.readdirSync(dir) } catch { /* no attachments folder */ }
   for (const n of names) {
     if (rows.get(n)?.agentId === id) continue
     taint(c, UNKNOWN_SOURCE)
-    fs.rmSync(path.join(dir, n), { recursive: true, force: true }) // a link is removed, never followed
+    try { rmHeld(root, path.join(dir, n)) } catch { /* .attachments is a link, or being changed: what it leads to is not ours to remove, and the turn is tainted already */ }
   }
 }
 

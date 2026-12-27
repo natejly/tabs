@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { inFolder, openRegular } from '../../regularfile.js'
+import { inFolder, openRegular, removeHeld } from '../../regularfile.js'
 
 /**
  * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
@@ -99,7 +99,7 @@ export function resolveIn(root: string, rel: string, make = false): { abs: strin
       if (st.isSymbolicLink()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a symbolic link; links are not followed`)
       if (!last && !st.isDirectory()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a file, not a folder`)
     } else if (!last && make) {
-      fs.mkdirSync(next, { mode: 0o755 })
+      held(next, root, (p) => fs.mkdirSync(p, { mode: 0o755 }))
     }
     real.push(name)
     cur = next
@@ -134,6 +134,14 @@ function placed(abs: string, root = filesRootOf(abs)): string {
 export function held<T>(abs: string, root: string, f: (p: string) => T): T {
   const at = placed(abs, root)
   return inFolder(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
+}
+/** Removes `abs` with everything in it, by the folders that are there now. A missing one is nothing to remove. */
+export const rmHeld = (root: string, abs: string): void => { try { held(abs, root, (p) => removeHeld(p)) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e } }
+/** Makes the folder `abs` and those above it, each in the folder that was checked. Anything but a folder on the way is refused. */
+export function mkHeld(root: string, abs: string): void {
+  fs.mkdirSync(root, { recursive: true, mode: 0o755 })
+  let at = root
+  for (const s of path.relative(root, abs).split(path.sep)) held((at = path.join(at, s)), root, (p) => { if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isDirectory()) fs.mkdirSync(p, { mode: 0o755 }) })
 }
 
 /**

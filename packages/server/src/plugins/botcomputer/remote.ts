@@ -9,7 +9,7 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import { peerForMachine, relayJson, type PeerRow } from '../claude-code/peers.js'
 import { diskUsage, ensureHome, homeOf, resolveIn, wipeHome } from './home.js'
 import { writeLog } from './logfile.js'
-import { isCloneArgv, logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
+import { endAll, isCloneArgv, logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
 import { settingsOf } from './state.js'
 
 // A Bot's computer can live on another linked computer (a Tabs server this one is paired with). This server still owns the Bot: its autonomy, policy,
@@ -141,8 +141,7 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
     const no = gate(c); if (no) return no
     const b = z.object({ key: z.string(), confirm: z.literal('wipe') }).parse(await c.req.json())
     const h = home(b.key)
-    stopAll(ctx, h.id, 'wipe')
-    await new Promise((r) => setTimeout(r, 300))
+    await endAll(ctx, h.id, 'wipe')
     wipeHome(ctx, h.id, 'Bot')
     return c.json({ ok: true })
   })

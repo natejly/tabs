@@ -1,13 +1,14 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
-import { uid } from '../../util.js'
+import { inFolder, removeTree } from '../../regularfile.js'
+import { HttpError, uid } from '../../util.js'
 import { real } from '../claude-code/realpath.js'
 import { secretRoots, under } from '../claude-code/secretpaths.js'
-import { botRoot, homeOf, notInPlace, resolveIn, scrubbedEnv } from './home.js'
+import { botRoot, homeOf, incomingOf, notInPlace, resolveIn, scrubbedEnv } from './home.js'
 import { createLog, readTail, trimLog } from './logfile.js'
 
 /** One process a Bot started on its computer. Spawned detached in its own process group, so closing the app, another session or a server restart never kills it; only Stop, Wipe or its own timeout does. */
@@ -58,11 +59,14 @@ export function sandboxArgv(ctx: Ctx, agentId: string, command: string | string[
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' } }
 /** Signal the whole group (a detached child leads its own). Only Windows needs another API. */
 export function signalGroup(pid: number, sig: NodeJS.Signals): void {
+  if (!pid) return // it never started; group 0 is the server's own
   try {
     if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', ...(sig === 'SIGKILL' ? ['/F'] : [])])
     else process.kill(-pid, sig)
   } catch { /* already gone */ }
 }
+/** Is anything of the group left? */
+const groupAlive = (pid: number): boolean => alive(process.platform === 'win32' ? pid : -pid)
 
 /** `noSandbox`: the server's own clone, as `argv`; only one from a path the owner named outside the home really leaves the sandbox. `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
 export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean; id?: string; argv?: string[] }
@@ -99,6 +103,30 @@ export const logFile = (ctx: Ctx, rec: Pick<ProcRec, 'id' | 'agentId'>): string 
 /** Set by remote.ts: where a Bot whose computer lives on another linked computer runs and stops things. Absent means every Bot is local. */
 export const remote: { via?: (ctx: Ctx, agentId: string) => string | undefined; run?: (ctx: Ctx, host: string, o: RunOpts, signal?: AbortSignal) => Promise<RunResult>; stop?: (ctx: Ctx, rec: ProcRec, why: string) => boolean } = {}
 
+/**
+ * A folder of its own for one clone that the server makes outside the sandbox: the clone is finished here and moved in whole.
+ * What a stopped server left is removed on the way.
+ */
+function cloneStage(ctx: Ctx, agentId: string, id: string): string {
+  const dir = incomingOf(ctx, agentId)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const n of fs.readdirSync(dir)) if (procsOf(ctx).get(n)?.status !== 'running') try { removeTree(path.join(dir, n)) } catch { /* still in use: the next clone */ }
+  fs.mkdirSync(path.join(dir, id), { mode: 0o700 })
+  return path.join(dir, id)
+}
+/** Moves a finished clone into the folder it was meant for, as that is now. Returns why not, for the output. */
+function landClone(stage: string, home: string, cwd: string, dest: string): string | undefined {
+  try { inFolder(resolveIn(home, path.resolve(cwd, path.dirname(dest))), (at) => fs.renameSync(path.join(stage, dest), path.join(at, path.basename(dest)))) } catch (e) {
+    return ['ENOTEMPTY', 'EEXIST'].includes((e as NodeJS.ErrnoException).code ?? '') ? `${dest} already exists.\n` : `The ${path.dirname(dest)} folder was replaced during the clone, so nothing was kept.\n`
+  }
+}
+/** Starts a process outside the sandbox in the Bot's folder `cwd`, which is held until the process is in it: what was checked is where it runs. */
+function startIn<T>(home: string, cwd: string, start: (at: string) => T): T {
+  const dir = resolveIn(home, cwd)
+  let there = false
+  try { return inFolder(dir, (at) => { there = true; return start(at) }) } catch (e) { if (there) throw e; throw new HttpError(409, 'The folder to run in is missing or was replaced, so nothing was run.') }
+}
+
 export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<RunResult> {
   if (o.noSandbox && !isCloneArgv(o.argv, true)) throw new Error('Only a clone may run outside the sandbox.')
   const host = remote.via?.(ctx, o.agentId)
@@ -109,12 +137,15 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const argv = o.ownerEnv || (direct && !inHome(home, direct.at(-2)!)) ? undefined : sandboxArgv(ctx, o.agentId, direct ?? o.command, o.cwd)
   const id = o.id ?? uid() // a linked origin names the id so its Stop can reach the process before the call returns
   const logPath = logFile(ctx, { id, agentId: o.agentId })
+  const stage = direct && !argv ? cloneStage(ctx, o.agentId, id) : undefined
   const fd = createLog(logPath)
   const env = direct && !argv ? { ...scrubbedEnv(home), GIT_CONFIG_GLOBAL: os.devNull } : o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
-  const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
-  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : direct ? spawn(direct[0]!, direct.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
-  fs.closeSync(fd)
+  const opts = { env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
+  let child: ChildProcess
+  try {
+    child = argv ? spawn(argv[0]!, argv.slice(1), opts) : stage ? spawn(direct![0]!, direct!.slice(1), { ...opts, cwd: stage }) : startIn(home, o.cwd, (cwd) => spawn(o.command, { ...opts, cwd, shell: true }))
+  } catch (e) { fs.rmSync(logPath, { force: true }); throw e } finally { fs.closeSync(fd) }
   const rec: ProcRec = { id, agentId: o.agentId, pid: child.pid ?? 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: argv ? 'bwrap' : 'none' }
   procsOf(ctx).put(rec)
   let timedOut = false
@@ -123,9 +154,15 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
     if (cur.endedAt) return cur
     return procsOf(ctx).put({ ...cur, status: cur.status === 'stopped' ? 'stopped' : status, exitCode: code, endedAt: Date.now(), ...(timedOut ? { timedOut } : {}) })
   }
+  let note = ''
   const exited = new Promise<number | null>((res) => {
     child.on('error', () => res(null))
     child.on('exit', (code) => res(code))
+  }).then((code) => {
+    if (!stage) return code
+    if (code === 0) note = landClone(stage, home, o.cwd, direct!.at(-1)!) ?? ''
+    try { removeTree(stage) } catch { /* the next clone removes it */ }
+    return note ? 1 : code
   })
   exited.then((code) => { try { finish(code, 'exited'); prune(ctx, o.agentId) } catch { /* the server is shutting down */ } }, () => {})
   if (o.bg) { child.unref(); return { rec: procsOf(ctx).get(id)!, output: '', exitCode: null, timedOut: false } }
@@ -137,22 +174,39 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   clearTimeout(timer)
   signal?.removeEventListener('abort', onAbort)
   const done = finish(code, 'exited')
-  return { rec: done, output: tailOf(logPath), exitCode: code, timedOut }
+  return { rec: done, output: tailOf(logPath) + note, exitCode: code, timedOut }
 }
 
-/** Explicit stop (the owner's Stop, Wipe, a foreground timeout or the Bot's own computer_stop): TERM to the group, KILL after a grace. */
+/** Groups that got TERM and are not killed yet, by pid. */
+const closing = new Map<number, { agentId: string; kill: NodeJS.Timeout }>()
+/** Explicit stop (the owner's Stop, a foreground timeout or the Bot's own computer_stop): TERM to the group, KILL after a grace. */
 export function stopProc(ctx: Ctx, id: string, why = 'stop'): boolean {
   const rec = procsOf(ctx).get(id)
   if (!rec || rec.status !== 'running') return false
   procsOf(ctx).put({ ...rec, status: 'stopped' })
   if (rec.host) return remote.stop?.(ctx, rec, why) ?? false
   signalGroup(rec.pid, 'SIGTERM')
-  const t = setTimeout(() => signalGroup(rec.pid, 'SIGKILL'), 3000) // the group, even when the leader already exited
-  t.unref()
+  const kill = setTimeout(() => { closing.delete(rec.pid); signalGroup(rec.pid, 'SIGKILL') }, 3000) // the group, even when the leader already exited
+  kill.unref()
+  closing.set(rec.pid, { agentId: rec.agentId, kill })
   ctx.audit.log('botcomputer_stop', rec.agentId, { procId: id, why, command: rec.command.slice(0, 200) })
   return true
 }
 export const stopAll = (ctx: Ctx, agentId: string, why: string): number => procsOf(ctx).list(agentId).filter((r) => stopProc(ctx, r.id, why)).length
+
+/**
+ * Before a Bot's folder is deleted (Wipe, a deleted Bot): KILL every process it has here at once, since TERM can be ignored, and wait until they are gone. What starts meanwhile goes too.
+ * After 5 seconds it returns anyway: a killed process never runs again, and removeTree is safe next to one that is still ending.
+ */
+export async function endAll(ctx: Ctx, agentId: string, why: string): Promise<void> {
+  const pids = new Set<number>()
+  for (const end = Date.now() + 5000; ;) {
+    stopAll(ctx, agentId, why)
+    for (const [pid, c] of closing) if (c.agentId === agentId) { clearTimeout(c.kill); closing.delete(pid); signalGroup(pid, 'SIGKILL'); pids.add(pid) }
+    if (![...pids].some(groupAlive) || Date.now() > end) return
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
 
 export const running = (ctx: Ctx, agentId: string): ProcRec[] => procsOf(ctx).list(agentId).filter((r) => r.status === 'running')
 
@@ -182,6 +236,9 @@ export function execQuiet(ctx: Ctx, o: { agentId: string; command: string; cwd: 
   const timer = setTimeout(() => { timedOut = true; signalGroup(child.pid ?? 0, 'SIGKILL') }, o.timeoutMs ?? 30_000)
   return new Promise((res) => {
     child.on('error', () => { clearTimeout(timer); res({ output: '', exitCode: null, timedOut }) })
-    child.on('exit', (code) => { clearTimeout(timer); res({ output: redactSecrets(out), exitCode: code, timedOut }) })
+    let code: number | null = null
+    const done = () => { clearTimeout(timer); res({ output: redactSecrets(out), exitCode: code, timedOut }) }
+    child.on('exit', (c) => { code = c; setTimeout(done, 2000).unref() }) // something it started may keep the output open: not waited for
+    child.on('close', done) // the end of the output can come after the exit
   })
 }

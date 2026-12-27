@@ -6,6 +6,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { readPlain } from '../../regularfile.js'
 import { HttpError } from '../../util.js'
 import { gather } from './facts.js'
 import { gitmodulesPaths, projectRepos, scanFolder } from './multirepo.js'
@@ -34,7 +35,7 @@ function derive(s: Rec, tr: Pick<CodeTaskRepo, 'cwd' | 'branch' | 'base' | 'ship
 /** Submodules of a checkout that have changes of their own: they are repositories for Git actions (a modified submodule appears as its own repository). */
 async function modifiedSubmodules(root: string): Promise<{ name: string; cwd: string; branch: string }[]> {
   let text = ''
-  try { text = fs.readFileSync(path.join(root, '.gitmodules'), 'utf8') } catch { return [] }
+  try { text = readPlain(path.join(root, '.gitmodules'), 1_000_000) } catch { return [] }
   const out: { name: string; cwd: string; branch: string }[] = []
   for (const rel of gitmodulesPaths(text).slice(0, 30)) {
     const cwd = path.join(root, rel)

@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Ctx } from '../../ctx.js'
+import { exchanging, linkInstead, plantPairs, rightAfter } from '../../testexchange.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { ToolCtx } from '../../tools/types.js'
+import { dropIfEmptyJob } from '../python/tools.js'
+import { attachments, materialize, unmaterialize, type Attachment } from './attach.js'
 import { atomicWrite, diskFiles } from './disk.js'
 import { filesDir, held, readFileSafe } from './paths.js'
-import { createFile, files } from './tools.js'
+import { taintReadable } from './readable.js'
+import { createFile, files, versions } from './tools.js'
 
 // Reads, writes, moves and deletes happen in the Bot's files folder, also when a folder in it is replaced meanwhile.
 const NOTE = 'made-up-note-4417'
@@ -63,19 +67,11 @@ test('writes, moves, deletes and restores land in the files folder', (t) => {
   store.purge(f.id); assert.ok(!fs.existsSync(path.join(dir, 'notes'))); assert.ok(!fs.existsSync(path.join(dir, '.history/notes')))
 })
 
-const SWAP = `
-import ctypes, sys
-c = ctypes.CDLL(None, use_errno=True); a, b = sys.argv[1].encode(), sys.argv[2].encode()
-if c.renameat2(-100, a, -100, b, 2): sys.exit(3)
-print('go', flush=True)
-while True: c.renameat2(-100, a, -100, b, 2)
-`
 test('a folder that is replaced over and over is still the only one read, written and removed from', { skip: process.platform !== 'linux', timeout: 30_000 }, async (t) => {
   const { dir, other } = setup(t), docs = path.join(dir, 'docs')
   fs.mkdirSync(docs); fs.writeFileSync(path.join(docs, 'a.md'), 'mine'); fs.symlinkSync(other, path.join(dir, 'link'))
-  const p = spawn('python3', ['-c', SWAP, docs, path.join(dir, 'link')], { stdio: ['ignore', 'pipe', 'ignore'] })
-  const going = await new Promise<boolean>((res) => { p.stdout.once('data', () => res(true)); p.once('error', () => res(false)); p.once('exit', () => res(false)) })
-  if (!going) return t.skip('no python3 with renameat2 here')
+  const stop = await exchanging(t, dir, [['docs', 'link']])
+  if (!stop) return t.skip('no python3 with renameat2 here')
   const n = { read: 0, wrote: 0, moved: 0 }
   const attempt = (k: keyof typeof n, f: () => unknown) => { try { if (f() !== undefined) n[k]++ } catch (e) { if (e instanceof assert.AssertionError) throw e } }
   try {
@@ -85,7 +81,119 @@ test('a folder that is replaced over and over is still the only one read, writte
       attempt('moved', () => { held(path.join(docs, 'b.md'), dir, (x) => held(path.join(dir, 'c.md'), dir, (y) => fs.renameSync(x, y))); return 1 })
       attempt('moved', () => { held(path.join(docs, 'a.md'), dir, (x) => { const s = fs.readFileSync(x); fs.rmSync(x); fs.writeFileSync(x, s) }); return 1 })
     }
-  } finally { p.kill('SIGKILL') }
+  } finally { await stop() }
   assert.ok(n.read && n.wrote && n.moved, JSON.stringify(n))
   assert.deepEqual(fs.readdirSync(other), ['a.md']); assert.equal(fs.readFileSync(path.join(other, 'a.md'), 'utf8'), NOTE)
+})
+
+const linux = { skip: process.platform !== 'linux' }
+const OLD = Date.now() + 40 * 86_400_000
+/** Everything below `d`, to see that nothing was added or removed. */
+const listing = (d: string): string[] => fs.readdirSync(d, { recursive: true }).map(String).sort()
+
+test('the trash is emptied, swept and restored in the trash folder that was checked', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), ref = { id: a, shared: false }
+  for (const how of ['sweep', 'purge', 'delete', 'delete for good', 'restore', 'gone from the folder'] as const) for (let look = 1, more = true; more; look++) { // exchanged after the first look at it, the second, ...
+    fs.rmSync(dir, { recursive: true }); fs.mkdirSync(dir); store.reconcile(ref)
+    const [one, two] = [createFile(ctx, a, `one-${how}-${look}.md`, 'text', 'owner'), createFile(ctx, a, `two-${how}-${look}.md`, 'text', 'owner')]
+    store.del(one.id)
+    for (const id of [one.id, two.id]) { fs.mkdirSync(path.join(other, id)); fs.writeFileSync(path.join(other, id, 'data'), NOTE) } // folders elsewhere with the very names the store is about to use
+    const before = listing(other)
+    if (how === 'gone from the folder') fs.rmSync(path.join(dir, two.path!))
+    const happened = rightAfter(t, 'lstatSync', path.join(dir, '.trash'), () => linkInstead(path.join(dir, '.trash'), other), look)
+    const act = { sweep: () => store.sweepTrash(OLD), purge: () => store.purgeTrash(ref, one.id), delete: () => store.del(two.id), 'delete for good': () => store.purge(two.id), restore: () => store.restore(ref, one.id), 'gone from the folder': () => store.reconcile(ref) }[how]
+    try { act() } catch { /* refused */ }
+    more = happened()
+    assert.ok(more || look > 1, `${how}: never looked at`)
+    assert.deepEqual(listing(other), before, `${how}, look ${look}`)
+    for (const id of [one.id, two.id]) assert.equal(fs.readFileSync(path.join(other, id, 'data'), 'utf8'), NOTE, `${how}, look ${look}`)
+  }
+})
+
+test('one trash folder that cannot be swept does not keep the others from it', { skip: process.getuid?.() === 0 }, (t) => {
+  const { ctx, a, dir } = setup(t), store = diskFiles(ctx), b = ctx.agents.create({ name: 'Rowan', kind: 'bot' } as never).id
+  for (const id of [a, b]) store.del(createFile(ctx, id, 'one.md', 'text', 'owner').id)
+  fs.chmodSync(path.join(dir, '.trash'), 0o500)
+  try { assert.equal(store.sweepTrash(OLD), 1) } finally { fs.chmodSync(path.join(dir, '.trash'), 0o700) }
+  assert.deepEqual([store.trash({ id: a, shared: false }).length, store.trash({ id: b, shared: false }).length], [1, 0])
+})
+
+test('old versions are removed from, and history moves in, the folder that was checked', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx)
+  for (const how of ['one version', 'over the limit', 'rename', 'delete for good'] as const) for (const fn of ['lstatSync', 'readFileSync'] as const) for (let look = 1, more = true; more; look++) {
+    fs.rmSync(dir, { recursive: true }); fs.mkdirSync(dir); store.reconcile({ id: a, shared: false })
+    const f = createFile(ctx, a, 'docs/n.md', 'text', 'owner')
+    if (how === 'over the limit') for (let v = 2; v <= 50; v++) store.versions.put({ id: `${f.id}:${v}`, agentId: f.id, fileId: f.id, version: v, text: 'x', name: 'n.md', author: 'owner', createdAt: v } as never)
+    fs.mkdirSync(path.join(other, 'n.md'), { recursive: true }); fs.writeFileSync(path.join(other, 'n.md', '1'), NOTE)
+    const before = listing(other), docs = path.join(dir, '.history/docs')
+    const happened = rightAfter(t, fn, fn === 'lstatSync' ? path.join(docs, 'n.md') : 'open file', () => linkInstead(docs, other), look)
+    const act = { 'one version': () => versions(ctx).del(`${f.id}:1`), 'over the limit': () => store.versions.put({ id: `${f.id}:51`, agentId: f.id, fileId: f.id, version: 51, text: 'x', name: 'n.md', author: 'owner', createdAt: 51 } as never), rename: () => store.move(f.id, 'docs/m.md'), 'delete for good': () => store.purge(f.id) }[how]
+    try { act() } catch { /* refused */ }
+    more = happened()
+    assert.ok(more || look > 1 || fn !== 'lstatSync', `${how}: never looked at`)
+    assert.deepEqual(listing(other), before, `${how}, ${fn} ${look}`)
+  }
+})
+
+test('a file deleted for good takes its history, and nothing its history can be made to lead to', { ...linux, timeout: 60_000 }, async (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), h = path.join(dir, '.history')
+  fs.mkdirSync(path.join(other, 'photos')); fs.writeFileSync(path.join(other, 'photos/a.jpg'), NOTE)
+  fs.mkdirSync(path.join(h, 'n.md'), { recursive: true })
+  const pairs = plantPairs(h, path.join(h, 'n.md/old'), other)
+  const stop = await exchanging(t, h, pairs)
+  if (!stop) return t.skip('no python3 with renameat2 here')
+  let n = 0
+  try {
+    for (const end = Date.now() + 2500; Date.now() < end; n++) {
+      try {
+        const f = files(ctx).list(a)[0] ?? createFile(ctx, a, 'n.md', 'text', 'owner')
+        if (!fs.existsSync(path.join(h, 'n.md/old'))) plantPairs(h, path.join(h, 'n.md/old'), other)
+        store.purge(f.id)
+      } catch { /* still being changed */ }
+    }
+  } finally { await stop() }
+  assert.ok(n > 10, String(n))
+  assert.deepEqual(listing(other), ['a.md', 'photos', 'photos/a.jpg'])
+})
+
+test('a file that changes owner takes its versions along, and nothing that was put next to them', (t) => {
+  const { ctx, a, dir, other } = setup(t), b = ctx.agents.create({ name: 'Rowan', kind: 'bot' } as never).id
+  const f = createFile(ctx, a, 'docs/n.md', 'one', 'owner'), h = path.join(dir, '.history/docs/n.md')
+  fs.symlinkSync(other, path.join(h, 'link')); fs.symlinkSync(path.join(other, 'a.md'), path.join(h, '7')); fs.mkdirSync(path.join(h, 'more'))
+  files(ctx).put({ ...files(ctx).get(f.id)!, agentId: b })
+  const to = path.join(filesDir(ctx.cfg.dataRoot, { id: b, shared: false }), '.history/docs/n.md')
+  assert.deepEqual(fs.readdirSync(to).sort(), ['1', 'meta.json']); assert.equal(fs.readFileSync(path.join(to, '1'), 'utf8'), 'one')
+  assert.equal(versions(ctx).list(f.id).length, 1)
+  assert.ok(!fs.existsSync(h)); assert.deepEqual(fs.readdirSync(other), ['a.md'])
+})
+
+test('copies of attachments are removed from the Bot\'s own folder only', (t) => {
+  const { ctx, a, dir, other } = setup(t), copies = path.join(dir, '.attachments')
+  const row = { id: 'a.md', agentId: a, name: 'x.txt', kind: 'text', size: 1, mediaType: 'text/plain', text: 'x', createdAt: 1 } as unknown as Attachment
+  const turn = { tainted: false, sources: new Set<string>() }, c = { ctx, t: { agent: ctx.agents.get(a)! }, turn } as unknown as ToolCtx
+  assert.ok(materialize(ctx, row)); taintReadable(c)
+  assert.ok(turn.sources.has('unknown-source')); assert.deepEqual(fs.readdirSync(copies), [], 'a copy without its row goes')
+  attachments(ctx).put(row as never); assert.ok(materialize(ctx, row)); unmaterialize(ctx, row); assert.deepEqual(fs.readdirSync(copies), [])
+  fs.rmdirSync(copies); fs.symlinkSync(other, copies)
+  taintReadable(c); unmaterialize(ctx, row)
+  attachments(ctx).del(row.id); taintReadable(c)
+  assert.deepEqual(fs.readdirSync(other), ['a.md'])
+})
+
+test('an empty job folder is removed where it is, not where its name leads later', linux, (t) => {
+  const { dir, other } = setup(t), runs = path.join(dir, 'runs')
+  fs.mkdirSync(path.join(runs, 'docs/.in'), { recursive: true }); fs.mkdirSync(path.join(other, 'docs')); fs.writeFileSync(path.join(other, 'docs/a.md'), NOTE)
+  rightAfter(t, 'readdirSync', path.join(runs, 'docs'), () => linkInstead(runs, other))
+  dropIfEmptyJob(path.join(runs, 'docs'))
+  assert.deepEqual(listing(other), ['a.md', 'docs', 'docs/a.md'])
+})
+
+test('emptied folders are pruned, and none outside', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), ref = { id: a, shared: false }
+  fs.mkdirSync(path.join(dir, 'top/mid/low'), { recursive: true }); store.pruneFolder(ref, 'top'); assert.ok(!fs.existsSync(path.join(dir, 'top')))
+  fs.mkdirSync(path.join(dir, 'top/mid/low'), { recursive: true }); fs.mkdirSync(path.join(other, 'mid/low'), { recursive: true })
+  const native = fs.realpathSync.native, m = t.mock.method(fs.realpathSync, 'native', (p: string) => { const r = native(p); if (p === path.join(dir, 'top')) { m.mock.restore(); linkInstead(p, other) } return r })
+  try { store.pruneFolder(ref, 'top') } catch { /* refused */ }
+  assert.ok(fs.existsSync(path.join(dir, 'top-was')))
+  assert.deepEqual(listing(other), ['a.md', 'mid', 'mid/low'])
 })

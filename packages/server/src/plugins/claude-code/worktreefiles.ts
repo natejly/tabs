@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { readPlain } from '../../regularfile.js'
 import { readEnv, repoExecPairs } from './git.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
@@ -273,7 +274,7 @@ export function projectScripts(c: Confine): { pm: Pm; scripts: Script[] } {
   try {
     const f = resolveIn(c, 'package.json').abs
     if (fs.statSync(f).size <= 1024 * 1024) {
-      const j = JSON.parse(fs.readFileSync(f, 'utf8')) as { scripts?: unknown }
+      const j = JSON.parse(readPlain(f, 1024 * 1024)) as { scripts?: unknown }
       if (j.scripts && typeof j.scripts === 'object') {
         const all = j.scripts as Record<string, unknown>
         const body = (k: string): string | undefined => (typeof all[k] === 'string' ? String(all[k]).slice(0, SCRIPT_BODY) : undefined)
