@@ -161,6 +161,8 @@
   --set-nav-w: 240px; --set-content-w: 896px; --set-header-h: 48px; --set-sec-title: 16px; --set-row-title: 14px;
   --set-select-w: 160px; --set-select-w-wide: 256px; --set-slider-w: 208px; --set-pulse: 650ms;
   --col-w: 960px;
+  /* In-chat visual items (live page card, UI card): the inset between the frame and what it holds, and the height of its header row. One place, so the frames stay equally thin. */
+  --frame-pad: var(--s-2); --frame-head-h: var(--row-h-medium);
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
@@ -2914,6 +2916,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .fr-ed { overflow: hidden; }
 .fr-gutter, .fr-src, .fr-hl { margin: 0; padding: var(--s-2) 0; font: inherit; tab-size: inherit; }
 .fr-gutter { flex: none; min-width: 4ch; padding-inline: var(--s-2); text-align: right; color: var(--text-3); user-select: none; overflow: hidden; border-right: var(--hairline) solid var(--border); background: var(--surface); position: sticky; left: 0; }
+.fr-code > .fr-gutter { align-self: flex-start; min-height: 100%; } /* as tall as the text: stretched, it was cut at the first screenful and the numbers were gone further down */
 .fr-ed > .fr-gutter { position: static; }
 .fr-src { padding-inline: var(--s-3); white-space: pre; }
 .fr-stage { position: relative; flex: 1; min-width: 0; }

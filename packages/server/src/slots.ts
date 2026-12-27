@@ -28,6 +28,8 @@ export interface ExecOpts {
   input?: string
   /** Server code only, when it reads the output as data: characters to keep (default 100,000). Past it the middle is dropped and the result says `cut`. */
   maxOutput?: number
+  /** `signal` ended the wait, but the command could not be confirmed gone from the sandbox: what `Tasks` needs to go on stopping it. */
+  onStopFailed?: (job: { pid: number; logPath: string }) => void
 }
 export interface ExecResult { output: string; exitCode: number | null; /** The middle of `output` is missing: it was longer than what is kept. */ cut?: boolean }
 /** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
