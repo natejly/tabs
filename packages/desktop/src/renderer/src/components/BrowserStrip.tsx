@@ -32,7 +32,7 @@ import { api } from '../api'
 import { tunnelMoves, type TunnelMove } from '../lib/previewTunnel'
 import { Favicon } from './Favicon'
 import { GroupBubble } from './GroupBubble'
-import { addToGroup, editGroup, groupOf, groupSlot, moveGroup, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, runs, tabGroups, useTabGroups, type TabGroup, groupColumns } from '../lib/tabGroups'
+import { addToGroup, bandShift, editGroup, groupOf, groupSlot, moveGroup, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, runs, tabGroups, useTabGroups, type TabGroup, groupColumns } from '../lib/tabGroups'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
 import { popOutApp } from '../lib/popout'
@@ -237,16 +237,21 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir), id, pair?.[pair.indexOf(id) + dir]); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
   // Dragging a tab along the strip (lib/stripMotion.ts): nothing moves until the pointer is 10 px from where it was picked up, the neighbours then slide aside to open the slot (re-read every 16 px), and a tab let go more than 15 px above or below the strip leaves for its own window.
-  const drag = useRef<{ from: string; x0: number; y0: number; ex: number; slot: number | null; /** The tab and side the open slot was read from. */ at?: { over: string; after: boolean }; w: number; moved: boolean } | null>(null)
+  const drag = useRef<{ from: string; x0: number; y0: number; ex: number; slot: number | null; /** The tab and side the open slot was read from. */ at?: { over: string; after: boolean }; /** The group a tab let go there is in. */ to?: string; w: number; moved: boolean } | null>(null)
   const settle = () => { if (root.current) { lefts.current = tabLefts(root.current, true); clearShift(root.current) } } // keep where the tabs sit now, so the slide after the drop starts from there
   const dragBegin = (t: StageItem, e: DragEvent<HTMLElement>) => { drag.current = { from: t.id, x0: e.clientX, y0: e.clientY, ex: e.clientX, slot: null, w: e.currentTarget.getBoundingClientRect().width, moved: false } }
-  const dragOver = (e: DragEvent<HTMLElement>, over: string, after: boolean) => {
+  const joins = (from: string, over: string, after: boolean) => { const t = tabs.find((x) => x.id === from); return t && groupable(t) ? dropGroup(groups, ids, over, after) : undefined }
+  /** `end`: past the last tab, which takes even that tab out of its group. */
+  const dragOver = (e: DragEvent<HTMLElement>, over: string, after: boolean, end = false) => {
     const d = drag.current
     if (!d || !root.current || !dragStarted(d.x0, d.y0, e.clientX, e.clientY)) return
     d.moved = true
-    if (pair || (d.slot !== null && Math.abs(e.clientX - d.ex) < DRAG_STEP)) return
-    d.ex = e.clientX; d.at = { over, after }; d.slot = dropSlot(ids, d.from, over, after, new Set(ids.filter(isPinnedTab)))
-    previewShift(root.current, shiftSigns(ids, d.from, d.slot), d.w)
+    if (pair) return
+    const to = (over === d.from && !end ? groupOf(groups, over) : joins(d.from, over, after))?.id
+    if (d.slot !== null && to === d.to && Math.abs(e.clientX - d.ex) < DRAG_STEP) return // in or out of a group shows at once: a release here already means it
+    const slot = dropSlot(ids, d.from, over, after, new Set(ids.filter(isPinnedTab)))
+    d.ex = e.clientX; d.at = { over, after }; d.to = to; d.slot = slot
+    previewShift(root.current, shiftSigns(ids, d.from, slot), d.w, new Map(groups.map((g) => [g.id, bandShift(ids, g, d.from, slot, g.id === to)])))
   }
   const dragFinish = (t: StageItem, e: DragEvent<HTMLElement>) => {
     drag.current = null
@@ -260,8 +265,8 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const dropOn = (from: string, over: string, after: boolean) => {
     if (!landed() || over === from) return // back on its own place: nothing moves, and it stays in its group
     apply(planTabDrop(ids, pair, from, over, after), from, over)
-    const to = dropGroup(groups, ids, over, after), t = tabs.find((x) => x.id === from)
-    if (!to) removeFromGroup(from); else if (t && groupable(t) && to.id !== groupOf(groups, from)?.id) addToGroup(to.id, from)
+    const to = joins(from, over, after)
+    if (!to) removeFromGroup(from); else if (to.id !== groupOf(groups, from)?.id) addToGroup(to.id, from)
   }
   /** Past the last tab: it goes last, out of its group. */
   const dropLast = (from: string) => { if (landed()) { apply(planTabDrop(ids, pair, from, null), from, null); removeFromGroup(from) } }
@@ -269,13 +274,14 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const openSlot = (x: number) => { const d = drag.current, last = [...(list.current?.querySelectorAll('.bs-tab') ?? [])].at(-1); return d && d.slot !== null && d.at && last && x < last.getBoundingClientRect().right ? d.at : undefined }
   // Dragging a group by its name: the tabs stay put and a line shows the gap it would land in (lib/tabGroups.ts groupSlot). The strip reads the whole drag, so it never lands inside another group.
   const carry = useRef<{ gid: string; x0: number; y0: number; moved: boolean } | null>(null)
-  const [line, setLine] = useState<number | null>(null) // the landing line, in the strip's own scrolled space
+  const [line, setLine] = useState<number | null>(null) // the landing line, from the strip's left edge
   const slotOf = (gid: string, x: number) => {
     const units = [...(list.current?.querySelectorAll<HTMLElement>('.bs-list > *') ?? [])].flatMap((el) => {
       const own = [el, ...el.querySelectorAll<HTMLElement>('[data-tab-id]')].map((e) => e.dataset.tabId), first = ids.find((id) => own.includes(id)), r = el.getBoundingClientRect()
       return first ? [{ left: r.left, right: r.right, first, pinned: isPinnedTab(first), gid: el.dataset.gid }] : []
     })
-    return groupSlot(units, units.findIndex((u) => u.gid === gid), x)
+    const right = list.current?.getBoundingClientRect().right ?? x
+    return groupSlot(units, units.findIndex((u) => u.gid === gid), x >= right ? Infinity : x) // past the scroller is past the tabs scrolled out of it too
   }
   const groupOver = (e: DragEvent<HTMLElement>) => {
     const c = carry.current, el = list.current
@@ -283,7 +289,8 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     e.preventDefault(); e.dataTransfer.dropEffect = 'move'
     c.moved ||= dragStarted(c.x0, c.y0, e.clientX, e.clientY)
     const to = c.moved ? slotOf(c.gid, e.clientX) : null
-    setLine(to ? Math.max(0, to.line - el.getBoundingClientRect().left + el.scrollLeft) : null)
+    const r = el.getBoundingClientRect() // a gap scrolled out of sight shows at the edge it is behind
+    setLine(to ? Math.min(Math.max(to.line, r.left), r.right) - root.current!.getBoundingClientRect().left : null)
   }
   const groupDrop = (e: DragEvent<HTMLElement>) => {
     const c = carry.current, g = groups.find((x) => x.id === c?.gid)
@@ -291,7 +298,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     if (!c?.moved || !g) return // a press that slipped a little: groupEnd takes it as the click it was
     carry.current = null
     const to = slotOf(g.id, e.clientX)
-    if (to) { settle(); setOrder(moveGroup(runs(ids, groups), g, to.before)) }
+    if (to) { settle(); setOrder(moveGroup(pair ? ids : runs(ids, groups), g, to.before, pair)) } // a split can join two groups: pulling each together could move it from one to the other
   }
   const groupEnd = (g: TabGroup, e: DragEvent<HTMLElement>) => {
     const c = carry.current
@@ -317,7 +324,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     if (!e.dataTransfer.types.includes(BS_MIME)) return
     e.preventDefault(); e.dataTransfer.dropEffect = 'move'
     const last = mine.at(-1), from = drag.current?.from
-    if (last && mine.some((t) => t.id === from)) dragOver(e, last.id, true) // the others open the last slot
+    if (last && mine.some((t) => t.id === from)) dragOver(e, last.id, true, true) // the others open the last slot
   }
   const pastDrop = (e: DragEvent<HTMLElement>) => { if (!past(e)) return; const from = e.dataTransfer.getData(BS_MIME); if (e.dataTransfer.types.includes(BSG_MIME)) groupDrop(e); else if (from) { e.preventDefault(); dropLast(from) } }
   const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} selected={sel.has(t.id)} onSelect={(how) => { if (how === 'clear') { if (sel.size) setSel(new Set()); anchor.current = t.id } else if (how === 'range') setSel(selectRange(ids, anchor.current ?? active, t.id)); else { setSel(toggleSelect(sel, t.id, active)); anchor.current = t.id } }} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onDragBegin={(e) => dragBegin(t, e)} onDragOverTab={dragOver} onDragFinish={(e) => dragFinish(t, e)} onClose={(mouse) => { if (mouse && root.current) holdWidths(root.current); const el = root.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(t.id)}"]`); if (el) collapseGhost(el); close(t.id) }} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={dropOn} onNudge={(dir) => nudge(t.id, dir)} />
@@ -379,7 +386,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       <Tip label={g.name || t('Untitled group')} side="bottom"><span className="bs-ghw"><button type="button" className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`}
         onClick={() => editGroup(g.id, { collapsed: !g.collapsed })} onContextMenu={(e) => { e.preventDefault(); setBubble({ id: g.id, el: e.currentTarget }) }}
         draggable onDragStart={(e) => { e.dataTransfer.setData(BSG_MIME, g.id); e.dataTransfer.effectAllowed = 'move'; carry.current = { gid: g.id, x0: e.clientX, y0: e.clientY, moved: false } }} onDragEnd={(e) => groupEnd(g, e)}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => dropOnChip(e, g)}>{g.name}</button></span></Tip>
+        onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); if (members[0]) dragOver(e, members[0].id, false) } }} onDrop={(e) => dropOnChip(e, g)}>{g.name}</button></span></Tip>
       {members.map((x) => one(x, list, 0, false))}
     </div>
   }
@@ -408,19 +415,20 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }
   const moveGroupToWindow = (g: TabGroup) => g.tabs.forEach((id) => { const t = tabs.find((x) => x.id === id); if (t?.kind === 'web' && !isFileRef(t.ref)) popOutApp({ type: 'web', id: t.ref, kind: t.botId, title: t.title }, { onOpen: () => close(t.id) }) })
   const bg = bubble ? groups.find((g) => g.id === bubble.id) : undefined
+  const shown = bg ? tabs.filter((x) => bg.tabs.includes(x.id)) : [] // a group made in a crew's chat can hold several Bots' tabs, and one Bot's chat shows only its own
   return (
     <div className="bs" ref={root} data-testid="browser-strip" data-many={tabs.length >= SEPARATORS_HIDE_AT || undefined} onMouseLeave={() => root.current && releaseWidths(root.current)} onDragEnter={pastOver} onDragOver={pastOver} onDrop={pastDrop} onDragLeave={(e) => { if (root.current && !root.current.contains(e.relatedTarget as Node | null)) { clearShift(root.current); setLine(null); if (drag.current) drag.current.slot = null } }}>
       <div className="bs-scroll" ref={list} onDragEnter={accept} onDragOver={accept} onDrop={drop} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label={t('Browser tabs')}>{row(mine)}</div>}
-      {line !== null && <span className="bs-line" style={{ left: line }} aria-hidden="true" data-testid="group-line" />}
       </div>
+      {line !== null && <span className="bs-line" style={{ left: line }} aria-hidden="true" data-testid="group-line" />}
       {theirs.length > 0 && <div className="bs-bot" role="group" aria-label={theirs.length ? [...new Set(theirs.map((t) => agents.find((a) => a.id === who0(t))?.name ?? 'Bot'))].map((n) => `${n}\'s browser`).join(', ') : t('Bot browser tabs')} data-testid="bot-tabs">
         {mine.length > 0 && <span className="bs-sep" role="separator" aria-orientation="vertical" aria-label={`${agents.find((a) => a.id === who0(theirs[0]!))?.name ?? 'Bot'}'s browser`} data-testid="bot-tabs-sep" />}
         <div className="bs-bot-list" role="tablist" aria-label={t('Bot browser tabs')} onWheel={wheelX}>{row(theirs, true)}</div>
       </div>}
       {end}
-      {menu && menuTab && <TabMenu tab={menuTab} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onAct={(a) => act(a, menu.id)} count={menuTargets(ids, menu.id, sel).length} groups={groupable(menuTab) ? groups : undefined} picked={picked} onNewGroup={groupNew} onJoin={groupJoin} onLeave={groupLeave} />}
-      {bubble && bg && <GroupBubble group={bg} anchor={bubble.el} onClose={() => setBubble(null)} onNewTab={() => { const it = newWebTab(bg.botId); const id = itemId(it.kind, it.ref, it.botId); setOrder(placeInGroup(ids, bg, id)); openItem(it); addToGroup(bg.id, id) }} onMoveWindow={window.desktop?.popOut ? () => moveGroupToWindow(bg) : undefined} onCloseGroup={() => [...bg.tabs].forEach(close)} />}
+      {menu && menuTab && <TabMenu tab={menuTab} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onAct={(a) => act(a, menu.id)} count={menuTargets(ids, menu.id, sel).length} groups={groupable(menuTab) ? groups.filter((g) => mine.some((x) => g.tabs.includes(x.id))) : undefined} picked={picked} onNewGroup={groupNew} onJoin={groupJoin} onLeave={groupLeave} />}
+      {bubble && bg && <GroupBubble group={bg} anchor={bubble.el} onClose={() => setBubble(null)} onNewTab={() => { const it = newWebTab(bots.has(bg.botId) ? bg.botId : shown[0]?.botId ?? bg.botId); const id = itemId(it.kind, it.ref, it.botId); setOrder(placeInGroup(ids, bg, id)); openItem(it); addToGroup(bg.id, id) }} onMoveWindow={window.desktop?.popOut ? () => moveGroupToWindow(bg) : undefined} onCloseGroup={() => shown.forEach((x) => close(x.id))} />}
     </div>
   )
 }
@@ -429,7 +437,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
 /** A menu row: `kbd` its chord, `off` why it cannot be used now (shown in place of the chord). */
 interface MenuEntry { label: string; run(): void; kbd?: string; off?: string }
 
-function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups, picked, onNewGroup, onJoin, onLeave }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void; /** A strip action on this tab (or the whole selection). */ onAct(a: string): void; /** How many tabs the menu acts on (1, or the selection). */ count: number; /** The owner's groups (undefined: this tab cannot be grouped). */ groups?: TabGroup[]; /** The tabs the group rows act on: this one, or the selection. */ picked: readonly string[]; onNewGroup(): void; onJoin(gid: string): void; onLeave(): void }) {
+function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups, picked, onNewGroup, onJoin, onLeave }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void; /** A strip action on this tab (or the whole selection). */ onAct(a: string): void; /** How many tabs the menu acts on (1, or the selection). */ count: number; /** The groups on show (undefined: this tab cannot be grouped). */ groups?: TabGroup[]; /** The tabs the group rows act on: this one, or the selection. */ picked: readonly string[]; onNewGroup(): void; onJoin(gid: string): void; onLeave(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [sub, setSub] = useState<'hand' | 'send' | 'group' | null>(null) // the menu shows the Bots a tab can be handed or sent to
   useEffect(() => {
@@ -483,7 +491,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const mineLive = liveTabs().find(([id]) => id === tab.id)?.[1]
   const siblings = mineLive?.host ? liveTabs().filter(([, l]) => l.host === mineLive.host && l.setMute) : [] // Mute site: every open tab on this host
   const siteMuted = siblings.length > 0 && siblings.every(([, l]) => l.muted)
-  const myGroups = (groups ?? []).filter((g) => g.botId === tab.botId && !picked.every((x) => g.tabs.includes(x))), inGroup = picked.filter((x) => groups?.some((g) => g.tabs.includes(x))).length // a group that already has them all is not offered
+  const myGroups = (groups ?? []).filter((g) => !picked.every((x) => g.tabs.includes(x))), inGroup = picked.filter((x) => groups?.some((g) => g.tabs.includes(x))).length // a group that already has them all is not offered
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   const subName = sub === 'hand' ? t('Hand to') : sub === 'group' ? t('Add to group') : t('Send to')
   return (

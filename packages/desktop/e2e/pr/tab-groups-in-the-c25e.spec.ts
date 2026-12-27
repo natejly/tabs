@@ -1,11 +1,12 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Locator, Page } from '@playwright/test'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, openBotChat, setMainSize, test } from '../fixtures'
 import { shotPath } from '../shot'
 
 // Tab groups in the top tabs: the tab menu's group rows act on a whole selection, a group's name moves the group (beside another one, never into it), folds it on a click and edits it on a right-click,
-// and a dragged tab lands in the slot the others opened for it. At both window sizes. Fixture pages only (a local server), no model.
+// and a dragged tab lands in the slot the others opened for it. A dragged group takes along a split drawn in it, goes last from past a strip that scrolls, and may hold several Bots' tabs (a crew's chat).
+// At both window sizes. Fixture pages only (a local server), no model.
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: Server, port = 0
 test.beforeAll(async () => {
@@ -26,6 +27,7 @@ const line = (page: Page) => page.getByTestId('group-line')
 const box = async (l: Locator) => (await l.boundingBox())!
 const xAt = async (l: Locator, f: number) => { const b = await box(l); return b.x + b.width * f }
 
+const stageOn = async (page: Page): Promise<void> => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`) }
 /** The first Bot's Stage with these pages as tabs (in this order), the first in front. `browser`: and one tab of the Bot's own browser. */
 async function open(page: Page, names: string[], browser = false): Promise<void> {
   await page.locator('.rail .rail-bot').first().waitFor()
@@ -38,7 +40,7 @@ async function open(page: Page, names: string[], browser = false): Promise<void>
   }, [names, port, browser] as const)
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
-  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
+  await stageOn(page)
   await expect.poll(() => order(page)).toEqual(names)
   await tab(page, names[0]!).locator('.bs-body').click()
 }
@@ -215,6 +217,114 @@ test('a tab let go in the slot the others opened lands there, in or out of the g
   await menu(page, tab(page, 'Bee'), 'Add tab to group…'); await page.getByRole('menuitem', { name: 'Work' }).click()
   await is(['Ant', 'Dog', 'Cat', 'Bee'], ['Cat', 'Bee'])
   await drag(page, tab(page, 'Bee'), 0.4, await xAt(page.getByTestId('new-tab-btn'), 0.5)); await is(['Ant', 'Dog', 'Cat', 'Bee'], ['Cat'])
+})
+
+test('what the open slot shows is where the tab lands: a slot outside the group slides its name aside too', async ({ page }, info) => {
+  test.setTimeout(120_000)
+  await open(page, ['Ant', 'Bee', 'Cat', 'Dog'])
+  await makeGroup(page, ['Bee', 'Cat'], 'Work')
+  await tab(page, 'Dog').locator('.bs-body').click(); await settled(page)
+  const is = async (want: string[], inside: string[]) => { await expect.poll(() => order(page)).toEqual(want); expect(await members(page, 'Work')).toEqual(inside) }
+  const shot = (name: string) => page.locator('.top-rail').screenshot({ path: shotPath('tab-groups', `${info.project.name}-${name}.png`) })
+  const before = async () => { const b = await box(chip(page, 'Work')); return b.x + b.width }
+  // One place, in the slot that opens left of Bee, reached two ways. Straight from the right: the slot is behind the name, and the tab joins.
+  const spot = (await xAt(tab(page, 'Bee'), 0)) + 12
+  await drag(page, tab(page, 'Dog'), 0.2, spot, async () => { expect(await before()).toBeLessThan(spot); await shot('slot-in') })
+  await is(['Ant', 'Dog', 'Bee', 'Cat'], ['Dog', 'Bee', 'Cat'])
+  // Too far, over the loose tab, and back: the name slid aside, so the slot is in front of it, and the tab stays out.
+  await drag(page, tab(page, 'Dog'), 0.2, await xAt(page.getByTestId('new-tab-btn'), 0.5)); await is(['Ant', 'Bee', 'Cat', 'Dog'], ['Bee', 'Cat'])
+  await settled(page)
+  const d = await box(tab(page, 'Dog')), y = d.y + d.height / 2
+  await page.mouse.move(d.x + d.width * 0.2, y); await page.mouse.down()
+  await page.mouse.move(await xAt(tab(page, 'Ant'), 0.8), y, { steps: 14 }); await page.waitForTimeout(300)
+  await page.mouse.move(spot, y, { steps: 6 }); await page.waitForTimeout(300)
+  expect((await box(chip(page, 'Work'))).x).toBeGreaterThan(spot); await shot('slot-out')
+  await page.mouse.up()
+  await is(['Ant', 'Dog', 'Bee', 'Cat'], ['Bee', 'Cat'])
+  await settled(page)
+  // At rest the name is back in its place, in front of its tabs.
+  expect(await before()).toBeLessThanOrEqual((await box(tab(page, 'Bee'))).x + 1)
+  // From the left, over the name: it slides aside and the slot opens behind it.
+  const over = await xAt(chip(page, 'Work'), 0.6)
+  await drag(page, tab(page, 'Dog'), 0.5, over, async () => { expect(await before()).toBeLessThan((await box(tab(page, 'Bee'))).x - 20); await shot('slot-name') })
+  await is(['Ant', 'Dog', 'Bee', 'Cat'], ['Dog', 'Bee', 'Cat'])
+})
+
+test('a dragged group takes along what is drawn in it: a split with a tab from outside', async ({ page }) => {
+  test.setTimeout(120_000)
+  await open(page, ['Ant', 'Bee', 'Cat', 'Dog', 'Elk'])
+  await makeGroup(page, ['Ant', 'Bee'], 'Work')
+  const is = async (want: string[], inside: string[]) => { await expect.poll(() => order(page)).toEqual(want); expect(await members(page, 'Work')).toEqual(inside); await expect(page.getByTestId('split-group')).toHaveCount(1) }
+  // The split sits in the group, where its first tab is: it moves with it, both ways, and the outside tab does not become a member.
+  await tab(page, 'Cat').locator('.bs-body').click()
+  await menu(page, tab(page, 'Ant'), 'Split with current tab')
+  await is(['Cat', 'Ant', 'Bee', 'Dog', 'Elk'], ['Cat', 'Ant', 'Bee'])
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Dog'), 0.8)); await is(['Dog', 'Cat', 'Ant', 'Bee', 'Elk'], ['Cat', 'Ant', 'Bee'])
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(page.getByTestId('new-tab-btn'), 0.5)); await is(['Dog', 'Elk', 'Cat', 'Ant', 'Bee'], ['Cat', 'Ant', 'Bee'])
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Elk'), 0.2)); await is(['Dog', 'Cat', 'Ant', 'Bee', 'Elk'], ['Cat', 'Ant', 'Bee'])
+  await menu(page, tab(page, 'Ant'), 'Unsplit')
+  await expect.poll(() => members(page, 'Work')).toEqual(['Ant', 'Bee'])
+  expect(await order(page)).toEqual(['Dog', 'Ant', 'Bee', 'Cat', 'Elk'])
+  // The split's first tab is the outside one: the split is drawn outside, and stays there whichever side the group goes to.
+  await tab(page, 'Dog').locator('.bs-body').click()
+  await menu(page, tab(page, 'Ant'), 'Split with current tab')
+  await is(['Dog', 'Ant', 'Bee', 'Cat', 'Elk'], ['Bee'])
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Cat'), 0.8)); await is(['Dog', 'Ant', 'Cat', 'Bee', 'Elk'], ['Bee'])
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Dog'), 0.2)); await is(['Bee', 'Dog', 'Ant', 'Cat', 'Elk'], ['Bee'])
+})
+
+test('in a strip that scrolls, a group let go past the last tab in sight goes last, and the line shows it', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const names = Array.from({ length: 18 }, (_, i) => `T${i + 10}`)
+  await open(page, names)
+  await makeGroup(page, ['T13', 'T14'], 'Work')
+  await tab(page, 'T10').locator('.bs-body').click()
+  await setMainSize(env.app, page, 900, 600); await expect.poll(() => page.evaluate(() => innerWidth)).toBe(900); await settled(page)
+  expect(await strip(page).evaluate((s) => s.scrollWidth - s.clientWidth)).toBeGreaterThan(100)
+  await strip(page).evaluate((s) => { s.scrollLeft = 0 })
+  const plus = page.getByTestId('new-tab-btn')
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(plus, 0.5), async () => {
+    const l = await box(line(page)), s = await box(strip(page))
+    expect(Math.abs(l.x + l.width / 2 - (s.x + s.width))).toBeLessThanOrEqual(2) // at the edge the strip goes on behind
+    // The strip fades its cut edge: the line is not part of what fades.
+    expect(await line(page).evaluate((e) => { const out: string[] = []; for (let n: Element | null = e; n; n = n.parentElement) { const m = getComputedStyle(n).maskImage; if (m && m !== 'none') out.push(n.className) } return out })).toEqual([])
+    await page.locator('.top-rail').screenshot({ path: shotPath('tab-groups', `${info.project.name}-line-edge.png`) })
+  })
+  await expect.poll(() => order(page)).toEqual([...names.filter((n) => n !== 'T13' && n !== 'T14'), 'T13', 'T14'])
+  expect(await members(page, 'Work')).toEqual(['T13', 'T14'])
+})
+
+test('a group of a crew\'s tabs: any member\'s tab can join it, and closing it in one member\'s chat leaves the others\' tabs open', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const get = async <T>(path: string) => (await (await fetch(`${env.url}${path}`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as T
+  const crew = (await get<{ crews: { name: string; memberIds: string[] }[] }>('/api/crews')).crews.find((c) => c.name === 'Crew')!
+  const [one, two] = crew.memberIds as [string, string]
+  const name = (await get<{ id: string; name: string }[]>('/api/agents')).find((a) => a.id === one)!.name
+  await open(page, ['Ant'])
+  await page.evaluate(([a, b, p]) => {
+    const own: [string, string][] = [['Ant', a!], ['Bee', b!], ['Cat', a!], ['Dog', b!]]
+    localStorage.setItem('boathouse.stage', JSON.stringify({ v: 3, items: own.map(([n, bot]) => ({ kind: 'web', ref: `own${n}`, botId: bot, title: n })), current: 'web:ownAnt', split: null, half: 0.5, shown: true, ratio: 0.58, mru: [] }))
+    localStorage.setItem('boathouse.web.urls', JSON.stringify(Object.fromEntries(own.map(([n]) => [`own${n}`, `http://127.0.0.1:${p}/${n}`]))))
+  }, [one, two, String(port)] as const)
+  await page.reload(); await page.locator('.rail').waitFor()
+  const openCrew = async () => { const folder = page.locator('.rail-folder').first(); await folder.click(); await expect(folder).toHaveClass(/\bactive\b/); await stageOn(page) }
+  await openCrew()
+  await expect.poll(() => order(page)).toEqual(['Ant', 'Bee', 'Cat', 'Dog'])
+  await makeGroup(page, ['Ant', 'Bee'], 'Mix')
+  // The group is the second Bot's; the first Bot's tab is offered it too, as it can be dragged in.
+  await menu(page, tab(page, 'Cat'), 'Add tab to group…'); await page.getByRole('menuitem', { name: 'Mix' }).click()
+  await expect.poll(() => members(page, 'Mix')).toEqual(['Ant', 'Bee', 'Cat'])
+  // The first Bot's own chat shows its part of the group. A new tab in the group is that Bot's, so it shows up here.
+  await openBotChat(page, name); await stageOn(page)
+  await expect.poll(() => members(page, 'Mix')).toEqual(['Ant', 'Cat'])
+  await chip(page, 'Mix').click({ button: 'right' }); await bubble(page).getByRole('menuitem', { name: 'New tab in group' }).click()
+  await expect.poll(async () => (await members(page, 'Mix')).length).toBe(3)
+  // Closing the group closes what is on screen, and nothing that is not.
+  await chip(page, 'Mix').click({ button: 'right' }); await bubble(page).getByRole('menuitem', { name: 'Close group' }).click()
+  await expect(chip(page, 'Mix')).toHaveCount(0)
+  await openCrew()
+  await expect.poll(() => order(page)).toEqual(['Bee', 'Dog'])
+  expect(await members(page, 'Mix')).toEqual(['Bee'])
 })
 
 test('the fade on a cut-off strip goes when nothing is cut off, whatever ends while a tab slides', async ({ page }) => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { groupColumns, dropGroup, placeBeforeGroup, addToGroup, gather, groupOf, groupSlot, moveGroup, newGroup, placeInGroup, prune, runs, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { bandShift, groupColumns, dropGroup, placeBeforeGroup, addToGroup, gather, groupOf, groupSlot, moveGroup, newGroup, placeInGroup, prune, runs, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -96,4 +96,33 @@ test('tab groups: pinned tabs stay first when a group is dragged', () => {
   assert.deepEqual(groupSlot(units, 1, 10), { before: 'p', line: 0 })
   assert.equal(groupSlot(units, 1, 480), null, 'one with a pinned tab stays among them')
   assert.deepEqual(groupSlot(units, 0, 480), { before: 'a', line: 200 })
+})
+
+test('tab groups: a dragged group takes along a split drawn in it, and leaves one drawn outside it alone', () => {
+  // a b in the group, c split with a: a comes first, so the split is drawn in the group: [c a b] d e
+  const g = { tabs: ['a', 'b'] }, ids = ['a', 'b', 'c', 'd', 'e'], split = ['c', 'a']
+  assert.deepEqual(moveGroup(ids, g, 'e', split), ['d', 'a', 'b', 'c', 'e'], 'the outside tab goes too, and a is still first, so the split is still drawn in the group')
+  assert.deepEqual(moveGroup(ids, g, null, split), ['d', 'e', 'a', 'b', 'c'])
+  assert.deepEqual(moveGroup(['d', 'e', 'a', 'b', 'c'], g, 'd', split), ['a', 'b', 'c', 'd', 'e'])
+  // the outside tab is a member of another group: the split stays where it is drawn, with its first tab
+  assert.deepEqual(moveGroup(['n', 'a', 'c', 'z'], { tabs: ['a'] }, null, split), ['n', 'z', 'a', 'c'])
+  // x comes first and is not in the group, so the split is drawn before it: [x a] [b] d
+  assert.deepEqual(moveGroup(['x', 'a', 'b', 'd'], g, null, ['x', 'a']), ['x', 'd', 'a', 'b'], 'to the right: the split keeps its place')
+  assert.deepEqual(moveGroup(['x', 'a', 'b', 'd'], g, 'x', ['x', 'a']), ['b', 'x', 'a', 'd'], 'in front of the split: it is not pulled in')
+  assert.deepEqual(moveGroup(ids, g, 'e', ['c', 'd']), ['c', 'd', 'a', 'b', 'e'], 'a split of other tabs changes nothing')
+})
+
+test('tab groups: while a tab is dragged, a group\'s name and band make room so the slot opens inside the band only for a tab that joins', () => {
+  // a [b c] d
+  const g = { tabs: ['b', 'c'] }, ids = ['a', 'b', 'c', 'd'], at = (from: string, slot: number, joins: boolean) => { const s = bandShift(ids, g, from, slot, joins); return [s.left, s.right] }
+  assert.deepEqual(at('d', 1, true), [0, 1], 'd before b, in: the band grows over the slot, the name stays in front')
+  assert.deepEqual(at('d', 1, false), [1, 1], 'd after a, out: the same place in the order, and the whole group moves over')
+  assert.deepEqual(at('d', 3, false), [0, 0], 'on its own place')
+  assert.deepEqual(at('a', 0, true), [-1, 0], 'a before b, in: the name moves in front of the slot')
+  assert.deepEqual(at('a', 2, false), [-1, -1], 'a past c, out: the whole group moves over')
+  assert.deepEqual(at('c', 2, true), [0, 0], 'a member on its own place')
+  assert.deepEqual(at('b', 1, false), [1, 0], 'the first member, out to the left')
+  assert.deepEqual(at('c', 2, false), [0, -1], 'the last member, out to the right')
+  assert.deepEqual(bandShift(ids, { tabs: ['b'] }, 'b', 0, false), { left: 1, right: 0 }, 'an only member, out to the left')
+  assert.deepEqual(bandShift(ids, { tabs: ['b'] }, 'b', 3, false), { left: 0, right: -1 }, 'and to the right')
 })

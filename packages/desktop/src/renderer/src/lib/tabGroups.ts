@@ -63,10 +63,27 @@ export function gather(ids: readonly string[], members: readonly string[]): stri
 }
 /** The strip order as it is drawn: every group one run, where its first tab sits. A tab taken out of the middle of a group then comes after that group, not inside its run. */
 export const runs = (ids: readonly string[], gs: readonly TabGroup[]): string[] => gs.reduce((o, g) => gather(o, g.tabs), [...ids])
-/** The strip order with the whole of group `g` moved to sit before the tab `before` (null: last). */
-export function moveGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, before: string | null): string[] {
-  const run = ids.filter((x) => g.tabs.includes(x)), rest = ids.filter((x) => !g.tabs.includes(x)), at = before === null ? -1 : rest.indexOf(before)
-  return at < 0 ? [...rest, ...run] : [...rest.slice(0, at), ...run, ...rest.slice(at)]
+/**
+ * The strip order with the whole of group `g` moved to sit before the tab `before` (null: last). `split`: the split on show, drawn whole where its first tab sits.
+ * With that tab in the group, the split's other tabs go along. With it outside, the split keeps its place, and so does the group's own tab in it when the group moves in front of it.
+ */
+export function moveGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, before: string | null, split: readonly string[] | null = null): string[] {
+  const lead = ids.find((x) => split?.includes(x)), own = !!lead && g.tabs.includes(lead)
+  const goes = (x: string): boolean => g.tabs.includes(x) || (own && !!split?.includes(x))
+  const run = ids.filter(goes), rest = ids.filter((x) => !goes(x)), at = before === null ? -1 : rest.indexOf(before)
+  const out = at < 0 ? [...rest, ...run] : [...rest.slice(0, at), ...run, ...rest.slice(at)]
+  if (!lead || out.find((x) => split!.includes(x)) === lead) return out
+  const stay = out.filter((x) => split!.includes(x) && g.tabs.includes(x)), kept = out.filter((x) => !stay.includes(x)), i = kept.indexOf(lead) + 1
+  return [...kept.slice(0, i), ...stay, ...kept.slice(i)]
+}
+/**
+ * Which way the two ends of group `g`'s band slide while the tab `from` is dragged to `slot` (lib/stripMotion.ts dropSlot), by that tab's width: -1 left, 1 right. The name sits at the left end.
+ * `joins`: it would land in `g`. The slot then opens inside the band, and outside it for a tab that stays out, so the two never look alike.
+ */
+export function bandShift(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, from: string, slot: number, joins: boolean): { left: number; right: number } {
+  const i = ids.indexOf(from), first = ids.filter((x) => x !== from).findIndex((x) => g.tabs.includes(x)), at = first < 0 ? i - 0.5 : first // its only tab: the group is where that tab was
+  const was = g.tabs.includes(from), side = (inside: boolean, n: number) => (inside ? 0 : n <= at ? -1 : 1), a = side(was, i), b = side(joins, slot)
+  return { left: +(b < 0) - +(a < 0), right: +(a > 0) - +(b > 0) }
 }
 /** What the strip draws side by side: a loose tab, a split or a whole group. `first`: its first tab in strip order. */
 export interface StripUnit { left: number; right: number; first: string; pinned: boolean }
