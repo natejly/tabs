@@ -108,6 +108,24 @@ test('a Bot that keeps asking for a recording that is still waiting is not stopp
   assert.match(said(), /Not run: identical/)
 }))
 
+test('a queued recording while speech to text is not ready: the read fails at once, so a Bot that repeats it is stopped as stuck and not shown as transcribing', { timeout: 60_000 }, () => withCtx(async ({ ctx, claude, a, up, status, until }) => {
+  const one = await up('one.wav', 'SLOW 1'), two = await up('two.wav', 'two')
+  await until(one.id, 'running')
+  const tool = ctx.plugins.get('files')!.tools.find((x) => x.name === 'attachment_read')!, c = { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' } }
+  const waits = (id: string) => [(tool.poll as (i: unknown, c: unknown) => boolean)({ id }, c), tool.watches!({ id }, c as never)]
+  assert.deepEqual(waits(two.id), [true, 'Transcribing two.wav'])
+  setModel(ctx, 'large-v3') // chosen at once, not downloaded
+  assert.equal((await status(two.id)).state, 'waiting')
+  assert.deepEqual(waits(two.id), [false, undefined])
+  assert.deepEqual(waits(one.id), [true, 'Transcribing one.wav'], 'that one has its model and goes on')
+  claude.script = [...[1, 2, 3].map((i) => [toolUse(`t${i}`, 'attachment_read', { id: two.id })]), [text('I cannot read it yet.')]]
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm1', text: 'summarise the second', attachments: [two.id] })
+  await ctx.loop.idle(a)
+  const said = JSON.stringify(claude.calls.at(-1)!.messages)
+  assert.match(said, /No speech model is downloaded/)
+  assert.match(said, /Not run: identical/)
+}))
+
 test('a message from the owner ends the wait at once, with the part that is done; the work goes on', { timeout: 60_000 }, () => withCtx(async ({ ctx, claude, a, up, status, until }) => {
   const ref = await up('talk.wav', 'SLOW')
   await until(ref.id, 'running')

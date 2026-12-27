@@ -90,11 +90,9 @@ export const transcriptProblem = (ctx: Ctx, a: Attachment): string | undefined =
   return (j?.begun && !j.error) || fs.existsSync(textFile(ctx, a.blobId!)) ? undefined : audioProblem(ctx)
 }
 
-/** Whether reading it now would wait for a transcript, so asking again is a poll and not a loop. A finished one is given at once, also while it is made again. */
-export function isTranscribing(ctx: Ctx, a: Attachment): boolean {
-  const j = jobsOf(ctx).get(a.blobId!)
-  return !fs.existsSync(textFile(ctx, a.blobId!)) && (j ? !j.error : !audioProblem(ctx))
-}
+/** Whether reading it now would wait for a transcript, so asking again is a poll and not a loop. A finished one is given at once, also while it is made again; a queued one fails at once while speech to text is not ready. */
+export const isTranscribing = (ctx: Ctx, a: Attachment): boolean =>
+  !fs.existsSync(textFile(ctx, a.blobId!)) && !jobsOf(ctx).get(a.blobId!)?.error && !transcriptProblem(ctx, a)
 
 const far = (j: Job) => (j.begun ? `${clock(j.atMs)}${j.totalMs ? ` of ${clock(j.totalMs)}` : ''} done` : 'waiting for another recording')
 
