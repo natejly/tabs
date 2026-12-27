@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test'
 import type { Task } from '@boathouse/protocol'
 import type { BetaMessage, Block, StreamHandlers, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
+import type { PluginManifest } from '../plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../testutil.js'
 import { uid } from '../util.js'
 import { RUN_NOTICE, taskTools, WORKER_LIMITS, WORKERS_NOTICE } from './task.js'
@@ -42,8 +43,8 @@ async function settled(ctx: Ctx, id: string): Promise<void> {
   let quiet = 0
   await waitFor(() => (quiet = workers(ctx, id).some((x) => x.status === 'running') || ctx.loop.hasActiveRun(id) ? 0 : quiet + 1) > 5)
 }
-async function rig(claude: Delegator, fn: (x: { ctx: Ctx; id: string }) => Promise<void>): Promise<void> {
-  const { ctx, cleanup } = makeCtx(claude)
+async function rig(claude: Delegator, fn: (x: { ctx: Ctx; id: string }) => Promise<void>, also: PluginManifest[] = []): Promise<void> {
+  const { ctx, cleanup } = makeCtx(claude, undefined, also)
   try { await fn({ ctx, id: ctx.agents.ensureMain().id }) } finally { cleanup() }
 }
 
@@ -152,6 +153,8 @@ test('starts over an hour old are not counted, starts inside the hour are, howev
 })
 
 test('another chat of the same Bot has its own count and its own notice', async () => {
+  // A plugin's thread (a mission's, a workflow's) can be written to beside the open chat.
+  const threads: PluginManifest = { id: 'zzthreads', name: 'ZZ', icon: 'x', version: '1', description: 'zz', tools: [], outbound: [], defaultEnabled: false, ownsSession: () => true }
   await rig(new Delegator(), async ({ ctx, id }) => {
     await say(ctx, id, 'go')
     await settled(ctx, id)
@@ -162,7 +165,13 @@ test('another chat of the same Bot has its own count and its own notice', async 
       assert.equal(workers(ctx, id).filter((x) => x.sessionId === sid).length, 3)
       assert.equal(ctx.tx.page(id, undefined, 500, sid).filter((e) => e.body.kind === 'notice' && e.body.text === WORKERS_NOTICE.id).length, 1)
     }
-  })
+    // The owner's own words in one chat start a new count there, and leave the other at its limit.
+    await say(ctx, id, 'carry on', { sessionId: second })
+    await settled(ctx, id)
+    await say(ctx, id, 'a job finished', { initiator: 'task', sessionId: first })
+    await settled(ctx, id)
+    assert.deepEqual([first, second].map((sid) => workers(ctx, id).filter((x) => x.sessionId === sid).length), [3, 6])
+  }, [threads])
 })
 
 test('the owner’s tap on Retry runs the failed job in a chat at its limit, and starts a new count like a message', async () => {
