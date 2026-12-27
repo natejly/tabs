@@ -93,6 +93,14 @@ const lineText = (box: Locator) => box.evaluate((el) => {
   return all.slice(all.lastIndexOf('\n', at - 1) + 1, (all.indexOf('\n', at) + 1 || all.length + 1) - 1)
 })
 
+const question = (page: any, name: string): Locator => page.getByRole('dialog', { name }).or(page.getByRole('alertdialog', { name }))
+/** Types at the top of the open editor and presses a button `ms` later: well inside the 500 ms Autosave waits, however busy the machine is, unless told otherwise. */
+const typeIn = (box: Locator, text: string, press: string, ms = 60) => box.evaluate(async (el, { text, press, ms }) => {
+  const ta = el.querySelector('textarea')!
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, text + ta.value); ta.dispatchEvent(new Event('input', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, ms)); el.querySelector<HTMLElement>(press)!.click()
+}, { text, press, ms })
+
 test('a click shows the file over the chat at its line, and Escape goes back to the link', async ({ page, env }, info) => {
   test.setTimeout(120_000)
   const scroll = await boot(page, env)
@@ -243,14 +251,9 @@ test('leaving an edit: Autosave saves it on the way out, and Discard never leave
   test.setTimeout(120_000)
   const scroll = await boot(page, env)
   const file = join(wt, 'src', 'greeting.ts'), was = readFileSync(file, 'utf8'), disk = () => readFileSync(file, 'utf8')
-  const dialog = page.getByRole('dialog', { name: 'greeting.ts' }), ask = page.getByRole('dialog', { name: 'Discard your changes?' }).or(page.getByRole('alertdialog', { name: 'Discard your changes?' }))
+  const dialog = page.getByRole('dialog', { name: 'greeting.ts' }), ask = question(page, 'Discard your changes?'), slow = question(page, 'Leave before this file is saved?')
   const edit = async () => { await linkIn(scroll, 'greeting.ts').click(); await dialog.getByTestId('files-edit').click(); await expect(dialog.getByTestId('files-editor')).toBeFocused() }
-  /** Types at the top and presses a button well inside the 500 ms Autosave waits, however busy the machine is. */
-  const typeThen = (text: string, press: string, ms = 60) => dialog.evaluate(async (el, { text, press, ms }) => {
-    const ta = el.querySelector('textarea')!
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, text + ta.value); ta.dispatchEvent(new Event('input', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, ms)); el.querySelector<HTMLElement>(press)!.click()
-  }, { text, press, ms })
+  const typeThen = (text: string, press: string, ms?: number) => typeIn(dialog, text, press, ms)
   const close = '[aria-label="Close"]', cancel = '[data-testid="files-cancel"]', past = () => page.waitForTimeout(1200) // longer than Autosave waits
 
   // Autosave on (the default): saved, and nothing is asked.
@@ -264,12 +267,33 @@ test('leaving an edit: Autosave saves it on the way out, and Discard never leave
   await edit(); await typeThen('// two\n', '.fv-path', 600); await typeThen('// three\n', close)
   await expect(dialog).toHaveCount(0)
   expect(disk()).toBe(`// three\n// two\n// one\n${was}`)
-  // A server that does not answer: the question comes instead.
+  // A server that does not answer: the question comes instead. What was sent cannot be taken back, so it does not offer to discard it.
   await page.evaluate(() => { (window as any).saveMs = 6000 })
   await edit(); await typeThen('// four\n', close)
-  await expect(ask).toBeVisible()
-  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(slow).toBeVisible()
+  await expect(ask).toHaveCount(0)
+  await shot(page, 'still-saving', info)
+  await slow.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog.getByTestId('files-saved')).toBeVisible({ timeout: 15_000 })
+  await dialog.getByTestId('files-edit').click()
+  await typeThen('// left\n', close)
+  await slow.getByRole('button', { name: 'Leave' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(disk, { timeout: 15_000 }).toContain('// left\n// four\n')
+  // The editor's own Cancel waits for a save on its way too: Discard is offered only for what was not sent.
+  await page.evaluate(() => { (window as any).saveMs = 1000 })
+  const sent = disk()
+  await edit(); await typeThen('// sent\n', cancel, 600)
+  await expect(dialog.getByTestId('files-code')).toContainText('// sent')
+  await expect(ask).toHaveCount(0)
+  expect(disk()).toBe(`// sent\n${sent}`)
+  await dialog.getByTestId('files-edit').click()
+  await typeThen('// sent too\n', '.fv-path', 600); await typeThen('// not sent\n', cancel)
+  await expect(ask).toBeVisible()
+  expect(disk()).toBe(`// sent too\n// sent\n${sent}`)
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await past(); await past()
+  expect(disk()).toBe(`// sent too\n// sent\n${sent}`)
   await page.evaluate(() => { (window as any).saveMs = 0 })
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
@@ -328,6 +352,70 @@ test('leaving an edit: Autosave saves it on the way out, and Discard never leave
   await expect(files).toHaveAttribute('data-open', 'tree')
   await expect(ask).toHaveCount(0)
   await expect.poll(disk).toContain('// ten ')
+})
+
+test('Open preview in the Files menu asks before it closes an unsaved edit', async ({ page, env }, info) => {
+  test.skip(info.project.name.startsWith('small'), 'a narrow panel shows the tree or the file, never both')
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const file = join(wt, 'src', 'greeting.ts'), guide = join(wt, 'docs', 'guide.md'), was = readFileSync(file, 'utf8'), guideWas = readFileSync(guide, 'utf8')
+  const files = page.getByTestId('code-files'), editor = files.getByTestId('files-editor'), ask = question(page, 'Discard your changes?')
+  const row = (path: string) => files.locator(`.fv-row[data-path="${path}"]`), title = files.getByRole('heading', { name: 'The guide' })
+  const preview = async () => { await row('docs/guide.md').click({ button: 'right' }); await page.getByRole('menu').getByRole('menuitem', { name: 'Open preview', exact: true }).click() }
+  const answer = (name: string) => ask.getByRole('button', { name }).click()
+  await linkIn(scroll, 'the folder').click()
+  const divider = page.getByRole('separator', { name: /^Resize (columns|Stage)$/ }).filter({ visible: true }).last()
+  await divider.focus()
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft') // room for the tree beside the file
+  await row('docs').click()
+  await row('src/greeting.ts').click()
+  // Autosave off: no keeps the edit and the file, yes opens the other one.
+  await files.getByTestId('files-edit').click()
+  await files.getByRole('checkbox', { name: 'Autosave' }).click()
+  await typeIn(files, '// one\n', '.fv-path')
+  await preview()
+  await expect(ask).toBeVisible()
+  await shot(page, 'preview-asks', info)
+  await answer('Cancel')
+  await expect(editor).toHaveValue(`// one\n${was}`)
+  await preview()
+  await answer('Discard')
+  await expect(title).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(was)
+  // The file being edited is its own case: the preview replaces the editor.
+  await files.getByTestId('files-render').click()
+  await files.getByTestId('files-edit').click()
+  await typeIn(files, 'two\n', '.fv-path')
+  await preview()
+  await expect(ask).toBeVisible()
+  await answer('Cancel')
+  await expect(editor).toHaveValue(`two\n${guideWas}`)
+  await preview()
+  await answer('Discard')
+  await expect(title).toBeVisible()
+  expect(readFileSync(guide, 'utf8')).toBe(guideWas)
+  // Autosave on, and the save was refused.
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 409' })
+  await page.evaluate(() => { (window as any).refuse = true })
+  await row('src/greeting.ts').click()
+  await files.getByTestId('files-edit').click()
+  await files.getByRole('checkbox', { name: 'Autosave' }).click()
+  await typeIn(files, '// three\n', '.fv-path')
+  await expect(files.getByTestId('files-conflict')).toBeVisible()
+  await preview()
+  await expect(ask).toBeVisible()
+  await page.evaluate(() => { (window as any).refuse = false })
+  await answer('Discard')
+  await expect(title).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(was)
+  // Autosave on: saved on the way, nothing is asked.
+  await row('src/greeting.ts').click()
+  await files.getByTestId('files-edit').click()
+  await typeIn(files, '// four\n', '.fv-path')
+  await preview()
+  await expect(title).toBeVisible()
+  await expect(ask).toHaveCount(0)
+  expect(readFileSync(file, 'utf8')).toBe(`// four\n${was}`)
 })
 
 test('a link still being looked up opens nothing over the tab chosen since', async ({ page, env }) => {

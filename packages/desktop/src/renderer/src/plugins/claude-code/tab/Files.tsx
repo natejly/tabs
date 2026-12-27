@@ -188,21 +188,23 @@ export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, l
     const t = setTimeout(() => void save(true), 500)
     return () => clearTimeout(t)
   }, [draft, autosave, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- save reads the latest state through this render
-  /** The Discard question. Yes drops the edit; no lets Autosave go on. */
-  const discard = async (then?: (ok: boolean) => void) => {
+  /** Asks before an edit is dropped; no lets Autosave go on. A save already sent cannot be taken back, so while one runs the question does not promise to discard it. */
+  const discard = async (then: (ok: boolean) => void) => {
     held.current = true
-    const ok = await askConfirm({ title: t('Discard your changes?'), body: t('This file has unsaved edits.'), confirmLabel: t('Discard'), danger: true })
+    const ok = await askConfirm(inflight.current
+      ? { title: t('Leave before this file is saved?'), body: t('The save has not finished. Your latest edits may or may not end up in the file.'), confirmLabel: t('Leave'), danger: true }
+      : { title: t('Discard your changes?'), body: t('This file has unsaved edits.'), confirmLabel: t('Discard'), danger: true })
     if (ok) { setDraft(null); setSaveErr(null) } else { held.current = false; setTick((n) => n + 1) }
-    then?.(ok)
+    then(ok)
   }
-  const [leave, setLeave] = useState<{ go(ok: boolean): void } | null>(null)
+  const [leave, setLeave] = useState<{ go(ok: boolean): void; /** The editor's Cancel: nothing more is saved. */ drop?: boolean } | null>(null)
   useEffect(() => { if (!leaving) return; leaving.current = () => new Promise((go) => setLeave({ go })); return () => { leaving.current = null } }, [leaving])
   useEffect(() => { // on the way out: runs again after each save, so it always judges what is on disk now
     if (!leave || held.current) return
     const end = (ok: boolean) => { setLeave(null); leave.go(ok) }
     const ask = () => void discard(end)
     if (!dirty) return end(true)
-    if (!inflight.current) { if (!autosave || saveErr) return ask(); void save() }
+    if (!inflight.current) { if (leave.drop || !autosave || saveErr) return ask(); void save() }
     const h = setTimeout(ask, 2000) // a server that does not answer must not keep the owner here
     return () => clearTimeout(h)
   }, [leave, dirty, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- the rest is read as of that save
@@ -272,7 +274,7 @@ export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, l
         {doc === 'table' && draft === null && p && !p.binary && !p.truncated && <Button size="sm" variant="ghost" aria-pressed={table} data-testid="files-table-toggle" onClick={() => setTable(!table)}>{table ? t('Source') : t('Table')}</Button>}
         {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { held.current = false; setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
-          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (dirty) return void discard(); setDraft(null); setSaveErr(null) }}>{t('Cancel')}</Button>
+          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => setLeave({ drop: true, go: (ok) => { if (ok) { setDraft(null); setSaveErr(null) } } })}>{t('Cancel')}</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
           <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? t('Done') : t('Save')}</Button>
         </>}
@@ -371,7 +373,11 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
     take()
     return on('code:open-file', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
   }, [id, leave]) // eslint-disable-line react-hooks/exhaustive-deps -- load and ignored only matter at the moment of the pick
-  const pick = async (path: string) => { if (path !== sel && !(await leave())) return; setLine(undefined); setSel(path) }
+  const pick = async (path: string, preview = false) => { // asked before anything changes: a preview remounts the pane, and with it goes the editor
+    if ((preview || path !== sel) && !(await leave())) return
+    if (preview) { setRendered(true); setPv((n) => n + 1) }
+    setLine(undefined); setSel(path)
+  }
   const toggle = async (e: FileEntry) => {
     if (e.kind !== 'dir') return pick(e.path)
     const next = new Set(open)
@@ -439,7 +445,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   }
   const menuItems = (e: FileEntry, copyable: boolean): MenuEntry[] => [
     ...(e.kind === 'dir' ? [] : [{ label: t('Open'), icon: 'file' as const, onSelect: () => void pick(e.path) }, ...(host ? [] : [{ label: t('Open in new tab'), icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }])]),
-    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
+    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => void pick(e.path, true) }] : []),
     ...(host ? [] : [{ label: multi.size > 1 && multi.has(e.path) ? t('Add {n} to chat', { n: multi.size }) : t('Add to chat'), icon: 'chat' as const, onSelect: () => emit('code-insert', { sessionId: id, text: multi.size > 1 && multi.has(e.path) ? mentionText([...multi].filter(isFile)) : `@${e.path}` }) }, 'sep' as const]),
     ...(copyable ? [{ label: t('Copy file'), icon: 'copy' as const, onSelect: () => void copyFile(abs(e.path)) }] : []),
     { label: t('Copy path'), icon: 'copy', onSelect: () => copy(e.path) },
