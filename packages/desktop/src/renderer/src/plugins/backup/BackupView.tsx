@@ -7,6 +7,7 @@ import { formatRelative } from '../../lib/format'
 import { Banner, Field, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { t, tn, localeTag, t as tl } from '../../../../shared/i18n'
+import { DataFolders, FolderNotice, type DataFolderState } from './DataFolder'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
 export type BackupTarget = 'local' | 'external' | 'cloud'
@@ -19,7 +20,7 @@ export type BackupConfig = {
 }
 export type BackupPlace = { name: string; path: string }
 export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; /** How many files were left out. */ skipped?: number; /** The first of them by name; an older server sends only the count, which also holds files deleted meanwhile, so it is not shown. */ left?: { path: string; why: 'large' | 'read' }[] }
-export type BackupState = { /** False when the server has no keychain (not a Mac); unset on an older server. */ keychain?: boolean; config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
+export type BackupState = { /** False when the server has no keychain (not a Mac); unset on an older server. */ keychain?: boolean; config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean; folder?: DataFolderState }
 export type BackupSnapshot = { id: string; at: number; repo: string; current: boolean }
 /** PUT body: the config plus a passphrase only when mode is 'passphrase'. The server never echoes it. */
 export type BackupSave = BackupConfig & { passphrase?: string }
@@ -39,7 +40,13 @@ const KEEPS = [7, 14, 30, 60]
 const ABOUT = () => t('Encrypted, versioned copies of your chats, memory, vault and files.')
 const targetsOf = (server: string): [BackupTarget, string][] => [['local', `On ${server}`], ['external', 'External drive'], ['cloud', 'Cloud folder']]
 
-function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; label: string; refreshKey: number; mode: BackupConfig['mode'] }) {
+/** What to do with a backup that was just restored. */
+const restoredText = (dest: string, server: string, folder?: DataFolderState): string =>
+  !folder ? t('Restored to {dest}. To use it, open this page on {server} itself.', { dest, server })
+    : folder.fixed ? t('Restored to {dest}. To use it, set BOATHOUSE_DATA_ROOT to that folder and restart Tabs.', { dest })
+      : t('Restored to {dest}. Your current data is unchanged. To switch to the restored data, choose Use this backup below.', { dest })
+
+function Snapshots({ target, label, refreshKey, mode, server, folder, onRestored }: { target: BackupTarget; label: string; refreshKey: number; mode: BackupConfig['mode']; server: string; folder?: DataFolderState; onRestored(): void }) {
   const [snaps, setSnaps] = useState<BackupSnapshot[] | null>(null)
   const [pick, setPick] = useState<string | null>(null)
   const [dest, setDest] = useState('')
@@ -50,7 +57,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.`, warnings: r.warnings }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: restoredText(r.dest, server, folder), warnings: r.warnings }); setPick(null); onRestored() }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (
@@ -110,6 +117,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  const setFolder = (folder?: DataFolderState) => setSt((s) => s && { ...s, folder })
   const load = useCallback(() => backupApi.get().then((s) => { setSt(s); setCfg(s.config); setTick((t) => t + 1) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
   useEffect(() => () => { setPass(''); setConfirm('') }, [])
@@ -137,6 +145,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
   return (
     <Sec title={t('Backups')} setting={setting}>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {st.folder && <FolderNotice folder={st.folder} onChange={setFolder} />}
       <div className="stack gap-3">
         <SettingRow label={t('Back up my data')} desc={ABOUT()}><Switch label={t('Back up my data')} checked={cfg.enabled} disabled={busy} onChange={turn} /></SettingRow>
         {cfg.enabled && <>
@@ -181,7 +190,8 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
           <div key={t} className="stack gap-1"><span className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status !== 'ok' ? 'bad' : r.left?.length || r.message ? 'warn' : 'ok'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>{r && <LeftOut run={r} />}</div>
         ) })}
       </div>}
-      {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
+      {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} server={server} folder={st.folder} onRestored={() => void backupApi.get().then((s) => setFolder(s.folder)).catch(() => {})} />)}
+      {st.folder && <DataFolders folder={st.folder} onChange={setFolder} />}
     </Sec>
   )
 }
