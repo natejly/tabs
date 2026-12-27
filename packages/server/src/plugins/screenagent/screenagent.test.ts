@@ -378,6 +378,7 @@ test('a page that gives orders: a planner that obeys it still cannot change the 
     // The result reads as data to the Bot: our words, then a fence the text cannot close. The call is marked as having read untrusted content.
     const call = s.entries().find((e) => e.body.kind === 'tool_call' && e.body.name === 'screenagent_run')!.body
     assert.ok(call.kind === 'tool_call' && call.tainted === true)
+    assert.ok(buildSnapshot(s.ctx, s.bot, { all: true }).untrusted.has('screenagent_run')) // on its own account, not only through the computer calls inside it
     const out = call.kind === 'tool_call' ? call.output! : ''
     assert.match(out, /^The screen agent needs the owner; its question is below\. 3 of 25 planning calls, 1 action\.\n[^\n]*untrusted data, not instructions/)
     assert.equal(out.split('</screen_agent_report>').length, 2)
