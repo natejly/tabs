@@ -2263,7 +2263,7 @@ export class Loop {
         if (this.steerPending.has(t.mSessionId)) sac.abort() // the owner already spoke: a wait that honors steers returns now
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
-        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: used.length ? sealed?.allows : undefined,
         readBefore: softTaint,
         ...(atCall ? { atCall } : {}),
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),

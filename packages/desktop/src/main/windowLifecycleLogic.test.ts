@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleanTheme, cssColorToHex, hideWindow, makeQuitGate, reloadDelay, restorableBounds, splashText, startupFailureDetail, themeSourceOf, windowBgOf } from './windowLifecycleLogic'
+import { cleanTheme, cssColorToHex, hideWindow, KEEPS_EXITING, logTail, makeQuitGate, redactLog, reloadDelay, restorableBounds, splashText, startupFailureDetail, startupFailureText, themeSourceOf, windowBgOf } from './windowLifecycleLogic'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1080 }
 test('restore keeps visible bounds, drops off-screen or tiny ones', () => {
@@ -31,6 +31,47 @@ test('splash and failure text', () => {
   assert.equal(splashText({ step: 2, of: 4 }), 'Finishing update · step 2 of 4')
   assert.equal(startupFailureDetail('boom', ''), 'boom')
   assert.ok(startupFailureDetail('boom', 'a\nb\nc').endsWith('c'))
+})
+
+// The lines the server's log.ts writes, as they are in server.log.
+const T0 = Date.parse('2026-12-27T08:00:00Z')
+const line = (msg: string, over: { at?: number; level?: string; fields?: Record<string, unknown> } = {}) => JSON.stringify({ ts: new Date(over.at ?? T0 + 1000).toISOString(), level: over.level ?? 'error', scope: 'process', msg, fields: over.fields ?? { source: 'uncaughtException', level: 'loud', stack: `Error: ${msg}\n    at restoreFromBackup (db.ts:91:11)` } })
+const DAMAGED = 'Tabs did not start: its database is damaged and there is no usable copy to restore. The damaged file is kept at ~/data/server.db.corrupt-1.'
+
+const shown = (log: string, message = KEEPS_EXITING) => startupFailureText(message, log, T0)
+
+test('server would not start: the dialog says the message the server ended on, not its JSON line', () => {
+  const info = line('[server] loading', { level: 'info', fields: {} })
+  assert.equal(shown(`${info}\n${line(DAMAGED)}\n${line(DAMAGED)}\n`), DAMAGED)
+  assert.equal(shown(`${line(DAMAGED)}\n(node:1) a late warning\n`), DAMAGED, 'plain output after it does not hide it')
+  const busy = 'Port 4000 is already in use, so this server did not start.'
+  assert.equal(shown(`${line(DAMAGED)}\n${line(busy, { fields: { fatal: true } })}`), busy, 'the last one counts')
+})
+
+test('server would not start: with no such message it shows the error and the words of the log', () => {
+  const both = (words: string) => `${KEEPS_EXITING}\n\n${words}`
+  assert.equal(shown(''), KEEPS_EXITING)
+  assert.equal(shown('FATAL ERROR: JavaScript heap out of memory\n'), both('FATAL ERROR: JavaScript heap out of memory'))
+  assert.equal(shown(line('[db] could not copy', { fields: {} })), both('[db] could not copy'), 'an error the server lived through is not why it ended')
+  assert.equal(shown(line(DAMAGED, { at: T0 - 86_400_000 })), both(DAMAGED), 'a line from an earlier run is only part of the log')
+  assert.equal(shown(`${line(DAMAGED)}\n${'x\n'.repeat(12)}`), both('x\n'.repeat(12).trim()), 'only the last lines')
+  assert.equal(shown('null\n[1]\n{"msg":"x","fields":null}\n{"fields":{"fatal":true}}'), both('null\n[1]\nx\n{"fields":{"fatal":true}}'))
+  const other = 'Another Tabs server (process 7, port 4001) is already using this data folder. Quit it, then open Tabs again.'
+  assert.equal(shown(line(DAMAGED), other), `${other}\n\n${DAMAGED}`, 'an error that says what is wrong stays first')
+  assert.ok(shown(`${line('y'.repeat(9000), { fields: {} })}`).length < 4200, 'a huge line still fits a dialog')
+})
+
+test('server would not start: no key or token from the log is shown or copied', () => {
+  const key = `sk-${'a1B2c3D4e5F6g7H8i9J0k1L2'}`, token = 'f00dfeed'.repeat(8)
+  const log = `${line(`bad key ${key}`, { fields: { fatal: true, body: `{"token":"${token}"}`, token } })}\nraw ${key} ?token=${token}`
+  for (const out of [shown(log), shown(log, 'boom'), startupFailureDetail('boom', redactLog(log))]) assert.ok(!out.includes(key) && !out.includes(token), out)
+  assert.equal(shown(log), 'bad key [secret hidden]')
+  // The tail starts on a whole line: half a key would not be recognized.
+  const long = `first ${key}\nsecond\nthird`
+  for (let max = 12; max < long.length; max++) assert.equal(logTail(long, max), 'second\nthird', String(max))
+  assert.equal(logTail(long, 8), 'third')
+  assert.equal(logTail(long), long)
+  assert.equal(logTail(key, 5), '')
 })
 
 test('theme: only built-in ids and system reach main; the window colour is the theme\'s own background (NM-019)', () => {

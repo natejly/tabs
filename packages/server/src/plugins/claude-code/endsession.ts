@@ -4,17 +4,18 @@ import { ownerStop, stoppedByOwner } from './botwake.js'
 import { noteStop } from './continue.js'
 import { setNotice } from './notice.js'
 import { forgetPeerList, peerById, relayJson } from './peers.js'
-import { stop } from './runner.js'
+import { liveRec, sealingRec, stop } from './runner.js'
 import { sessions, type Rec } from './store.js'
 
 /** Who ended it: the owner (End button, phone Stop) or a Bot (the `code` tool's end action). */
 export type EndBy = { by: 'owner' } | { by: 'bot'; agentId: string; name: string }
-/** What it was doing when it ended. `ended` = nothing to end: it was already history (stopped, failed, or no process and not asleep). */
-export type Was = 'running' | 'waiting' | 'idle' | 'sleeping' | 'ended'
+/** What it was doing when it ended. `finished` = its turn was over and its process closed, only the turn's checkpoint was still being saved. `ended` = nothing to end: it was already history (stopped, failed, or no process and not asleep). */
+export type Was = 'running' | 'waiting' | 'idle' | 'finished' | 'sleeping' | 'ended'
 
-/** The state End acts on: a live process, or a stale-suspended (sleeping) record. Anything else is already history. */
-export function wasOf(s: Pick<Rec, 'live' | 'state' | 'sleepingAt'>): Was {
+/** The state End acts on: a live process, one closed at its turn's end whose checkpoint is still being saved (its record reads `running` until then, but there is no turn left to cut), or a stale-suspended (sleeping) record. Anything else is already history. */
+export function wasOf(ctx: Ctx, s: Pick<Rec, 'id' | 'live' | 'state' | 'sleepingAt'>): Was {
   if (s.live) return s.state === 'running' ? 'running' : s.state === 'waiting' ? 'waiting' : 'idle'
+  if (sealingRec(ctx, s.id)) return 'finished'
   return s.sleepingAt && s.state !== 'stopped' && s.state !== 'failed' ? 'sleeping' : 'ended'
 }
 
@@ -23,9 +24,9 @@ export function wasOf(s: Pick<Rec, 'live' | 'state' | 'sleepingAt'>): Was {
  * so the resulting state is the same (`stopped`, helpers stopped with it). A sleeping session is closed without waking it. A Bot's end also leaves "Ended by <Bot>" on the session and an audit line.
  */
 export async function endSession(ctx: Ctx, id: string, who: EndBy): Promise<{ was: Was }> {
-  const s = sessions(ctx).get(id)
+  const s = liveRec(ctx, id) ?? sessions(ctx).get(id) // the live one first, as `stop` picks: the late idle of a finished turn can overwrite the stored copy of a session a message has woken since
   if (!s) throw new HttpError(404, 'No such session')
-  const was = wasOf(s)
+  const was = wasOf(ctx, s)
   if (was === 'ended' && s.state !== 'queued') {
     if (who.by === 'owner') noteStop(ctx, id)
     return { was }

@@ -30,7 +30,9 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 
 ## Behaviour
 
-- **Schedule**: every `intervalHours` (default 24; select 6/12/24/168) while the server runs, plus "Back up now". Only one run at a time. Each target gets its own result (`ok` / `skipped: not mounted` / `error`). A failing target never blocks the others.
+- **Schedule**: every `intervalHours` (default 24; select 6/12/24/168) while the server runs, plus "Back up now". Only one run at a time. Each target gets its own result (`ok` / `skipped: not mounted` / `error`). A failing target never blocks the others. A last run dated in the future (the clock was wrong) counts as due.
+- **Database check**: the copy of `server.db` goes through the check of the daily copies (`damageIn` in `db.ts`) before it is stored. If it is damaged, or cannot be made or checked, every target records `error`, no snapshot is written and nothing is pruned. When the copy could not be made or checked and no damage was found, the next run is due in an hour, as with the daily copies, not after the interval. A run that is not `ok` keeps the time of the last good one, so the health check says that backups stopped only after twice the interval without one.
+- **Files left out**: a file over 2 GB (`readFileSync`'s limit), one without read permission, or a folder that cannot be listed (for any reason, such as a dead mount) does not fail the run. The run keeps their number and up to 20 names, each with the reason (large files first, and some for each reason when there are more); the page lists them under Last run and the health check says it once per reason. A file deleted while the run was going does not count.
 - **Verify**: decrypt the newest (or a chosen) snapshot and every object it references, and check each GCM tag and sha256. "Verify" also runs after each backup, limited to new objects.
 - **Restore**: into a new, empty folder only, never over the live data root. Default: `~/Boathouse Restore <date>`. The Settings view then explains how to switch to it: quit, then point `BOATHOUSE_DATA_ROOT` at it or swap folders. Restoring into a non-empty folder is refused, and path traversal in manifest paths is refused.
 - **Settings** (collection `backup_config`, key `main`): `{ enabled:false, mode, intervalHours, keep, targets:{ local:{path}, external?:{volume}, cloud?:{path} } }`. Routes (owner auth, under `/api/apps/backup`): `GET` (config + detected volumes and cloud folders + last runs), `PUT`, `POST /run`, `POST /verify`, `GET /snapshots?target=` (every repo under the target, so a new Mac can restore an old one; `/verify` and `/restore` take `repo`), `POST /restore {target, snapshot, dest}`. The passphrase only arrives in a request body; it is never stored or logged, and it is registered with `rememberSecret` so redaction catches it.
@@ -47,6 +49,9 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 - a tampered object → verify fails naming the path.
 - restore refuses a non-empty destination and `../` paths.
 - a missing external target is skipped.
+- a damaged database copy → `error`, and every older snapshot stays.
+- files left out are named in the run; a clean run has nothing extra.
+- a last run dated a year ahead runs again.
 
 ## Gaps (v1)
 

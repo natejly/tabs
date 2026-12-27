@@ -103,6 +103,7 @@ Core is only the chat loop. Everything else is a plugin in `packages/server/src/
 - `packages/daemon` - runs shell and file actions on a computer for the server, and the `tabs` command
 - `packages/desktop` - electron-vite app (main, preload, React renderer)
 - `packages/cloud` - the Cloudflare Worker behind cloud sync
+- `packages/backup-watch` - a Cloudflare Worker that checks a hosted server's off-site backups from outside
 - `packages/siwc` - `@siwc/local`, the Sign in with ChatGPT OAuth and Responses client
 - `ios/` - SwiftUI app and `BoathouseKit`; installed with `ios/install.sh`
 - `clients/browser-extension`, `clients/macos` - capture extension and macOS Quick Actions; see `clients/README.md`

@@ -131,7 +131,7 @@ Services a Bot can use are under **Settings > Connections** (the catalogue of ap
 - **Messages**: read and send texts on your Mac (see Messages below).
 - **MCP servers**: add a remote MCP server by URL ("Add a custom app"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
-- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
+- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot. A Bot loads the first pages and reads the section your question is about.
 
 ## Messages
 
@@ -392,7 +392,9 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 
 **Reminders**: "remind me to X at T" makes a plain reminder. The Bot writes the reminder text when it creates the routine, and at the time it just sends that text as a normal message (small "Reminder" tag and time) and the same text to your phone, titled with the Bot's name. No model run happens, and quiet hours never delay it. Older routines that only remind are converted automatically.
 
-**Quiet by default**: a triggered run happens in the background and adds nothing to your chat unless the Bot decides you should know. When it does, you get one normal message from the Bot, tagged with the routine's name (for example "Morning inbox check"), and, if the Bot asks for it, a push on your phone titled with the routine's name. No "Routine", "Held" or "Watch finished" labels in the simple chat: with Dev mode on, they show as one small row above the message. The routine's row in the Bot's Details tab shows the trigger, the next run (or "On event" / "Done"), and the last result: "Reported: ...", "Nothing to report", or an error. Five errors in a row pause the routine.
+**Quiet by default**: a triggered run happens in the background and adds nothing to your chat unless the Bot decides you should know. When it does, you get one normal message from the Bot, tagged with the routine's name (for example "Morning inbox check"), and, if the Bot asks for it, a push on your phone titled with the routine's name. No "Routine", "Held" or "Watch finished" labels in the simple chat: with Dev mode on, they show as one small row above the message. The routine's row in the Bot's Details tab shows the trigger, the next run (or "On event" / "Done"), and the last result: "Reported: ...", "Nothing to report", or an error. Five errors in a row pause the routine, and a "Run now" that works switches it back on. No internet, or a model that is signed out or not set up, never pauses one.
+
+**When a run does not start**: you get one card in the Bot's chat that says why, with a "Run now" button, and one push. That covers coding tasks (the project is gone, the coding tool needs a sign-in, the session was discarded, memory is low) and crew routines too. The same card counts repeats, and it goes when a run works. While errors keep a routine paused, a card says so, until you resume it.
 
 **Where to manage them**: Routines page, or a Bot's Details tab. Each routine can Run now, Pause or Resume, and be deleted. "Add routine" lets you make one yourself; asking the Bot in chat works too, and shows an approval card first.
 

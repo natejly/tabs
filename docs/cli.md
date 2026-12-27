@@ -6,7 +6,7 @@ Where it comes from:
 
 - **The app** installs `~/.local/bin/tabs` on first launch (Settings > About > tabs command: Install, Add to PATH, Remove). The launcher runs the bundle at `Tabs.app/Contents/Resources/tabs/tabs.mjs` on the Node on your PATH.
 - **A checkout**: `bin/tabs install`.
-- **curl** (unverified, nothing is published yet): `packaging/install.sh`, with `tabs-cli.mjs` and its `.sha256` attached to a release by hand (`pnpm package` writes both to `packages/desktop/release/`).
+- **curl** (unverified, nothing is published yet): `packaging/install.sh`, with `tabs-cli.mjs` and its `.sha256` from a release (`pnpm package` writes both to `packages/desktop/release/`, and the Release workflow attaches them).
 - A Homebrew cask and a winget manifest are templates in `packaging/` (unverified; there is no Windows build).
 
 macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin` first in the PATH line it adds, and says so when another `tabs` still comes first.
