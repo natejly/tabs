@@ -5,6 +5,7 @@ import { openSessionTab } from '../stage'
 // Tool rows must never be drawn over a reply's prose in a coding session. Every check here reads rendered bounds (getBoundingClientRect and Range rects).
 // The cause found: a session tab that is not in front stays mounted at full size under `visibility: hidden` (.stage-item.kept), and an open disclosure
 // (.collapse.open) set `visibility: visible`, so the tool rows of a list left open in a parked tab were drawn over whatever tab was in front.
+// The second test holds the general rule: nothing inside a parked tab is drawn, whatever its own styles say.
 // The other two tests keep a single transcript honest while it is scrolled, resized, zoomed, expanded and streamed into. SHOT_DIR, when set, receives screenshots.
 type Ev = Record<string, unknown> & { seq: number }
 const SENT = 'The reviewer reads every single line of the reply and checks that the wrapped prose keeps its own space above the rows that follow it. '
@@ -253,6 +254,50 @@ test('a parked session tab draws nothing over the tab in front: tool lists left 
   await expect(front.locator('.collapse.open .tl-row')).toHaveCount(rows2)
   await expect(front.locator('.collapse.open .tl-row').first()).toBeVisible()
   await clean(front, 'second tab in front again')
+})
+
+test('nothing inside a parked tab can draw itself over the tab in front, whatever visibility it sets', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  /** Pixels of the tab in front that have the probe's magenta, read from a real screenshot: computed styles cannot tell what a shadow root or a stacking context draws. */
+  const magenta = async () => {
+    const clip = (await page.locator('.stage-body').boundingBox())!
+    const png = await page.screenshot({ clip })
+    return env.app.evaluate(({ nativeImage }, buf) => {
+      const px = nativeImage.createFromBuffer(Buffer.from(buf, 'base64')).toBitmap()
+      let n = 0
+      for (let i = 0; i < px.length; i += 4) if (px[i]! > 200 && px[i + 1]! < 60 && px[i + 2]! > 200) n++ // magenta reads the same as RGBA and BGRA
+      return n
+    }, png.toString('base64'))
+  }
+  /** Two blocks over the whole tab that set visibility back on: a plain descendant, and one in a shadow root (as the document viewers have), which a rule on descendants cannot reach. */
+  const probe = (tab: Locator) => tab.evaluate((item) => {
+    const block = (box: string) => { const el = document.createElement('div'); el.style.cssText = `position:absolute;${box};z-index:5;background:#f0f;visibility:visible`; return el }
+    const host = document.createElement('div')
+    host.dataset.probe = ''
+    host.attachShadow({ mode: 'open' }).append(block('inset:50% 0 0 0'))
+    const plain = block('inset:0 0 50% 0')
+    plain.dataset.probe = ''
+    item.append(plain, host)
+  })
+  const unprobe = (tab: Locator) => tab.evaluate((item) => { for (const el of item.querySelectorAll('[data-probe]')) el.remove() })
+  const item = (id: string) => page.locator('.stage-item').filter({ has: page.getByTestId('code-session') }).and(page.locator(`[data-tab="code:${id}"]`))
+  const chip = (n: number) => page.locator('.top-rail .bs-tab').filter({ hasText: `Row bounds ${n}` }).first()
+  await open(page, env, history(2), false, ['s1', 's2'])
+  await openSessionTab(page, 's2')
+  await expect(item('s1')).toHaveClass(/\bkept\b/)
+  await probe(item('s1'))
+  expect(await magenta(), 'the earlier tab is parked').toBe(0)
+  await probe(item('s2'))
+  expect(await magenta(), 'the probe does draw in the tab in front').toBeGreaterThan(10_000)
+  await unprobe(item('s2'))
+  await chip(1).click()
+  await expect(item('s2')).toHaveClass(/\bkept\b/)
+  await unprobe(item('s1'))
+  await probe(item('s2'))
+  expect(await magenta(), 'the later tab, painted after the one in front, is parked').toBe(0)
+  // parked, it still has its full size: views measure themselves while they are behind another
+  expect(await item('s2').boundingBox()).toEqual(await item('s1').boundingBox())
+  expect(await item('s2').locator('.ct-scroll').evaluate((el) => el.clientHeight)).toBeGreaterThan(100)
 })
 
 test('settled transcript: rows never sit over prose while it is scrolled, resized, zoomed and expanded', async ({ page, env }) => {
