@@ -248,6 +248,7 @@ struct GeneralSettingsView: View {
                 Picker("Run work on", selection: $runOn) { ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) } }
             } footer: { Text("Where Bots run commands and files by default. A Bot can choose its own in its editor.") }
             .disabled(!loaded || !state.canWrite || state.limited)
+            if state.limited { Section { LimitedNote(what: "change where Bots run commands and files") } }
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
@@ -395,7 +396,7 @@ struct AutonomySettingsView: View {
                 .disabled(state.limited)
         }
         .disabled(!loaded && error == nil || !state.canWrite)
-        .parityChrome("Permissions")
+        .parityChrome("Safety")
         .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { applyLevel("high") }
         } message: { Text(PermissionSteps.actConfirmationCopy) }
