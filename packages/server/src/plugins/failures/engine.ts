@@ -1,5 +1,5 @@
 // The life of a failure: recorded once, retried only when the owner switched that on and it is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
-import type { InboxAction, InboxPublish } from '@boathouse/protocol'
+import type { InboxAction, InboxPublish, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
 import { clean } from '../../inbox.js'
@@ -8,7 +8,7 @@ import { redactSecrets } from '../../redact.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clear as clearPush, push } from '../notify/push.js'
 import { diagnoseTask, type Diagnosis } from './classify.js'
-import { cardId, ID, isLive, issues, liveIssues, pushId, type Issue } from './store.js'
+import { cardId, ID, isLive, issues, liveIssues, pushId, taskId, type Issue } from './store.js'
 
 /** All timings. Retries are few and spaced further apart each time; reminders too, and they end. */
 export const POLICY = {
@@ -207,6 +207,20 @@ function failedAtStart(ctx: Ctx, i: Issue, error: string, now: number): void {
   record(ctx, { id: i.id, agentId: i.agentId, kind: i.kind, subject: i.subject, diag: diagnoseTask(error, undefined, 'coding'), message: error, eventId: `start:${i.retryStartedAt}`, extra: { sessionId, taskId, taskTitle, redo, sources, ref } }, now)
 }
 
+/** The owner used the job's one Retry since it failed: its Bot was asked to start it again. */
+export const triedAgain = (ctx: Ctx, i: Issue): number | undefined => (i.kind === 'task' && i.taskId ? ctx.tasks.get(i.taskId)?.retriedAt : undefined)
+/** Is this job a run of what `i` is about? A worker gets a new handle each time, so after Try again it is known by its name. */
+function isRunOf(ctx: Ctx, i: Issue, t: Task): boolean {
+  if (i.id === taskId(t) || i.taskId === t.id) return true
+  const at = triedAgain(ctx, i)
+  return at !== undefined && t.startedAt >= at && t.title === i.taskTitle && t.kind === ctx.tasks.get(i.taskId!)?.kind
+}
+/** The open issue a job's event belongs to: its own, else the one whose Try again started it. */
+export function jobIssue(ctx: Ctx, t: Task): Issue | undefined {
+  const mine = liveIssues(ctx).filter((i) => i.agentId === t.agentId && isRunOf(ctx, i, t))
+  return mine.find((i) => i.id === taskId(t)) ?? mine[0]
+}
+
 /** Stop all / Stop this Bot: every pending automatic retry is dropped. The issues stay visible. Returns how many retries were dropped. */
 export function dropRetries(ctx: Ctx, agentId?: string, now = env.now()): number {
   let n = 0
@@ -292,6 +306,8 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     if (i.status === 'retrying' && now - (i.retryStartedAt ?? 0) > 60_000) { if (rec.startError) failedAtStart(ctx, i, rec.startError, now); else giveUp(ctx, i, now); return true } // failed again without a report
     return i.status === 'open'
   }
+  // A job said to be running again that is not: the Bot's turn that was to start it failed, was stopped, or ended without doing it.
+  if (i.status === 'retrying' && !ctx.loop.isBusy(i.agentId) && !ctx.tasks.list(i.agentId).some((t) => t.status === 'running' && isRunOf(ctx, i, t))) giveUp(ctx, i, now)
   return i.status === 'open'
 }
 

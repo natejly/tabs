@@ -4,7 +4,7 @@ import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, TaskEvent, TurnDone, TurnFailed } from '../types.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
-import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, POLICY, record, resolve, running, summaryOf, tick, titleOf } from './engine.js'
+import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, jobIssue, POLICY, record, resolve, running, summaryOf, tick, titleOf, triedAgain } from './engine.js'
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
 
 /** Messages whose turn just ended on an error card, in any thread: the loop reports that end to `turnDone` too, and it settles nothing. */
@@ -36,7 +36,8 @@ function turnDone(ctx: Ctx, e: TurnDone): void {
   const turn = mine.find((i) => i.id === turnId(e.agentId, e.sessionId))
   if (turn && !(sent(e.messageId)! < sent(turn.messageId)!)) resolve(ctx, turn) // a hidden message has no place in the chat: taken as later
   if (e.source !== 'task' || e.outcome === 'partial' || e.outcome === 'blocked') return // the Bot tried and did not finish: the owner still hears about it
-  for (const i of mine) if (i.kind === 'task' && i.taskTitle && e.messageText.includes(`"${i.taskTitle}"`)) resolve(ctx, i, 'The Bot dealt with it')
+  // After Try again only the job itself says how it went (its events, or tick() when it was never started), not the Bot's word.
+  for (const i of mine) if (i.kind === 'task' && i.taskTitle && e.messageText.includes(`"${i.taskTitle}"`) && !(i.status === 'retrying' && triedAgain(ctx, i))) resolve(ctx, i, 'The Bot dealt with it')
 }
 
 const REPEAT = (n: number): string => `[Tabs] This job has now failed ${n} times. Do not start it again unchanged. Find the cause first, and check what it already did before repeating any step that sends or changes something. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
@@ -47,9 +48,8 @@ const lastLine = (s: string): string => s.replace(ANSI, '').split(/[\r\n]+/).map
 
 function taskEvent(ctx: Ctx, { event, task, told, turn, printed }: TaskEvent): string | void {
   if (event === 'stalled') return
-  const id = taskId(task)
-  const cur = issues(ctx).get(id)
-  const open = cur && isLive(cur) ? cur : undefined
+  const open = jobIssue(ctx, task)
+  const id = open?.id ?? taskId(task)
   const coding = !!task.handle?.startsWith(CODING)
   if (event === 'started') { if (open) running(ctx, open); return }
   // A coding session's row also ends as done each time the runner starts its dead process again, so that says nothing: sync() reads how the session itself ended.

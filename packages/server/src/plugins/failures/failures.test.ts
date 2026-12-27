@@ -1066,6 +1066,85 @@ for (const late of [false, true]) t(`the real runner: Try again that fails while
   })
 })
 
+// ---- Try again on a job ----
+
+/** A worker that failed on its settings, which is the one kind of job with a Try again, and its card. */
+async function failedWorker(x: X, input: Record<string, unknown> = {}): Promise<string> {
+  const { task } = x.ctx.tasks.start(x.main, 'subagent', 'look up prices')
+  Object.assign(x.ctx.loop, { sendPrompt: async () => ({}) }) // the wake is dropped: the Bot did not deal with it
+  try { x.ctx.tasks.finish(task.id, 'failed', 'No tools ran', true, undefined, { tool: 'task', input: { description: 'look up prices', prompt: 'look them up', ...input } }) } finally { delete (x.ctx.loop as { sendPrompt?: unknown }).sendPrompt }
+  const id = taskId(x.ctx.tasks.get(task.id)!)
+  x.clock.t += POLICY.taskGraceMs
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual(openCards(x), [cardId(id)])
+  return id
+}
+const workers = (x: X): string[] => x.ctx.tasks.list(x.main).map((j) => j.status)
+const buttons = (x: X, id: string): string[] => (cards(x, id).at(-1)!.body as { data: { actions: { id: string }[] } }).data.actions.map((a) => a.id)
+/** The Bot makes the call again when the owner asked it to; `worker` answers for the worker itself. */
+function callsAgain(x: X, input: Record<string, unknown>, worker: () => Promise<Block[]>): void {
+  const stream = x.claude.stream.bind(x.claude)
+  x.st.script = [[toolUse('tu1', 'task', { description: 'look up prices', prompt: 'look them up', ...input }) as never], [text('Started it.')]]
+  x.claude.stream = async (req, h) => {
+    if (!req.sessionId!.startsWith('sub:')) return stream(req, h)
+    return { id: 'w', type: 'message', role: 'assistant', model: req.model, content: await worker(), stop_reason: 'end_turn' } as unknown as BetaMessage
+  }
+}
+
+t('Try again on a job whose Bot turn then fails gives the job back to the owner; the reply\'s own Try again still gets it done', async (x) => {
+  const id = await failedWorker(x)
+  x.st.fail = overloaded()
+  assert.equal(await x.ctx.inbox.act(cardId(id), 'retry'), true)
+  assert.equal(get(x, id)!.status, 'retrying')
+  await tick(x.ctx, x.clock.t) // the Bot is on it
+  assert.equal(get(x, id)!.status, 'retrying')
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, get(x)!.status], ['open', 1, 'open']) // the job itself did not fail again
+  assert.deepEqual(openCards(x).sort(), [cardId(id), cardId(get(x)!.id)].sort())
+  assert.deepEqual(buttons(x, id), ['investigate', 'snooze', 'snooze-day', 'dismiss']) // one Retry per failed job
+  const pushed = x.pushes.length
+  await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+  assert.equal(x.pushes.filter((p) => p.title === 'A background job failed').length, 2) // it reminds again
+  assert.ok(x.pushes.length > pushed)
+  x.st.fail = undefined
+  callsAgain(x, { background: false }, async () => [text('4 dollars')])
+  await act(x.ctx, get(x)!.id, 'retry') // the message that asked the Bot to start the job
+  await waitFor(() => workers(x).includes('done'))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x, id)!.status, get(x)!.status, openCards(x)], ['resolved', 'resolved', []])
+})
+
+for (const how of ['only answers', 'is stopped']) t(`Try again on a job whose Bot turn ${how}, without starting the job, gives it back to the owner`, async (x) => {
+  const id = await failedWorker(x)
+  let asked = false
+  if (how === 'is stopped') x.claude.stream = (req) => new Promise((_, no) => { asked = true; req.signal!.addEventListener('abort', () => no(new Error('aborted')), { once: true }) })
+  await act(x.ctx, id, 'retry')
+  if (how === 'is stopped') { await waitFor(() => asked); x.ctx.loop.interrupt(x.main) }
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual(workers(x), ['failed'])
+  assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, openCards(x)], ['open', 1, [cardId(id)]])
+})
+
+for (const good of [true, false]) t(`Try again on a job that the Bot starts again is followed to its end: ${good ? 'done closes it' : 'another failure counts on the same card'}`, async (x) => {
+  const id = await failedWorker(x)
+  let end: (() => void) | undefined
+  callsAgain(x, { background: true }, () => new Promise((ok, no) => { end = () => (good ? ok([text('4 dollars')]) : no(new ProviderError('fake', 400, 'bad request'))) }))
+  await act(x.ctx, id, 'retry')
+  await waitFor(() => !!end)
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x, id)!.status, workers(x), openCards(x)], ['retrying', ['failed', 'running'], []]) // the Bot's turn ended well, the job has not
+  Object.assign(x.ctx.loop, { sendPrompt: async () => ({}) }) // no wake: this is about the job's own end
+  try { end!(); await waitFor(() => !workers(x).includes('running')) } finally { delete (x.ctx.loop as { sendPrompt?: unknown }).sendPrompt }
+  await tick(x.ctx, x.clock.t)
+  assert.equal(issues(x.ctx).list().length, 1) // the same job, not a second issue
+  assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, openCards(x)], good ? ['resolved', 1, []] : ['open', 2, [cardId(id)]])
+})
+
 // ---- reminders and the owner's buttons ----
 
 t('reminders come at growing gaps, then stop; the card stays until it is resolved', async (x) => {
