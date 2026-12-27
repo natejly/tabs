@@ -368,8 +368,9 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const watch = setInterval(() => { const why = over(ctx, agent.id); if (why) ac.abort(why) }, polls.overMs)
   let unsure = 0
   let asking = false
+  let ticks = 0
   const power = setInterval(() => {
-    if (!seen || asking) return
+    if (!seen || asking || (++ticks > 100 && ticks % 5)) return // a card may wait for hours: after five minutes, every 15 seconds will do
     asking = true
     void stateOf(ctx, agent).then((s) => {
       asking = false
