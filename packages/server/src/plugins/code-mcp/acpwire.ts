@@ -1,4 +1,4 @@
-import { parseSecretRef } from '@boathouse/protocol'
+import { parseSecretRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { gatewayOn } from './gateway.js'
 import { sessionServers, shareOn, store, warmCodeMcpRefs, type CodeMcp, type Val, type Wire } from './model.js'

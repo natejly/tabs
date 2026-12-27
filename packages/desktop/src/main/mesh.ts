@@ -1,4 +1,4 @@
-import type { Backend, CredentialResponse, DaemonServer } from '@boathouse/protocol'
+import type { Backend, CredentialResponse, DaemonServer } from '@tabs/protocol'
 // The daemon serves every server in the list, not only the active one. Pure (fetch and tokens injected) so it can be unit-tested; daemon.ts hands the result over IPC.
 // Each credential is minted with that server's own token (the local owner token, or this computer's device token on a remote): a device may mint only its own credential, and the token itself never leaves main.
 

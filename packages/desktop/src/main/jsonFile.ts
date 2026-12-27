@@ -1,4 +1,4 @@
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 
 /** Missing file -> {}. A file that exists but won't parse is moved to <file>.corrupt-<ts> (kept for recovery, logged) so the next write can't silently replace it with defaults. */

@@ -1,4 +1,4 @@
-import { isProfileEngine, type ProfileEngine } from '@boathouse/protocol'
+import { isProfileEngine, type ProfileEngine } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'

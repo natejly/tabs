@@ -1,4 +1,4 @@
-import type { Crew, Mission, MissionEvent, MissionEventKind, MissionStep, MissionView } from '@boathouse/protocol'
+import type { Crew, Mission, MissionEvent, MissionEventKind, MissionStep, MissionView } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import { sessions as codeSessions } from '../claude-code/store.js'

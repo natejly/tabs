@@ -3,7 +3,7 @@ import { kvGet, kvSet } from '../../db.js'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
-import type { Entry, Agent } from '@boathouse/protocol'
+import type { Entry, Agent } from '@tabs/protocol'
 import type { PluginManifest } from '../types.js'
 import { COLL, backfill, backfillLastMessage, onAgent, onEntry, setTags, settle, startFresh, view } from './threads.js'
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
+import { clearErrors, recentErrors } from '../../errors.js'
 import type { Sandbox } from '../../slots.js'
 import type { DockerFn } from './docker.js'
 import { createDockerDisplay, xdotoolArgs } from './docker-display.js'
@@ -77,7 +78,17 @@ test('screenshot: parses base64, honours maxWidth, rejects bad widths', async ()
   assert.equal(s.calls[0].at(-1), '640')
   assert.deepEqual(await s.d.screenshot('a'), { jpegBase64: 'QUJD', width: 1280, height: 800 })
   await assert.rejects(s.d.screenshot('a', { maxWidth: 4000 }))
-  await assert.rejects(setup(() => ({ code: 1, stderr: 'no x' })).d.screenshot('a'), /Screenshot failed: no x/)
+  const p = setup(() => ({ stdout: 'QUJD\n' }))
+  await p.d.screenshot('a', { maxWidth: 480, peek: true })
+  assert.deepEqual(p.execs, []) // a peek is not a use: no box.exec, so nothing starts and the idle stop is not held off
+  await p.d.screenshot('a')
+  assert.deepEqual(p.execs, [':'])
+  clearErrors()
+  const broken = setup(() => ({ code: 1, stderr: 'no x' }))
+  await assert.rejects(broken.d.screenshot('a', { maxWidth: 480, peek: true }), /Screenshot failed: no x/)
+  assert.deepEqual(recentErrors(), []) // a poller would fill the log
+  await assert.rejects(broken.d.screenshot('a'), /Screenshot failed: no x/)
+  assert.equal(recentErrors().length, 1)
 })
 
 test('view: socat to 127.0.0.1:5900 as an argv array, pipes bytes, does not touch the box, closeAll ends it', async () => {

@@ -1,4 +1,4 @@
-import { libraryUploadError } from '@boathouse/protocol'
+import { libraryUploadError } from '@tabs/protocol'
 import { api, errText } from '../api'
 
 export interface Job { id: string; botId: string; name: string; size: number; progress: number; status: 'up' | 'done' | 'err'; error?: string; file?: File; fileId?: string; /** Library folder it goes into (List mode, inside a folder); absent = top level. */ folder?: string }
@@ -41,7 +41,7 @@ function pump(): void {
 export function enqueueUploads(botId: string, list: Iterable<File>, folder?: string): void {
   for (const file of list) {
     const id = crypto.randomUUID()
-    const why = libraryUploadError(file.name, file.size)
+    const why = libraryUploadError(file.name)
     if (why) jobs = [...jobs, { id, botId, name: file.name, size: file.size, progress: 0, status: 'err', error: why }]
     else jobs = [...jobs, { id, botId, name: file.name, size: file.size, progress: 0, status: 'up', file, ...(folder ? { folder } : {}) }]
   }

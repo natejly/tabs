@@ -1,4 +1,4 @@
-import { msgOf } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
 import { Agents } from './agents.js'
 import { emitNotice } from './notices.js'
 import { Audit } from './audit.js'
@@ -19,7 +19,7 @@ import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
 import { Slots } from './slots.js'
-import type { SlotId } from '@boathouse/protocol'
+import type { SlotId } from '@tabs/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
 import { initErrors } from './errors.js'
@@ -143,7 +143,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   return ctx
 }
 
-/** BOATHOUSE_DB_CORRUPT=stop: damage found after the database opened ends the start too, instead of being logged and lived with. */
+/** TABS_DB_CORRUPT=stop: damage found after the database opened ends the start too, instead of being logged and lived with. */
 function stopIfDamaged(ctx: Ctx, e: unknown): void {
   if (ctx.cfg.dbCorrupt === 'stop' && corrupt(e)) throw damagedError(ctx.cfg.dataRoot, e)
 }

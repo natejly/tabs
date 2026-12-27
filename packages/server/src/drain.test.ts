@@ -1,10 +1,10 @@
-// BOATHOUSE_DRAIN_MS inside one process: running work ends on its own, nothing new starts, and what arrives meanwhile runs after the next start. startstop.test.ts does it with a real server and a signal.
+// TABS_DRAIN_MS inside one process: running work ends on its own, nothing new starts, and what arrives meanwhile runs after the next start. startstop.test.ts does it with a real server and a signal.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { ClaudeClient } from './claude.js'
 import { loadConfig } from './config.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
@@ -37,7 +37,7 @@ const folder = (): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), '
 const killed = (ctx: Ctx): string => { const to = folder(); fs.cpSync(ctx.cfg.dataRoot, to, { recursive: true }); return to }
 
 /** One data folder that servers come and go on. `env`: how they are set up; `drain` runs only with this setting. */
-function site(claude: ClaudeClient, plugins: PluginManifest[] = [], root = folder(), env: NodeJS.ProcessEnv = { BOATHOUSE_DRAIN_MS: '60000' }) {
+function site(claude: ClaudeClient, plugins: PluginManifest[] = [], root = folder(), env: NodeJS.ProcessEnv = { TABS_DRAIN_MS: '60000' }) {
   const open: Ctx[] = []
   const up = async (): Promise<Ctx> => {
     const ctx = createCtx({ claude, cfg: loadConfig(env, root), plugins, slotDefaults: { retrieval: 'keyword' } as never })
@@ -945,7 +945,7 @@ for (const [what, first, told, env] of [
   ['that was cut off after its worker finished', { hang: true }, 'FOUND IT'],
   ['that was cut off in a tool call after its worker finished', { tool: { name: 'slow_send', input: {} } }, 'FOUND IT'],
   ['whose worker was cut off', { text: 'My helper looks it up.', delay: 200 }, 'server restarted'],
-  ['whose worker was cut off, on a server that can be put on hold,', { text: 'My helper looks it up.', delay: 200 }, 'server restarted', { BOATHOUSE_HOLD_FILE: path.join(os.tmpdir(), 'bh-drain-no-such-file') }],
+  ['whose worker was cut off, on a server that can be put on hold,', { text: 'My helper looks it up.', delay: 200 }, 'server restarted', { TABS_HOLD_FILE: path.join(os.tmpdir(), 'bh-drain-no-such-file') }],
 ] as [string, Parameters<Cast['say']>[1], string, NodeJS.ProcessEnv?][])
   test(`workflows: a step ${what} is asked for once after the start, with what the worker reported`, async () => {
     const found = told === 'FOUND IT', over = 'text' in first

@@ -1,7 +1,7 @@
 import { log } from '../../log.js';
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BotFile, BotFileVersion } from '@boathouse/protocol'
+import type { BotFile, BotFileVersion } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { cleanName } from '../../uploads/detect.js'
 import { diskFiles, KEEP_VERSIONS } from './disk.js'

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
@@ -27,7 +27,7 @@ const TREE = { role: 'window', name: 'Mail', children: [
   { role: 'menubutton', name: 'Done', ref_id: '@s1:e19' },
 ] }
 const SNAP = JSON.stringify({ ok: true, data: { app: 'Mail', complete: true, tree: TREE } })
-// Boathouse refs are handed out in tree order (e1, e2, ...): E(n) is the one for agent-desktop's @s1:e<n>; E(9) is not in the tree.
+// Tabs refs are handed out in tree order (e1, e2, ...): E(n) is the one for agent-desktop's @s1:e<n>; E(9) is not in the tree.
 const SC = (s: { main: { id: string; currentSessionId: string } }) => `${s.main.id}:${s.main.currentSessionId}`
 seedWith(() => 0) // refs count from e1 here; axtree.test.ts covers the random base
 const E = (n: number) => `e${TREE.children.findIndex((c) => c.ref_id === `@s1:e${n}`) + 1}`

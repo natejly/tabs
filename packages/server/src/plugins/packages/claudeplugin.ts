@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { LIMITS, mcpUrlProblem, ownHeader, SLUG, type Files } from './validate.js'
 
 /** Claude Code plugin files that carry the definition; the only hidden paths a package may keep. */

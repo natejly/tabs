@@ -1,4 +1,4 @@
-import type { CaptureProviderId, CaptureProviderInfo } from '@boathouse/protocol'
+import type { CaptureProviderId, CaptureProviderInfo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { transcriberFor } from '../transcription/index.js'
 import { getOpenAiKey } from '../transcription/key.js'

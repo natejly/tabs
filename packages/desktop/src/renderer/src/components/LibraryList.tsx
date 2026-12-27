@@ -1,4 +1,4 @@
-import type { LibraryItem } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
 import { canDragOut, prepareDragOut, startDragOut } from '../lib/fileDragOut'
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { FILE_MIME, packDrag, unpackDrag } from '../lib/filetree'
@@ -176,7 +176,8 @@ function FileRow({ e, on, sel, setSel, ...p }: { e: ListFile; on: boolean; sel: 
   return (
     <li className="lib-lrow-li" role="presentation">
       <div className="lib-lrow" data-fresh={isFresh || undefined} draggable={draggable || undefined}
-        onPointerEnter={draggable ? () => prepareDragOut(i.open!.id) : undefined}
+        onPointerEnter={draggable ? (ev) => prepareDragOut(i.open!.id, i.size ?? 0, ev.altKey) : undefined}
+        onPointerMove={draggable ? (ev) => { if (ev.altKey) prepareDragOut(i.open!.id, i.size ?? 0, true) } : undefined}
         onDragStart={draggable ? (ev) => { if (startDragOut(ev, i.open!.id)) return; if (!p.canMove) { ev.preventDefault(); return } ev.dataTransfer.setData(FILE_MIME, packDrag({ id: i.open!.id, agentId: p.agentId })); ev.dataTransfer.effectAllowed = 'move' } : undefined}>
         {i.open
           ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={p.onChanged} onTrashing={(pr) => p.onTrashing(i, pr)}>{main}</FileMenu>

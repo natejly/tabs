@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type CodeForge } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodeForge } from '@tabs/protocol'
 import { git } from '../git.js'
 import { azure } from './azure.js'
 import { bitbucket } from './bitbucket.js'

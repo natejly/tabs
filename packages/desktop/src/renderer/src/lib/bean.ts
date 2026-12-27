@@ -1,5 +1,5 @@
 /** Bot colors: soft, mid-saturation, solid; picked from the agent id. */
-import { BLADE_COLORS as COLORS, BLADE_PATTERNS, type BladePattern } from '@boathouse/protocol'
+import { BLADE_COLORS as COLORS, BLADE_PATTERNS, type BladePattern } from '@tabs/protocol'
 import { BEAN_DARK, BEAN_LIGHT } from './artColors'
 export { COLORS }
 export type BladeColor = keyof typeof COLORS

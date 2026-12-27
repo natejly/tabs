@@ -1,4 +1,4 @@
-import type { BotLogin } from '@boathouse/protocol'
+import type { BotLogin } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

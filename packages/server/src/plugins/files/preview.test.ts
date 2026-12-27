@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AttachmentRef, BotFile } from '@boathouse/protocol'
+import type { AttachmentRef, BotFile } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { sanitizeHtml } from '../../uploads/sanitize.js'
 import { docxView, ExtractError, slides } from '../../uploads/extract.js'

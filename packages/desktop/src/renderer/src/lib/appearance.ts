@@ -1,6 +1,6 @@
 import { INK_APP, WHITE } from './artColors'
 import { TABS_BLUE } from '../../../shared/glassAccent'
-import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@tabs/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
 

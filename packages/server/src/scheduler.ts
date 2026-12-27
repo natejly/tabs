@@ -1,6 +1,6 @@
 import { log } from './log.js';
 import { Cron } from 'croner'
-import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@tabs/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { outsideActor } from './actor.js'

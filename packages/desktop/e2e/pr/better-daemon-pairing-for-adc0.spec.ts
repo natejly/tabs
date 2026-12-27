@@ -9,9 +9,9 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // Settings > Serving > Add a computer: the command, one-click copy, and the live waiting > connected status, in every project (light and dark, small and large). The full join runs the real
-// boathouse-daemon CLI against this throwaway server, so it needs Tailscale on this computer (the listener binds the tailnet address); without it the spec skips.
+// tabs-daemon CLI against this throwaway server, so it needs Tailscale on this computer (the listener binds the tailnet address); without it the spec skips.
 const run = promisify(execFile)
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '../../../../bin/boathouse-daemon')
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '../../../../bin/tabs-daemon')
 
 async function openAddComputer(page: Page): Promise<boolean> {
   await openSettingsPage(page, 'backends')
@@ -35,7 +35,7 @@ test.describe('Add a computer', () => {
     const dlg = page.getByRole('dialog', { name: 'Add a computer' })
     const term = dlg.getByRole('group', { name: 'Or a terminal there, no app needed' })
     const cmd = term.locator('.cmd-box code')
-    await expect(cmd).toHaveText(/^boathouse-daemon join http:\/\/100\.\d+\.\d+\.\d+:\d+ \d{8}$/)
+    await expect(cmd).toHaveText(/^tabs-daemon join http:\/\/100\.\d+\.\d+\.\d+:\d+ \d{8}$/)
     await expect(dlg.getByText('Waiting for the other computer…')).toBeVisible()
     await expect(dlg.getByText(/Works once · expires in \d+:\d\d/)).toBeVisible()
     await term.getByRole('button', { name: 'Copy' }).click()
@@ -44,7 +44,7 @@ test.describe('Add a computer', () => {
 
     const [, addr, code] = (await cmd.textContent())!.match(/join (\S+) (\d+)/)!
     const root = mkdtempSync(join(tmpdir(), 'bh-pair-e2e-'))
-    const env = { ...process.env, BOATHOUSE_DATA_ROOT: root }
+    const env = { ...process.env, TABS_DATA_ROOT: root }
     try {
       const out = await run(CLI, ['join', addr!, code!, '--start', '--label', 'e2e-box', '--timeout', '30'], { env, timeout: 60_000 })
       expect(out.stdout).toContain('✓ connected')

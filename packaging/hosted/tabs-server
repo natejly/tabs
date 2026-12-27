@@ -22,7 +22,7 @@ clean_env() {
   ACCOUNT_HOME=$(getent passwd "$account" | cut -d: -f6)
   ENVIRONMENT=("HOME=$ACCOUNT_HOME" "USER=$account" "LOGNAME=$account" "SHELL=/bin/sh" "LANG=C.UTF-8" "TERM=${TERM:-dumb}" "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
   if [ "$account" = tabs-work ]; then
-    ENVIRONMENT+=("PATH=/usr/local/bin:/usr/bin:/bin" "BOATHOUSE_DATA_ROOT=$ACCOUNT_HOME/.boathouse")
+    ENVIRONMENT+=("PATH=/usr/local/bin:/usr/bin:/bin" "TABS_DATA_ROOT=$ACCOUNT_HOME/.boathouse")
     return
   fi
   while IFS= read -r line; do if [[ $line =~ ^[A-Z_]+= ]]; then ENVIRONMENT+=("$line"); fi; done <"$ETC/server.env"

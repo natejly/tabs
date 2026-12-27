@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { codeviewSession } from '../../../lib/codeNote'
 import { currentItem, stageGet } from '../../../lib/stage'
 import { openSubagentTab } from '../tab/subagentRef'

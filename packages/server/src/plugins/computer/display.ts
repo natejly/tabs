@@ -4,14 +4,14 @@ import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { z } from 'zod'
-import type { DisplayResponse } from '@boathouse/protocol'
+import type { DisplayResponse } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { denyNonApp, makeAuthenticate, trackSession } from '../../auth.js'
 import { actAs, bindActor } from '../../actor.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
@@ -185,12 +185,18 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get('/api/agents/:id/display/screenshot', async (c) => {
     const id = botOr404(ctx, c.req.param('id')).id
+    // `?peek=1` is a preview's look: smaller, not counted as use of the box, and on its own clock so it never costs an approval card its screenshot.
+    const peek = c.req.query('peek') === '1'
+    const key = peek ? `peek:${id}` : id
     const now = Date.now()
-    if (now - (lastShot.get(id) ?? 0) < SHOT_GAP_MS) throw new HttpError(429, 'One screenshot per second')
-    lastShot.set(id, now)
+    if (now - (lastShot.get(key) ?? 0) < SHOT_GAP_MS) throw new HttpError(429, 'One screenshot per second')
+    lastShot.set(key, now)
+    // A preview asks often, and for a screen that may well be off: that is an empty answer (204), not an error.
+    if (peek && (await describe(ctx, id)).display !== 'ready') return new Response(null, { status: 204 })
     const d = sandboxFor(ctx, id).display
-    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
-    const s = await d.screenshot(id, { maxWidth: 640 })
+    if (!d || (!peek && (await d.status(id)) !== 'ready')) throw new HttpError(409, 'The screen is not on')
+    // A failed peek (the box stopped under it) is not an app error: the next one comes in seconds, and would fill the error log.
+    const s = peek ? await d.screenshot(id, { maxWidth: 480, peek }).catch(() => { throw new HttpError(409, 'No picture of the screen right now') }) : await d.screenshot(id, { maxWidth: 640 })
     return new Response(Buffer.from(s.jpegBase64, 'base64'), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
   })
 }

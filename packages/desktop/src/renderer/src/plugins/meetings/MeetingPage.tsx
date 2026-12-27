@@ -1,4 +1,4 @@
-import type { Meeting, MeetingNotesView, MeetingSegment, MeetingSpeaker } from '@boathouse/protocol'
+import type { Meeting, MeetingNotesView, MeetingSegment, MeetingSpeaker } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

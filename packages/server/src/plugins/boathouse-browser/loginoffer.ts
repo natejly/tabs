@@ -1,4 +1,4 @@
-import { isSensitiveSite, registrableDomain, type InboxAction } from '@boathouse/protocol'
+import { isSensitiveSite, registrableDomain, type InboxAction } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'

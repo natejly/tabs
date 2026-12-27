@@ -1,4 +1,4 @@
-import type { ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
+import type { ChatPrefs, ChatPrefsView } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useAppOptional } from '../context'
 import { api } from '../api'

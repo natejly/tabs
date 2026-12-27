@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 import { parsePatch } from '../renderer/src/plugins/claude-code/diffModel'
 import { buildRows, summarize, enforcesAsk, phaseOf, queueAfter, approvalView, type Approval } from '../renderer/src/plugins/claude-code/tab/model'
 

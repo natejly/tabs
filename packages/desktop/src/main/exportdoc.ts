@@ -1,7 +1,7 @@
 // Pure side of `desktop:exportDoc` (no electron import: tests load this directly).
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { redactSecrets } from '@boathouse/protocol/redact'
+import { redactSecrets } from '@tabs/protocol/redact'
 
 const FORMATS = { md: 'Markdown', html: 'HTML', pdf: 'PDF' } as const
 export type ExportFormat = keyof typeof FORMATS

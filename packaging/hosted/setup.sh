@@ -554,18 +554,18 @@ server_env() { # <1 when there is data>
   cat <<ENV
 # Written by setup.sh. A line you change here comes back at the next run.
 PORT=4000
-BOATHOUSE_DATA_ROOT=/var/lib/tabs/data
-BOATHOUSE_RESOURCES=$OPT/current
+TABS_DATA_ROOT=/var/lib/tabs/data
+TABS_RESOURCES=$OPT/current
 PATH=/usr/local/bin:/usr/bin:/bin
-BOATHOUSE_EXEC=strict
-BOATHOUSE_DB_CORRUPT=stop
-BOATHOUSE_DRAIN_MS=600000
-BOATHOUSE_HOLD_FILE=/run/tabs/hold
-BOATHOUSE_TLS=1
-BOATHOUSE_TAILNET_IFACE=tailscale0
+TABS_EXEC=strict
+TABS_DB_CORRUPT=stop
+TABS_DRAIN_MS=600000
+TABS_HOLD_FILE=/run/tabs/hold
+TABS_TLS=1
+TABS_TAILNET_IFACE=tailscale0
 ENV
   # Only once there is data: with it, a server that finds an empty folder stops instead of starting over.
-  [ -z "$1" ] || echo BOATHOUSE_REQUIRE_DATA=1
+  [ -z "$1" ] || echo TABS_REQUIRE_DATA=1
 }
 
 have_data() { if [ -e /var/lib/tabs/data/server.db ]; then echo 1; fi; }
@@ -575,7 +575,7 @@ step_start() {
   server_env "$(have_data)" | put 0640 root:tabs "$ETC/server.env"
   if [ -n "$DRY" ]; then
     say '  + tabs-server init (as tabs): the empty data folder, the server key and the backup passphrase'
-    say '  + then BOATHOUSE_REQUIRE_DATA=1 in server.env'
+    say '  + then TABS_REQUIRE_DATA=1 in server.env'
     run systemctl enable --now tabs-server.service
     return
   fi

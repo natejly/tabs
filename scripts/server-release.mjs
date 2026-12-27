@@ -3,6 +3,7 @@
 //   manifest.json                            version, build time, commit, the data it can read, and the archive's SHA-256
 //   manifest.json.sig                        the manifest signed with `ssh-keygen -Y sign`, which a fresh Ubuntu can check
 // The archive also carries packaging/hosted/ (the setup of such a server) when the repo has it. The key, and what to do for each release: docs/shipping.md.
+import './legacy-env.mjs'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -66,7 +67,7 @@ export const tooNew = (binary) => [...new Set([...binary.toString('latin1').matc
 
 async function addNode(dir) {
   const name = `node-v${NODE.version}-linux-x64.tar.xz`
-  const cached = resolve(process.env.BOATHOUSE_BINS_CACHE || resolve(homedir(), '.cache/boathouse-bins'), name)
+  const cached = resolve(process.env.TABS_BINS_CACHE || resolve(homedir(), '.cache/boathouse-bins'), name)
   if (!existsSync(cached) || sha256(cached) !== NODE.sha256) {
     const r = await fetch(`https://nodejs.org/dist/v${NODE.version}/${name}`)
     if (!r.ok) throw new Error(`nodejs.org answered ${r.status} for ${name}`)
@@ -94,7 +95,7 @@ import { BUILTIN } from ${JSON.stringify(resolve(root, 'packages/server/src/plug
 const plugins = Object.fromEntries(BUILTIN.filter((p) => p.dataVersion).map((p) => [p.id, p.dataVersion]))
 process.stdout.write(JSON.stringify({ database: MIGRATIONS.length, plugins }), () => process.exit(0))\n`)
   await bundle({ 'data-versions': src }, dirname(out))
-  try { return JSON.parse(execFileSync(join(dir, 'node/bin/node'), [out], { cwd: work, env: { HOME: work, PATH: work, BOATHOUSE_DATA_ROOT: join(work, 'data'), BOATHOUSE_RESOURCES: dir }, encoding: 'utf8' })) } finally { rmSync(out) }
+  try { return JSON.parse(execFileSync(join(dir, 'node/bin/node'), [out], { cwd: work, env: { HOME: work, PATH: work, TABS_DATA_ROOT: join(work, 'data'), TABS_RESOURCES: dir }, encoding: 'utf8' })) } finally { rmSync(out) }
 }
 
 const freePort = () => new Promise((done, fail) => { const s = createServer().once('error', fail).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
@@ -104,7 +105,7 @@ export async function withServer(dir, home, m, use) {
   mkdirSync(home)
   const port = await freePort(), log = join(home, 'log')
   const fd = openSync(log, 'w')
-  const env = { HOME: home, PATH: home, PORT: String(port), BOATHOUSE_DATA_ROOT: join(home, 'data'), BOATHOUSE_RESOURCES: dir, BOATHOUSE_FAKE_PROVIDER: '1' }
+  const env = { HOME: home, PATH: home, PORT: String(port), TABS_DATA_ROOT: join(home, 'data'), TABS_RESOURCES: dir, TABS_FAKE_PROVIDER: '1' }
   const child = spawn(join(dir, 'node/bin/node'), [join(dir, 'server/server.mjs')], { cwd: home, stdio: ['ignore', fd, fd], env })
   const ended = new Promise((done) => child.once('close', done))
   try {

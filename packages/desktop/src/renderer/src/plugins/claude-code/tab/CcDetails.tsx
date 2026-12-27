@@ -1,4 +1,4 @@
-import type { CodeCaps, CodeSession, CodeSetup } from '@boathouse/protocol'
+import type { CodeCaps, CodeSession, CodeSetup } from '@tabs/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, errText } from '../../../api'
 import { useLiveStatus } from '../../../lib/useLiveStatus'

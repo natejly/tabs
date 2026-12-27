@@ -1,4 +1,4 @@
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { baseName } from '../files/paths.js'

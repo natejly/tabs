@@ -1,4 +1,4 @@
-import type { LibraryItem } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'

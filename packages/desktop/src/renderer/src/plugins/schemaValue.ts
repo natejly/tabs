@@ -1,4 +1,4 @@
-import type { Settings, SettingsSchema } from '@boathouse/protocol'
+import type { Settings, SettingsSchema } from '@tabs/protocol'
 
 type Field = SettingsSchema['fields'][number]
 

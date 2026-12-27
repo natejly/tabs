@@ -1,4 +1,4 @@
-import { isElevatedMode, STEP_MODE_LABEL, type StepMode, type StepReturnType, type WorkflowRun } from '@boathouse/protocol'
+import { isElevatedMode, STEP_MODE_LABEL, type StepMode, type StepReturnType, type WorkflowRun } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { CtxWeakMap } from '../../rawctx.js'

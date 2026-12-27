@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_CC_MODES, CODE_SETTING_SOURCES, type CodeCcOptions } from '@boathouse/protocol'
+import { CODE_CC_MODES, CODE_SETTING_SOURCES, type CodeCcOptions } from '@tabs/protocol'
 import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import { secretDest } from './secretpaths.js'
@@ -39,7 +39,7 @@ export const CcOptionsSchema = z.object({
 export const BOT_OK = new Set<keyof CodeCcOptions>(['mode', 'thinking', 'fallbackModel', 'tools', 'disallowedTools', 'maxTurns', 'sandbox', 'restricted', 'safeMode', 'disableSlashCommands', 'outputStyle', 'forwardSubagentText', 'autocompact'])
 /** Env names that would reach credentials or steer Tabs's own wiring: the owner puts secrets in the vault, not in a session's env. */
 const ENV_REFUSED = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION)/
-const ENV_RESERVED = /^(BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS$|ANTHROPIC_|PATH$|HOME$|NODE_OPTIONS$|LD_|DYLD_)/
+const ENV_RESERVED = /^(TABS_|BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS$|ANTHROPIC_|PATH$|HOME$|NODE_OPTIONS$|LD_|DYLD_)/
 
 /** Parse and check options for a session start (or a stored default). `who` decides which ones are allowed; paths must exist and stay out of the secret folders. */
 export function validateCc(raw: unknown, who: 'owner' | 'bot', dataRoot?: string): CodeCcOptions | undefined {

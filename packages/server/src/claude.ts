@@ -3,7 +3,7 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@tabs/protocol'
 import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
@@ -183,7 +183,7 @@ export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UN
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
-export const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+export const stallMs = (): number => Number(process.env.TABS_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
 /** Retry policy timing for `withGuards`. Fields so tests and the loop eval can shrink them; production never touches them. `retryMs` is the first backoff step (500ms·2^n, cap 16 steps), `scale` shrinks a provider's Retry-After. */
 export const guardTiming = { retryMs: 500, scale: 1 }
@@ -261,7 +261,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         const fin = await s.finalMessage()
-        if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
+        if (process.env.TABS_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
         if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())

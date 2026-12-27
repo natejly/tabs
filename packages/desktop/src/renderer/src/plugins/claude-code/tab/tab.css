@@ -29,7 +29,10 @@
 
 /* Transcript lane */
 .ct-scroll-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-4) var(--s-2); }
+.ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-4) var(--s-6); scroll-padding-bottom: var(--s-6); }
+/* the room under the transcript is the "Waiting on ..." row's: it takes exactly that much, so neither the text nor the message box moves when it comes and goes */
+.ct > .bgwork { width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: 0 auto; }
+.ct:has(> .bgwork:not(.off)) .ct-scroll { padding-bottom: 0; scroll-padding-bottom: 0; }
 /* scroll edge: text fades out under the header as it does in a Bot chat. The fade is as tall as the top padding, so nothing at rest is dimmed. */
 @media not (prefers-reduced-transparency: reduce) {
   .ct-scroll { padding-top: var(--s-6); -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--s-6)); mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--s-6)); }
@@ -133,7 +136,7 @@
 .ct-sent-img { width: 120px; height: 120px; object-fit: cover; border-radius: var(--radius-md); border: var(--hairline) solid var(--border); background: var(--surface-2); }
 .ct-botsent .ct-sent { justify-content: flex-start; max-width: 100%; margin-top: var(--s-1); }
 
-/* Text that reached the TUI some way Boathouse did not send it: neutral, never an owner bubble. */
+/* Text that reached the TUI some way Tabs did not send it: neutral, never an owner bubble. */
 .ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono); }
 .ct-typed-meta { margin-right: var(--s-2); color: var(--text-3); font-family: inherit; }
 

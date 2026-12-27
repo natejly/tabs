@@ -1,4 +1,4 @@
-import { isSnoozed, type CodeSession } from '@boathouse/protocol'
+import { isSnoozed, type CodeSession } from '@tabs/protocol'
 import { statusOf, type StatusSrc } from '../status'
 
 /** The sessions list's words: the same reading as the tab header (status.ts). A stopped or finished session folds into Done; a failure is never hidden. */

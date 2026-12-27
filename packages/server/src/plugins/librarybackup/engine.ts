@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
-import type { BotFile, Canvas, LibraryDocument } from '@boathouse/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
-import { readBlob, stageBuffer, discardStaged } from '../../uploads/blobs.js'
+import { blobSize, readBlob, stageBuffer, discardStaged } from '../../uploads/blobs.js'
 import { textKindOf } from '../../uploads/detect.js'
 import { canvases, writeVersion } from '../canvas/tools.js'
 import { crews } from '../crew/store.js'
@@ -65,11 +65,17 @@ const mimeOf = (name: string, given?: string) => given ?? MIME[name.slice(name.l
 const safe = (t: string) => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Untitled'
 
 const isDiskText = (f: BotFile) => !f.blobId && f.kind !== 'other'
+/** One file is held whole while it is sent, so a bigger one is reported instead of read. */
+const HELD_MAX = 1024 * 1_048_576, FOLDER_MAX = 200 * 1_048_576
+const tooBig = (n: number, max: number) => new Error(`This file is ${(n / 1_048_576).toFixed(0)} MB; the Library backup copies files up to ${max / 1_048_576} MB. Keep a copy of it yourself.`)
 /** The bytes as the Library holds them: the file on disk, else the stored original. */
 export function fileBytes(ctx: Ctx, f: BotFile): Buffer | undefined {
+  const stored = f.blobId ? blobSize(ctx.cfg.dataRoot, f.blobId) ?? 0 : 0
+  if (stored > HELD_MAX) throw tooBig(stored, HELD_MAX)
   if (f.blobId) return diskFiles(ctx).freshBytes(f.id) ?? readBlob(ctx.cfg.dataRoot, f.blobId)
   const at = diskFiles(ctx).locate(f.id)?.file
-  return at ? readFileSafe(at, 200 * 1_048_576) : undefined
+  if (at && (f.size ?? 0) > FOLDER_MAX) throw tooBig(f.size!, FOLDER_MAX)
+  return at ? readFileSafe(at, FOLDER_MAX) : undefined
 }
 
 const canvasState = (ctx: Ctx, id: string): Record<string, unknown> => (ctx.store<{ id: string; state: Record<string, unknown> }>('canvas_state').get(id)?.state ?? {})

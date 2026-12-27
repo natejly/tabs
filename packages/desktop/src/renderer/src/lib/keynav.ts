@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { inEditor } from './inEditor'
 import { VIEWS } from './nav'
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_ATTACH_LIMITS as L } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { dirOf, listMeta, load, markSent, sniff } from './attach.js'

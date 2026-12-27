@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Backend } from '@boathouse/protocol'
+import type { Backend } from '@tabs/protocol'
 import { buildServers, sameServers } from './mesh'
 
 const B = (id: string, kind: 'local' | 'remote', url: string, token = ''): Backend => ({ id, name: id, url, token, kind, pairedAt: 0, lastUsedAt: 0 })

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeRepo } from '@boathouse/protocol'
+import type { CodeRepo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { repoExecPairs, safeEnv } from './git.js'

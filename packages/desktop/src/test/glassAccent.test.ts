@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { contrast } from '@boathouse/protocol'
+import { contrast } from '@tabs/protocol'
 import { glassAccent, TABS_BLUE } from '../shared/glassAccent'
 
 test('graphite, multicolour and junk fall back to Tabs blue', () => {

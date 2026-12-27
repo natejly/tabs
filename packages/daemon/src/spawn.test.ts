@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import { ptyModule, type PtyLike } from './pty.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 

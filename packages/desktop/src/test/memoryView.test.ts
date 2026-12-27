@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MemoryLine } from '@boathouse/protocol'
+import type { MemoryLine } from '@tabs/protocol'
 import { afterMemoryAdd, memoryOver, MEMORY_MAX, asViewLine, conflicts, filterSummary, lineMatches, memoriesFromBody, memoryDay, memoryMeta, parseSummaryNodes, rangeLabel, summaryTree, treeFromBody, visibleConflicts } from '../renderer/src/lib/memoryView'
 
 const line = (id: string, text: string, o: Partial<MemoryLine> & { supersededBy?: string; contradicts?: string; contradiction?: string } = {}): MemoryLine =>

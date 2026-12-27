@@ -1,7 +1,7 @@
 // A computer that is offline is not a crash: the session waits (no restart budget, no failure, no transcript row, one notification) and goes on when it is back.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeNote } from '@boathouse/protocol'
+import type { CodeNote } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { wakeBots } from './botwake.js'

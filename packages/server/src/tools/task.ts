@@ -1,4 +1,4 @@
-import { fillMsg, msgOf } from '@boathouse/protocol'
+import { fillMsg, msgOf } from '@tabs/protocol'
 import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
@@ -132,7 +132,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (now.size >= max) throw new Error(`At most ${max} workers can run at once. Wait for one to finish, or send a follow-up to a running one with task {worker: id}.`)
   }
   takeStart(c) // same for the starts used up while this call waited
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown, ...(c.turn.chain ? { chain: c.turn.chain } : {}) })
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown, ...(c.turn.chain ? { chain: c.turn.chain } : {}), ...(i.background ? {} : { foreground: true as const }) })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -222,6 +222,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const steered = Symbol('steered')
     const first = c.steerSignal ? await Promise.race([p, new Promise<symbol>((res) => { if (c.steerSignal!.aborted) res(steered); else c.steerSignal!.addEventListener('abort', () => res(steered), { once: true }) })]) : await p
     if (first === steered) {
+      ctx.tasks.attach(task.id, { foreground: undefined })
       detach(p)
       return `Interrupted by owner message. The worker keeps running in the background (worker ${id}); its result arrives as a message. Answer the owner now.`
     }

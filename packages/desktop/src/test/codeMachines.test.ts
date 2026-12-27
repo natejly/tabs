@@ -1,4 +1,4 @@
-import type { CodeMachine } from '@boathouse/protocol'
+import type { CodeMachine } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chooseMachine, envOptions, machineName, platformLabel, reposOn, nativePicker, forPicker } from '../renderer/src/lib/codeMachines'

@@ -1,6 +1,6 @@
 import { msg } from '../../../shared/i18n'
 import { macHost } from '../../../shared/platformWords'
-import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
+import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@tabs/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 /** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */

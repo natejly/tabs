@@ -1,4 +1,4 @@
-import type { CodeNotice } from '@boathouse/protocol'
+import type { CodeNotice } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { groupPage, moreEntries, pluginCards } from '../renderer/src/lib/plugins'
 import { defaultBadge, groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText } from '../renderer/src/lib/apps'
 

@@ -1,4 +1,4 @@
-import type { Agent, BotFrom, Crew, CrewFloor, Entry, MentionChip } from '@boathouse/protocol'
+import type { Agent, BotFrom, Crew, CrewFloor, Entry, MentionChip } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Target, ToolDef } from '../../tools/types.js'

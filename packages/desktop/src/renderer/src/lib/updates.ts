@@ -1,4 +1,4 @@
-import type { DesktopUpdateStatus, ProviderUpdateRow, ProviderUpdateState } from '@boathouse/protocol'
+import type { DesktopUpdateStatus, ProviderUpdateRow, ProviderUpdateState } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, req } from '../api'
 import { outdated, type SshEnvView } from '../plugins/sshenv/ssh'

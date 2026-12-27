@@ -177,7 +177,7 @@ const groupRss = (pgid: number): number => {
 
 // The launcher sets the file-size (and, on Linux, address-space) limits and then replaces itself with the job, so no shell has to be executable inside the sandbox. python -I -S: stdlib only, nothing from the job folder.
 const LAUNCH = 'import os,resource,sys\nf,v=int(sys.argv[1]),int(sys.argv[2])\nresource.setrlimit(resource.RLIMIT_FSIZE,(f,f))\nv and resource.setrlimit(resource.RLIMIT_AS,(v,v))\nos.execvp(sys.argv[3],sys.argv[3:])'
-const MARK = 'BOATHOUSE_JOB'
+const MARK = 'TABS_JOB'
 /** Kill whatever still carries this job's marker in its environment (a host job may fork; a child that daemonised leaves the process group but not the environment). Ponytail: a child that execs with a cleared environment sheds it; script jobs cannot fork at all. */
 function sweepJob(marker: string): void {
   try {

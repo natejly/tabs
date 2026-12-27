@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { motionMs } from '../lib/motion'

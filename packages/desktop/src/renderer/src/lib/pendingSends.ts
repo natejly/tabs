@@ -1,4 +1,4 @@
-import type { Entry, ImageInput, MentionChip } from '@boathouse/protocol'
+import type { Entry, ImageInput, MentionChip } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 import { createOutbox, type Outbox, type OutboxEntry } from './outbox'
 import { onWorkspaceChange, scoped } from './workspace'

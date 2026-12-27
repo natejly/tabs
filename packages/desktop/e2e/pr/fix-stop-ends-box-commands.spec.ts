@@ -15,7 +15,7 @@ test('a job being stopped reads Stopping until its computer confirms, and says w
   const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png` }) }
   const card = page.locator(PANEL).getByRole('region', { name: 'Details', exact: true }).locator('.session-card').filter({ hasText: 'npm run dev' })
   const row = page.locator(PANEL).getByRole('region', { name: 'Computer', exact: true }).locator('.pane-tile').filter({ hasText: 'npm run dev' })
-  const line = page.locator('.typing-row').filter({ hasText: 'npm run dev' }) // in a small window the open panel hides the chat, which stays mounted
+  const waiting = page.getByTestId('bgwork-row').filter({ hasText: 'Waiting on 1 command' }) // in a small window the open panel hides the chat, which stays mounted
   const cancel = row.getByRole('button', { name: 'Cancel' })
   /** Loads the app with the job in state `s`, reads its card in Details, then opens the Computer panel from it. */
   const open = async (s: typeof state, word: string | null) => {
@@ -26,7 +26,8 @@ test('a job being stopped reads Stopping until its computer confirms, and says w
     if (!(await card.isVisible())) await page.keyboard.press('ControlOrMeta+Shift+i')
     if (word) await expect(card).toContainText(word)
     await expect(card.getByRole('img', { name: 'Running' })).toHaveCount(word ? 0 : 1)
-    await expect(line, 'the chat shows a running job as work, one being stopped not').toHaveCount(word ? 0 : 1)
+    await expect(waiting.getByTestId('bgwork-stop'), 'the row above the message box says how the stop goes').toHaveText(word === 'Stopping' ? word : 'Stop')
+    await expect(waiting.getByTestId('bgwork-failed')).toHaveText(word === 'May still be running' ? ['May still be running: npm run dev'] : [])
     await shot(`details-${word ?? 'Running'}`)
     await card.click()
     await expect(row).toContainText(word ?? 'Running')

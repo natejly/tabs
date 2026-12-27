@@ -1,5 +1,5 @@
 import './plan.css'
-import type { CodeAttachmentRef, CodeQuestionCard } from '@boathouse/protocol'
+import type { CodeAttachmentRef, CodeQuestionCard } from '@tabs/protocol'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errText } from '../../../api'
 import { Banner, Button, Checkbox, RadioGroup } from '../../../ui'
@@ -35,8 +35,9 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const answers = base && JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(base) as Record<string, object>).map(([id, a]) => [id, files[id]?.length ? { ...a, files: files[id]!.map((f) => f.id) } : a])))
   const total = Object.values(files).reduce((n, l) => n + l.length, 0)
   const attach = async (list: File[]) => {
-    setErr(null)
-    for (const f of list.slice(0, Math.max(0, 100 - total))) {
+    const room = Math.max(0, 100 - total)
+    setErr(list.length > room ? t('An answer takes at most 100 files, so the rest were not attached.') : null)
+    for (const f of list.slice(0, room)) {
       setUp((n) => n + 1)
       try { const ref = await tabApi.upload(sessionId, f); setFiles((p) => ({ ...p, [x.id]: [...(p[x.id] ?? []), ref] })) } catch (e) { setErr(errText(e)) } finally { setUp((n) => n - 1) }
     }

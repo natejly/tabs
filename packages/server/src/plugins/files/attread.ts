@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { blobPath } from '../../uploads/blobs.js'
 import { ExtractError, extractFile, gridFile } from '../../uploads/extract.js'
@@ -9,7 +9,7 @@ import { EXTRACT_READ_MAX, MB, READ_CHARS } from '../../uploads/limits.js'
 import { pageRange } from '../../tools/range.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { renderPdfPage } from '../../uploads/render.js'
-import { attachments, materialize, type Attachment } from './attach.js'
+import { attachments, IMAGE_TOO_BIG, imageFitsModel, materialize, type Attachment } from './attach.js'
 import { AUDIO_SOURCE, isAudio, isTranscribing, readTranscript } from './audio.js'
 
 const MATCHES = 40, LINE_CHARS = 300, SCAN_STOP = 1000
@@ -62,6 +62,7 @@ async function showImage(c: ToolCtx, a: Attachment, range: [number, number] | un
   const root = c.ctx.cfg.dataRoot, src = a.blobId ? blobPath(root, a.blobId) : undefined
   if (a.kind === 'image') {
     if (!src || !fs.existsSync(src) || !/^image\/(png|jpeg|gif|webp)$/.test(a.mediaType)) return head('an image already shown in the message')
+    if (!imageFitsModel(c.ctx, a)) return head(`an image ${IMAGE_TOO_BIG}`)
     c.attach?.([{ mediaType: a.mediaType as 'image/png', dataBase64: fs.readFileSync(src).toString('base64') }])
     return head('the image (attached below)')
   }

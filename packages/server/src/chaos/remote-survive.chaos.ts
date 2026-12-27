@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
-import { SPAWN_UNKNOWN } from '@boathouse/protocol'
+import { SPAWN_UNKNOWN } from '@tabs/protocol'
 import { Bridge, bridgeRoutes } from '../bridge.js'
 import { spawnRemote, type RemoteProcess } from '../bridge-spawn.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
@@ -44,7 +44,7 @@ async function rig() {
   const cwd = mkdtempSync(join(tmpdir(), 'bh-survive-cwd-'))
   const children: ChildProcess[] = []
   const pids: number[] = []
-  const d = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, BOATHOUSE_SERVER_URL: proxy.url, BOATHOUSE_UC_CREDENTIAL: cred, BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_MACHINE_ID: machineId } })
+  const d = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, TABS_SERVER_URL: proxy.url, TABS_UC_CREDENTIAL: cred, TABS_DATA_ROOT: dataRoot, TABS_MACHINE_ID: machineId } })
   children.push(d)
   await until(() => bridge.isOnline(machineId), 30_000, 'first connect')
 

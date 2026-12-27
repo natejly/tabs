@@ -1,7 +1,7 @@
 // Coding notifications: one note per state change (coalesced), Settings → Coding gating, cleaned text, phone push rules. Nothing leaves the process.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeNote } from '@boathouse/protocol'
+import type { CodeNote } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

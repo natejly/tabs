@@ -2,7 +2,7 @@ import { collectNotices } from '../../notices.js'
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { relayOf } from './relay.js'
 import * as B from './session.js'
 import { tabContext, OWNER_MAX } from './tabcontext.js'
@@ -168,11 +168,11 @@ test('give_tab on the Bot\'s own tab opens it for the owner after a card, closes
 test('a turn ending, Stop and a revoke event all end a hand-over on the Bot side', async () => {
   const { ctx, s, calls } = setup([{ targetId: 't12', type: 'page', title: 'Shop', url: 'https://shop.example.com/', owner: true }], [])
   s.current = 't12'; s.sids.set('t12', 'sid1')
-  boathouseBrowser.turnDone!(ctx, { agentId: bot } as never)
-  boathouseBrowser.haltAgent!(ctx, bot)
+  tabsBrowser.turnDone!(ctx, { agentId: bot } as never)
+  tabsBrowser.haltAgent!(ctx, bot)
   await new Promise((r) => setTimeout(r, 5))
   assert.equal(calls.filter(([m]) => m === 'Boathouse.releaseAll').length, 2)
-  boathouseBrowser.start!(ctx)
+  tabsBrowser.start!(ctx)
   relayOf(ctx).onRevoked!(bot, 't12', 'taken-back')
   assert.equal(s.current, undefined); assert.equal(s.sids.has('t12'), false)
 })

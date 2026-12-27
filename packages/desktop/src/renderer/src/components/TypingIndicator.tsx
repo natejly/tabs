@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AvatarSpec } from '@boathouse/protocol'
+import type { Agent, AgentStatus, AvatarSpec } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppOptional } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -8,7 +8,7 @@ import { useViewActive } from './KeepAlive'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 
 /** Three dots while a Bot is actively streaming output tokens. `showAvatar` in crew chats. */
-export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row (the chat-status slot), so it stays put between tool calls and streaming. Crew rows put it left of the name label. */ lead?: ReactNode }) {
+export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row, so it stays put between tool calls and streaming. Crew rows put it left of the name label. */ lead?: ReactNode }) {
   const bubble = <div className="typing-bubble" role="status" aria-label={`${agent.name} is typing`}><i /><i /><i /></div>
   if (showAvatar) {
     return (

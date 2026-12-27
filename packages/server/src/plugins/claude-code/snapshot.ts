@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { CodeResult } from '@boathouse/protocol'
+import type { CodeResult } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { capMessage } from './facts.js'
 import { remoteExec, shq } from './machines.js'

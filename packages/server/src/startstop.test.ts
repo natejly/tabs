@@ -5,8 +5,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
-import { IN_USE_EXIT } from '@boathouse/protocol/datalock'
+import type { Entry } from '@tabs/protocol'
+import { IN_USE_EXIT } from '@tabs/protocol/datalock'
 import { freePort, waitUntil } from './chaos/harness.js'
 import { FakeClaude } from './testutil.js'
 import { loadConfig } from './config.js'
@@ -33,7 +33,7 @@ function site(script: Record<string, unknown>) {
   const ctx = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, root), slotDefaults: { retrieval: 'keyword' } as never })
   const main = ctx.agents.ensureMain().id
   ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // one that also runs routines
-  return { root, side, ctx, main, env: { BOATHOUSE_FAKE_SCRIPT: scriptFile }, close: () => { ctx.tasks.stop(); void ctx.plugins.stop(); ctx.scheduler.stop(); ctx.db.close() } }
+  return { root, side, ctx, main, env: { TABS_FAKE_SCRIPT: scriptFile }, close: () => { ctx.tasks.stop(); void ctx.plugins.stop(); ctx.scheduler.stop(); ctx.db.close() } }
 }
 
 test('on hold it answers health checks only; a queued message and a due routine run when the hold ends', OPTS, async () => {
@@ -45,7 +45,7 @@ test('on hold it answers health checks only; a queued message and a due routine 
   s.close()
   const hold = path.join(s.side, 'hold'), port = await freePort()
   fs.writeFileSync(hold, '')
-  const server = boot(s.root, port, undefined, { ...s.env, BOATHOUSE_HOLD_FILE: hold })
+  const server = boot(s.root, port, undefined, { ...s.env, TABS_HOLD_FILE: hold })
   const get = async (url: string, init?: RequestInit) => { const r = await fetch(`http://127.0.0.1:${port}${url}`, init); return { status: r.status, body: await r.json(), headers: r.headers } }
   await up(server, port)
   await waitUntil(async () => (await get('/ready')).body.state === 'hold', 60_000, 'the hold')
@@ -88,7 +88,7 @@ test('a stop on hold ends at once, with nothing started and the folder free', OP
   s.close()
   const hold = path.join(s.side, 'hold'), port = await freePort()
   fs.writeFileSync(hold, '')
-  const server = boot(s.root, port, undefined, { ...s.env, BOATHOUSE_HOLD_FILE: hold, BOATHOUSE_DRAIN_MS: '60000' })
+  const server = boot(s.root, port, undefined, { ...s.env, TABS_HOLD_FILE: hold, TABS_DRAIN_MS: '60000' })
   await waitUntil(async () => (await fetch(`http://127.0.0.1:${port}/ready`).then((r) => r.json()).catch(() => ({}))).state === 'hold', 60_000, 'the hold')
   const t = Date.now()
   server.child.kill('SIGTERM')
@@ -103,7 +103,7 @@ test('a stop waits for the turn that runs, takes messages meanwhile, and the nex
   const s = site({ slow: { match: 'take your time', reply: 'THE SLOW REPLY', holdMs: 6000 }, late: { match: 'one more thing', reply: 'THE LATE REPLY' } })
   const other = s.ctx.agents.create({ name: 'Other' }).id
   s.close()
-  const port = await freePort(), env = { ...s.env, BOATHOUSE_DRAIN_MS: '60000' }
+  const port = await freePort(), env = { ...s.env, TABS_DRAIN_MS: '60000' }
   const first = boot(s.root, port, undefined, env)
   await up(first, port)
   const api = client(s.root, port)
@@ -128,7 +128,7 @@ test('a stop waits for the turn that runs, takes messages meanwhile, and the nex
   assert.equal(await second.exit, 0)
 })
 
-for (const [name, env] of [['a stop that takes too long goes on when its time is up', { BOATHOUSE_DRAIN_MS: '1000' }], ['with no settings a stop does not wait for the turn', {}]] as const) {
+for (const [name, env] of [['a stop that takes too long goes on when its time is up', { TABS_DRAIN_MS: '1000' }], ['with no settings a stop does not wait for the turn', {}]] as const) {
   test(name, OPTS, async () => {
     const s = site({ slow: { match: 'take your time', reply: 'THE SLOW REPLY', holdMs: 90_000 } })
     s.close()
@@ -142,7 +142,7 @@ for (const [name, env] of [['a stop that takes too long goes on when its time is
     server.child.kill('SIGTERM')
     assert.equal(await server.exit, 0)
     const took = Date.now() - t
-    if ('BOATHOUSE_DRAIN_MS' in env) assert.ok(took >= 950, `${took} ms`)
+    if ('TABS_DRAIN_MS' in env) assert.ok(took >= 950, `${took} ms`)
     else assert.doesNotMatch(server.out(), /stopping/)
     assert.ok(took < 12_000, `${took} ms`)
   })
@@ -169,17 +169,17 @@ test('a damaged or missing database stops an unattended server and nothing is to
   db.close()
   const file = path.join(root, 'server.db'), bad = Buffer.alloc(8192, 0xab)
   fs.writeFileSync(file, bad)
-  const refused = boot(root, await freePort(), undefined, { BOATHOUSE_DB_CORRUPT: 'stop', BOATHOUSE_REQUIRE_DATA: '1' })
+  const refused = boot(root, await freePort(), undefined, { TABS_DB_CORRUPT: 'stop', TABS_REQUIRE_DATA: '1' })
   assert.equal(await refused.exit, 1)
-  assert.match(refused.out(), /Tabs did not start: its database is damaged .*BOATHOUSE_DB_CORRUPT=stop/)
+  assert.match(refused.out(), /Tabs did not start: its database is damaged .*TABS_DB_CORRUPT=stop/)
   assert.deepEqual(fs.readFileSync(file), bad)
   assert.ok(fs.existsSync(copy))
   assert.deepEqual(fs.readdirSync(root).filter((n) => n.startsWith('server.db')), ['server.db'])
 
   const empty = folder()
-  const none = boot(empty, await freePort(), undefined, { BOATHOUSE_REQUIRE_DATA: '1' })
+  const none = boot(empty, await freePort(), undefined, { TABS_REQUIRE_DATA: '1' })
   assert.equal(await none.exit, 1)
-  assert.match(none.out(), /Tabs did not start: there is no database in .*BOATHOUSE_REQUIRE_DATA=1/)
+  assert.match(none.out(), /Tabs did not start: there is no database in .*TABS_REQUIRE_DATA=1/)
   assert.equal(fs.existsSync(path.join(empty, 'server.db')), false)
 
   const port = await freePort()

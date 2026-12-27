@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { Agent, BotFile } from '@boathouse/protocol'
+import type { Agent, BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { forgetItem } from '../core/ctxindex.js'
@@ -281,7 +281,8 @@ export const fileTools: ToolDef[] = [
       const folder = typeof i.folder === 'string' && i.folder.trim() ? i.folder.trim().replace(/\/+$/, '') : undefined
       const rows = [...files(c.ctx).meta(s.own).filter((f) => !f.ownerKind), ...s.crews.flatMap((id) => files(c.ctx).meta(id).filter((f) => f.ownerKind))]
       const keep = folder ? rows.filter((f) => shown(f).toLowerCase().startsWith(`${folder.toLowerCase()}/`)) : rows
-      return keep.map((f) => `${line(f)}${f.ownerKind ? ' (crew)' : ''}`).join('\n') || 'No files.'
+      const more = [{ id: s.own, shared: false }, ...s.crews.map((id) => ({ id, shared: true }))].reduce((n, r) => n + diskFiles(c.ctx).leftOut(r), 0)
+      return [...(keep.length ? keep.map((f) => `${line(f)}${f.ownerKind ? ' (crew)' : ''}`) : ['No files.']), ...(more ? [`${more} more files are in the folder but not listed (at most ${caps.files}): use the shell for those, or delete some.`] : [])].join('\n')
     },
   },
   {

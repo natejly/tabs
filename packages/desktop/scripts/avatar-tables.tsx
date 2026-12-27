@@ -3,7 +3,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource react */
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AVATAR_ACCENTS, BLADE_COLORS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, cleanAvatar } from '@boathouse/protocol'
+import { AVATAR_ACCENTS, BLADE_COLORS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, cleanAvatar } from '@tabs/protocol'
 import { accessoryG, backgroundG, badgeG, eyewearG, glyphPaths, hatBackG, hatG, outfitG, propG } from '../src/renderer/src/components/AvatarParts'
 import { face, SHAPES } from '../src/renderer/src/components/Pebble'
 

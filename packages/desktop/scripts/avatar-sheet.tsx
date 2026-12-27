@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ARCHETYPES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, archetypeAvatar, cleanAvatar, type AgentStatus, type AvatarSpec } from '@boathouse/protocol'
+import { ARCHETYPES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, archetypeAvatar, cleanAvatar, type AgentStatus, type AvatarSpec } from '@tabs/protocol'
 import { Pebble } from '../src/renderer/src/components/Pebble'
 import { COLORS } from '../src/renderer/src/lib/bean'
 

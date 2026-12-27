@@ -1,5 +1,5 @@
 import { finishedBlocks } from './composerPrefs'
-import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type Settings, type TurnStats } from '@boathouse/protocol'
+import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type Settings, type TurnStats } from '@tabs/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'
@@ -130,9 +130,11 @@ export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean
   return dev ? { text: generic ? PLAIN_ERROR : raw.split('\n')[0]!, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text: generic ? PLAIN_ERROR : clean, retry: generic }
 }
 
+/** What Electron puts before a message the app's main process threw. Only a plain Error's: any other kind stays technical. */
+const FROM_MAIN = /^Error invoking remote method '[^']*': Error: /
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */
 export function shownError(raw: string, dev: boolean): string {
-  return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+  return dev ? raw : errorView({ kind: 'error', message: raw.replace(FROM_MAIN, '') }, false).text
 }
 
 /** The owner's last message, for a Try again button. */

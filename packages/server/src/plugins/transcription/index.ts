@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { PluginManifest } from '../types.js'
 import { denyNonOwner } from '../../auth.js'
 import { log } from '../../log.js'

@@ -9,7 +9,7 @@ export type BootPhase = 'starting' | 'migrating' | 'hold' | 'running' | 'stoppin
 
 const HOLD_POLL_MS = 500
 /** A hook that hangs must not keep the server from starting. Env is a test seam. */
-export const hookTimeoutMs = (): number => Number(process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS) || 30_000
+export const hookTimeoutMs = (): number => Number(process.env.TABS_MIGRATE_TIMEOUT_MS) || 30_000
 
 /** `p`, or a rejection after the hook timeout. */
 export async function inTime<T>(p: T | Promise<T>): Promise<T> {
@@ -23,7 +23,7 @@ export async function inTime<T>(p: T | Promise<T>): Promise<T> {
 /** `ctx.boot`: what a health check asks about the start, and whether new work may begin. */
 export class BootState {
   phase: BootPhase = 'starting'
-  /** No turn, routine or job may begin. Set during a hold (BOATHOUSE_HOLD_FILE) and while a stop waits for running work (BOATHOUSE_DRAIN_MS); without those settings, never. */
+  /** No turn, routine or job may begin. Set during a hold (TABS_HOLD_FILE) and while a stop waits for running work (TABS_DRAIN_MS); without those settings, never. */
   quiet = false
   /** Plugins whose `migrate` failed at this start: their data may still be in the old shape. */
   failedMigrations: { plugin: string; error: string }[] = []

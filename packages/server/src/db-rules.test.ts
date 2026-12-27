@@ -1,4 +1,4 @@
-// BOATHOUSE_REQUIRE_DATA and BOATHOUSE_DB_CORRUPT=stop: the start ends with a plain message and every file as it was. db-damaged.test.ts pins what happens without them.
+// TABS_REQUIRE_DATA and TABS_DB_CORRUPT=stop: the start ends with a plain message and every file as it was. db-damaged.test.ts pins what happens without them.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -29,7 +29,7 @@ test('required: a folder without a database stops the start and stays empty, als
   fs.rmSync(path.join(copy, 'server.db'))
   for (const d of [empty, zero, copy]) {
     const was = files(d)
-    assert.throws(() => start(d, { required: true }), plain(/there is no database in /, /BOATHOUSE_REQUIRE_DATA=1/, /its disk is mounted/), d)
+    assert.throws(() => start(d, { required: true }), plain(/there is no database in /, /TABS_REQUIRE_DATA=1/, /its disk is mounted/), d)
     assert.deepEqual(files(d), was)
   }
   assert.throws(() => start(copy, { required: true }), plain(/The newest copy is .*backups\/server-auto-.*\.db/))
@@ -49,7 +49,7 @@ test('stop: a damaged database stays exactly as it is, with its copy beside it, 
     damage(path.join(d, 'server.db'))
     const was = files(d)
     for (let i = 1; i <= 2; i++) {
-      assert.throws(() => start(d, { stopOnDamage: true }), plain(/its database is damaged/, /BOATHOUSE_DB_CORRUPT=stop/, /No file was moved or replaced/, /The newest copy is /), `start ${i}`)
+      assert.throws(() => start(d, { stopOnDamage: true }), plain(/its database is damaged/, /TABS_DB_CORRUPT=stop/, /No file was moved or replaced/, /The newest copy is /), `start ${i}`)
       assert.deepEqual(files(d), was, `start ${i}`)
     }
   }
@@ -59,7 +59,7 @@ test('stop: a missing database is not taken from a copy either; a folder that ne
   const d = folder({ copy: true })
   fs.rmSync(path.join(d, 'server.db'))
   const was = files(d)
-  assert.throws(() => start(d, { stopOnDamage: true }), plain(/there is no database in /, /BOATHOUSE_DB_CORRUPT=stop/))
+  assert.throws(() => start(d, { stopOnDamage: true }), plain(/there is no database in /, /TABS_DB_CORRUPT=stop/))
   assert.deepEqual(files(d), was)
   start(folder(), { stopOnDamage: true }).close()
 })
@@ -101,7 +101,7 @@ for (const [what, schema] of [['the first start of a new build', MIGRATIONS.leng
     if (schema === MIGRATIONS.length) start(d, stop, 'A').close() // the build that wrote it goes on: nothing is about to change its data
     const was = files(d)
     for (let i = 1; i <= 2; i++) {
-      assert.throws(() => start(d, stop, 'B'), plain(/its database is damaged \(.*index/, /BOATHOUSE_DB_CORRUPT=stop/), `start ${i}`)
+      assert.throws(() => start(d, stop, 'B'), plain(/its database is damaged \(.*index/, /TABS_DB_CORRUPT=stop/), `start ${i}`)
       assert.deepEqual(files(d), was, `start ${i}`)
     }
     db = start(d, {}, 'B') // without the setting it starts, as before

@@ -1,4 +1,4 @@
-import type { CodeLinkedIssue } from '@boathouse/protocol'
+import type { CodeLinkedIssue } from '@tabs/protocol'
 import { req } from '../../api'
 
 export type Tracker = 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'

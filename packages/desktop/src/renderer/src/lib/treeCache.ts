@@ -1,4 +1,4 @@
-import type { FileTree } from '@boathouse/protocol'
+import type { FileTree } from '@tabs/protocol'
 import { scoped } from './workspace'
 
 /** Recent file trees (a Bot's or crew's), same stale-while-revalidate idea as chatCache: show this at once, refetch behind it. */

@@ -1,5 +1,5 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { archetypeAvatar, archetypeById, AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, inferArchetype, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
+import { archetypeAvatar, archetypeById, AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, inferArchetype, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

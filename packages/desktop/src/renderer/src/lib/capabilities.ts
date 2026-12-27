@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@tabs/protocol'
 
 type Provider = CapabilitySlot['providers'][number]
 type Pill = { label: 'Ready' | 'Needs setup' | 'Error' | 'Not installed' | 'Not on this platform'; tone: 'ok' | 'warn' | 'bad' | '' }

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { inputToCdp, type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
+import { inputToCdp, type BrowserClientMsg, type BrowserServerMsg } from '@tabs/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
 import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
@@ -178,9 +178,12 @@ class Feed {
     if (m.t === 'mouse' && m.type === 'up' && m.button !== 'right') await this.extras?.clicked(m.x, m.y) // a click on a native select: send its options (headless draws no popup)
   }
   /** One file for the open file chooser (HTTP, not the socket: files are big). Only while the owner holds the browser. */
-  async stage(name: string, bytes: Buffer, last: boolean): Promise<number> {
+  async stage(name: string, staged: string, last: boolean): Promise<number> { return this.expectsFile().stage(name, staged, last) }
+  /** Throws when the open page is not asking for a (further) file. */
+  expectsFile(): StreamExtras {
     if (!holds(this.ctx, this.id, this.target?.targetId) || !this.extras) throw new Error('Take control of the browser first')
-    return this.extras.stage(name, bytes, last)
+    this.extras.expectsFile()
+    return this.extras
   }
 }
 

@@ -1,4 +1,4 @@
-import type { BindStatus, SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
+import type { BindStatus, SetupBoxStatus, TailscaleStatus } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

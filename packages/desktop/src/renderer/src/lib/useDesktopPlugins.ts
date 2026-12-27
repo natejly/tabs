@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

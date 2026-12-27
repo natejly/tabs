@@ -1,4 +1,4 @@
-import type { MeetingLive, MeetingNoteBullet, MeetingNoteTag, MeetingSuggestion, MeetingSuggestionKind } from '@boathouse/protocol'
+import type { MeetingLive, MeetingNoteBullet, MeetingNoteTag, MeetingSuggestion, MeetingSuggestionKind } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { NO_DASHES } from '../../prompt.js'
 import { getRetrieval } from '../retrieval/filesearch.js'

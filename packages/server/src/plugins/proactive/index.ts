@@ -1,6 +1,6 @@
 import { log } from '../../log.js';
 import { z } from 'zod'
-import type { Agent, Routine, Task } from '@boathouse/protocol'
+import type { Agent, Routine, Task } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { routineIntent } from '../../gateapi.js'
 import { promiseOf, followUp, namedTime, plain } from './decide.js'

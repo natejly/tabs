@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
-import { type EngineProfile, type ProfileLogin, type ProfileStatus, type ProfileEngine, DEFAULT_PROFILE_ID } from '@boathouse/protocol'
+import { type EngineProfile, type ProfileLogin, type ProfileStatus, type ProfileEngine, DEFAULT_PROFILE_ID } from '@tabs/protocol'
 import { cliEnv } from '../claude-plan/client.js'
 import path from 'node:path'
 import { resolveClaudeCli } from './cli.js'
@@ -15,12 +15,12 @@ import { launchOf } from './enginelaunch.js'
 
 /**
  * Status and sign-in of an engine account. Both go through the CLI or SDK itself, pointed at the profile's folder: `claude auth status --json`, Codex's `account/read`. No file in the folder is ever opened, and no token, address or key is read or shown: only a short plain plan or method label.
- * Sign-in is the vendor's own flow (Claude's browser login, Codex's device code): the owner signs in themselves; Boathouse holds a link and a one-time code at most.
+ * Sign-in is the vendor's own flow (Claude's browser login, Codex's device code): the owner signs in themselves; Tabs holds a link and a one-time code at most.
  */
 export const deps = {
-  /** The Claude CLI as an absolute path: the Settings override (the one sessions use), else the installed CLI. BOATHOUSE_CLAUDE_BIN is a test seam (a scripted claude); a sealed server never finds the owner's. */
+  /** The Claude CLI as an absolute path: the Settings override (the one sessions use), else the installed CLI. TABS_CLAUDE_BIN is a test seam (a scripted claude); a sealed server never finds the owner's. */
   claudeBin: (ctx: Ctx): string | undefined => {
-    if (process.env.BOATHOUSE_CLAUDE_BIN) return process.env.BOATHOUSE_CLAUDE_BIN
+    if (process.env.TABS_CLAUDE_BIN) return process.env.TABS_CLAUDE_BIN
     if (offline()) return undefined
     const c = config(ctx).cliPath
     try { const b = resolveClaudeCli(c || undefined, c ? {} : { preferInstalled: true }); return b && path.isAbsolute(b) ? b : undefined } catch { return undefined }

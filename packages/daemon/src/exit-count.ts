@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
 
 // matches main.ts `[daemon ${ISO}] exiting: ${why}`; anchored so superseded / quoted mentions don't count
 const LINE = /^\[daemon (\S+)\] exiting: unsupervised$/

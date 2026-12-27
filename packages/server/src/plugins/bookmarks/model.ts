@@ -1,5 +1,5 @@
 // The owner's own bookmarks (Chrome-style): folders, the Bookmarks bar and Other bookmarks. Pure rules; routes in index.ts store the rows.
-import type { Bookmark } from '@boathouse/protocol'
+import type { Bookmark } from '@tabs/protocol'
 export type { Bookmark }
 export const ROOTS = ['bar', 'other'] as const
 export const MAX_ROWS = 20_000

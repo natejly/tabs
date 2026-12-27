@@ -1,4 +1,4 @@
-// BOATHOUSE_HOLD_FILE inside one process: the data is brought up to date and nothing else happens until the file is gone. startstop.test.ts does it with real servers.
+// TABS_HOLD_FILE inside one process: the data is brought up to date and nothing else happens until the file is gone. startstop.test.ts does it with real servers.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -36,8 +36,8 @@ test('afterHold: runs at once unless on hold; then in order when it ends, and on
   assert.equal(b.afterHold(() => 7), 7)
   assert.throws(() => b.afterHold(() => { throw new Error('as before') }), /as before/)
   b.quiet = true
-  const slow = process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS
-  process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS = '60'
+  const slow = process.env.TABS_MIGRATE_TIMEOUT_MS
+  process.env.TABS_MIGRATE_TIMEOUT_MS = '60'
   try {
     assert.equal(b.afterHold(async () => { await sleep(20); ran.push(1) }), undefined)
     b.afterHold(() => { ran.push(2); throw new Error('boom') })
@@ -48,7 +48,7 @@ test('afterHold: runs at once unless on hold; then in order when it ends, and on
     await b.open()
     assert.deepEqual(ran, [1, 2, 3])
     assert.equal(b.quiet, false)
-  } finally { if (slow === undefined) delete process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS; else process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS = slow }
+  } finally { if (slow === undefined) delete process.env.TABS_MIGRATE_TIMEOUT_MS; else process.env.TABS_MIGRATE_TIMEOUT_MS = slow }
 })
 
 /** A folder with work waiting: a routine that is due, a message that was queued, and a background job the last server left. */
@@ -170,7 +170,7 @@ test('migrations that settle work leave it alone on hold: a cut-off coding sessi
   } finally { cleanup() }
 })
 
-test('a migration that fails is remembered with its reason; with BOATHOUSE_DB_CORRUPT=stop one that finds damage ends the start', async () => {
+test('a migration that fails is remembered with its reason; with TABS_DB_CORRUPT=stop one that finds damage ends the start', async () => {
   const broken = (e: Error) => ({ id: 'probe', name: 'P', icon: 'x', version: '1.0.0', description: 'p', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, migrate: () => { throw e } }) as unknown as PluginManifest
   const damaged = Object.assign(new Error('database disk image is malformed'), { code: 'SQLITE_CORRUPT' })
   const run = async (e: Error, more: object) => {

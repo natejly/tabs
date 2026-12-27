@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
-import type { WorkflowRun, WorkflowTriggerKind, WorkflowTriggerView } from '@boathouse/protocol'
-import { WORKFLOW_TERMINAL } from '@boathouse/protocol'
+import type { WorkflowRun, WorkflowTriggerKind, WorkflowTriggerView } from '@tabs/protocol'
+import { WORKFLOW_TERMINAL } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { clientKey } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'

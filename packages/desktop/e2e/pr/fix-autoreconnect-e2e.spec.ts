@@ -95,7 +95,7 @@ let proxy: Proxy, app: ElectronApplication, page: Page
 const serverUrl = () => `http://127.0.0.1:${serverPort}`
 const direct = (path: string, init: RequestInit = {}) => fetch(serverUrl() + path, { ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(init.headers as Record<string, string>) } })
 const json = async <T = any>(path: string, init?: RequestInit): Promise<T> => { const r = await direct(path, init); if (!r.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${r.status} ${await r.text()}`); return r.json() as Promise<T> }
-const serverEnv = (): Record<string, string> => ({ PORT: String(serverPort), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' })
+const serverEnv = (): Record<string, string> => ({ PORT: String(serverPort), TABS_E2E_CLEANUP: root, TABS_DATA_ROOT: join(root, 'data'), TABS_FAKE_PROVIDER: '1', TABS_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' })
 
 /** The server process is ours (spawned here, killed by handle): never a pattern kill. */
 function startServer(): void { server = spawnServer(serverDir, serverEnv()) }
@@ -180,7 +180,7 @@ async function steady(): Promise<void> {
 test.beforeAll(async ({}, info) => {
   test.skip(info.project.name !== 'large-dark', 'one run is enough: this spec owns its app and server')
   test.setTimeout(180_000)
-  root = mkdtempSync(join(tmpdir(), 'boathouse-reconnect-'))
+  root = mkdtempSync(join(tmpdir(), 'tabs-reconnect-'))
   mkdirSync(join(root, 'data'), { recursive: true })
   serverPort = await freePort(); proxyPort = await freePort()
   startServer()
@@ -192,7 +192,7 @@ test.beforeAll(async ({}, info) => {
   await proxy.listen(proxyPort)
   app = await electron.launch({
     args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
-    env: { ...process.env, PORT: String(proxyPort), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' } as Record<string, string>,
+    env: { ...process.env, PORT: String(proxyPort), TABS_DATA_ROOT: join(root, 'data'), TABS_NO_DAEMON: '1', TABS_E2E: '1', TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' } as Record<string, string>,
   })
   for (let i = 0; i < 120 && !page; i++) { page = app.windows().find((p) => p.url() !== '' && p.url() !== 'about:blank' && isMainUrl(p.url()))!; if (!page) await sleep(250) }
   if (!page) throw new Error('main window did not open')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { ToolCtx } from '../../tools/types.js'
 import { putBlob, readBlob } from '../../uploads/blobs.js'
 import { docx, hello } from '../../uploads/fixtures/make-fixtures.js'
@@ -268,10 +268,12 @@ test('copies for a computer or a web page: a file that cannot be read is an erro
   const f = files(ctx).byPath(ref, 'data.zip')!
   const c = { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's', mSessionId: 's' }, turn: { sources: new Set() } } as unknown as ToolCtx
   assert.deepEqual([...libraryBytes(ctx, f)], [80, 75, 3, 4, 0, 9])
-  assert.deepEqual([...fs.readFileSync(stage(c, f))], [80, 75, 3, 4, 0, 9], 'the page gets the file, not 0 bytes')
+  assert.deepEqual([...fs.readFileSync(await stage(c, f))], [80, 75, 3, 4, 0, 9], 'the page gets the file, not 0 bytes')
   fs.rmSync(path.join(dir, 'data.zip'))
   assert.throws(() => libraryBytes(ctx, f), /"data\.zip" could not be read/)
-  assert.throws(() => stage(c, f), /could not be read/)
+  await assert.rejects(stage(c, f), /could not be read/)
+  sparse(path.join(dir, 'film.mp4')); diskFiles(ctx).reconcile(ref)
+  assert.equal(fs.statSync(await stage(c, files(ctx).byPath(ref, 'film.mp4')!)).size, READ_LIMIT + 1, 'a big file reaches the page whole')
   quiet(path.join(dir, 'empty.txt'), Buffer.alloc(0)); diskFiles(ctx).reconcile(ref)
   assert.equal(libraryBytes(ctx, files(ctx).byPath(ref, 'empty.txt')!).length, 0, 'a file that really is empty is still copied')
 }))

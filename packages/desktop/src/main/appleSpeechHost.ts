@@ -14,7 +14,7 @@ const NAME = 'boathouse-apple-speech'
 
 /** Registers the Apple speech channels. Returns the unregister function. */
 export function installAppleSpeech(d: { handle: IpcHandle }): () => void {
-  const ok = supportsAppleSpeech(process.platform, release()) && process.env.BOATHOUSE_E2E !== '1'
+  const ok = supportsAppleSpeech(process.platform, release()) && process.env.TABS_E2E !== '1'
   const helper = (): string | undefined => {
     if (!ok) return undefined
     const p = app.isPackaged ? join(process.resourcesPath ?? '', 'bin', NAME) : join(__dirname, '../../resources/native', NAME)

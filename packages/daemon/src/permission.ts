@@ -1,4 +1,4 @@
-import { PERMISSION_ORDER, SETTINGS_PATHS, type AuthorizedBy, type LocalAction, type LocalSettings, type PermissionLevel } from '@boathouse/protocol'
+import { PERMISSION_ORDER, SETTINGS_PATHS, type AuthorizedBy, type LocalAction, type LocalSettings, type PermissionLevel } from '@tabs/protocol'
 
 /** What the server told this daemon: the level the owner chose for this computer (null = use its own setting) and the owner's name for it. Memory only, never written to settings.json. */
 export interface Remote { permission: PermissionLevel | null; name?: string }

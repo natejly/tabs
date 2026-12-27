@@ -24,7 +24,7 @@ describe('start from alpha on a repo registered on beta through its daemon', { t
 
   it('translates the repo id into beta\'s folder; refuses another computer\'s repo; takes a browsed path', async () => {
     const port = await free()
-    const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: root, HOME: root, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_INSTANCE_NAME: 'beta' } })
+    const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(port), TABS_DATA_ROOT: root, HOME: root, TABS_FAKE_PROVIDER: '1', TABS_INSTANCE_NAME: 'beta' } })
     kids.set('beta', child)
     const url = `http://127.0.0.1:${port}`
     for (let i = 0; i < 150; i++) { try { if ((await fetch(`${url}/health`)).ok) break } catch { /* not up */ } await sleep(200) }

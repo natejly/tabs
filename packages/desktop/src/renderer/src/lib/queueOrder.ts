@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 /** Stable partition: items still waiting in the queue go last, in their send order. */
 export function queuedLast<T>(items: T[], isQueued: (t: T) => boolean): T[] {

@@ -58,9 +58,9 @@
 - **Safety:** none. Loading a tool doesn't change its gate.
 
 ### 4. "Mac not connected" text gives three conflicting fixes
-- **Evidence, isolated:** "host_shell is unavailable right now: Your computer needs connecting: Owner's computer is not ready: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it. Choose or fix a provider in Settings > Plugins. The owner can connect it here: boathouse://connect/mac."
+- **Evidence, isolated:** "host_shell is unavailable right now: Your computer needs connecting: Owner's computer is not ready: Not available on this platform: no computer of that kind is paired. Open the Tabs desktop app on it. Choose or fix a provider in Settings > Plugins. The owner can connect it here: boathouse://connect/mac."
 - **Cause:** `plugins/registry.ts` wraps a slot hint in "X is not ready: …" and always adds "Choose or fix a provider". `slots.ts` adds "Not available on this platform". When nothing is paired there is no provider to choose.
-- **Fix:** an agent-side slot with nothing paired reads "no computer of that kind is paired. Open the Boathouse desktop app on it", with no provider advice.
+- **Fix:** an agent-side slot with nothing paired reads "no computer of that kind is paired. Open the Tabs desktop app on it", with no provider advice.
 - **Safety:** none. Text only.
 
 ### 5. Stop all's `deniedApprovals` reads 0 with a card pending
@@ -69,7 +69,7 @@
 - **Safety:** it edits the Stop all route, so it is a decision.
 
 ### 6. A Bot created during a halt loses its setup turn
-- **Evidence, isolated:** `POST /api/agents` returned 201 while halted. The log then shows `[botid] role failed: Boathouse is stopped` and a loud `turn` error. Nothing re-runs setup after Resume.
+- **Evidence, isolated:** `POST /api/agents` returned 201 while halted. The log then shows `[botid] role failed: Tabs is stopped` and a loud `turn` error. Nothing re-runs setup after Resume.
 - **Safety:** either fix changes what a halt allows, so it is a decision. Rare.
 
 ### 7. Stop drops queued messages with no sign in the chat
@@ -89,7 +89,7 @@
 
 - **Cards:** a wrong `actionHash` returned 409 "This card is out of date". Deny recorded `status: denied` and created no routine. A second resolve returned 404 "No pending approval with that id".
 - **Cancel all:** the worker was cancelled in under 0.6 s, and the model was told not to restart it.
-- **Stop all:** the card was denied, sends returned 409 "Boathouse is stopped. Resume in Settings.", and a message right after Resume worked.
+- **Stop all:** the card was denied, sends returned 409 "Tabs is stopped. Resume in Settings.", and a message right after Resume worked.
 - **Uploads:** a corrupt PDF, a password-protected PDF and an unsupported type each returned a clear 400. A 30 MB PDF and a file name with spaces and an emoji both worked.
 - **PDF reads:** `attachment_read` by query and by page image both worked. `export_pdf` and a legacy-shape `file_edit` both worked.
 - **Bad input:** no 500s from any bad request.

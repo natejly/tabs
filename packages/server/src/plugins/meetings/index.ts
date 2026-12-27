@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS as D, type MeetingCardData } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS as D, type MeetingCardData } from '@tabs/protocol'
 import type { PluginManifest } from '../types.js'
 import { meetingsCards } from './cards.js'
 import { delHints } from './hints.js'

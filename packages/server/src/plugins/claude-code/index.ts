@@ -1,4 +1,4 @@
-import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
+import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'

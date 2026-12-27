@@ -6,7 +6,7 @@ const site = q.get('site');
 if (q.get('offer') === '1' && site) {
   $('site').hidden = false;
   $('site').textContent = 'Allow on ' + site;
-  $('w').textContent = 'Allowing a site lets Boathouse act there without asking again (not for payments, sending or passwords).';
+  $('w').textContent = 'Allowing a site lets Tabs act there without asking again (not for payments, sending or passwords).';
 }
 const answer = (ok, allowSite) => chrome.runtime.sendMessage({ type: 'approve', id: q.get('id'), ok, allowSite });
 $('once').onclick = () => answer(true, false);

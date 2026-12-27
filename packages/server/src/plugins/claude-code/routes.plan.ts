@@ -1,4 +1,4 @@
-import type { CodeQuestionCard } from '@boathouse/protocol'
+import type { CodeQuestionCard } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner, type Principal } from '../../auth.js'

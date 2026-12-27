@@ -60,7 +60,7 @@ probe() {
 import hashlib, hmac, http.client, json, os, pwd, secrets, sys
 
 port = int(os.environ.get("PORT") or 4000)
-root = os.environ["BOATHOUSE_DATA_ROOT"]
+root = os.environ["TABS_DATA_ROOT"]
 
 def say(kind, text=""):
     print(kind, " ".join(str(text).split())[:300])

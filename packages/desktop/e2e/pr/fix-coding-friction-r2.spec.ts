@@ -6,7 +6,7 @@ import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 import { shotPath } from '../shot'
 
-// Real server, fake SDK (BOATHOUSE_FAKE_PROVIDER), a temp git repo with no remote. The test writes the changed file into the session's own folder.
+// Real server, fake SDK (TABS_FAKE_PROVIDER), a temp git repo with no remote. The test writes the changed file into the session's own folder.
 const mkRepo = (name: string) => {
   const d = join(mkdtempSync(join(tmpdir(), 'cc-r2-')), name); mkdirSync(join(d, 'src'), { recursive: true })
   for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) execFileSync('git', a, { cwd: d })

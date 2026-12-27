@@ -1,4 +1,4 @@
-import { deprioritize } from '@boathouse/protocol/priority'
+import { deprioritize } from '@tabs/protocol/priority'
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -32,7 +32,7 @@ export function killGroup(pid: number): void {
 
 
 /**
- * Test seams, unset in production. BOATHOUSE_CODEX_BIN pins the binary. BOATHOUSE_CODEX_HOME gives the CLI its own HOME and CODEX_HOME, so a test never reads or writes
+ * Test seams, unset in production. TABS_CODEX_BIN pins the binary. TABS_CODEX_HOME gives the CLI its own HOME and CODEX_HOME, so a test never reads or writes
  * the owner's ~/.codex (config, sign-in, sessions).
  */
 export const NOT_INSTALLED = 'Codex is not installed. Install it with `brew install codex` (or `npm i -g @openai/codex`), then run `codex login` in Terminal.'
@@ -40,11 +40,11 @@ export const NOT_INSTALLED = 'Codex is not installed. Install it with `brew inst
 export const notInstalledOn = (machine: string): string => `Codex is not installed on ${machine}. Install it there with \`brew install codex\` (or \`npm i -g @openai/codex\`), then run \`codex login\` in Terminal on ${machine}.`
 export const SIGN_IN_HINT = 'Run `codex login` in Terminal.'
 export const SIGNED_OUT = `Codex isn't signed in. ${SIGN_IN_HINT}`
-export const TEST_BIN = 'BOATHOUSE_CODEX_BIN'
-export const TEST_HOME = 'BOATHOUSE_CODEX_HOME'
+export const TEST_BIN = 'TABS_CODEX_BIN'
+export const TEST_HOME = 'TABS_CODEX_HOME'
 
 const ok = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
-/** A sealed server (BOATHOUSE_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
+/** A sealed server (TABS_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
 /** The Codex binary: the test seam, the settings override, then the usual install spots (a packaged app has a minimal PATH, so the login shell is asked last). Undefined = not installed. */
@@ -83,7 +83,7 @@ export function codexFingerprint(): string {
 }
 
 /**
- * The server's environment: the session's scrubbed env, minus every OpenAI key (Codex signs in with its own `codex login`; Boathouse's own provider keys never reach it).
+ * The server's environment: the session's scrubbed env, minus every OpenAI key (Codex signs in with its own `codex login`; Tabs' own provider keys never reach it).
  * Under the test seam HOME and CODEX_HOME are a temp dir.
  */
 export function codexEnv(base: Record<string, string | undefined>): Record<string, string> {

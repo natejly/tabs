@@ -1,4 +1,4 @@
-import type { CodeLineageItem } from '@boathouse/protocol'
+import type { CodeLineageItem } from '@tabs/protocol'
 import type { Item } from './timeline'
 
 /** When a timeline item happened, if it says (replies, owner messages, work and subagent groups do). */

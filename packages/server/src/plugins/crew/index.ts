@@ -1,4 +1,4 @@
-import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
+import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonApp } from '../../auth.js'
 import { HttpError, uid } from '../../util.js'

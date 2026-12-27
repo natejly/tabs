@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Entry, Mission, MissionStep, MissionView } from '@boathouse/protocol'
+import type { Agent, Entry, Mission, MissionStep, MissionView } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeBox, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import type { ToolDef } from '../../tools/types.js'

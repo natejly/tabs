@@ -57,7 +57,7 @@ importers:
 
   packages/daemon:
     dependencies:
-      '@boathouse/protocol':
+      '@tabs/protocol':
         specifier: workspace:*
         version: link:../protocol
     optionalDependencies:
@@ -144,12 +144,6 @@ importers:
         specifier: 8.23.4
         version: 8.23.4
     devDependencies:
-      '@boathouse/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@boathouse/server':
-        specifier: workspace:*
-        version: link:../server
       '@codemirror/commands':
         specifier: ^6.11.1
         version: 6.11.1
@@ -177,6 +171,12 @@ importers:
       '@playwright/test':
         specifier: ^1.64.1
         version: 1.64.1
+      '@tabs/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@tabs/server':
+        specifier: workspace:*
+        version: link:../server
       '@types/node':
         specifier: ^22
         version: 22.20.5
@@ -312,9 +312,6 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 0.137.0
         version: 0.137.0(zod@3.25.76)
-      '@boathouse/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       '@cursor/sdk':
         specifier: 1.4.1
         version: 1.4.1(zod@3.25.76)
@@ -327,6 +324,9 @@ importers:
       '@siwc/local':
         specifier: workspace:*
         version: link:../siwc
+      '@tabs/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       agent-desktop:
         specifier: 1.1.0
         version: 1.1.0
@@ -367,7 +367,7 @@ importers:
         specifier: 3.25.76
         version: 3.25.76
     devDependencies:
-      '@boathouse/cloud':
+      '@tabs/cloud':
         specifier: workspace:*
         version: link:../cloud
       '@types/better-sqlite3':
@@ -1998,7 +1998,6 @@ packages:
   agent-desktop@1.1.0:
     resolution: {integrity: sha512-4aITRplPcbV6xBFNKeehMbxSN0/L+IOhnn6LBuPXezoyr08Xl73Y6rwZiR4sM4rM/eBO6iJMoKL+IvFQvHwLEw==}
     engines: {node: '>=18'}
-    cpu: [arm64, x64]
     os: [darwin, win32, linux]
     hasBin: true
 

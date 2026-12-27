@@ -50,12 +50,12 @@ test('Claude .claude.json: user servers, project servers, sse unsupported, writt
 })
 
 test("a server with the fake provider does not run the owner's login shell", { skip: process.platform === 'win32' }, async () => {
-  const saved = { SHELL: process.env.SHELL, BOATHOUSE_FAKE_PROVIDER: process.env.BOATHOUSE_FAKE_PROVIDER, FROM_SHELL_X: process.env.FROM_SHELL_X }
+  const saved = { SHELL: process.env.SHELL, TABS_FAKE_PROVIDER: process.env.TABS_FAKE_PROVIDER, FROM_SHELL_X: process.env.FROM_SHELL_X }
   const set = (e: Record<string, string | undefined>) => { for (const [k, v] of Object.entries(e)) if (v === undefined) delete process.env[k]; else process.env[k] = v }
   try {
-    set({ SHELL: '/bin/sh', FROM_SHELL_X: 'seen', BOATHOUSE_FAKE_PROVIDER: undefined })
+    set({ SHELL: '/bin/sh', FROM_SHELL_X: 'seen', TABS_FAKE_PROVIDER: undefined })
     assert.equal((await envSource.login()).FROM_SHELL_X, 'seen')
-    set({ BOATHOUSE_FAKE_PROVIDER: '1' })
+    set({ TABS_FAKE_PROVIDER: '1' })
     assert.deepEqual(await envSource.login(), {})
   } finally { set(saved) }
 })

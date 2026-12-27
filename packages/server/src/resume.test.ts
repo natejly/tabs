@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { kvGet, kvSet } from './db.js'
 import { loadCheckpoint, saveCheckpoint, stepsFrom } from './checkpoint.js'
 import type { Ctx } from './ctx.js'

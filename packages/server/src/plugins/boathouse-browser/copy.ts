@@ -1,4 +1,4 @@
-import { hostMatches, isPublicSuffix, isSensitiveSite, type ChromeCookie, type CopiedLogin, type ChromeGrant } from '@boathouse/protocol'
+import { hostMatches, isPublicSuffix, isSensitiveSite, type ChromeCookie, type CopiedLogin, type ChromeGrant } from '@tabs/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

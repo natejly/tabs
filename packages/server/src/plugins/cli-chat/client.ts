@@ -31,7 +31,7 @@ const OUTSTANDING_MS = 6 * 3_600_000
 const REVIEW_MS = 120_000
 const MAX_LIVE = 4
 /** No output line from the CLI for this long (and no Tabs tool call waiting on the loop) = it hung. */
-const silentMs = (): number => Number(process.env.BOATHOUSE_CLI_CHAT_SILENT_MS) || Math.max(stallMs() * 3, 5 * 60_000)
+const silentMs = (): number => Number(process.env.TABS_CLI_CHAT_SILENT_MS) || Math.max(stallMs() * 3, 5 * 60_000)
 
 interface Call { id: string; name: string; input: Record<string, unknown>; done?: (r: McpResult) => void }
 type Outcome = { message: BetaMessage } | { error: Error }

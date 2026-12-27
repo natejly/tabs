@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { ChaosServer, waitUntil } from './harness.js'
 import { ChaosProxy } from './proxy.js'
 // The Chrome side panel's real merge/since logic (plain JS, no types).

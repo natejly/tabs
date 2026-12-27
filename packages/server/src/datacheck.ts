@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
-import { LOCK_FILE, LOCK_NOTE } from '@boathouse/protocol/datalock'
+import { LOCK_FILE, LOCK_NOTE } from '@tabs/protocol/datalock'
 import type { ClaudeClient } from './claude.js'
 import { loadConfig } from './config.js'
 import { createCtx, migrateAll } from './ctx.js'

@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dataroot'
+import { damagedDbs, dbCopies, madeAt, writtenAt } from '@tabs/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
 import { checkDb } from './dbcheck.js'
 import { errMsg } from './util.js'
@@ -110,7 +110,7 @@ const putBack = (dataRoot: string): string => {
   return n ? `The newest copy is ${path.join(dataRoot, 'backups', n)}. To use it, move every file whose name starts with server.db out of ${dataRoot}, save the copy as ${path.join(dataRoot, 'server.db')}, and start Tabs again.` : `If you have a good copy, save it as ${path.join(dataRoot, 'server.db')} and start Tabs again.`
 }
 export const damagedError = (dataRoot: string, cause: unknown): Error =>
-  new Error(`Tabs did not start: its database is damaged (${typeof cause === 'string' ? cause : errMsg(cause)}), and this server is set to stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop). No file was moved or replaced. ${putBack(dataRoot)}`, typeof cause === 'string' ? undefined : { cause })
+  new Error(`Tabs did not start: its database is damaged (${typeof cause === 'string' ? cause : errMsg(cause)}), and this server is set to stop instead of putting a copy in place (TABS_DB_CORRUPT=stop). No file was moved or replaced. ${putBack(dataRoot)}`, typeof cause === 'string' ? undefined : { cause })
 const missingError = (dataRoot: string, why: string): Error =>
   new Error(`Tabs did not start: there is no database in ${dataRoot}, and this server is set to ${why}. Nothing was changed. Check that this is the right folder and that its disk is mounted. ${putBack(dataRoot)}`)
 
@@ -138,8 +138,8 @@ function refuseDamaged(dataRoot: string): void {
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, build = buildId(buildInfo()), rules: OpenRules = {}): DB {
   if (dataRoot === ':memory:') return openDbOnce(dataRoot, extra)
   const missing = !hasBytes(path.join(dataRoot, 'server.db')), lost = missing && (damagedDbs(dataRoot).length > 0 || dbCopies(dataRoot).length > 0)
-  if (missing && rules.required) throw missingError(dataRoot, 'never start with an empty one (BOATHOUSE_REQUIRE_DATA=1)')
-  if (lost && rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop)')
+  if (missing && rules.required) throw missingError(dataRoot, 'never start with an empty one (TABS_REQUIRE_DATA=1)')
+  if (lost && rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (TABS_DB_CORRUPT=stop)')
   if (lost) restoreFromBackup(dataRoot)
   else if (!missing && rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false

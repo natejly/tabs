@@ -41,7 +41,7 @@ test('settle stops stopOnSettle actions and runs runOnSettle in the worktree, ne
 
 test('Stop ends a server of this session only', { skip: process.platform !== 'linux' }, async () => {
   const serve = `require('node:http').createServer().listen(0, '127.0.0.1', function () { console.log(this.address().port) })`
-  const child = spawn(process.execPath, ['-e', serve], { env: { PATH: process.env.PATH, BOATHOUSE_CC_SESSION: 'mine' }, stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, ['-e', serve], { env: { PATH: process.env.PATH, TABS_CC_SESSION: 'mine' }, stdio: ['ignore', 'pipe', 'ignore'] })
   try {
     const port = Number(await new Promise<string>((res) => child.stdout.once('data', (d) => res(String(d)))))
     assert.ok((await sessionPorts('mine')).some((p) => p.port === port && p.pid === child.pid))

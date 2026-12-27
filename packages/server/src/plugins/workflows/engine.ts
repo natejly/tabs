@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowTriggerKind, type WorkflowWait } from '@boathouse/protocol'
+import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowTriggerKind, type WorkflowWait } from '@tabs/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SSE_ENTRY_DELTA, diffEntry, type Entry } from '@boathouse/protocol'
+import { SSE_ENTRY_DELTA, diffEntry, type Entry } from '@tabs/protocol'
 import { buildEventsUrl, createEntryDeltaDecoder } from '../renderer/src/lib/sse'
 import { createStreamController, type ES, type StreamDeps } from '../renderer/src/lib/sseController'
 

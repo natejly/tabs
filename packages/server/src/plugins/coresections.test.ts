@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { createApp } from '../http.js'
 import { kvSet } from '../db.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
