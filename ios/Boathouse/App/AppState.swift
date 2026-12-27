@@ -98,7 +98,7 @@ final class AppState {
     /// Routines a "Run now" tap is following. Here, not in the card: the run outlives the page it was started from.
     var runningRoutines: Set<String> = []
     /// How the last followed run of each routine went, for whichever card shows it now.
-    var routineNotes: [String: String] = [:]
+    var routineNotes: [String: RunNote] = [:]
     var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
@@ -1167,6 +1167,13 @@ final class AppState {
         guard let api else { return false }
         do { let msg = try await work(api); await refresh(); if let msg { show(msg) }; return true }
         catch { show(Visibility.surfaceError(error.localizedDescription)); return false }
+    }
+
+    /// One request of work that outlives its page: sent with the token the app holds now, and only while it is still on `server` (else `CancellationError`).
+    func call<T>(on server: Credentials, _ request: (BoathouseAPI) async throws -> T) async throws -> T {
+        guard let current = api, let c = creds, c.isSameServer(as: server) else { throw CancellationError() }
+        do { return try await request(current) }
+        catch APIError.unauthorized where api !== current { throw APIError.transport("This phone's token was just renewed. Try again.") }
     }
 
     func stopCrew(_ crewId: String) async {

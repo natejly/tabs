@@ -291,6 +291,7 @@ private struct MissionRowView: View {
 /// Live over the events stream (`events/stream`, reconnecting); the session row and the waiting card are polled. The Mac stays the owner of the session.
 struct CodeSessionView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     var onChange: () -> Void = {}
     @State private var row: CodeSessionRow?
@@ -392,9 +393,9 @@ struct CodeSessionView: View {
                 }.padding(.horizontal, 16).padding(.vertical, 8)
             }
             // While one waits, new rows must not push the command off screen.
-            .onChange(of: rows.last?.id) { _, last in if let last, approval == nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
+            .onChange(of: rows.last?.id) { _, last in if let last, approval == nil { proxy.scrollTo(last, anchor: .bottom) } }
             .onChange(of: partial) { _, p in if p != nil, approval == nil { proxy.scrollTo("partial", anchor: .bottom) } }
-            .onChange(of: approval?.approvalId) { _, a in if a != nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("approval", anchor: .top) } } }
+            .onChange(of: approval?.approvalId) { _, a in if a != nil { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { proxy.scrollTo("approval", anchor: .top) } } }
         }
     }
 

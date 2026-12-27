@@ -439,7 +439,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel', 'edit', 'remove']) }).parse(await c.req.json())
     const id = c.req.param('messageId')
     const text = ctx.tx.get(id)?.body
-    if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    if (!(await ctx.loop.queued(agentId, id, action))) {
+      const now = ctx.tx.get(id), unsent = now?.body.kind === 'user_message' && !!now.body.unsent
+      // Nothing holds it any more (a turn read it, or it is Not sent): Send now has nothing to do and sends nothing twice, and the bubble already says which. Don't send is only refused when the Bot has read it.
+      if (now?.agentId === agentId && (action === 'now' || (action === 'cancel' && unsent))) return c.json({ ok: true, waiting: false })
+      throw new HttpError(409, (action === 'edit' || action === 'remove') && !unsent ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    }
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
   // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.
