@@ -106,18 +106,37 @@ enum HHMM {
     }
 }
 
+extension View {
+    /// Reloads a page's routines when a followed run of one of them ends. On the page, not the row: a row scrolled off screen is not there to notice.
+    func reloadsRoutines(_ routines: [Routine], _ reload: @escaping () async -> Void) -> some View {
+        modifier(RoutineReload(routines: routines, reload: reload))
+    }
+}
+
+struct RoutineReload: ViewModifier {
+    @Environment(AppState.self) private var state
+    let routines: [Routine]
+    let reload: () async -> Void
+    func body(content: Content) -> some View {
+        content.onChange(of: state.runningRoutines) { old, new in
+            let ended = old.subtracting(new)
+            if routines.contains(where: { ended.contains($0.id) }) { Task { await reload() } }
+        }
+    }
+}
+
 /// One routine as a plain list row (mirrors desktop RoutineCard): title + toggle, schedule, next/last, 2-line prompt preview that expands on tap.
 struct RoutineCard: View {
     @Environment(AppState.self) private var state
     let routine: Routine
     var agentName: String? = nil
-    /// Reload after the toggle: the row draws the routine it was given.
+    /// Reload after the toggle: the row draws the routine it was given. The page reloads when a run ends (`reloadsRoutines`).
     var changed: () async -> Void = {}
     @State private var expanded = false
     /// How the last "Run now" went. In the card: a toast would sit behind the sheet this card is often in.
     private var note: String? {
-        guard let n = state.routineNotes[routine.id] else { return nil }
-        return n.hasPrefix("Failed") && RoutineText.failure(routine) != nil ? nil : n // the red line says it already
+        guard let n = state.routineNotes[routine.id], !n.isOld(for: routine) else { return nil }
+        return n.text.hasPrefix("Failed") && RoutineText.failure(routine) != nil ? nil : n.text // the red line says it already
     }
     private var running: Bool { state.runningRoutines.contains(routine.id) }
     var body: some View {
@@ -149,48 +168,30 @@ struct RoutineCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
-            if running || note != nil { Text(running ? "Running…" : note ?? "").font(.caption).foregroundStyle(Theme.text2) }
+            if running || note != nil { Text(note ?? "Running…").font(.caption).foregroundStyle(Theme.text2) }
             Button { run() } label: { Label("Run now", systemImage: "play").tapTarget() }
                 .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite || state.halted)
                 .accessibilityLabel("Run \(routine.name) now")
         }
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
-        .onChange(of: running) { _, on in if !on { Task { await changed() } } } // here, so the card on screen reloads even if another one started the run
         .onDisappear { if !running { state.routineNotes[routine.id] = nil } }
     }
 
     private func run() {
-        guard let api = state.api, !running else { return }
-        let id = routine.id
-        state.routineNotes[id] = nil
-        state.runningRoutines.insert(id)
-        Task {
-            state.routineNotes[id] = await follow(api, id)
-            state.runningRoutines.remove(id)
+        guard let server = state.creds, !running else { return }
+        let app = state, row = routine, id = routine.id, reload = changed
+        app.routineNotes[id] = nil
+        app.runningRoutines.insert(id)
+        Task { @MainActor in
+            let note = await RunNow.follow(
+                row,
+                runs: { try await app.call(on: server) { try await $0.routineRuns(id) } },
+                start: { try await app.call(on: server) { try await $0.runRoutine(id) } },
+                started: { await reload() },
+                say: { app.routineNotes[id] = $0 })
+            app.routineNotes[id] = note
+            app.runningRoutines.remove(id)
         }
-    }
-
-    /// Starts the routine and watches its run log, like desktop `runNow.ts`: the server answers before it knows whether the run may start.
-    private func follow(_ api: BoathouseAPI, _ id: String) async -> String {
-        let before = try? await api.routineRuns(id)
-        if let before, before.contains(where: { $0.status == "running" }) { return "Already running." } // another tap would only queue a second run
-        do { try await api.runRoutine(id) } catch { return OwnerOnly.text(error) }
-        await changed()
-        guard let before else { return "Asked to run." }
-        let known = Set(before.map { $0.id })
-        var missed = 0, seen = false
-        for _ in 0..<400 { // about 10 minutes of looking; time asleep in the background does not count
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let runs = try? await api.routineRuns(id) else { continue } // out of reach says nothing about the run
-            guard let run = RoutineText.started(runs, known: known) else {
-                missed += 1
-                if missed > 6 { return "Did not start. Check that the Bot is not paused." }
-                continue
-            }
-            seen = true
-            if run.status != "running" { return RoutineText.finished(run) }
-        }
-        return seen ? "Still running." : "Could not check how it went."
     }
 
     private func toggle() {

@@ -5,6 +5,7 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var showNewCrew = false
     @State private var showQuick = false
@@ -17,8 +18,10 @@ struct SidebarView: View {
     }
 
     private func toggle(_ key: String) {
-        withAnimation(.easeInOut(duration: 0.2)) { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
-        UserDefaults.standard.set(Array(collapsed), forKey: "rail-collapsed")
+        var next = collapsed
+        if next.remove(key) == nil { next.insert(key) }
+        Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { collapsed = next }
+        UserDefaults.standard.set(Array(next), forKey: "rail-collapsed")
     }
 
     /// Main first, then the owner's pins.
