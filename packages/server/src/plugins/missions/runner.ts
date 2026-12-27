@@ -14,14 +14,13 @@ import { viewPr } from '../claude-code/gh.js'
 import { expandWorkspace, workspaceProblem } from './workspace.js'
 import { checkSteps, checkValues, grantRequests, readySteps, stepsFromTool } from './plan.js'
 import { issueText } from '../workflows/agent.js'
-import { codingOf, createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
+import { codingOf, createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, threadExists, viewOf, workersOf } from './store.js'
 
 /** Knobs the tests turn; production values otherwise. */
 export const tuning = { tickMs: 60_000, graceMs: 4000, leadGapMs: 10 * 60_000, sleepGapMs: 30 * 60_000, stallMs: 24 * 3_600_000, ladderMs: MISSION_RESUME_LADDER_MIN.map((n) => n * 60_000), mergePollMs: 60_000, parallel: 2, replansPerDay: 5, replansPerStep: 2 }
 /** Taint source of everything that came out of another step. */
 export const STEP_SOURCE = 'mission-step'
 
-const money = (n: number): string => `$${n.toFixed(2)}`
 const clip = (s: unknown, n: number): string => (typeof s === 'string' ? s.trim() : '').slice(0, n)
 const nameOf = (ctx: Ctx, id: string): string => ctx.agents.get(id)?.name ?? 'A Bot'
 const replaceable = (s: MissionStep): boolean => s.status === 'pending' || s.status === 'failed' || s.status === 'skipped'
@@ -262,19 +261,9 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
   const lead = !!m.wakes.pending && !live(ctx, m.leadId, m.leadThreadId) && Date.now() - (m.wakes.lastAt ?? 0) > tuning.graceMs
   if (lead) { leadSilent(ctx, m); m = getMission(ctx, id) }
   if (m.status === 'needs_you' && m.need?.kind === 'failed' && m.autoResume?.on && !ctx.settings.get().halted) { autoResume(ctx, m); return }
-  if (ctx.settings.get().halted || (m.status !== 'running' && !(m.status === 'needs_you' && m.plan.some((s) => s.status === 'running')))) return // a step still running behind a Needs you (a review, say) is still spending
-  if (m.status === 'running' && await settleWaits(ctx, m)) m = getMission(ctx, id)
+  if (ctx.settings.get().halted || m.status !== 'running') return
+  if (await settleWaits(ctx, m)) m = getMission(ctx, id)
 
-  // Budget: real usage of the mission's sessions, lead wakes and retries included.
-  const sp = spend(ctx, m)
-  if (sp.total >= m.budget.totalUsd || sp.today >= m.budget.dailyUsd) {
-    abortWork(ctx, m)
-    const over = sp.total >= m.budget.totalUsd ? `Spent ${money(sp.total)} of the ${money(m.budget.totalUsd)} cap.` : `Spent ${money(sp.today)} today of the ${money(m.budget.dailyUsd)} daily cap.`
-    note(ctx, m, 'budget_hit', over)
-    if (m.status === 'running') setNeed(ctx, m, { kind: 'budget', text: `${over} Work is paused.` }) // else the owner's open question stays; the steps went back to pending and the cap stops them again
-    save(ctx, m)
-    return
-  }
   if (m.status !== 'running') return
   // A review point waiting for the owner stops new work.
   const rev = m.plan.find((s) => s.status === 'review')
@@ -486,7 +475,7 @@ export function onTurnDone(ctx: Ctx, e: TurnDone): void {
 }
 
 // ---- owner actions (routes and card buttons) ----
-export interface CreateInput { crewId: string; goal: string; doneWhen: string; leadId?: string; budget?: { totalUsd?: number; dailyUsd?: number } }
+export interface CreateInput { crewId: string; goal: string; doneWhen: string; leadId?: string }
 export async function createMission(ctx: Ctx, b: CreateInput): Promise<MissionView> {
   const crew = ctx.store<import('@boathouse/protocol').Crew>('crews').get(b.crewId)
   if (!crew) throw new HttpError(404, 'No such crew')
@@ -498,7 +487,6 @@ export async function createMission(ctx: Ctx, b: CreateInput): Promise<MissionVi
   const title = goal.split('\n')[0]!.trim()
   const m: Mission = {
     id: uid(), crewId: crew.id, title: title.length > MISSION_LIMITS.title ? `${title.slice(0, MISSION_LIMITS.title - 1).trimEnd()}…` : title, goal, doneWhen: b.doneWhen.trim(), leadId, status: 'planning',
-    budget: { totalUsd: asNumber(b.budget?.totalUsd, MISSION_LIMITS.defaultTotalUsd), dailyUsd: asNumber(b.budget?.dailyUsd, MISSION_LIMITS.defaultDailyUsd) },
     plan: [], leadThreadId: createThread(ctx, leadId, 'Mission plan'), wakes: { day: today(ctx), replans: 0 }, createdAt: Date.now(),
   }
   note(ctx, m, 'created', `Mission created for ${crew.name}`)
@@ -507,14 +495,13 @@ export async function createMission(ctx: Ctx, b: CreateInput): Promise<MissionVi
   return viewOf(ctx, getMission(ctx, m.id))
 }
 
-export interface PatchInput { title?: string; goal?: string; doneWhen?: string; budget?: { totalUsd?: number; dailyUsd?: number }; autoResume?: boolean; steps?: Partial<MissionStep>[] }
+export interface PatchInput { title?: string; goal?: string; doneWhen?: string; autoResume?: boolean; steps?: Partial<MissionStep>[] }
 export function patchMission(ctx: Ctx, id: string, p: PatchInput): MissionView {
   const m = getMission(ctx, id)
   if (!isActive(m)) throw new HttpError(409, 'This mission is over')
   if (p.title !== undefined) m.title = p.title.trim().slice(0, MISSION_LIMITS.title) || m.title
   if (p.goal !== undefined) m.goal = p.goal.trim() || m.goal
   if (p.doneWhen !== undefined) m.doneWhen = p.doneWhen.trim() || m.doneWhen
-  if (p.budget) m.budget = { totalUsd: asNumber(p.budget.totalUsd, m.budget.totalUsd), dailyUsd: asNumber(p.budget.dailyUsd, m.budget.dailyUsd) }
   if (p.autoResume !== undefined) m.autoResume = { on: p.autoResume, tries: 0 }
   if (p.steps) {
     if (m.status !== 'planning' && m.status !== 'review_plan') throw new HttpError(409, 'Steps can be edited only while the plan is being drafted or reviewed')
@@ -534,11 +521,6 @@ export function patchMission(ctx: Ctx, id: string, p: PatchInput): MissionView {
     }
   }
   save(ctx, m)
-  // Raising a cap that paused the work lets it go on.
-  if (p.budget && m.status === 'needs_you' && m.need?.kind === 'budget') {
-    const sp = spend(ctx, m)
-    if (sp.total < m.budget.totalUsd && sp.today < m.budget.dailyUsd) resumeMission(ctx, id)
-  }
   schedule(ctx, 50)
   return viewOf(ctx, getMission(ctx, id))
 }
@@ -619,14 +601,10 @@ export function resumeMission(ctx: Ctx, id: string): MissionView {
   const m = getMission(ctx, id)
   const k = m.need?.kind
   if (m.status === 'paused') { /* back to the queue */ }
-  else if (m.status === 'needs_you' && (k === 'failed' || k === 'interrupted' || k === 'budget')) {
-    if (k === 'budget') {
-      const sp = spend(ctx, m)
-      if (sp.total >= m.budget.totalUsd || sp.today >= m.budget.dailyUsd) throw new HttpError(409, 'Raise the cap first')
-    }
+  else if (m.status === 'needs_you' && (k === 'failed' || k === 'interrupted')) {
     for (const s of m.plan) if (s.status === 'failed') { s.status = 'pending'; s.error = undefined; s.endedAt = undefined; if (k === 'failed') s.attempts = 0 } // "try again" is the owner's call; an interrupted run keeps its count
     if (m.wakes.byStep && k === 'failed') m.wakes = { ...m.wakes, byStep: {} }
-    clearNeed(ctx, m, k === 'budget' ? 'Cap raised' : 'You tried again')
+    clearNeed(ctx, m, 'You tried again')
     if (!m.plan.length) { // the lead never drafted
       m.status = 'planning'
       save(ctx, m)
@@ -714,12 +692,6 @@ export async function act(ctx: Ctx, id: string, cardId: string, input: Record<st
     case 'replan_approve': replanDecision(ctx, id, 'approve'); return 'You approved the new plan'
     case 'replan_grant': replanDecision(ctx, id, 'approve', { grant: true }); return 'You approved the new plan and gave the extra access'
     case 'replan_reject': replanDecision(ctx, id, 'reject'); return 'You kept the old plan'
-    case 'raise': {
-      const sp = spend(ctx, m)
-      patchMission(ctx, id, { budget: { totalUsd: sp.total >= m.budget.totalUsd ? m.budget.totalUsd + MISSION_LIMITS.defaultTotalUsd : m.budget.totalUsd, dailyUsd: sp.today >= m.budget.dailyUsd ? m.budget.dailyUsd + MISSION_LIMITS.defaultDailyUsd : m.budget.dailyUsd } })
-      if (getMission(ctx, id).need?.kind === 'budget') resumeMission(ctx, id)
-      return 'Cap raised'
-    }
     case 'resume': resumeMission(ctx, id); return 'Resumed'
     case 'done': await doneDecision(ctx, id, 'done'); return 'You marked it done'
     case 'not_yet': await doneDecision(ctx, id, 'not_yet'); return 'You said not yet'
@@ -741,6 +713,11 @@ export function recoverMissions(ctx: Ctx): void {
   for (const x of missions(ctx).list()) {
     if (x.status !== 'running' && x.status !== 'needs_you') continue
     const m = getMission(ctx, x.id)
+    if ((m.need?.kind as string | undefined) === 'budget') { // paused by a spending limit, which no longer exists: it goes on
+      clearNeed(ctx, m, 'Spending limits were removed')
+      m.status = 'running'
+      note(ctx, m, 'resumed', 'Resumed: missions no longer stop for money')
+    }
     let inflight: { step: MissionStep; tool: string } | undefined
     for (const s of m.plan) {
       if (s.status === 'waiting_bot') { s.status = 'pending'; continue }

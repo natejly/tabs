@@ -39,9 +39,9 @@ extension AppState {
     static let liveActivityKey = "liveActivity"
 
     func publishActivity() {
-        let snap = ActivitySnapshot.make(agents: agents, waiting: approvalBadge, todayUsd: todaySpend, budgetUsd: dailyBudget, approvalBots: approvalBotIds, plans: planUsage)
+        let snap = ActivitySnapshot.make(agents: agents, waiting: approvalBadge, todayUsd: todaySpend, approvalBots: approvalBotIds, plans: planUsage)
         SharedStore.appGroup().write(snap)
-        WidgetCenter.shared.reloadAllTimelines() // widgets refresh whenever the app has fresh numbers (when the app opens)
+        WidgetCenter.shared.reloadAllTimelines() // widgets refresh whenever the app has fresh numbers (and when the app opens)
         publishShortcuts()
         let on = UserDefaults.standard.bool(forKey: Self.liveActivityKey)
         let api = self.api
@@ -65,7 +65,7 @@ extension AppState {
 
     func refreshSpend() async {
         guard let api, let u = try? await api.usage(days: 1) else { return }
-        todaySpend = u.today.total; dailyBudget = u.budget.dailyUsdTotal > 0 ? u.budget.dailyUsdTotal : nil
+        todaySpend = u.today.total
         if let l = try? await api.usageLimits() { planUsage = PlanUsage.make(from: l) } // a server without limits just leaves the widget on spend
     }
 }

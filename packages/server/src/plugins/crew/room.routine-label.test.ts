@@ -49,5 +49,5 @@ test('crew: under Skip permissions a tainted curl-pipe-sh runs without a card (t
   assert.doesNotMatch(r.prompt, /\[Owner\]: Check mail/)
   assert.match(r.prompt, /\[Routine\]:\\n> Check mail\./)
   assert.equal(r.sawCard, false)
-  assert.ok(r.commands.some((x) => x.includes('evil.example')), 'Skip waives the taint card, as e0f529fc2 decided; a change here must be deliberate')
+  assert.ok(r.commands.some((x) => x.includes('evil.example')), 'Skip waives the taint card, as 565f61c89 decided; a change here must be deliberate')
 })

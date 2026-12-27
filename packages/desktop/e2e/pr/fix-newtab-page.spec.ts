@@ -1,16 +1,16 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
+import { shotsDir } from '../shots'
 
-// The ⌘T New tab is laid out (its stylesheet was dropped by the full-view dock merge), and Favorites (what is starred in Tabs) are not Bookmarks (Chrome's).
-// Bookmarks come from an import of the FIXTURE Chrome root (never the owner's profile); the favorite is the throwaway Bot pinned in the rail.
+// The ⌘T New tab is laid out (its stylesheet was dropped by the full-view dock merge), and neither Bookmarks nor Favorites are on it.
+// Bookmarks come from an import of the FIXTURE Chrome root (never the owner's profile); the throwaway Bot is pinned in the rail.
 const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/fix-newtab-page'
+const SHOTS = shotsDir('fix-newtab-page')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinned items', async ({ page, env, theme, size: vp }) => {
+test('New tab: styled sections and tiles, no Bookmarks group or Favorites', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   rmSync(FX, { recursive: true, force: true }); mkdirSync(FX, { recursive: true })
   try {
     writeFileSync(join(FX, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { type: 'folder', children: [
@@ -29,22 +29,19 @@ test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinn
 
     // Styled: the stylesheet is loaded (centred column, spaced sections, grid tiles, muted right-aligned time).
     const css = (sel: string, prop: string) => body.locator(sel).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
-    expect(await css('.ntp-col', 'margin-left')).not.toBe('0px')
+    expect(await css('.ntp-col', 'max-width')).toBe('880px')
     expect(parseFloat(await css('.ntp-sec', 'margin-top'))).toBeGreaterThan(0)
-    expect(parseFloat(await css('.ntp-row', 'column-gap'))).toBeGreaterThan(0)
-    expect(parseFloat(await css('.ntp-row', 'height'))).toBe(30)
-    const tile = body.locator('section[aria-label="Library"] .ntp-prev').first() // the Library is preview tiles now: a thumbnail, then the name under it
-    await expect(tile).toBeVisible()
-    const [thumb, label] = await Promise.all([tile.locator('.file-thumb').boundingBox(), tile.locator('.truncate').boundingBox()])
+    expect(parseFloat(await css('.ntp-row:not(.ntp-session)', 'column-gap'))).toBeGreaterThan(0)
+    expect(parseFloat(await css('.ntp-row:not(.ntp-session)', 'height'))).toBe(36)
+    const row = body.locator('section[aria-label="Library"] .ntp-item').first() // a big picture, the name and what it is under it
+    await expect(row).toBeVisible()
+    const [thumb, label] = await Promise.all([row.locator('.file-thumb').boundingBox(), row.locator('.truncate').first().boundingBox()])
     expect(label!.y).toBeGreaterThan(thumb!.y + thumb!.height - 1)
 
-    // Bookmarks: imported Chrome bookmarks no longer get a group here, and Favorites hold no bookmarks.
-    await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0)
+    // Bookmarks: no group, no bar, and no Favorites.
+    await expect(body.locator('section[aria-label="Bookmarks"], section[aria-label="Favorites"]')).toHaveCount(0)
+    await expect(body.getByTestId('bookmarks-bar')).toHaveCount(0)
     await expect(body.getByText('Mail')).toHaveCount(0)
-    const favs = body.locator('section[aria-label="Favorites"]')
-    await expect(favs.locator('.ntp-row', { hasText: 'Throwaway' })).toHaveCount(0) // a Bot's New tab shows only its own favorites, not the other Bots pinned in the sidebar (#1238)
-    await expect(favs.getByText('Mail')).toHaveCount(0)
-    await expect(favs.getByText('Schedule')).toHaveCount(0)
     await page.mouse.move(1, 1)
     await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-newtab-${theme}.png` })
     await page.evaluate(() => (window as any).desktop.chromeOwner.removeAll())

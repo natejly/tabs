@@ -13,7 +13,7 @@ import { PasswordError, protectionOf } from './unlock.js'
 
 const DMG_MAX = 4 * 1024 * 1024 * 1024
 type Q = (k: string) => string | undefined
-interface Target { name: string; bytes?: Buffer; path?: string }
+export interface Target { name: string; bytes?: Buffer; path?: string }
 
 /**
  * `/api/files/:id/…` and `/api/attachments/:id/…`:
@@ -47,24 +47,26 @@ export async function guessing<T>(key: string, password: unknown, f: () => Promi
   try { const r = await f(); refundAttempt(key, stamp); return r } catch (e) { if (!(e instanceof PasswordError && e.incorrect)) refundAttempt(key, stamp); throw e }
 }
 
+const pw = (e: unknown): never => { throw e instanceof PasswordError ? new HttpError(409, e.message) : e instanceof HttpError ? e : new HttpError(400, `Could not read this file: ${(e as Error).message}`) }
+/** One look inside a file already in memory (a .dmg may come as a path), for any route that has checked who may read it. `key` counts password guesses. */
+export const inspectTarget = async (t: Target, q: Q, key: string) => {
+  const kind = inspectKind(t.name)
+  if (!kind || kind === 'font' || kind === 'audio') throw new HttpError(400, 'Nothing to inspect in this file')
+  const dmg = /\.dmg$/i.test(t.name)
+  if (dmg ? !t.path && !t.bytes : !t.bytes) throw new HttpError(404, 'The original is gone')
+  if (!dmg && t.bytes!.length > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
+  try {
+    if (kind === 'sqlite') return { kind, ...(await inspectIn<object>({ fn: 'sqlite', table: q('table'), page: Number(q('page')) }, t.bytes!)) }
+    if (kind === 'epub') return { kind, ...(await inspectIn<object>({ fn: 'epub', chapter: Number(q('chapter')) }, t.bytes!)) }
+    const entry = q('entry'), password = q('password')
+    if (!dmg) return await guessing(key, password, async () => entry ? { kind, entry: await inspectIn<object>({ fn: 'entry', name: t.name, entry, password }, t.bytes!), limit: ENTRY_MAX } : { kind, ...(await inspectIn<object>({ fn: 'list', name: t.name, password }, t.bytes!)) })
+    const src = t.path ? fileSource(t.path) : t.bytes!
+    if (t.path && fs.statSync(t.path).size > DMG_MAX) throw new HttpError(400, 'Larger than 4 GB; download it instead')
+    return entry ? { kind, entry: await readEntry(src, t.name, entry), limit: ENTRY_MAX } : { kind, ...(await listArchive(src, t.name)) }
+  } catch (e) { return pw(e) }
+}
+
 export function inspectRoutes(app: Hono, ctx: Ctx): void {
-  const pw = (e: unknown): never => { throw e instanceof PasswordError ? new HttpError(409, e.message) : e instanceof HttpError ? e : new HttpError(400, `Could not read this file: ${(e as Error).message}`) }
-  const run = async (t: Target, q: Q, key: string) => {
-    const kind = inspectKind(t.name)
-    if (!kind || kind === 'font' || kind === 'audio') throw new HttpError(400, 'Nothing to inspect in this file')
-    const dmg = /\.dmg$/i.test(t.name)
-    if (dmg ? !t.path && !t.bytes : !t.bytes) throw new HttpError(404, 'The original is gone')
-    if (!dmg && t.bytes!.length > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
-    try {
-      if (kind === 'sqlite') return { kind, ...(await inspectIn<object>({ fn: 'sqlite', table: q('table'), page: Number(q('page')) }, t.bytes!)) }
-      if (kind === 'epub') return { kind, ...(await inspectIn<object>({ fn: 'epub', chapter: Number(q('chapter')) }, t.bytes!)) }
-      const entry = q('entry'), password = q('password')
-      if (!dmg) return await guessing(key, password, async () => entry ? { kind, entry: await inspectIn<object>({ fn: 'entry', name: t.name, entry, password }, t.bytes!), limit: ENTRY_MAX } : { kind, ...(await inspectIn<object>({ fn: 'list', name: t.name, password }, t.bytes!)) })
-      const src = t.path ? fileSource(t.path) : t.bytes!
-      if (t.path && fs.statSync(t.path).size > DMG_MAX) throw new HttpError(400, 'Larger than 4 GB; download it instead')
-      return entry ? { kind, entry: await readEntry(src, t.name, entry), limit: ENTRY_MAX } : { kind, ...(await listArchive(src, t.name)) }
-    } catch (e) { return pw(e) }
-  }
   const fileTarget = (id: string): Target => {
     const f = files(ctx).get(id)
     if (!f) throw new HttpError(404, 'No such file')
@@ -84,8 +86,8 @@ export function inspectRoutes(app: Hono, ctx: Ctx): void {
   }
   const body = async (c: { req: { json(): Promise<unknown> } }) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, string | number | undefined>
   const mount = (base: string, target: (id: string) => Target) => {
-    app.get(`${base}/:id/inspect`, async (c) => c.json(await run(target(c.req.param('id')), (k) => (k === 'password' ? undefined : c.req.query(k)), `${base}/${c.req.param('id')}`))) // a password in a URL lands in logs and history: only the POST carries one
-    app.post(`${base}/:id/inspect`, async (c) => { const b = await body(c); return c.json(await run(target(c.req.param('id')), (k) => (b[k] === undefined ? undefined : String(b[k])), `${base}/${c.req.param('id')}`)) })
+    app.get(`${base}/:id/inspect`, async (c) => c.json(await inspectTarget(target(c.req.param('id')), (k) => (k === 'password' ? undefined : c.req.query(k)), `${base}/${c.req.param('id')}`))) // a password in a URL lands in logs and history: only the POST carries one
+    app.post(`${base}/:id/inspect`, async (c) => { const b = await body(c); return c.json(await inspectTarget(target(c.req.param('id')), (k) => (b[k] === undefined ? undefined : String(b[k])), `${base}/${c.req.param('id')}`)) })
     app.get(`${base}/:id/protection`, async (c) => {
       const t = target(c.req.param('id'))
       let probe: Buffer | undefined = t.bytes

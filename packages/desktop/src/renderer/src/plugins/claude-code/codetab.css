@@ -1,0 +1,82 @@
+/* The coding tabs' look (docs/coding-orchestration.md): the Coding page and a session share one layout, the thread list at the left and the thread beside it.
+   Messages, text, code and the message box look as they do in a Bot's chat. Colours come from the app's theme, or the coding theme's tokens when the owner picked one (useCodeTheme.ts). Loaded with useCodeTheme.ts, after tab.css and sessions.css. */
+.ct-shell { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ct-threads.stage-panel { flex: 0 0 256px; min-width: 0; min-height: 0; }
+.stage-panel:has(> .ss) { padding: 0; }
+.stage-panel > .ss { box-sizing: border-box; padding: var(--s-4); background: var(--bg); position: relative; }
+.ss-list { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+
+/* ---- the thread list: the sidebar, and the same rows when it is narrow ---- */
+.ss[data-rail] { flex: 1 1 0; min-height: 0; height: 100%; padding: 0; gap: 0; }
+.ss[data-rail] > .ss-list { flex: 1 1 0; min-height: 0; max-width: none; margin: 0; padding: 0 var(--s-2) var(--s-2); gap: var(--s-1); overflow-y: auto; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
+.ss[data-rail] > .ss-pages { max-width: none; margin: 0; padding: var(--s-2); justify-content: flex-start; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
+.ss-pages > .ui-btn { color: var(--text-3); }
+.ss-railhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) 0; background: var(--bg); color: var(--text-3); }
+.ss-find { flex: 1; min-width: 0; display: flex; align-items: center; padding-left: var(--s-2); border-radius: var(--radius-sm); }
+.ss-find > svg { flex: none; }
+.ss-find:hover, .ss-find:focus-within { background: var(--surface); }
+.ss-find:has(:focus-visible) { outline: 3px solid var(--focus-ring-color); } /* around the glass too: the sign and the words are one field */
+.ss-railhead .ss-search:not(#x):not(#y) { flex: 1; min-width: 0; width: auto; margin: 0; background: none; outline-color: transparent; }
+.ss-railhead > .ui-btn { flex: none; color: var(--text-3); }
+.ss .ss-list .ss-hits-n { padding-left: 10px; } /* the rows' own */
+.ss .ss-list .ss-group { gap: 2px; }
+.ss .ss-list .list.compact:not(#x) { display: flex; flex-direction: column; gap: 2px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.ss .ss-list .ss-tile:not(#x) { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; }
+.ss .ss-list .ss-tile:not(#x):hover { background: var(--surface-hover); }
+.ss .ss-list .ss-tile[data-current]:not(#x) { background: var(--surface-2); }
+.ss .ss-list .ss-tile.ss-helper:not(#x) { padding-left: var(--s-3); }
+.ss .ss-list .ss-row { padding: var(--s-2) 10px; border-radius: inherit; background: none; }
+.ss .ss-list .ss-row .cs-dot { display: none; }
+.ss .ss-list .ss-row[data-unread] .item-title { font-weight: 600; }
+.ss .ss-list .ss-main { gap: 2px; }
+.ss .ss-list .ss-tile + .ss-tile { border-top: 0; }
+.ss .ss-list .list.compact > li + li::before { content: none; } /* no rules between threads, the gap parts them */
+.ss .ss-list .ss-tile:is(:hover, :focus-within) .pane-row .hint:not(#x) { visibility: visible; }
+.ss .ss-list .ss-tile:is(:hover, :focus-within) :is(.ss-rail-time, .ss-pill) { visibility: hidden; } /* the row's buttons take their place */
+.ss .ss-list .ss-tile:hover .ss-main, .ss .ss-list .ss-tile:focus-within .ss-main { padding-right: 0; }
+.ss .ss-list .ss-main .item-title { font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.ss .ss-list .ss-line { gap: 6px; font-size: var(--t-12); color: var(--text-3); }
+.ss .ss-list .ss-line > svg { flex: none; }
+.ss .ss-list .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
+/* Snooze, settle and more take the time's place on hover; pin, unread and delete are in the row's menu. */
+.ss .ss-list .ss-acts { top: var(--s-1); right: var(--s-1); transform: none; gap: 0; background: var(--surface-hover); }
+.ss .ss-list .ss-tile[data-current] .ss-acts { background: var(--surface-2); }
+.ss .ss-list .ss-acts > [data-testid='ss-unread'], .ss .ss-list .ss-acts > [data-testid='ss-delete'], .ss .ss-list .ss-acts > [aria-label^='Pin '], .ss .ss-list .ss-acts > [aria-label^='Unpin '] { display: none; }
+.ss .ss-list .ss-group:has(> .ss-head > .ss-settled) { margin-top: auto; }
+
+/* ---- the Coding page with room for both ---- */
+.ss[data-rail='page'] { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.ss[data-rail='page'] > .ss-list { grid-area: 1 / 1; }
+.ss[data-rail='page'] > .ss-pages { grid-area: 2 / 1; }
+.ss[data-rail='page'] > .ss-hero { grid-area: 1 / 2 / -1 / 2; }
+.ss[data-rail='page'] > .ss-hero, .ss[data-rail='page']:not([data-empty]) > .ss-hero { max-width: none; min-height: 0; padding: var(--s-6); justify-content: center; box-sizing: border-box; overflow-y: auto; }
+.ss[data-wide] > .ss-hero > .ncs { max-width: 672px; margin: 0 auto; }
+.ss > .ss-railtoggle:not(#x) { position: absolute; top: var(--s-2); left: var(--s-2); z-index: 2; width: 24px; height: 24px; margin: 0; color: var(--text-3); }
+.ss[data-rail='page'] > .ss-railtoggle:not(#x) { left: calc(256px + var(--s-2)); }
+.ncs-headline { margin: 0 0 var(--s-4); font-size: var(--t-26); line-height: 34px; font-weight: 400; text-align: center; color: var(--text); text-wrap: balance; overflow-wrap: anywhere; }
+.ss[data-rail='page'] .ncs-context { order: 2; }
+.ss[data-rail='page'] .ncs > .ncs-card ~ * { order: 3; }
+.ss .env-picker button[role='combobox']:not(#x) { height: 26px; min-height: 0; padding: 0 var(--s-2); border-color: transparent; border-radius: 8px; background: none; box-shadow: none; font-size: var(--t-13); color: var(--text-2); }
+.ss .env-picker button[role='combobox']:not(#x):hover { background: var(--surface-hover); color: var(--text); }
+
+/* ---- the thread ---- */
+.ct-head { align-items: center; gap: var(--s-2); min-height: 44px; box-sizing: border-box; }
+.ct-head > .ui-btn { flex: none; color: var(--text-3); }
+.ct-crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--t-13); }
+.ct-crumb .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
+.ct-crumb-proj { flex: 0 1 auto; min-width: 0; max-width: 40%; color: var(--text-3); }
+.ct-crumb-sep { color: var(--text-3); }
+.ct-crumb .ct-title { font-size: var(--t-13); font-weight: 500; }
+.codeblock-head svg[data-icon='wrap'] { display: none; } /* the word says it */
+/* A finished turn keeps its actions and time under the reply. */
+.ct-msg-actions[data-end] { position: static; opacity: 1; margin: var(--s-1) 0 0 -6px; }
+.ct-msg-actions[data-end] .ui-btn { color: var(--text-3); }
+.ct-msg-actions[data-end] .ct-time { order: 9; }
+
+/* ---- the messages: the Bot chat's bubbles (liquid-chat.css), the owner's in the accent at the right, the agent's in the raised surface. The message box is the shared one, with nothing of its own. ---- */
+html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) { background: var(--glass-accent); color: var(--glass-on-accent); }
+html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) a { color: var(--glass-on-accent); text-decoration: underline; }
+html.glass .ct .ct-bubble { padding: 8px 16px; border-radius: var(--gr-bubble); }
+html.glass .ct .ct-text { align-self: stretch; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
+html.glass .ct .ct-plan .ct-text { padding: 0; background: none; border-radius: 0; } /* a card is no reply: no bubble inside it */
+html.glass .ct .ct-text .codeblock { margin-inline: 0; }

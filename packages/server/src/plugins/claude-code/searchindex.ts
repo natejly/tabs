@@ -37,6 +37,7 @@ async function scan(cwd: string, secret: (rel: string) => boolean): Promise<{ fi
 }
 
 function watch(cwd: string, e: Entry): void {
+  if (process.platform === 'linux') return // Node watches every single file here, node_modules too: seconds of blocking and most of the account's inotify watches for one search. WARM_MS covers it.
   try {
     e.watcher = fs.watch(cwd, { recursive: true }, (_k, f) => { if (!f || !/^(?:\.git[\\/](?!index$)|node_modules[\\/])/.test(String(f))) e.dirty = true })
     e.watcher.on('error', () => { e.watcher?.close(); e.watcher = undefined })

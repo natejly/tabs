@@ -7,6 +7,7 @@ import { trackInputMode } from './lib/inputMode'
 import { isAppPop, parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import { initDragShield } from './lib/dragShield'
+import { applyLowFx } from './lib/lowFx'
 import './tokens-art.css'
 import './styles.css'
 import './motion.css'
@@ -21,6 +22,7 @@ import './liquid-overlay.css'
 import './liquid-tabs.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
+import './ui/hover.css'
 import './plugins/genui/register'
 import { setSystemHour12, setSystemLocale } from './lib/timeFormat'
 
@@ -39,13 +41,15 @@ const PopOut = lazy(() => import('./components/PopOut').then((m) => ({ default: 
 
 installErrorReporting()
 prepaint()
+applyLowFx()
 trackInputMode()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)
 // Liquid Glass: main reports live Reduce Transparency (vibrancy off -> glass-solid) and the system accent; the page reports the media queries back.
 {
-  const root = document.documentElement
-  window.desktop?.onA11y?.((s) => { root.classList.toggle('vibrant', s.vibrancy); root.classList.toggle('glass-solid', !s.vibrancy && window.desktop.environment.platform === 'darwin'); root.classList.toggle('hi-contrast', s.highContrast) })
+  const root = document.documentElement, linux = window.desktop?.environment.platform === 'linux'
+  if (linux && window.desktop?.environment.vibrancy) root.classList.add('backdrop-clear') // see-through without a blur
+  window.desktop?.onA11y?.((s) => { root.classList.toggle('vibrant', s.vibrancy); root.classList.toggle('glass-solid', !s.vibrancy && window.desktop.environment.platform === 'darwin'); root.classList.toggle('backdrop-clear', s.vibrancy && linux); root.toggleAttribute('data-square', !!s.square); root.classList.toggle('hi-contrast', s.highContrast) })
   window.desktop?.onGlassAccent?.((a) => { root.style.setProperty('--glass-sys-accent', a.fill); root.style.setProperty('--glass-sys-on-accent', a.fg) })
   // NM-004: the macOS accent becomes --accent-sys on <html>; the system-accent branch of themeVars reads it.
   // Only the accent is live. getColor lags a themeSource flip (a light Tabs theme got white labels in a dark process), so labels, fills and separators stay the stylesheet's HIG table, which matches the measured getColor values (spike in the PR).

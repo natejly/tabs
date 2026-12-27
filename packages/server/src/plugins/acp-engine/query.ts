@@ -7,13 +7,17 @@ import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { childEnv } from '../claude-code/term.js'
-import type { Rec } from '../claude-code/store.js'
+import { addEvent, originOf, type Rec } from '../claude-code/store.js'
+import { save } from '../claude-code/runner.js'
+import { applyProjectMcp } from '../claude-code/projectdefaults.js'
+import { acpServers, type AcpMcp } from '../code-mcp/acpwire.js'
 import { toAcpPrompt } from '../claude-code/attachmap.js'
 import { Chan } from '../codex-cli/chan.js'
 import { findBinaryAsync, forgetPid, NOT_INSTALLED, pickAgent, readAgents, rememberPid, splitModel } from './agents.js'
+import { cacheOptions, LEGACY_MODEL, readCommands, readOptions } from './options.js'
 import { fxLogin, modeRule, pickMode, subOptions, wantsDialogs, type ProfileId } from './profiles.js'
 import { afterTheFact } from '../claude-code/engines.js'
-import { gateCalls, isMutating, keyOf, pickOption, resultText, toolUse, validTool, type AcpTool, type GateCall } from './perm.js'
+import { callsServer, gateCalls, isMutating, keyOf, pickOption, resultText, toolUse, validTool, type AcpTool, type GateCall } from './perm.js'
 import { Rpc, RpcError, startAgent, type Agent, type AgentRequest, type Notification } from './rpc.js'
 
 /** The agent a session runs, as the engine needs it. `env` is for tests only: owners configure a command, never an environment. */
@@ -93,6 +97,31 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   let authMsg = ''
   let profile: ProfileId | undefined
   let cfgSub: string | undefined
+  let agentId = ''
+  let shared: string[] = [] // the owner's MCP servers this agent was given
+  const early: Record<string, any>[] = [] // commands and settings sent along with session/new, before we have its id
+  const about = (u: Record<string, any>): void => {
+    if (u.sessionUpdate === 'config_option_update') heard(u)
+    else { rec.agentCommands = readCommands(u.availableCommands); save(ctx, rec, true) }
+  }
+
+  /** What the agent reports it can be set to, on the session record (and remembered for the New tab). */
+  const heard = (from: unknown): void => {
+    const options = readOptions(from)
+    if (!options.length) return
+    rec.agentOptions = options
+    cacheOptions(ctx, agentId, options)
+    save(ctx, rec, true)
+  }
+  async function setOption(id: string, value: string): Promise<void> {
+    const o = rec.agentOptions?.find((x) => x.id === id)
+    if (!rpc || !sid || !o || !o.values.some((v) => v.id === value)) throw new Error(`${label} does not offer that setting.`) // only what it listed itself
+    const r = await rpc.request<unknown>(id === LEGACY_MODEL ? 'session/set_model' : 'session/set_config_option', id === LEGACY_MODEL ? { sessionId: sid, modelId: value } : { sessionId: sid, configId: id, value }, 20_000)
+    o.current = value
+    if (o.kind === 'model' && !profile) rec.model = `${agentId}/${value}` // part of the session's model word, so a resume asks for it again
+    heard(r) // an agent may answer with the whole new set (a model can change the thinking levels)
+    save(ctx, rec, true)
+  }
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: sid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'acp', content: [block], stop_reason: null, usage: {} } })
@@ -178,7 +207,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     // Every status but `pending` means the call started (or ended): a call can run and be reported `failed`, or `running`, without ever being `in_progress`.
     if (closed || t.status === undefined || t.status === 'pending') return
     if (denied.has(t.toolCallId)) { if (t.status !== 'failed') fail(new Error(`${label} ran a call you declined, so the session was stopped.`)); return } // a declined call may be reported failed
-    if (!isMutating(t)) { // reads are not gated unasked, but a read the policy always asks about (a key file, say) is not left to the agent
+    if (!isMutating(t) && !callsServer(t, shared)) { // reads are not gated unasked, but a read the policy always asks about (a key file, say) is not left to the agent
       if (foreign || approved.has(t.toolCallId) || (t.kind !== 'read' && t.kind !== 'search')) return
       for (const g of gateCalls(cwd, t)) {
         const why = afterTheFact.needsHuman ? afterTheFact.needsHuman(ctx, rec, g.toolName, g.input) : 'its safety rules could not be checked'
@@ -210,6 +239,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     const u = d.update
     if (!u || typeof u !== 'object') return
     const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update'
+    const isAbout = u.sessionUpdate === 'config_option_update' || u.sessionUpdate === 'available_commands_update'
+    if (!sid && isAbout && early.length < 8) { early.push(u); return }
     if (d.sessionId !== sid) { // a tool call under another session id is one we cannot gate: if it ran, that is a leak
       if (isTool) { if (!validTool(u)) return fail(new Error(`${label} sent a tool call Tabs could not read, so the session was stopped.`)); check(u, true) }
       return
@@ -241,6 +272,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
         break
       }
       case 'notice': case 'notification': { const t = typeof u.message === 'string' ? u.message : typeof u.content?.text === 'string' ? u.content.text : ''; if (t && profile) options.stderr?.(`${label}: ${t.slice(0, 300)}\n`); break } // a profile agent's extension notice reaches the activity log
+      case 'config_option_update': case 'available_commands_update': about(u); break
       case 'plan': {
         flush()
         const id = randomUUID()
@@ -279,6 +311,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     if (rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY) // an agent's own sign-in may be a subscription: chats the owner is in only
     const cfg = await deps.resolve(ctx, rec)
     label = cfg.label
+    const own = pickAgent(readAgents(ctx), rec.model)
+    agentId = 'error' in own ? splitModel(rec.model).word || 'acp' : own.id
     profile = cfg.profile
     cfgSub = cfg.sub
     agent = deps.start(cfg.command, cfg.args, cwd, agentEnv(options.env ?? process.env, cfg.env), { onStderr: options.stderr, onOverflow: () => fail(new Error(`${cfg.label} sent a message that was far too large, so the session was stopped.`)) })
@@ -295,14 +329,20 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: clientCaps, clientInfo: { name: 'boathouse', title: 'Tabs', version: '1' } }, 20_000)
     if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Tabs speaks v1.`)
     const caps = init.agentCapabilities ?? {}
-    // The owner's MCP servers are not passed: tool calls must reach our own gate, not a second path. The one exception is Boathouse's own browser (browsermcp.ts), whose every call lands in its handler (one owner card).
+    // Boathouse's own browser (browsermcp.ts): every call lands in its handler (one owner card). The owner's shared servers follow below; the agent's calls to them meet the same permission requests and tripwire as its other calls.
     // HTTP servers are optional in ACP: handed over only when the agent advertised `mcpCapabilities.http`. The bearer travels in this JSON-RPC message (stdio), expanded from the env var the header names; never argv, a file or the agent's environment.
     const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers)
     const browser = bs?.url && caps.mcpCapabilities?.http === true ? [{ type: 'http', name: BROWSER, url: bs.url, headers: Object.entries(bs.headers ?? {}).map(([name, v]) => ({ name, value: v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '') })) }] : []
-    let oursOn = browser.length > 0 // only to retry without it
-    /** One session call. An agent that rejects our entry gets the call again without it: a session always starts, just without the browser. */
+    // Only what the owner shared with coding sessions, and nothing whose key this agent could print (code-mcp/acpwire.ts). A project's switched-off servers stay out.
+    const mine = await acpServers(ctx, { id: rec.id, ...(rec.repoId ? { repoId: rec.repoId } : {}), trusted: originOf(rec) === 'user' && !rec.tainted }, { http: caps.mcpCapabilities?.http === true }, (text) => { addEvent(ctx, rec.id, { kind: 'note', text }) }).catch((e): Record<string, AcpMcp> => { options.stderr?.(`Shared MCP servers were left out: ${errMsg(e)}\n`); return {} }) // never costs the session its start
+    const theirs = Object.values(applyProjectMcp(ctx, rec, mine) ?? {})
+    for (const t of theirs) if ('command' in t) t.command = (await findBinaryAsync(t.command)) ?? t.command // ACP asks for an absolute path
+    const servers = [...browser, ...theirs]
+    shared = theirs.map((t) => t.name)
+    let oursOn = servers.length > 0 // only to retry without them
+    /** One session call. An agent that rejects our entries gets the call again without them: a session always starts. */
     const open = async <T>(method: string, extra: Record<string, unknown>): Promise<T> => {
-      try { return await rpc!.request<T>(method, { ...extra, cwd, mcpServers: oursOn ? browser : [] }) } catch (e) {
+      try { return await rpc!.request<T>(method, { ...extra, cwd, mcpServers: oursOn ? servers : [] }) } catch (e) {
         if (!oursOn || !(e instanceof RpcError) || isAuth(e)) throw e
         oursOn = false
         return rpc!.request<T>(method, { ...extra, cwd, mcpServers: [] })
@@ -319,7 +359,13 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
       else throw new Error('This agent cannot resume a session. Start a new session.')
     } else created = await open<{ sessionId: string }>('session/new', {}).catch(wrap)
     sid = created.sessionId
+    heard(created)
+    early.splice(0).forEach(about)
     await applyProfile(created as { modes?: { availableModes?: { id?: string; name?: string }[] } })
+    // A plain agent's sub-choice is one of the models it listed (the New tab offers them from the cache).
+    const picked = !profile ? splitModel(rec.model).sub : undefined
+    const model = picked ? rec.agentOptions?.find((o) => o.kind === 'model') : undefined
+    if (picked && model && model.current !== picked) await setOption(model.id, picked).catch((e) => { throw new Error(`${label} would not switch to ${picked} (${errMsg(e).slice(0, 100)}).`) })
     msg({ type: 'system', subtype: 'init', model: label, cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
@@ -362,5 +408,5 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
 
   options.abortController?.signal.addEventListener('abort', close)
   void boot().catch((e) => fail(e))
-  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close } as unknown as Query
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setOption } as unknown as Query
 }

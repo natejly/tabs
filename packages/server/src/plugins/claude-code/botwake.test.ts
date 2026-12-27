@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { stoppedByOwner } from './botwake.js'
+import { sendWake, stoppedByOwner, wakeTargets } from './botwake.js'
 import { tune } from './codenotify.js'
 import { newRec, setup } from './fakesdk.js'
 import plugin from './index.js'
@@ -83,6 +83,19 @@ h('a question is on its card: no Bot relay; a prompt with no card of its own wak
   const t = String(sent[0]!.text)
   assert.match(t, /is asking the owner to approve a step\]/); assert.match(t, /Trust this folder\?/)
   assert.match(t, /wait for the owner to reply/)
+})
+
+h('only a wake that says the session ended is marked as ended work (what `wakeNotes` go with): not an ask, nor news about its pull request', async ({ ctx, sent, mk }) => {
+  deliver(ctx, mk({ result: RESULT }), 'finished its turn')
+  deliver(ctx, mk({ error: 'boom' }), 'failed: boom')
+  stoppedByOwner(ctx, mk({ state: 'stopped', phase: 'stopped' }).id)
+  assert.deepEqual(sent.map((w) => w.reportsWork), [true, true, true])
+  const r = mk({ state: 'running', live: true })
+  Object.assign(r, { state: 'waiting', phase: 'needs_you', waiting: { kind: 'approval', title: 'Trust this folder?' } })
+  save(ctx, r, true)
+  await sleep(80)
+  sendWake(ctx, r, wakeTargets(ctx, r), 'Checks failed on the pull request', 'Pull request r/12: checks failed') // as prwatch.ts sends it
+  assert.deepEqual(sent.slice(3).map((w) => w.reportsWork), [undefined, undefined])
 })
 
 h('an owner-started session wakes no Bot, until it is handed to one', async ({ ctx, sent, mk }) => {

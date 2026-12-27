@@ -1,4 +1,4 @@
-import { toolLabel, type Agent, type AgentStatus, type Entry, type EntryBody } from '@boathouse/protocol'
+import { toolLabel, toolNoun, type Agent, type AgentStatus, type Entry, type EntryBody } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { CALLS } from './bean'
 
@@ -28,11 +28,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function summarizeTools(tools: Entry[]): string {
   const calls = tools.filter(isTool).map((e) => e.body)
   if (calls.length === 0) return ''
-  if (calls.length === 1) return toolLabel(calls[0].name, calls[0].input)
+  if (calls.length === 1) return /^(pending_approval|denied|cancelled)$/.test(calls[0].status) ? toolNoun(calls[0].name) : toolLabel(calls[0].name, calls[0].input)
   const cats = new Set(calls.map((c) => category(c.name)))
   const n = calls.length
+  const unrun = calls.some((c) => c.status === 'pending_approval' || c.status === 'denied' || c.status === 'cancelled') // never "Ran" over a call that did not run
   if (cats.size === 1) {
     const [cat] = [...cats]
+    if (unrun) return cat === 'command' ? plural(n, 'command', 'commands') : plural(n, 'step', 'steps')
     if (cat === 'command') return `Ran ${plural(n, 'command', 'commands')}`
     if (cat === 'file') {
       return calls.every((c) => /_(read_file|list_directory)$/.test(c.name)) ? `Read ${plural(n, 'file', 'files')}` : `Worked with ${plural(n, 'file', 'files')}`
@@ -42,7 +44,7 @@ export function summarizeTools(tools: Entry[]): string {
     }
     if (cat === 'memory') return `Used memory ${n} times`
   }
-  return `Used ${n} tools`
+  return unrun ? `${n} steps` : `Used ${n} tools`
 }
 
 /** Failed calls a later call in the same run redid successfully: same `key` (tool name + target) with status done. Groups split at assistant text, so a retry after narration is not matched. */

@@ -12,8 +12,8 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { joinNodes, mintJoin, pairWithHome } from './pairing'
-import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing } from './pairing'
+import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
@@ -49,6 +49,7 @@ import { showNativeMenu } from './nativeMenu'
 import { type NativeItem } from '../shared/nativeMenu'
 import { registerChromeOwner } from './chromeOwner'
 import { registerWebProfiles } from './webProfiles'
+import { registerPasskeys } from './passkeys'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -210,14 +211,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
-  handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
   handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
   handle('desktop:tailscaleReachable', (ip) => {
     const u = new URL(serverUrl())
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
+  handle('desktop:tailnetComputers', async () => {
+    const mine = getBackendState().backends.filter((b) => b.kind === 'remote')
+    const [list, here] = await Promise.all([tailscale.computers(mine.map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])] }))), localComputers(localServing).catch(() => [])])
+    return list.map((c) => { const m = mine.find((b) => b.id === c.backendId)?.machineId; return m && here.some((x) => x.id === m) ? { ...c, both: true } : c })
+  })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:pairBack', (id) => letItUseThis(String(id)))
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
@@ -225,9 +231,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     adopt: adoptRemoteToken,
   }))
   handle('desktop:mintJoinBundle', () => mintJoin())
-  const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
   handle('desktop:localServing', () => servingStatus(localServing))
   handle('desktop:localServe', () => enableServing(localServing))
+  handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:localComputers', () => localComputers(localServing))
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
@@ -398,6 +404,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
   registerWebProfiles(handle)
+  registerPasskeys(handle, getWindow)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })

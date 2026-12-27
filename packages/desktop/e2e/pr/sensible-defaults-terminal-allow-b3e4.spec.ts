@@ -33,10 +33,10 @@ test('Bot chat at the product defaults: the reply is a bubble and the tool row i
     await expect(page.locator(`${SHOWN_CHAT} .bub.bub-user`).filter({ hasText: 'sensible quick' })).toBeVisible()
     await expect(page.locator(`${SHOWN_CHAT} .bot-fold`)).toHaveCount(0)
     await openSettingsPage(page, 'Chat')
-    const sw = page.getByRole('switch', { name: 'Show tool calls in Bot chats' })
-    await expect(sw).toHaveAttribute('aria-checked', 'false')
-    await sw.click() // one switch brings them back, for turns already in the chat too
-    await expect(sw).toHaveAttribute('aria-checked', 'true')
+    const calls = page.getByRole('radiogroup', { name: 'Tool calls in Bot chats' })
+    await expect(calls.getByRole('radio', { name: 'Hidden' })).toHaveAttribute('aria-checked', 'true')
+    await calls.getByRole('radio', { name: 'All' }).click() // one choice brings them back, for turns already in the chat too
+    await expect(calls.getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true')
     await page.locator('.settings-scrim').click({ position: { x: 4, y: 4 } }) // Settings is a modal: close it before the palette
     await expect(page.locator('.settings-scrim')).toHaveCount(0)
     await openBotChat(page, 'Bot 13')
@@ -137,7 +137,7 @@ test('Coding session: the side panel starts closed, task tools show as the check
     // its own theme: the frame carries that theme's tokens while the app keeps its own
     const frame = page.locator('.ct-frame')
     const appTheme = await page.evaluate(() => document.documentElement.dataset.themeId)
-    await expect(frame).not.toHaveAttribute('data-theme-id', /.+/)
+    await expect(frame).not.toHaveAttribute('data-theme-id', /.+/) // the app's theme until the owner picks
     const other = appTheme === 'solarized-light' ? 'nord' : 'solarized-light'
     await put({ codeTheme: other })
     await expect(frame).toHaveAttribute('data-theme-id', other, { timeout: 15_000 })

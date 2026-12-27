@@ -8,12 +8,18 @@ html.glass .rail {
   margin-top: -41px; padding-top: 41px; position: relative; z-index: 7; box-sizing: border-box;
   border-right: 0; background: var(--material-sidebar);
 }
+/* With no traffic lights the sidebar toggle sits in the rail's own top corner, so the window row has to be above the rail or the toggle is painted over and cannot be clicked. */
+html.glass:not([data-mac]):not([data-rail-sheet]) .rail, html.glass[data-fs]:not([data-rail-sheet]) .rail { z-index: 5; }
 
 /* ---------- glass round buttons: Library, Search, Settings, footer links, Hidden, Bench and the + (rim is ::after, as .g-round) ---------- */
 html.glass .rail-tile {
   isolation: isolate; border-radius: var(--gr-full);
   transition: background-color var(--dur-hover) var(--ease-out);
 }
+html.glass .rail-tile.rail-bot, html.glass .rail-tile.rail-folder, html.glass .rail-tile.rail-site, html.glass .rail-tile.rail-bench { border-radius: 16px; }
+html.glass .rail-tile.rail-bot:not(.active):hover, html.glass .rail-tile.rail-site:not(.active):hover { background-color: var(--hv-fill); }
+html.glass .rail-tile.rail-folder:not(.active)::after { opacity: 0; } /* a crew's own square darkens and tilts under the pointer: no rim across it */
+html.glass .rail-bench { border: 0; } /* the keyline is its edge, as on the foot's tiles */
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site) {
   background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
@@ -23,7 +29,10 @@ html.glass .rail-tile::after {
   opacity: 0; transition: opacity var(--dur-hover) var(--ease-out);
 }
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site)::after, html.glass .rail-tile:hover::after, html.glass .rail-tile.active::after { opacity: 1; }
+/* the foot answers with the shared fill over its sheen: a lighter material alone is the same white in light */
+html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):hover { background-image: linear-gradient(var(--hv-fill), var(--hv-fill)), var(--glass-sheen); }
 html.glass .rail-tile:active { background-color: var(--material-control-hover); }
+html.glass .rail .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); } /* held darkens, also where the solid material drops the sheen */
 html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* the selected Bot, crew or site: a rounded-square glass plate (radius 16, as rail-fidelity.css) tinted with its own colour, with the rim and sheen */
@@ -33,6 +42,8 @@ html.glass .rail-tile.rail-bot.active:not([data-drop]), html.glass .rail-tile.ra
   box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
 html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-tile.rail-folder.active:not([data-drop])::after, html.glass .rail-tile.rail-site.active:not([data-drop])::after { border-radius: 16px; }
+/* NM-005: grey when the window is not key, like every other selected row; the plate above ties with the rule in styles.css and comes later, so it needs its own */
+html.glass.inactive .rail-tile.rail-bot.active:not([data-drop]), html.glass.inactive .rail-tile.rail-folder.active:not([data-drop]), html.glass.inactive .rail-tile.rail-site.active:not([data-drop]) { background: var(--sel-bg-inactive); }
 
 /* the foot: +, Library, Settings, all 44 px glass circles (the classic .rail-nav .rail-tile size) */
 html.glass .rail-nav .rail-new svg { width: 18px; height: 18px; }

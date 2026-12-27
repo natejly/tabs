@@ -1,7 +1,8 @@
 /* Liquid Glass: liquid-overlay surfaces. Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials). */
 
 /* ---- 1. menus, popovers, selects (Popover/Menu carry .g-surface; the legacy bar/ctx/dock/thread/cc panels keep glass.css) ---- */
-html.glass [data-ui-layer].g-surface { border: 0; border-radius: var(--gr-4); padding: 4px; }
+html.glass [data-ui-layer].g-surface { border: 0; border-radius: var(--gr-4); }
+html.glass [data-ui-layer].g-surface[role='menu'], html.glass [data-ui-layer].g-surface[role='listbox'] { padding: 4px; } /* lists of rows only: a card keeps the space it asks for */
 html.glass [data-ui-layer] [role^='menuitem'] { border-radius: var(--gr-2); }
 html.glass [role^='menuitem']:hover:not(:disabled), html.glass [role^='menuitem']:focus-visible, html.glass [role^='menuitem'][aria-expanded='true'] { background: var(--glass-accent); color: var(--glass-on-accent); outline: 0; }
 html.glass [role^='menuitem']:hover:not(:disabled) * { color: inherit; }
@@ -59,7 +60,7 @@ html.glass .web-addr::after, html.glass .ab::after {
 html.glass .web-addr:hover, html.glass .ab:hover { background-color: var(--material-control-hover); }
 html.glass .web-addr:focus-within, html.glass .ab.focus { border: 0; box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); outline: 3px solid var(--focus-ring-color); outline-offset: 0; background-color: var(--material-control); }
 html.glass .web-bar .btn.icon, html.glass .web-bar .ui-btn.icon { border-radius: var(--gr-full); }
-html.glass .web-bar .btn.icon:hover:not(:disabled), html.glass .web-bar .ui-btn.icon:hover:not(:disabled) { background-color: var(--material-control-hover); }
+html.glass .web-bar .btn.icon:hover:not(:disabled), html.glass .web-bar .ui-btn.icon:hover:not(:disabled) { background-color: var(--hv-fill); }
 html.glass .web-bar .btn.icon.on, html.glass .web-bar .ui-btn.icon.on { background-color: var(--material-control-hover); color: var(--text); }
 
 /* ---- 8. remaining toolbars: coding tab, Stage panel header, Library, viewers ---- */
@@ -67,5 +68,5 @@ html.glass .viewer-head.float { border-radius: var(--gr-full); background-color:
 html.glass .viewer-head:not(.float) { border-bottom: var(--hairline) solid var(--glass-sep); }
 html.glass .code-tab-head .btn.icon, html.glass .code-tab-head .ui-btn.icon, html.glass .stage-item-head .btn.icon, html.glass .stage-item-head .ui-btn.icon, html.glass .lib-bars .btn.icon, html.glass .lib-bars .ui-btn.icon, html.glass .viewer-head .btn.icon, html.glass .viewer-head .ui-btn.icon {
   border-radius: var(--gr-full); }
-html.glass .code-tab-head .btn.icon:hover:not(:disabled), html.glass .stage-item-head .btn.icon:hover:not(:disabled), html.glass .lib-bars .btn.icon:hover:not(:disabled), html.glass .viewer-head .btn.icon:hover:not(:disabled) { background-color: var(--material-control-hover); }
+html.glass .code-tab-head .btn.icon:hover:not(:disabled), html.glass .stage-item-head .btn.icon:hover:not(:disabled), html.glass .lib-bars .btn.icon:hover:not(:disabled), html.glass .viewer-head .btn.icon:hover:not(:disabled) { background-color: var(--hv-fill); }
 html.glass .lib-bars input[type='search'], html.glass .lib-bars input[type='text'] { border-radius: var(--gr-full); background-color: var(--material-control); border: 0; box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); }

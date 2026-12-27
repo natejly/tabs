@@ -41,11 +41,8 @@ test('a grok payer reads "Grok", and the Details table reuses the same labels', 
   assert.match(src, /routeName\(p\)/)
 })
 
-test('the unpriced-model note says what happens with Stop at the limit on', () => {
+test('the unpriced-model note says they show $0, and nothing about limits', () => {
   const src = fs.readFileSync(new URL('../renderer/src/pages/Usage.tsx', import.meta.url), 'utf8')
-  assert.match(src, /With Stop at the limit on, they count at a frontier-class estimate against daily limits/)
-  assert.doesNotMatch(src, /daily caps only count models with a known price/)
-  const es = JSON.parse(fs.readFileSync(new URL('../shared/locales/es.json', import.meta.url), 'utf8')) as Record<string, string>
-  assert.ok(es['Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.'])
-  assert.ok(!Object.keys(es).some((k) => k.includes('daily caps only count models')))
+  assert.match(src, /t\('Unpriced models show \$0\.'\)/)
+  assert.doesNotMatch(src, /at the limit|high estimate|daily caps/)
 })

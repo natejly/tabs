@@ -17,10 +17,11 @@ final class ThemeSyncTests: XCTestCase {
     }
     func testCatalogMatchesDesktopThemes() {
         XCTAssertEqual(Array(ThemeCatalog.themes.map(\.id).prefix(3)), ["dark", "light", "midnight"])
-        XCTAssertNotNil(ThemeCatalog.theme("t3-chat-dark"))
+        XCTAssertNotNil(ThemeCatalog.theme("orchid-dark"))
+        XCTAssertEqual(ThemeSync.local(theme: "t3-chat-dark"), "orchid-dark") // saved before the rename
         XCTAssertEqual(ThemeCatalog.theme("midnight")?.dark, true)
         XCTAssertEqual(ThemeSync.local(theme: "midnight"), "midnight")
-        XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x171717)
+        XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x1e1e1e)
         XCTAssertEqual(ThemeCatalog.theme("light")?.bg, 0xffffff)
         XCTAssertEqual(ThemeCatalog.accent("pink")?.dark, 0xffaad1)
     }

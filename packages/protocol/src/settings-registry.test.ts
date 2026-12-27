@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-const PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server']
-const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
+const PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server']
+const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/computer']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {
   const ids = SETTINGS_REGISTRY.map((x) => x.id)
@@ -28,6 +28,7 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.equal(searchSettings('tweaker')[0]?.id, 'general.dev-mode')
   assert.equal(searchSettings('open voice shortcut')[0]?.id, 'shortcuts.quick')
   assert.ok(searchSettings('providers').some((x) => x.id === 'models.providers'))
+  assert.ok(searchSettings('refresh models').some((x) => x.id === 'models.claude-plan'))
   assert.deepEqual(searchSettings('   '), [])
   assert.deepEqual(searchSettings('zzzzqq'), [])
 })
@@ -41,8 +42,9 @@ test('everyday model rows are Default, the Bot\'s own model and Background; back
 })
 
 test('the five pages: moved rows point at the Bot, merged rows are found under the surviving row', () => {
-  for (const id of ['routines.list', 'insight.jobs', 'routines.recovery', 'routines.proactive']) assert.equal(settingsEntry(id)?.section, 'bot/routines', id)
-  for (const id of ['memory.search', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
+  for (const id of ['routines.list', 'insight.jobs', 'routines.recovery']) assert.equal(settingsEntry(id)?.section, 'bot/routines', id)
+  assert.equal(settingsEntry('routines.proactive')?.section, 'general') // one switch for every Bot
+  for (const id of ['memory.search', 'memory.import', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
   for (const id of ['autonomy.standing', 'autonomy.skip-permissions', 'apps.used-by']) assert.equal(settingsEntry(id)?.section, 'bot/permissions', id)
   // the merged rows are gone as rows but their names still find the row they went into
   for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['search destination', 'general.search-engine']] as const) {
@@ -53,7 +55,8 @@ test('the five pages: moved rows point at the Bot, merged rows are found under t
 })
 
 test('removed settings are not rows, but search says where they went', () => {
-  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema', 'general.notch', 'limits.max-steps', 'limits.bot-hourly']) assert.equal(settingsEntry(id), undefined, id)
+  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema', 'general.notch', 'limits.max-steps', 'limits.bot-hourly', 'coding.working-section', 'usage.cap-total', 'usage.cap-per-bot', 'usage.hard-stop', 'usage.cap-provider', 'usage.cap-feature']) assert.equal(settingsEntry(id), undefined, id)
+  for (const q of ['daily limit', 'budget', 'spending']) assert.match(searchRemoved(q)[0]!.where, /never stop because of money/, q)
   assert.equal(searchRemoved('radius')[0]?.where, 'Removed: one fixed look')
   assert.ok(searchRemoved('backup model').length > 0)
   assert.equal(searchRemoved('notch')[0]?.where.startsWith('Removed: the notch pill was cut'), true)
@@ -64,6 +67,6 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.ok(searchRemoved('opencode').length > 0)
   assert.ok(REMOVED_SETTINGS.length >= 10)
   // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
-  assert.equal(SETTINGS_REGISTRY.length, 361) // + the coding session theme
-  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 293)
+  assert.equal(SETTINGS_REGISTRY.length, 345) // + Library backup, backup and sync, the phone's setup, quiet hours, the browser import, a Bot's browser, new Bots, the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt, memories from another assistant; minus the five spending limits
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 284)
 })

@@ -48,3 +48,13 @@ What was checked live on grok 2.0.15 (headless, native route):
 - No status page beyond the Settings > Models card (`plugins/grok-cli` in the desktop renderer, a copy of the Cursor one).
 - Mid-session model switch, native session import and engine profiles stay Claude Code and Codex only, as for Cursor.
 - A usage limit on grok gets no reset time (the CLI's text is not parsed); a failure longer than 160 characters is cut to its first sentence and the whole text goes to stderr, so the app does not hide it as "Something went wrong.".
+
+## Tabs' own tools (browser, delegate, send a file): off
+
+`hostTools` is unset, so a Grok session gets no tool host.
+
+- **No way to add one server for one run.** Grok's MCP guide and headless guide (`xai-org/grok-build`, read 2026-12-25) list no flag or variable for it: only `grok mcp add` or a config file.
+- **Other servers cannot be left out.** Grok also loads `~/.grok/config.toml`, `~/.claude.json`, Cursor's `mcp.json` files and the project's `.grok/config.toml` and `.mcp.json`. Adding ours means writing a file with the bearer token into the owner's repo (Tabs commits this engine's work) or into the owner's own config.
+- **No approval hook.** After a page read the session is tainted and its shell must ask; a headless run cannot ask. The tripwire only notices after a command has started.
+
+The host's handler would still gate every call, so the blockers are loading and the shell, not the host. A Grok set up under "Other agents" (ACP, `grok agent stdio`) does get the host when it says it takes HTTP MCP servers; neither that launch line nor what else that grok loads has been checked.

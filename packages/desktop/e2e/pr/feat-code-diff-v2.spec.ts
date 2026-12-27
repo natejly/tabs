@@ -19,7 +19,7 @@ const TURNS: Record<number, unknown> = {
 const COMMITS = [{ sha: 'bbbbbbb1111111', at: '2026-11-18T10:00:00Z', subject: 'Add b and drop c' }, { sha: 'aaaaaaa2222222', at: '2026-11-18T09:00:00Z', subject: 'Bump a' }]
 const COMMIT_DIFF: Record<string, unknown> = { bbbbbbb1111111: { base: 'bbbbbbb', files: [B] }, aaaaaaa2222222: { base: 'aaaaaaa', files: [{ path: 'src/a.ts', status: 'M', patch: modP('src/a.ts', 'const a = 3', 'const a = 1') }] } }
 const PLAN = { restore: ['src/c.ts'], remove: ['src/b.ts'], skipped: [{ path: '.env', reason: 'ignored by .gitignore: left alone' }], conflicts: [], notes: ["Submodule and nested repository changes aren't covered."] }
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 
 const SESSION = (agentId: string) => ({
   id: 's-diff', agentId, repoId: 'r1', cwd: '/repo/.claude/worktrees/x', title: 'Page the list', prompt: 'p', source: 'agent', sdkSessionId: 'sdk-1', state: 'idle', live: false, files: [], costUsd: 0.4, turns: 2,

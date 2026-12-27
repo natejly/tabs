@@ -6,7 +6,7 @@ const store = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
 const { chatKey, flushChatCache, getChat, putChat, resetChatCache } = await import('../renderer/src/lib/chatCache')
 const { flushTreeCache, getTree, putTree, resetTreeCache, treeKey } = await import('../renderer/src/lib/treeCache')
-const { getDraft, resetDraftsCache, setDraft } = await import('../renderer/src/lib/composerDrafts')
+const { DRAFT_TTL, expireDrafts, getDraft, resetDraftsCache, setDraft } = await import('../renderer/src/lib/composerDrafts')
 const { resetWorkspace, scoped, setWorkspace } = await import('../renderer/src/lib/workspace')
 
 const HOME = 'http://100.64.0.9:4000'
@@ -56,6 +56,21 @@ test('file trees and composer drafts are kept apart too', () => {
   goHome()
   assert.equal((getTree(treeKey('a'))!.files[0] as { name: string }).name, 'home.md')
   assert.equal(getDraft('a'), 'to home')
+})
+
+test('expiring drafts leaves the other server’s alone', () => {
+  fresh()
+  goHome(); setDraft('a', 'to home'); setDraft('code:1', 'home session')
+  goLocal(); setDraft('a', 'to local')
+  const later = Date.now() + DRAFT_TTL + 1000
+  assert.deepEqual(expireDrafts(later), [{ id: 'a', text: 'to local' }])
+  goHome()
+  assert.equal(getDraft('a'), 'to home')
+  assert.equal(getDraft('code:1'), 'home session')
+  goLocal(); setDraft('a', 'to local again'); goHome()
+  assert.deepEqual(expireDrafts(later).map((d) => d.text), ['to home', 'home session'])
+  goLocal()
+  assert.equal(getDraft('a'), 'to local again')
 })
 
 test('the origin (not the path or a trailing slash) names the home scope; a plain local run has no prefix', () => {

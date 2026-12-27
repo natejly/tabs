@@ -35,6 +35,9 @@ function SecretField({ saved, htmlId, set }: { saved: boolean; htmlId: string; s
   return <SecretSourceInput id={htmlId} label={t('secret')} value={draft} onChange={(v) => { if (SECRET_REF.test(v)) { set(v); setDraft('') } else setDraft(v) }} input={(p) => <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? t('Saved') : ''} value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={commit} />} />
 }
 
+/** A choice of exactly On and Off is a switch. It still saves 'on' or 'off'. */
+const onOff = (f: Field) => f.kind === 'select' && f.options.map((o) => o.value).sort().join() === 'off,on'
+
 /** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */
 export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setting }: { id: string; /** Registry id of the group: marks its first row. */ setting?: string; fields: Field[]; settings: Pick<Settings, 'plugins'> & Record<string, unknown>; devMode: boolean; save: Save; devOnly?: string[] }) {
   return (
@@ -44,6 +47,7 @@ export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setti
         return (
           <SettingRow key={f.key} setting={i === 0 ? setting : undefined} label={f.label} desc={f.desc} block={f.kind === 'text' && f.multiline}>
             {f.kind === 'toggle' ? <Switch checked={v === true} label={f.label} onChange={set} />
+              : onOff(f) ? <Switch checked={v === 'on'} label={f.label} onChange={(on) => set(on ? 'on' : 'off')} />
               : (htmlId) => f.kind === 'select' ? <select id={htmlId} value={String(v)} onChange={(e) => set(e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.kind === 'number' ? <NumberInput id={htmlId} value={Number(v)} min={f.min} max={f.max} int={Number.isInteger(f.min) && Number.isInteger(f.max) && Number.isInteger(f.default)} unit="" onCommit={set} />
               : f.kind === 'secret' ? <SecretField saved={!!v} htmlId={htmlId} set={set} />

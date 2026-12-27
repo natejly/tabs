@@ -5,6 +5,12 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // A Claude Code session (real server, fake SDK) calls its own rename_session tool over MCP, as the engine would. The tab title, the header and the session list follow live;
 // then the owner renames it by hand and the agent's next rename is refused (the owner's name stands for 24 hours).
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-rn-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
@@ -28,7 +34,7 @@ test('the coding agent renames its own session: tab title follows live; an owner
   const events = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${id}/events`))
 
   await msg.fill('rename Add greeting helper')
-  await msg.press('ControlOrMeta+Enter')
+  await sendNow(msg)
   await expect.poll(events, { timeout: 60_000 }).toContain('Renamed this session to')
   await expect(tab.getByTestId('ct-title')).toHaveText('Add greeting helper', { timeout: 8_000 }) // live, not the 10 s poll
   await expect(page.locator('.tr-tabs')).toContainText('Add greeting helper')
@@ -43,7 +49,7 @@ test('the coding agent renames its own session: tab title follows live; an owner
   await expect(tab.getByTestId('ct-title')).toHaveText('Owner picked this')
 
   await msg.fill('rename Agent wants this')
-  await msg.press('ControlOrMeta+Enter')
+  await sendNow(msg)
   await expect.poll(events, { timeout: 60_000 }).toContain('less than 24 hours ago')
   expect((await call(env, 'GET', `/api/claude-code/sessions/${id}`)).title).toBe('Owner picked this')
   await expect(tab.getByTestId('ct-title')).toHaveText('Owner picked this')

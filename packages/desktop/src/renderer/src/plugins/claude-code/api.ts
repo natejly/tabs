@@ -1,6 +1,8 @@
 import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
-import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodePermissionId, CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
+import { forgetKept } from './tab/viewKeep'
+import { forgetSession } from './tab/readCache'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
 
@@ -8,7 +10,7 @@ export interface TerminalRow { engine: NativeEngine; id: string; title: string; 
 const B = '/api/claude-code'
 
 /** GET /api/claude-code/project-defaults: one project's (or, with no repo, all projects') settings with where each value comes from. */
-export interface ProjectDefaultsView { repo: { id: string; label: string } | null; rows: ProjectRow[]; overrides: CodeProjectDefaults; engines: { id: CodeEngineId; label: string; on: boolean }[]; mcp: string[]; skills: string[]; projects: { id: string; label: string; overrides: number }[] }
+export interface ProjectDefaultsView { repo: { id: string; label: string } | null; rows: ProjectRow[]; overrides: CodeProjectDefaults; own?: { model: string; workspace: '' | 'new' | 'current' }; automaticWorkspace?: 'new' | 'current'; engines: { id: CodeEngineId; label: string; on: boolean }[]; mcp: string[]; skills: string[]; projects: { id: string; label: string; overrides: number }[] }
 export interface CodeCandidate { path: string; label: string; lastUsedAt: number }
 
 /** Engine accounts (profiles). Listing the names is open; the rest is owner-only. */
@@ -50,6 +52,7 @@ export const codeApi = {
   approveScripts: (repo: string) => req<CodeScriptsView>('POST', `${B}/repos/${encodeURIComponent(repo)}/scripts/approve`),
   revokeLayout: (repo: string) => req<CodeLayoutView>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
+  setPermissionDefault: (mode: CodePermissionId | null, confirmed: boolean) => req<CodeConfig>('PUT', `${B}/permission-default`, { mode, ...(confirmed ? { confirm: true } : {}) }),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
   /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
@@ -83,7 +86,7 @@ export const codeApi = {
   /** Local and remote branches of a repo, for the New tab's base picker. */
   repoRefs: (repoId: string) => req<{ refs: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/refs`).then((r) => r.refs),
   /** Worktree setup progress and cancel for a start made with the same `setupId`. */
-  setupView: (setupId: string) => req<CodeSetupView>('GET', `${B}/setup/${encodeURIComponent(setupId)}`),
+  setupView: (setupId: string) => req<CodeSetupView | null>('GET', `${B}/setup/${encodeURIComponent(setupId)}`),
   setupCancel: (setupId: string) => req<{ ok: true }>('POST', `${B}/setup/${encodeURIComponent(setupId)}/cancel`),
   cleanupReport: () => req<CodeCleanupReport | null>('GET', `${B}/cleanup/report`),
   cleanupRun: (dry = false) => req<CodeCleanupReport>('POST', `${B}/cleanup/run${dry ? '?dry=1' : ''}`),
@@ -179,7 +182,7 @@ export const codeApi = {
   /** Owner only: rename (one line, 1 to 200 characters). */
   rename: (id: string, title: string) => req<CodeRenameRes>('PATCH', `${B}/sessions/${encodeURIComponent(id)}`, { title }),
   /** Owner only: remove a stopped session and its worktree. 409 while live or for a scratch session. */
-  del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
+  del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`).finally(() => { forgetSession(id); forgetKept(id) }), // a deleted session leaves nothing cached
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
   /** The owner's drag order of the pinned sessions, first to last. */
   manualOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/manual-order`, { ids }),
@@ -212,5 +215,6 @@ export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path
 export const peersApi = {
   list: () => req<CodePeer[]>('GET', `${B}/peers`),
   link: (b: { url: string; code: string; name?: string }) => req<CodePeer>('POST', `${B}/peers`, b),
+  retry: (id: string) => req<CodePeer>('POST', `${B}/peers/${encodeURIComponent(id)}/retry`),
   unlink: (id: string) => req<{ ok: true }>('DELETE', `${B}/peers/${encodeURIComponent(id)}`),
 }

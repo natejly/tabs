@@ -16,12 +16,12 @@ function roundify(n: ReactNode): ReactNode {
 }
 
 /** The one composer box, used by the Bot chat and every plugin's session composer: `top` (chips, attachments, notices), the text field as children, then a bottom row of `left` (attachments and stash) and `right` (permissions, model, effort and context) with `send` last. Controls bring the classes `cshell-icon`, `cshell-txt` (plus `cshell-perm` / `cshell-model`) and `cshell-send` so both look identical. */
-export const ComposerShell = forwardRef<HTMLElement, Omit<HTMLAttributes<HTMLElement>, 'children'> & { as?: 'form' | 'div'; /** Extra class on the bottom row (a stable hook for callers' tests and styles). */ barClass?: string; dragging?: boolean; top?: ReactNode; left?: ReactNode; right?: ReactNode; send?: ReactNode; children: ReactNode }>(
-  function ComposerShell({ as = 'div', barClass = '', className = '', dragging, top, left, right, send, children, ...rest }, ref) {
+export const ComposerShell = forwardRef<HTMLElement, Omit<HTMLAttributes<HTMLElement>, 'children'> & { as?: 'form' | 'div'; /** Extra class on the bottom row (a stable hook for callers' tests and styles). */ barClass?: string; dragging?: boolean; /** One line: `left`, the text and `right` + `send` side by side; the box grows with the text. */ inline?: boolean; top?: ReactNode; left?: ReactNode; right?: ReactNode; send?: ReactNode; children: ReactNode }>(
+  function ComposerShell({ as = 'div', barClass = '', className = '', dragging, inline, top, left, right, send, children, ...rest }, ref) {
     const T = as as 'div'
     const glass = useGlass()
     return (
-      <T ref={ref as React.Ref<HTMLDivElement>} className={`cshell ${glass ? 'cshell-glass g-capsule ' : ''}${className}${dragging ? ' dragging' : ''}`} {...(rest as HTMLAttributes<HTMLDivElement>)}>
+      <T ref={ref as React.Ref<HTMLDivElement>} className={`cshell ${glass ? 'cshell-glass g-capsule ' : ''}${className}${inline ? ' cshell-inline' : ''}${dragging ? ' dragging' : ''}`} {...(rest as HTMLAttributes<HTMLDivElement>)}>
         {top}
         {children}
         <div className={`cshell-bar ${barClass}`}>

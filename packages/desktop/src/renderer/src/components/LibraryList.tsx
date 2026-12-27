@@ -100,14 +100,14 @@ export function LibraryList(p: Props) {
           </div></div></li>
         )}
         {p.entries.map((e, n) => e.type === 'folder'
-          ? <FolderRow key={keys[n]} f={e} on={stop === keys[n]} over={over === e.path} setSel={() => setSel(keys[n]!)} {...p} drop={dropProps(e.path)} />
+          ? <FolderRow key={keys[n]} f={e} on={stop === keys[n]} sel={sel === keys[n]} over={over === e.path} setSel={() => setSel(keys[n]!)} {...p} drop={dropProps(e.path)} />
           : <FileRow key={keys[n]} e={e} on={stop === keys[n]} sel={sel === keys[n]} setSel={() => setSel(keys[n]!)} {...p} />)}
       </ul>
     </div>
   )
 }
 
-function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, onStartRename, onNameCommit, onNameCancel }: { f: ListFolder; on: boolean; over: boolean; setSel(): void; drop: object } & Pick<Props, 'setDir' | 'onTrashFolder' | 'naming' | 'onStartRename' | 'onNameCommit' | 'onNameCancel'>) {
+function FolderRow({ f, on, sel, over, setSel, setDir, onTrashFolder, drop, naming, onStartRename, onNameCommit, onNameCancel }: { f: ListFolder; on: boolean; sel: boolean; over: boolean; setSel(): void; drop: object } & Pick<Props, 'setDir' | 'onTrashFolder' | 'naming' | 'onStartRename' | 'onNameCommit' | 'onNameCancel'>) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const items = [
     { label: t('Open'), icon: 'folder' as const, onSelect: () => setDir(f.path) },
@@ -123,7 +123,7 @@ function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, o
             <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><InlineName value={f.name} label={`Rename ${f.name}`} onCommit={onNameCommit} onCancel={onNameCancel} /></span>
             <span className="lib-lkind">{t('Folder')}</span><span className="lib-lwhen tnum">{when(f.updatedAt)}</span><span className="lib-lsize tnum">{tn(f.count, '{n} item', '{n} items')}</span>
           </div>
-        ) : <button type="button" className="lib-lmain" role="option" aria-selected={on} tabIndex={on ? 0 : -1} data-lib-key={`dir:${f.path}`} data-nav-item="" onFocus={setSel}
+        ) : <button type="button" className="lib-lmain" role="option" aria-selected={sel} tabIndex={on ? 0 : -1} data-lib-key={`dir:${f.path}`} data-nav-item="" onFocus={setSel}
           onClick={() => setDir(f.path)}
           onKeyDown={(e) => { if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey) { e.preventDefault(); onTrashFolder(f) } else if (e.key === 'F2') { e.preventDefault(); onStartRename(`dir:${f.path}`) } }}>
           <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><span className="lib-ltext">{f.name}</span></span>
@@ -138,7 +138,7 @@ function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, o
   )
 }
 
-function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boolean; setSel(): void } & Props) {
+function FileRow({ e, on, sel, setSel, ...p }: { e: ListFile; on: boolean; sel: boolean; setSel(): void } & Props) {
   const i = e.item
   const isFresh = !!i.open && p.fresh.includes(i.open.id)
   const bot = p.bot(i)
@@ -150,7 +150,8 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
   const main = editing ? (
     <div className="lib-lmain editing"><span className="lib-lname">{icon}<InlineName value={e.name} label={`Rename ${e.name}`} onCommit={p.onNameCommit} onCancel={p.onNameCancel} /></span>{cells}</div>
   ) : (
-    <button type="button" className="lib-lmain" role="option" aria-selected={on} tabIndex={on ? 0 : -1} data-lib-key={qlKey(i)} data-nav-item="" onFocus={setSel}
+    <button type="button" className="lib-lmain" role="option" aria-selected={sel} tabIndex={on ? 0 : -1} data-lib-key={qlKey(i)} data-nav-item="" onFocus={setSel}
+      onMouseDown={(ev) => { if (ev.detail > 1) ev.preventDefault() }} // the second press of a double-click must not select the text of the page it opens
       onClick={(ev: MouseEvent<HTMLElement>) => {
         if (backgroundClick(ev)) p.onOpen(i, true)
         else if (ev.detail === 0 || ev.detail >= 2) p.onOpen(i) // Enter, or the second click of a double-click

@@ -49,7 +49,7 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'code-mcp', 'claude-code', 'codex-cli', 'cursor-cli', 'grok-cli', 'acp-engine', 'boathouse-browser', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // the suite's Bots: the defaultEnabled plugins (testutil SUITE_DEFAULTS); production Bots get everything
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'code-mcp', 'claude-code', 'codex-cli', 'cursor-cli', 'grok-cli', 'acp-engine', 'boathouse-browser', 'ownerprofile', 'selfimprove', 'recovery', 'python', 'showtab']) // the suite's Bots: the defaultEnabled plugins (testutil SUITE_DEFAULTS); production Bots get everything
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
     // the catalog lists every built-in in BUILTIN order (a hard-coded copy went stale with each new plugin), then the test's own fakebox

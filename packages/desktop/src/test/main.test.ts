@@ -37,7 +37,7 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry({ ...job, held: true }), 'Bob'), null)
   assert.equal(notificationFor(entry({ ...job, streaming: true }), 'Bob'), null)
   assert.equal(notificationFor(entry({ kind: 'assistant_text', text: 'hi', streaming: false }), 'Bob'), null)
-  assert.ok(notificationFor(entry({ kind: 'error', message: 'Daily spend limit reached' }), 'Bob'))
+  assert.ok(notificationFor(entry({ kind: 'error', message: 'Rate limit reached' }), 'Bob'))
   assert.ok(notificationFor(entry({ kind: 'error', message: 'The job failed' }), 'Bob'))
   assert.equal(notificationFor(entry({ kind: 'error', message: 'boom' }), 'Bob'), null)
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')

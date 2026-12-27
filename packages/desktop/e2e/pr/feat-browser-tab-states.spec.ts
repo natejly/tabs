@@ -95,7 +95,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await expect(botTab).toHaveAttribute('data-needs', 'true')
   await expect(botTab.locator('.bs-dot.needs')).toBeVisible()
   await expect(botTab.locator('.bs-under.needs')).toBeVisible()
-  await expect(ctl).toContainText('Bot 08 needs you')
+  await expect(ctl).toContainText('Needs you')
   await shot('needs-you')
   await bar.getByRole('button', { name: 'Deny' }).click()
   await expect(bar).toHaveCount(0, { timeout: 15_000 })
@@ -106,7 +106,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await bar.getByRole('button', { name: 'Allow' }).click() // the same approval the chat card shows
   await expect(bar).toHaveCount(0, { timeout: 15_000 })
   await settle(false)
-  expect((await outputs()).at(-1)).toContain('Click "Add to cart"') // the result names the control, not its ref (7c142a7c)
+  expect((await outputs()).at(-1)).toContain('Click "Add to cart"') // the result names the control, not its ref (653e4972)
 
   // Steering: Tell <Bot> sends into its chat while the run goes on.
   put({ 'ts-slow': { match: 'ts slow', steps: [step({ action: 'read_page' }), step({ action: 'read_page' }, 20_000)] } })
@@ -140,13 +140,15 @@ test('Hand to a Bot: right-click a tab, or drag it onto a Bot in the rail; both 
   const tab = page.locator('.bs-tab[data-kind="web"]').filter({ hasText: 'Shop' })
   await expect(tab).toBeVisible()
 
-  // The tab menu: Hand to <Bot>.
+  // The tab menu: Hand to…, then the Bot.
   await tab.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab menu' })
   await expect(menu).toBeVisible()
-  await expect(menu.getByText('Hand to')).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Hand to…' }).click()
+  const hand = page.getByRole('menu', { name: 'Hand to' })
+  await expect(hand).toBeVisible()
   await shot('hand-menu')
-  await menu.getByRole('menuitem', { name: 'Bot 09' }).click()
+  await hand.getByRole('menuitem', { name: 'Bot 09' }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to Bot 09\?/ })
   await expect(sheet).toBeVisible() // never a silent hand-off
   await expect(sheet.getByLabel('Hand to')).toHaveValue(target.id)

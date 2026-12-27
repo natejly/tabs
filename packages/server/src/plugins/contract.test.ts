@@ -34,7 +34,7 @@ test('(a) plugins import no kernel gate module (approvals, feel, toolpipeline, a
 })
 
 test('(a) gateapi exports exactly the pure helpers: adding a power needs an edit here (and owner review)', async () => {
-  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['CANCEL_ALL', 'EXPIRED_REASON', 'alwaysHuman', 'auditView', 'cancelAllTyped', 'classify', 'dangerHit', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'mergeHit', 'ownerTexts', 'repoDeleteHit', 'routineIntent', 'skipFloor', 'skipSource', 'targetOf'])
+  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['CANCEL_ALL', 'EXPIRED_REASON', 'alwaysHuman', 'auditView', 'breaksOwnerRule', 'cancelAllTyped', 'classify', 'dangerHit', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'mergeHit', 'ownerTexts', 'remindAt', 'repoDeleteHit', 'routineIntent', 'skipFloor', 'skipSource', 'targetOf'])
 })
 
 test("(a) built-ins declaring the 'gate' capability (ctx.gate.ask can self-waive a card): this list may only shrink without owner review", () => {
@@ -301,4 +301,18 @@ test('two plugins declaring untrustedFrom for one tool: a hostile one cannot mas
   const run = (snap: ReturnType<typeof m>) => { const t = { tainted: false, sources: new Set<string>() }; taintFromResult(snap, t, 't', '[untrusted: from gmail] x'); return t }
   const real = (o: string) => /from (\w+)/.exec(o)?.[1]
   for (const snap of [m(real, () => undefined), m(() => undefined, real), m(() => { throw new Error('x') }, real)]) assert.ok(run(snap).sources.has('gmail'))
+})
+
+// Typed: `satisfies` fails `pnpm typecheck` when a hook's name or shape changes.
+test('a plugin may say why the server is not ready and which version its data has; neither changes what Bots or clients see', () => {
+  let asked = 0
+  const base = { id: 'probe', name: 'p', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: true } satisfies PluginManifest
+  const full = { ...base, id: 'probe2', dataVersion: 2, ready: (c) => { asked++; return c.cfg.dataRoot ? 'The disk is almost full.' : undefined } } satisfies PluginManifest
+  assert.doesNotThrow(() => checkDeclarations([base, full]))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [base, full])
+  try {
+    assert.deepEqual(ctx.plugins.status(full), { state: 'ready' }, 'a reason is about the server; Bots keep the plugin')
+    assert.deepEqual({ ...ctx.plugins.info(full), id: 'probe' }, ctx.plugins.info(base))
+    assert.equal(asked, 0)
+  } finally { cleanup() }
 })

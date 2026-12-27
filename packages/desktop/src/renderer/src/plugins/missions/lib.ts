@@ -14,17 +14,16 @@ export const NEED_ACTIONS: Record<MissionNeed['kind'], { id: string; label: stri
   plan: [{ id: 'start', label: 'Start mission' }, { id: 'discard', label: 'Discard', confirm: true }],
   review: [{ id: 'approve', label: 'Approve and continue' }, { id: 'changes', label: 'Ask for changes', note: true }],
   replan: [{ id: 'replan_approve', label: 'Approve new plan' }, { id: 'replan_reject', label: 'Keep the old plan' }],
-  budget: [{ id: 'raise', label: 'Raise cap' }, { id: 'stop', label: 'Stop', confirm: true }],
   failed: [{ id: 'resume', label: 'Try again' }, { id: 'stop', label: 'Stop', confirm: true }],
   interrupted: [{ id: 'resume', label: 'Run it again' }, { id: 'stop', label: 'Stop', confirm: true }],
   done_check: [{ id: 'done', label: 'Mark done' }, { id: 'not_yet', label: 'Not yet' }],
 }
-/** Which of pause, resume and stop the server accepts now (pause: running only; resume: paused or a failed, interrupted or budget need; stop: any mission not over). */
+/** Which of pause, resume and stop the server accepts now (pause: running only; resume: paused or a failed or interrupted need; stop: any mission not over). */
 export function controls(m: Pick<MissionView, 'status' | 'need'>): { pause: boolean; resume: boolean; stop: boolean } {
   const k = m.need?.kind
   return {
     pause: m.status === 'running',
-    resume: m.status === 'paused' || (m.status === 'needs_you' && (k === 'failed' || k === 'interrupted' || k === 'budget')),
+    resume: m.status === 'paused' || (m.status === 'needs_you' && (k === 'failed' || k === 'interrupted')),
     stop: m.status !== 'done' && m.status !== 'stopped',
   }
 }

@@ -1,11 +1,11 @@
 # Boathouse on your iPhone: setup
 
-Everything here runs on your Mac, in `app/ios/` of the checkout that has the `ios-app` branch. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Boathouse server running on the Mac.
+Everything here runs on your Mac, in `ios/` of your checkout. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Boathouse server running on the Mac.
 
 ## 1. One-time: Xcode and your free Apple ID
 
 1. Open Xcode › Settings › Accounts, click **+**, then **Apple ID**, and sign in. A "Personal Team" appears under your name.
-2. Open `app/ios/Boathouse.xcodeproj` in Xcode once. Select the **Boathouse** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
+2. Open `ios/Boathouse.xcodeproj` in Xcode once. Select the **Boathouse** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
 3. If Xcode says the bundle id is taken, change it to something unique such as `com.<yourname>.boathouse`. Use the same value as `BUNDLE_ID` below (install.sh passes it as `BOATHOUSE_BUNDLE_ID`).
 4. Find your Team ID, the 10-character `OU` value:
    ```sh
@@ -23,7 +23,7 @@ Everything here runs on your Mac, in `app/ios/` of the checkout that has the `io
 ## 3. Build, sign and install (and re-sign every 7 days)
 
 ```sh
-cd app/ios
+cd ios
 TEAM_ID=<your 10-char team id> BUNDLE_ID=com.natejly.boathouse ./install.sh
 ```
 
@@ -35,37 +35,21 @@ Free-team builds stop opening after 7 days. Plug in and run the same command aga
 
 Free-team limits: at most 3 sideloaded apps on the phone, and 10 new app ids per week.
 
-## 4. Expose the server on your tailnet (Mac)
+## 4. Pair the phone (computer, then phone)
 
-The server stays on `127.0.0.1:4000`. Tailscale serve puts HTTPS in front of it for your tailnet only.
+Tailscale must be on and signed in to the same account on both. No certificate is needed: Tailscale encrypts the connection.
 
-```sh
-tailscale serve --bg 4000
-tailscale serve status
-```
-
-If `tailscale` is not on your PATH, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place. `serve status` prints your URL, `https://<mac-name>.<tailnet>.ts.net`. Never use `tailscale funnel`, which would make the server public.
-
-Check it from the phone: open that URL in Safari over Tailscale and add `/health`.
-
-## 5. Pair the phone (Mac, then phone)
-
-1. On the Mac, ask the server for a pairing code. Put your serve URL in place of the placeholder:
-   ```sh
-   TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
-   curl -s -X POST http://127.0.0.1:4000/api/devices/pair/start \
-     -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-     -d '{"url":"https://<mac-name>.<tailnet>.ts.net","phone":true}'
-   ```
-   `"phone":true` is what lets the code pair an iPhone: the server no longer takes the phone's own word for what it is. The reply contains `"code":"123456"`. The code is good for 5 minutes, works once, and is burned after 3 wrong tries.
-2. On the iPhone, open Boathouse, enter the serve URL and the 6-digit code, and tap Pair. The phone gets its own device token and keeps it in the Keychain. Your Mac's owner token never leaves the Mac.
+1. On the computer, open Tabs: **Settings > Serving > Add a phone**. If it says your phone cannot reach this computer yet, press **Turn on access**. The server then also listens on this computer's Tailscale address, and nowhere else. Never use `tailscale funnel`, which would make the server public.
+2. On the iPhone, open Tabs, tap **Scan the QR code** and scan it. The code is good for 5 minutes and works once. The phone gets its own device token and keeps it in the Keychain. The computer's owner token never leaves the computer.
+   To type it instead, open **Enter a code instead** on both, press **Show pairing code** on the computer, and type the address and code it shows.
 3. Turn on notifications by getting the phone's ntfy topic:
    ```sh
+   TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
    curl -s http://127.0.0.1:4000/api/devices/phone -H "Authorization: Bearer $TOKEN"
    ```
    In the ntfy app, tap **+**, keep the server as `ntfy.sh`, and paste the `topic` value. Every notification just says "Check Boathouse". Tapping it opens the card in the app, and the details load over Tailscale.
 
-## 6. Day to day
+## 5. Day to day
 
 - Keep Tailscale connected on the phone. The app banner says "Open Tailscale and connect" when it cannot reach the Mac.
 - "Stop everything" in the app's settings sheet halts every Bot. **Resume only from the Mac.**
@@ -91,5 +75,4 @@ Live Activities that update only while it runs, and never asks Apple for a push 
 
 ## Network rules
 
-App Transport Security allows local networking and plain http to `*.ts.net`. The app enforces one URL rule everywhere (`PairingInput.isAllowed`).
-Plain http to a raw Tailscale IP (100.64.0.0/10) passes that rule, but ATS cannot except an IP range, so reach the server by its `.ts.net` name. The server lists its https `tailscale serve` name first, and the pairing screen warns when a raw tailnet IP is typed. Owner call open: keep this trade-off, or add the IP exception back with `NSAllowsArbitraryLoads` (weaker).
+App Transport Security allows plain http to `*.ts.net` and to Tailscale's own numbers (100.64.0.0/10, which needs iOS 17). The app enforces the same rule everywhere (`PairingInput.isAllowed`): https anywhere, plain http only to this device or Tailscale. The pairing code carries the computer's Tailscale name. A phone build from before the range was added refuses the bare number, so use the name there.

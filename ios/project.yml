@@ -64,12 +64,13 @@ targets:
         NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
         # Hands-free Talk keeps listening and speaking with the screen locked (HandsFree and VoiceSession hold an AVAudioSession), so the audio mode stays.
         UIBackgroundModes: [audio]
-        # ATS stays on except local networking and the tailnet's own names: the rule the app enforces itself (PairingInput.isAllowed) is
-        # https anywhere, plain http only to this device, 100.64.0.0/10 or *.ts.net. ATS cannot except an IP range, so plain http to a raw
-        # Tailscale IP is not covered by it (unverified on a device); use the https .ts.net name from `tailscale serve`.
+        # ATS stays on except local networking and the tailnet's own names and numbers: the rule the app enforces itself (PairingInput.isAllowed) is
+        # https anywhere, plain http only to this device, 100.64.0.0/10 or *.ts.net. An address range as a key needs iOS 17, the oldest this app runs on.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSExceptionDomains:
+            100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true

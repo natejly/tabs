@@ -16,7 +16,7 @@ import { planLimitedUntil, resetPlanLimit } from './client.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs, TOOL_NAMES_NOTE } from './client.js'
 import { contextWindow } from '../../context.js'
-import { initLog } from '../../log.js'
+import { initLog, log } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
 import { FAKE } from './rig.js'
@@ -543,6 +543,27 @@ test('review: one-shot structured output, no MCP, usage reported', async () => {
   } finally { r.cleanup() }
 })
 
+test('search: one WebSearch run, nothing else allowed, links the list left out are added', async () => {
+  const r = rig({ search: { links: [{ title: 'One', url: 'https://one.example/' }, { title: 'Two', url: 'https://two.example/' }], text: '1. One https://one.example/ says 42.' } })
+  try {
+    assert.equal(await r.client.search('what is 42'), '1. One https://one.example/ says 42.\n\nMore links:\nTwo\nhttps://two.example/')
+    const argv = r.of('start')[0]!.argv as string[]
+    assert.equal(argv[argv.indexOf('--tools') + 1], 'WebSearch')
+    assert.deepEqual(argv.slice(argv.indexOf('--allowedTools')), ['--allowedTools', 'WebSearch'], 'last, so nothing after it is read as another tool')
+    assert.ok(argv.includes('--restricted') && argv.includes('--strict-mcp-config') && !argv.includes('--mcp-config'))
+    assert.equal(r.of('search')[0]!.prompt, 'Query: what is 42')
+    r.state.enabled = false
+    await assert.rejects(r.client.search('x'), (e) => e instanceof ConfigError)
+  } finally { r.cleanup() }
+})
+
+test('search: a failed run is an error, a search with no links is "No results"', async () => {
+  const bad = rig({ search: { error: 'Something broke' } })
+  try { await assert.rejects(bad.client.search('x'), /Something broke/) } finally { bad.cleanup() }
+  const none = rig({ search: { links: [], text: 'I found nothing.' } })
+  try { assert.equal(await none.client.search('x'), 'No results') } finally { none.cleanup() }
+})
+
 test('a helper review on the plan runs in its own process, never the chat session\'s CLI', async () => {
   const r = rig({ turns: [[T('hello')]], review: { out: { ok: true } } })
   try {
@@ -630,8 +651,8 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
 })
 
 test('compact: a big last request respawns the CLI once from the seed; a small one keeps the process', async () => {
-  const run = async (inTok: number) => {
-    const r = rig({ turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
+  const run = async (inTok: number, modelUsage?: Record<string, unknown>) => {
+    const r = rig({ modelUsage, turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
     try {
       const h: Msg[] = [{ role: 'user', content: 'hi' }]
       for (const next of ['again', 'third']) {
@@ -648,6 +669,11 @@ test('compact: a big last request respawns the CLI once from the seed; a small o
   const big = await run(Math.ceil(window * COMPACT_AT) + 1)
   assert.equal(big.starts, 2, 'above it: one respawn')
   assert.match(big.last, /prior_conversation/, 'seeded from the server history')
+  // What Claude Code 2.1.307 answers for a model it does not know: it would summarise the chat itself at 180k, so ours comes first.
+  const own = req().model.slice('claude-cli:'.length), tokens = Math.ceil(200_000 * COMPACT_AT) + 1
+  assert.equal((await run(tokens, { [own]: { contextWindow: 200_000 } })).starts, 2, 'the smaller window the CLI works with counts')
+  assert.equal((await run(tokens, { [own]: { contextWindow: window }, 'claude-haiku-5-5': { contextWindow: 200_000 } })).starts, 1, 'a helper model\'s window does not')
+  assert.equal((await run(Math.ceil(window * COMPACT_AT) + 1, { [own]: { contextWindow: window * 2 } })).starts, 2, 'a bigger one never raises ours')
 })
 
 test('tools: a changed tool set between turns spawns a new process and seeds; an unchanged one reuses it', async () => {
@@ -894,6 +920,30 @@ test('a seed keeps the current turn\'s tool results whole up to 100k, caps older
     assert.deepEqual(rest, { reason: 'tools', toolsBefore: 1, toolsAfter: 2, messages: 9 })
     assert.ok(chars > 100_000)
     assert.ok(!JSON.stringify(lines).includes('SECRET-QUESTION'), 'no content in the log')
+  } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
+})
+
+test('an answer on another model than the one asked for is logged by name, once per pair; the same model under another spelling is not', async () => {
+  const on = (model: string) => [{ ...T('ok'), model }]
+  const r = rig({ turns: [on('claude-sonnet-5-5'), on('claude-sonnet-5-5-20260915'), on('claude-haiku-5-5'), on('claude-haiku-5-5'), [T('no model named')]], review: { extra: { modelUsage: { 'claude-haiku-5-5': {}, 'claude-sonnet-5-5[1m]': {} } } } })
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-log-'))
+  const swaps = () => fs.readFileSync(path.join(logDir, 'logs', 'server.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.scope === 'claude-plan' && e.level === 'warn').map((e) => [e.msg, e.fields])
+  const line = (asked: string, ran: string) => ['Claude Code answered on another model than the one asked for', { asked, ran }]
+  initLog(logDir)
+  try {
+    log.info('claude-plan', 'start')
+    const ask = (sessionId: string) => r.client.stream(req({ sessionId }), handlers().h)
+    await ask('s1'); await ask('s2')
+    assert.deepEqual(swaps(), [])
+    const m = await ask('s3')
+    assert.equal(m.model, 'claude-cli:claude-sonnet-5-5', 'the chat keeps the model that was picked')
+    await ask('s4'); await ask('s5')
+    assert.deepEqual(swaps(), [line('claude-sonnet-5-5', 'claude-haiku-5-5')])
+    const review = (model: string) => r.client.review({ model, system: 's', user: 'u', schema: {} })
+    await review('claude-cli:claude-sonnet-5-5') // answered on it, with a helper call on Haiku
+    assert.equal(swaps().length, 1)
+    await review('claude-cli:claude-opus-5-6')
+    assert.deepEqual(swaps()[1], line('claude-opus-5-6', 'claude-haiku-5-5, claude-sonnet-5-5[1m]'))
   } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
 })
 

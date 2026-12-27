@@ -1,14 +1,13 @@
 import { expect, test, shownChat } from '../fixtures'
-import { mkdirSync } from 'node:fs'
+import { shotsDir } from '../shots'
 import { dismissAddress } from '../stage'
 
 // The `newtab` kind: ⌘T, the Open button and the strip's + open or focus one New tab; picking turns it into the pick; Esc clears then closes; ⌘L on a panel acts like ⌘T; it is never restored.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/newtab-wiring'
+const SHOTS = shotsDir('newtab-wiring')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place; Esc clears then closes; ⌘L on a panel focuses the composer; not restored', async ({ page, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()

@@ -32,7 +32,7 @@ function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: nu
 }
 
 /**
- * The owner's own terminals in a session worktree (per thread) and project-script runs.
+ * The owner's own terminals in a session worktree and project-script runs.
  * Deliberately NOT in term.ts's TermEntry registry: that one is listed and read by `/api/coding/terminals` for any paired device and is the Computer pane's
  * source, and nothing here may be reachable that way. A Bot reaches one only through termhand.ts, after the owner handed that terminal to it (`bots`); the owner-gated routes in viewroutes.ts import the rest.
  * Every spawn is argv with cwd = the worktree: no shell string is built from any input.

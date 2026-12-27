@@ -32,7 +32,8 @@ export function botComputerRoutes(app: Hono, ctx: Ctx): void {
     limitHit(ctx, a.id)
     await syncRemote(ctx, a.id)
     return c.json({
-      settings: settingsOf(ctx, a.id), status: statusOf(ctx, a.id), levels: AUTONOMY, hosts, hostId: s.hostId ?? defaultId, hostLabel: hostLabel(ctx, s.hostId),
+      // spentUsd: an app from before the dollar limit was removed breaks without it.
+      settings: settingsOf(ctx, a.id), status: { ...statusOf(ctx, a.id), spentUsd: ctx.usage.spentToday().perBot[a.id] ?? 0 }, levels: AUTONOMY, hosts, hostId: s.hostId ?? defaultId, hostLabel: hostLabel(ctx, s.hostId),
       actions: actionsOf(ctx).list(a.id).sort((x, y) => y.createdAt - x.createdAt).slice(0, 30),
       log: logOf(ctx).list(a.id).slice(-40).reverse(),
     })
@@ -42,7 +43,7 @@ export function botComputerRoutes(app: Hono, ctx: Ctx): void {
     const a = bot(ctx, c.req.param('id'))
     const b = z.object({
       autonomy: z.enum(['report', 'workspace', 'full']).optional(), hostId: z.string().max(200).nullable().optional(),
-      dailyUsd: z.number().min(0).max(1000).optional(), dailyMinutes: z.number().int().min(0).max(1440).optional(), quotaMb: z.number().int().min(50).max(200_000).optional(),
+      dailyMinutes: z.number().int().min(0).max(1440).optional(), quotaMb: z.number().int().min(50).max(200_000).optional(),
       extraProtected: z.array(z.string().max(100)).max(30).optional(), cloneSources: z.array(z.string().max(500)).max(30).optional(), dailySummary: z.boolean().optional(), resume: z.boolean().optional(),
     }).parse(await c.req.json())
     const cur = settingsOf(ctx, a.id)

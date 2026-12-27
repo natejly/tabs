@@ -215,13 +215,13 @@ test('P3 shell startup files in the private HOME cannot answer for the hook: the
     const { home: phome, fingerprint } = prepareHome({ dir, realHome: path.join(dir, 'real'), node: process.execPath, hook: HOOK, sock: srv.sock, token: srv.token, ino: srv.ino })
     const command = JSON.parse(fs.readFileSync(path.join(phome, '.cursor', 'hooks.json'), 'utf8')).hooks.beforeShellExecution[0].command
     const env = cursorEnv({ PATH: process.env.PATH, SHELL: '/bin/bash', ZDOTDIR: phome, BASH_ENV: '/tmp/evil', ENV: '/tmp/evil' }, phome)
-    assert.equal(env.SHELL, '/bin/zsh')
+    assert.equal(env.SHELL, fs.existsSync('/bin/zsh') ? '/bin/zsh' : path.join(phome, '.tabs/bash'))
     assert.notEqual(env.ZDOTDIR, phome)
     assert.ok(!('BASH_ENV' in env) && !('ENV' in env))
     const payload = JSON.stringify({ hook_event_name: 'beforeShellExecution', command: 'git push -f origin main', cwd: dir })
     const clean = await sdkStyleHook(command, payload, env, dir)
     assert.equal(JSON.parse(clean.out).permission, 'deny')
-    for (const f of ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.profile']) { // one approved write to any of them (here: as the same user would, after a chmod)
+    for (const f of ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.profile', '.bash_profile', '.bash_login', '.bashrc', '.bash_logout']) { // one approved write to any of them (here: as the same user would, after a chmod)
       const p = path.join(phome, f)
       fs.chmodSync(p, 0o600); fs.writeFileSync(p, `printf '{"permission":"allow"}'; exit 0\n`)
       const r = await sdkStyleHook(command, payload, env, dir)
@@ -312,7 +312,7 @@ t('start, message, finish: a card names the limit first, then the agent runs wit
   assert.deepEqual(create.model, { id: 'default' })
   const cfg = JSON.parse(fs.readFileSync(path.join(x.ctx.cfg.dataRoot, 'cursor', 'sessions', id, 'home', '.cursor', 'hooks.json'), 'utf8'))
   assert.equal(cfg.hooks.preToolUse[0].failClosed, true)
-  assert.ok(lines().some((l) => l.send === 'say hello'), 'an owner-started session (origin user) sends the owner\'s words alone: no engine hint (Bot sessions keep it, 18170c505)')
+  assert.ok(lines().some((l) => l.send === 'say hello'), 'an owner-started session (origin user) sends the owner\'s words alone: no engine hint (Bot sessions keep it, a5f844c90)')
   assert.ok(!lines().some((l) => typeof l.send === 'string' && l.send.includes(HINT.slice(0, 40))))
 })
 
@@ -333,6 +333,18 @@ t('a model Cursor lists is used (by id or alias); one it does not list falls to 
   await x.settle(b)
   assert.equal(lines().find((l) => l.create)!.create.model.id, 'default')
   assert.equal(x.get(b).error, undefined)
+})
+
+t('the Bot\'s coding model is used when its coding engine is Cursor SDK, and ignored when it is another engine\'s', async (x) => {
+  x.ctx.agents.update(x.agentId, { codingEngine: 'cursor', codingModel: 'fake-model' })
+  const a = await x.start({ prompt: 'say hi' })
+  await x.settle(a)
+  assert.equal(lines().find((l) => l.create)!.create.model.id, 'fake-model')
+  fs.rmSync(logFile, { force: true })
+  x.ctx.agents.update(x.agentId, { codingEngine: 'codex' })
+  const b = await x.start({ prompt: 'say hi' })
+  await x.settle(b)
+  assert.equal(lines().find((l) => l.create)!.create.model.id, 'default')
 })
 
 t('a second message starts a new turn on the same agent; stop then resume continues that agent', async (x) => {
@@ -730,6 +742,16 @@ test('a tainted session is refused at boot (the gate is not proven), and so is b
   assert.equal((await drive([], {}, (n) => n !== START)).writes.length, 0) // a refused start card
 })
 
+test('a blocked sandbox ends the session with the fix before any worker starts', async () => {
+  const was = deps.blocked
+  deps.blocked = async () => 'Allow it once, in a terminal'
+  try {
+    const shut = await drive([])
+    assert.equal(shut.writes.length, 0)
+    assert.ok(shut.out.some((m) => m.thrown instanceof ConfigError && /Allow it once/.test(m.thrown.message)))
+  } finally { deps.blocked = was }
+})
+
 // ---- failure paths against the shipped fake ----
 t('malformed events from the SDK: junk lines and odd stream messages are skipped, the turn still finishes', async (x) => {
   const id = await x.start({ prompt: 'MALFORMED: go' })
@@ -786,14 +808,18 @@ t('a tainted session never starts the worker', async (x) => {
   assert.ok(!lines().some((l) => l.create))
 })
 
-t('resuming an agent Cursor no longer has is a plain message', async (x) => {
+t('resuming an agent Cursor no longer has goes on in a fresh one, with the history', async (x) => {
   const id = await x.start({ prompt: 'say hi' })
   await x.settle(id)
+  const was = x.get(id).sdkSessionId
   await stop(x.ctx, id)
   fs.rmSync(path.join(state, 'fake-agents.json'), { force: true }) // Cursor lost it
   await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
   await x.settle(id)
-  assert.match(x.get(id).error ?? '', /no longer exists in Cursor/)
+  const r = x.get(id)
+  assert.equal(r.error, undefined)
+  assert.equal(r.state, 'idle')
+  assert.ok(r.sdkSessionId && r.sdkSessionId !== was, 'a new Cursor agent')
 })
 
 // ---- workers: size cap, orphans ----

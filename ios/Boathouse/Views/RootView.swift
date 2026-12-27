@@ -26,7 +26,7 @@ struct RootView: View {
                     } detail: {
                         NavigationStack(path: $s.path) {
                             VStack(spacing: 12) {
-                                BHIcon(name: "user", size: 44).foregroundStyle(Theme.text3)
+                                Image(systemName: "person.crop.circle").font(.largeTitle).foregroundStyle(Theme.text3)
                                 Text("Pick a Bot").font(.title3.weight(.medium)).foregroundStyle(Theme.text2)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
@@ -53,10 +53,10 @@ struct RootView: View {
             }
             .onAppear { state.split = split }
             .onChange(of: split) { _, v in state.split = v }
-            .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
+            .fullScreenCover(item: $s.screen) { route in ScreenView(agentId: route.id) }
             .sheet(item: $s.terminals) { route in
                 if let source = terminalSource(route.id) {
-                    TerminalsPanel(agentId: route.id, source: source) { state.terminals = nil }
+                    TerminalsPanel(agentId: route.id, source: source, limited: state.limited) { state.terminals = nil }
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
@@ -82,15 +82,8 @@ struct RootView: View {
         } message: {
             Text("A link asked to open the microphone and talk to your Bot.")
         }
-        .overlay(alignment: .bottom) {
-            if let t = state.toast {
-                Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
-                    .card(Theme.surface2, radius: Theme.radiusLg).padding(.bottom, 90)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: state.toast)
-        .animation(.easeInOut(duration: 0.2), value: state.talk)
+        .overlay(alignment: .bottom) { ToastView(text: state.toast) }
+        .onChange(of: state.toast) { _, t in if let t { UIAccessibility.post(notification: .announcement, argument: t) } }
     }
 
     /// Names every server a link would pair with, so the owner sees where this phone's name and messages would go.
@@ -108,6 +101,22 @@ struct RootView: View {
     }
 }
 
+/// The one-line notice over every screen. Its fade is its own: on the root it would animate whatever else changed at that moment.
+struct ToastView: View {
+    let text: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        ZStack {
+            if let text {
+                Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+                    .card(Theme.surface2, radius: Theme.radiusLg).padding(.bottom, 90)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: text)
+    }
+}
+
 /// "N need you" on every screen but Home (Home shows the waiting Bots itself): its own row under the banner, opens the whole queue.
 struct PendingStrip: View {
     @Environment(AppState.self) private var state
@@ -120,8 +129,9 @@ struct PendingStrip: View {
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 }
-                .padding(.horizontal, 16).padding(.vertical, 7).foregroundStyle(Theme.warn)
+                .padding(.horizontal, Metrics.gutter).frame(minHeight: Metrics.tap).foregroundStyle(Theme.warn)
                 .background(Theme.warn.opacity(Theme.statusTint)).overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("\(state.approvalBadge) approvals waiting. Open the queue.")
         }
@@ -139,17 +149,17 @@ struct ConnectionBannerView: View {
                 let m = state.creds == nil ? "Not connected" : state.banner.message(server: state.serverName, retryIn: left)
                 HStack(spacing: 8) {
                     Image(systemName: pair ? "link.badge.plus" : "wifi.exclamationmark")
-                    Text(m ?? "").font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
+                    Text(m ?? "").font(.caption.weight(.medium)).lineLimit(2)
                     Spacer(minLength: 4)
-                    if pair { Button(state.creds == nil ? "Pair" : "Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
+                    if pair { Button { state.showPairing = true } label: { Text(state.creds == nil ? "Pair" : "Pair again").tapTarget() }.font(.footnote.weight(.semibold)) }
                     if state.banner.isUnreachable {
-                        Button("Retry now") { state.retryNow() }.font(.caption.weight(.semibold)).fixedSize().layoutPriority(1)
+                        Button { state.retryNow() } label: { Text("Retry now").tapTarget() }.font(.caption.weight(.semibold)).fixedSize().layoutPriority(1)
                         if !others.isEmpty {
-                            Menu { Section("Switch backend") { ForEach(others, id: \.url) { c in Button(c.displayName) { state.switchServer(to: c) } } } } label: { Image(systemName: "arrow.left.arrow.right").frame(width: 32, height: 28) }.accessibilityLabel("Switch backend")
+                            Menu { Section("Switch backend") { ForEach(others, id: \.url) { c in Button(c.displayName) { state.switchServer(to: c) } } } } label: { Image(systemName: "arrow.left.arrow.right").tapTarget() }.accessibilityLabel("Switch backend")
                         }
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, 16).padding(.vertical, 4).frame(minHeight: Metrics.tap)
                 .foregroundStyle(Theme.warn)
                 .background(Theme.warn.opacity(Theme.statusTint), ignoresSafeAreaEdges: .top)
                 .background(Theme.bg, ignoresSafeAreaEdges: .top)
@@ -165,7 +175,7 @@ struct LockView: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             VStack(spacing: 16) {
-                BHIcon(name: "lock", size: 44).foregroundStyle(Theme.text3)
+                Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(Theme.text3)
                 Text("Boathouse is locked").font(.headline)
                 Button("Unlock") { Task { if await Lock.authenticate() { state.locked = false } } }.buttonStyle(AccentButtonStyle())
             }

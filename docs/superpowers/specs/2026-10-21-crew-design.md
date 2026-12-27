@@ -1,5 +1,7 @@
 # Crews, @mentions and Bot-to-Bot messages
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Status: owner-approved direction, 2026-10-21. It builds on the `sections` branch (rail folders, section files and instructions) and replaces both sections and rooms.
 
 ## Decisions (owner)
