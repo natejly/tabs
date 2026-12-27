@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { plainSteps, tripsOf } from './plaincommand.js'
+import { movesOf, plainSteps, tripsOf } from './plaincommand.js'
+import { segments } from './policy.js'
 
 test('a plain command is read into the words that its programs get', () => {
   for (const [command, steps] of [
@@ -40,4 +41,11 @@ test('every push, fetch and pull is found with the folders it can run in, or the
     // a branch that can have another remote by then
     'git checkout x && git push', 'git branch -u main && git push', 'git switch -c x && git pull', 'git stash branch next && git push', 'git rebase main next && git push', 'git rebase --onto a b c && git push', 'git rebase --continue && git push', 'git rebase --abort; git push', 'git rebase --skip; git pull', 'git rebase --quit; git push --tags',
   ]) assert.equal(trips(c), undefined, c)
+})
+
+test('what a git mv gets is known, or the command says that it is not', () => {
+  const moves = (c: string) => { const steps = plainSteps(c); return movesOf(steps ?? segments(c), !!steps, !!tripsOf(steps, '/h')) }
+  assert.deepEqual(moves('git add mv && git mv -f a "b c/" ; git -C x mv d e'), ['-f', 'a', 'b c/', 'd', 'e'])
+  for (const c of ['git commit -m "git mv a b"', 'echo git mv a b', 'mv a b && git status', 'npm test && git mvx a', 'x=1; mv a $x; git status', 'gh pr create --title "git mv"']) assert.deepEqual(moves(c), [], c)
+  for (const c of ['git mv $a b', "git 'm'v *.ts b", 'env git mv a b', 'xargs git -C x mv a', "sh -c 'cd x; git mv a b'", 'X=1 git mv a b', 'for f in *; do git mv $f b/; done']) assert.equal(moves(c), undefined, c)
 })

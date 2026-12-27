@@ -66,6 +66,19 @@ const PUSH_OPT = /^(?:-[dfnquv]+|--(?:all|atomic|branches|delete|dry-run|follow-
 const FETCH_OPT = /^(?:-[fnpqrtv]+|--(?:autostash|depth=\d+|ff|ff-only|force|no-autostash|no-commit|no-edit|no-ff|no-rebase|no-stat|no-tags|progress|prune|quiet|rebase(?:=(?:true|merges))?|squash|stat|tags|unshallow|verbose))$/
 const FOLDERS_MAX = 40
 
+/**
+ * What each `git mv` in a command gets, as written: the places are among it. Undefined when there is one that only the shell or another program can read. `plain`: the words are those of plainSteps.
+ * `known`: tripsOf knew every program, so git runs only where a step starts with it.
+ */
+export function movesOf(steps: string[][], plain: boolean, known: boolean): string[] | undefined {
+  const names: string[] = []
+  for (const words of steps) {
+    if (plain && words[0] === 'git') { const i = words.indexOf('mv'); if (i > 0) names.push(...words.slice(i + 1)) }
+    else if (!known) { const text = words.join(' '), at = text.search(/\bgit\b/); if (at >= 0 && /\bmv\b/.test(text.slice(at))) return undefined }
+  }
+  return names
+}
+
 /** Every push, fetch and pull in a command that starts in `cwd`. Undefined when something in it is not known here: it could push as well, or change where a push goes. */
 export function tripsOf(steps: string[][] | undefined, cwd: string): Trip[] | undefined {
   if (!steps) return undefined

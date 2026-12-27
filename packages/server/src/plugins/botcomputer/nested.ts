@@ -69,6 +69,8 @@ export interface Search {
   links: Set<string>
   /** How git gets from one place to its own files in another (a link in a git folder, a `.git` that is a file or a link): what says so, and each place on the way that it names. */
   ways: { name: string; way: string[] }[]
+  /** For a command that can go anywhere: what each `gitdir` file, which git keeps for a worktree, says that the folder of the worktree is. `dir`: where the file is. */
+  notes: { name: string; dir: string; folder: string }[]
 }
 
 /**
@@ -78,7 +80,7 @@ export interface Search {
  */
 export function repositorySearch(home: string, far: boolean, sources: string[]): Search {
   const seen = new Map<string, number>(), found = new Set<string>(), as = (p: Place): number => (!p.git ? 0 : p.idle ? 1 : 2) // seen: what it was read as. One that turns out to be more than that is read again
-  const trees: Search['trees'] = new Map(), links: Search['links'] = new Set(), ways: Search['ways'] = []
+  const trees: Search['trees'] = new Map(), links: Search['links'] = new Set(), ways: Search['ways'] = [], notes: Search['notes'] = []
   const nameIn = (p: string): string => path.relative(home, p) || 'the home folder'
   const worksIn = (git: string, tree: string): void => { trees.set(git, (trees.get(git) ?? new Set()).add(tree)) }
   /** Reads one folder; returns the ones to read next. */
@@ -106,6 +108,10 @@ export function repositorySearch(home: string, far: boolean, sources: string[]):
         if (to && under(to, home)) next.push({ dir: to, git: true })
       }
     }
+    if (far && names.includes('gitdir')) { // git needs nothing else beside it to write a file where it says
+      const folder = (await startOf(path.join(dir, 'gitdir')))?.trimEnd().replace(/\/\.git$/, '')
+      if (folder) notes.push({ name: nameIn(path.join(dir, 'gitdir')), dir, folder: text(folder) })
+    }
     for (const e of entries) {
       const p = path.join(dir, e.name), still = idle || (repository && IDLE.includes(e.name))
       let to: string | undefined
@@ -129,7 +135,7 @@ export function repositorySearch(home: string, far: boolean, sources: string[]):
     }
     return next
   }
-  return { trees, links, ways, look: async (start) => {
+  return { trees, links, ways, notes, look: async (start) => {
     const before = new Set(found)
     for (let level: Place[] = [{ dir: real(start) }]; level.length;) {
       const todo: Place[] = []
