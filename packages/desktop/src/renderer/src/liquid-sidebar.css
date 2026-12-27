@@ -42,6 +42,8 @@ html.glass .rail-tile.rail-bot.active:not([data-drop]), html.glass .rail-tile.ra
   box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
 html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-tile.rail-folder.active:not([data-drop])::after, html.glass .rail-tile.rail-site.active:not([data-drop])::after { border-radius: 16px; }
+/* NM-005: grey when the window is not key, like every other selected row; the plate above ties with the rule in styles.css and comes later, so it needs its own */
+html.glass.inactive .rail-tile.rail-bot.active:not([data-drop]), html.glass.inactive .rail-tile.rail-folder.active:not([data-drop]), html.glass.inactive .rail-tile.rail-site.active:not([data-drop]) { background: var(--sel-bg-inactive); }
 
 /* the foot: +, Library, Settings, all 44 px glass circles (the classic .rail-nav .rail-tile size) */
 html.glass .rail-nav .rail-new svg { width: 18px; height: 18px; }

@@ -46,13 +46,11 @@ export function canvasStyle(ctx: Ctx): string {
   return `${custom}\n\n${kept.length ? kept.join('\n') : `# Baseline rules (owner's style above takes precedence)\n\n${base}`}`
 }
 
-export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, pages, apps and games ("make me a page") are canvases, never markdown files; use write_document for prose. A small widget in the reply is ui_render.
+export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, pages, apps and games ("make me a page") are canvases, never markdown files.
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
-- Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
+- Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`), draft(text) (on a click, quotes a line into the owner's message box, unsent).
 - Fix the compile (line:col) and console errors that come back. Change a canvas with canvas_edit str_replace, not by recreating it.
-- On a click, draft(text) (from the kit) quotes a line into the owner's message box, unsent.
-- A one-off picture, diagram or mockup written as plain HTML is html_render {title, html} (check it with html_preview first), not a canvas.
-- Delete a canvas with canvas_delete {id} (to the Trash for 30 days), not file_delete.
+- A one-off picture, diagram or mockup written as plain HTML is html_render, not a canvas.
 - Before writing or redesigning a canvas call canvas_style and follow it; self-review against its checklist.`
 
 /** Boot, once: Bots that could write documents get the canvas plugin. */
@@ -164,7 +162,7 @@ export const canvasTools: ToolDef[] = [
   {
     name: 'canvas_style',
     readOnly: true,
-    description: "Owner's dashboard style guide and checklist. Call before writing or redesigning a canvas.",
+    description: "Owner's dashboard style guide and checklist.",
     properties: {},
     required: [],
     summary: () => 'Read dashboard style',

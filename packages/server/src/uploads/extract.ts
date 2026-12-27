@@ -1,5 +1,6 @@
 import { log } from '../log.js';
 import type { UploadKind } from '@boathouse/protocol'
+import { basename } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'
 import { ExtractError } from './errors.js'
@@ -98,6 +99,9 @@ export const extractFile = (kind: UploadKind, path: string): Promise<Extracted> 
 export const gridFile = (kind: UploadKind, path: string, sheet?: string): Promise<Grid> =>
   runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, path, sheet }, ON_DEMAND_TIMEOUT_MS)
 
-/** One of the files plugin's inspectors (archive listing, entry, SQLite page, EPUB chapter), run in a worker with a time and memory cap (plugins/files/inspectjob.ts). */
-export const inspectJob = <T>(job: Record<string, unknown>, bytes: Buffer, ms = 20_000): Promise<T> =>
-  runWorker<T>(BOOT, { entry: ENTRY, op: 'inspect', job, bytes: new Uint8Array(bytes) }, ms)
+/**
+ * A worker file of a plugin's own, run with the same queue, heap cap and timeout as extraction, so a hostile file can only stall that thread. `entry` is the plugin's `<name>.worker.ts` (it posts `{ok}` like
+ * extract.worker.ts); the packaged app has it bundled as `<name>.worker.mjs` beside the server, so a new one also needs a line in scripts/package.mjs.
+ */
+export const pluginWorker = <T>(entry: string, data: Record<string, unknown>, ms = 20_000): Promise<T> =>
+  bundled ? runWorker<T>(new URL(`./${basename(entry, '.ts')}.mjs`, import.meta.url), data, ms) : runWorker<T>(BOOT, { ...data, entry }, ms)
