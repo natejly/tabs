@@ -396,7 +396,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/proactive/config': 'device',
   'POST /api/proactive/sweep': 'device',
   'POST /api/recovery/:id/dismiss': 'device',
-  'POST /api/failures/:id/:action': 'device', // the buttons of a failure card, which a paired phone can already tap; Try again starts a normal turn (every gate applies), never a new kind of work
+  'POST /api/failures/:id/:action': 'mixed', // the buttons of a failure card, which a paired phone can already tap: Try again starts a normal turn (every gate applies); carrying on a coding session is the home device's, as its Resume is (denyNonOwner in the handler)
   'POST /api/routines': 'owner', // A26: a new routine runs unattended under the owner's name
   'DELETE /api/routines/:id': 'owner', // A26
   'PATCH /api/routines/:id': 'mixed',
@@ -973,7 +973,7 @@ test('every websocket upgrade route is classified', () => {
 const MIXED_PROOF: Record<string, string> = {
   'PUT /api/settings': 'routeclass.test.ts (settings, spending limits are gone, review probes)',
   'PATCH /api/agents/:id': 'routeclass.test.ts (agents)', 'POST /api/agents': 'routeclass.test.ts (agents)',
-  'PATCH /api/routines/:id': 'routeclass.test.ts (routines)', 'POST /api/suggestions/:id/accept': 'routeclass.test.ts (suggestions)',
+  'POST /api/failures/:id/:action': 'routeclass.test.ts (failure buttons)', 'PATCH /api/routines/:id': 'routeclass.test.ts (routines)', 'POST /api/suggestions/:id/accept': 'routeclass.test.ts (suggestions)',
   'POST /api/approvals/:id/resolve': 'routeclass.test.ts (grant card Always)', 'POST /api/uc/credential': 'routeclass.test.ts (uc)',
   'PUT /api/apps/imessage/recipients/:id': 'plugins/imessage/ownerwrites.test.ts', 'PATCH /api/apps/google/accounts/:id': 'plugins/imessage/ownerwrites.test.ts',
   'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/interrupt': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send-held': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/aside': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/model': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/steer': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/queued/:seq': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
@@ -985,6 +985,20 @@ const MIXED_PROOF: Record<string, string> = {
 }
 test('every mixed route names its proof', () => {
   for (const k of Object.keys(CLASS).filter((x) => CLASS[x] === 'mixed')) assert.ok(MIXED_PROOF[k], `${k} is mixed: say which test proves a device is refused its dangerous field`)
+})
+
+test('failure buttons: a device can snooze or dismiss a failed coding session but not start it again; the owner reaches the session\'s own checks', async () => {
+  await withServer(async ({ ctx, dev, own }) => {
+    const { taskId } = await import('./plugins/failures/store.js')
+    const main = ctx.agents.ensureMain()
+    const { task } = ctx.tasks.start(main.id, 'cli', 'fix login', undefined, { handle: 'claude-code:no-such-session' })
+    ctx.tasks.finish(task.id, 'failed', 'Provider kept failing after 5 tries', false)
+    const url = (action: string) => `/api/failures/${encodeURIComponent(taskId(task))}/${action}`
+    assert.equal((await dev('POST', url('retry'))).status, 403)
+    assert.equal((await own('POST', url('retry'))).status, 409) // that session is gone
+    assert.equal((await dev('POST', url('snooze'))).status, 200)
+    assert.equal((await dev('POST', url('dismiss'))).status, 200)
+  })
 })
 
 test('suggestions: a device cannot accept an integration, Bot or skill card (nothing changes); a routine and a plain crew still work', async () => {

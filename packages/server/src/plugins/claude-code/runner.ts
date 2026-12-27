@@ -2284,6 +2284,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   const s = need(ctx, id)
   refuseArchived(s)
   if (prompt?.trim()) reactivate(s)
+  delete s.stopAsked
   if (!prompt?.trim() && !queue && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')

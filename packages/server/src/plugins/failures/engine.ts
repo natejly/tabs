@@ -1,4 +1,4 @@
-// The life of a failure: recorded once, retried only when that is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
+// The life of a failure: recorded once, retried only when the owner switched that on and it is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
 import type { InboxAction, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
@@ -28,17 +28,21 @@ export const POLICY = {
 }
 
 type PushMsg = { title?: string; message: string; click?: string; id?: string }
-export interface CodeState { id: string; state: string; cwd: string; sdkSessionId?: string; archivedAt?: number; discardedAt?: number }
+/** What the coding plugin says about a session (its `sessionState`). */
+export interface CodeState { state: string; gone: boolean; stopped: boolean; driven: boolean; bots: string[]; notes: boolean }
 /** Test seams: the clock, the phone push, and the coding plugin (asked through `ctx.plugins.call`, so its runner runs with its own ctx and checks). */
 export const env = {
   now: (): number => Date.now(),
   push: (ctx: Ctx, agentId: string, m: PushMsg): Promise<unknown> => push(ctx, agentId, m),
   clearPush: (ctx: Ctx, id: string): Promise<unknown> => clearPush(ctx, id),
   codeSession: (ctx: Ctx, id: string): Promise<CodeState | undefined> => ctx.plugins.call<CodeState | undefined>('claude-code', 'sessionState', id),
-  resumeSession: (ctx: Ctx, id: string, prompt: string, cwd: string): Promise<unknown> => ctx.plugins.call('claude-code', 'continueSession', id, prompt, cwd),
+  /** Throws, with the reason in plain words, when the session may not be carried on. */
+  resumeSession: (ctx: Ctx, id: string, by?: 'owner'): Promise<unknown> => ctx.plugins.call('claude-code', 'continueSession', id, by),
 }
 
-export const CODING_CONTINUE = 'The model provider kept failing and has had time to recover. Continue where you left off. Check what is already done before repeating a step.'
+/** Settings > General > Background work. Off unless the owner turned it on: a retry spends model time while nobody is watching. */
+export const AUTO_RETRY = 'autoRetry'
+export const autoOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting(ID, AUTO_RETRY) === true
 
 export interface Failure {
   id: string
@@ -52,7 +56,7 @@ export interface Failure {
   code?: string
   /** How long the owner's card waits (someone else is already dealing with it). */
   grace?: number
-  extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'taskId' | 'taskTitle' | 'redo' | 'ref'>>
+  extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'taskId' | 'taskTitle' | 'redo' | 'sources' | 'ref'>>
 }
 
 const snoozed = (i: Issue, now: number): boolean => i.snoozedUntil !== undefined && now < i.snoozedUntil
@@ -61,14 +65,15 @@ const retryDelays = (i: Issue): number[] => (i.kind === 'turn' ? POLICY.turnRetr
 const turnRunnable = (i: Issue): boolean => i.kind === 'turn' && !!i.own && !!i.unanswered && i.history !== undefined && !!i.sessionId
 
 /**
- * May Tabs run it again with nobody asking? Only a passing provider failure, only where the model call is all that is repeated (a turn's unanswered
- * message, a coding session's continue), never after a Stop, under Stop all or "Ask first", and never a background job: that may have sent or changed something.
+ * May Tabs run it again with nobody asking? Only with the owner's switch on, only a passing provider failure, only where the model call is all that is repeated
+ * (a turn's unanswered message, a coding session's continue), never after a Stop, under Stop all or "Ask first", never a message from another Bot (its hop count
+ * is lost, so two Bots could keep each other going), and never a background job: that may have sent or changed something.
  */
 export function mayAuto(ctx: Ctx, i: Issue): boolean {
-  if (i.noAuto || i.retryRule !== 'auto' || i.retries >= retryDelays(i).length) return false
-  const s = ctx.settings.get()
-  if (s.halted || s.autonomy === 'careful' || ctx.agents.get(i.agentId)?.autonomy === 'careful') return false
-  if (i.kind === 'turn') return turnRunnable(i) && wakeRuns(ctx, i.agentId, 'task') && !wakeLimitedUntil(ctx, i.agentId, 'task')
+  if (!autoOn(ctx) || i.noAuto || i.retryRule !== 'auto' || i.retries >= retryDelays(i).length) return false
+  const s = ctx.settings.get(), bot = ctx.agents.get(i.agentId)
+  if (!bot || s.halted || s.autonomy === 'careful' || bot.autonomy === 'careful' || ctx.settings.askFirstFor(bot)) return false
+  if (i.kind === 'turn') return i.source !== 'agent' && turnRunnable(i) && wakeRuns(ctx, i.agentId, 'task') && !wakeLimitedUntil(ctx, i.agentId, 'task')
   return i.kind === 'coding' && !!i.ref
 }
 
@@ -92,13 +97,14 @@ export function record(ctx: Ctx, f: Failure, now = env.now()): Issue {
   if (prev?.status === 'open' && prev.seen.includes(f.eventId)) return prev
   const d = f.diag
   const i: Issue = {
-    id: f.id, agentId: f.agentId, kind: f.kind, status: 'open', subject: f.subject,
+    id: f.id, agentId: f.agentId, kind: f.kind, status: 'open', subject: clean(redactSecrets(f.subject), 140),
     cause: d.cause, label: d.label, why: d.why, next: d.next, retryRule: d.retry, ...(d.navigate ? { navigate: d.navigate } : {}), ...(f.code ? { code: f.code } : {}),
     message: clean(redactSecrets(f.message), 300),
     failures: (prev?.failures ?? 0) + 1, retries: prev?.retries ?? 0, seen: [...(prev?.seen ?? []), f.eventId].slice(-20),
     firstAt: prev?.firstAt ?? now, lastAt: now, followUps: prev?.followUps ?? 0,
     ...(prev?.noAuto ? { noAuto: true } : {}), ...(prev?.notifyAt !== undefined ? { notifyAt: prev.notifyAt } : {}), ...(prev?.notifiedAt !== undefined ? { notifiedAt: prev.notifiedAt } : {}),
     ...(prev?.followUpAt !== undefined ? { followUpAt: prev.followUpAt } : {}), ...(prev?.snoozedUntil !== undefined ? { snoozedUntil: prev.snoozedUntil } : {}),
+    ...(prev?.joined ? { joined: true } : {}), ...(prev?.notes ? { notes: true } : {}),
     ...f.extra,
   }
   plan(ctx, i, now, f.grace ?? 0)
@@ -108,21 +114,30 @@ export function record(ctx: Ctx, f: Failure, now = env.now()): Issue {
 }
 
 export const titleOf = (i: Issue): string => `${i.subject} failed: ${i.label}`
-export function summaryOf(i: Issue): string {
+/** Cause, count and next step, in Tabs' own words only: no name, title, output or error text. */
+function wordsOf(i: Issue): string {
   const count = i.failures === 1 ? 'Failed once' : `Failed ${i.failures} times`
   const auto = i.retries ? ` (${i.retries} automatic ${i.retries === 1 ? 'retry' : 'retries'})` : ''
   const next = i.retryAt ? `Tabs tries again at ${new Date(i.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
-    : i.retryRule === 'auto' && ownerCanRetry(i) ? 'Tabs stopped retrying by itself. Try again when you are ready.'
+    : i.retryRule === 'auto' && ownerCanRetry(i) ? `${i.retries ? 'Tabs stopped retrying by itself.' : i.next} Try again when you are ready.`
       : i.retryRule === 'auto' ? 'Send the message again when you are ready.' : i.next
-  const still = i.followUps ? 'Still not resolved. ' : ''
-  const detail = (i.cause === 'exit' || i.cause === 'unknown' || i.cause === 'provider') && i.message && i.message !== i.why ? ` Last report: ${i.message.slice(0, 90)}` : ''
-  return `${still}${i.why} ${count}${auto}. ${next}${detail}`
+  return `${i.followUps ? 'Still not resolved. ' : ''}${i.why} ${count}${auto}. ${next}`
 }
+export function summaryOf(i: Issue): string {
+  const detail = (i.cause === 'exit' || i.cause === 'unknown' || i.cause === 'provider') && i.message && i.message !== i.why ? ` Last report: ${i.message.slice(0, 90)}` : ''
+  return `${wordsOf(i)}${detail}`
+}
+
+const PUSH_TITLE: Record<Issue['kind'], string> = { turn: 'A reply failed', task: 'A background job failed', coding: 'A coding session failed' }
+/** The phone push. Push topics can be read by anyone who knows them, so it says what kind of thing failed and why, never which one and never what it printed: the card has that. */
+export const pushOf = (i: Issue): PushMsg => ({ title: PUSH_TITLE[i.kind], message: wordsOf(i), click: `boathouse://chat/${i.agentId}`, id: pushId(i.id) })
+/** The coding plugin already pushed that the session failed, so only the reminders are ours, and only when the owner wants to hear about failed sessions. */
+const pushes = (i: Issue, reminder: boolean): boolean => i.kind !== 'coding' || (reminder && !!i.notes)
 
 function actionsOf(i: Issue): InboxAction[] {
   return [
-    ...(ownerCanRetry(i) ? [{ id: 'retry', label: 'Try again', style: 'primary' as const }] : []),
-    ...(i.kind !== 'turn' ? [{ id: 'investigate', label: 'Have the Bot look into it' }] : []),
+    ...(ownerCanRetry(i) ? [{ id: 'retry', label: 'Try again', style: 'primary' as const, ...(i.kind === 'coding' ? { ownerOnly: true } : {}) }] : []), // starting a coding session again is the home device's, as its Resume button is
+    ...(i.kind === 'task' || i.joined ? [{ id: 'investigate', label: 'Have the Bot look into it' }] : []),
     ...(i.navigate ? [{ id: 'fix', label: 'Open Settings', navigate: i.navigate }] : []),
     { id: 'snooze', label: 'Remind me in 1 hour' }, { id: 'snooze-day', label: 'Remind me tomorrow' }, { id: 'dismiss', label: 'Dismiss' },
   ]
@@ -149,7 +164,7 @@ function notify(ctx: Ctx, i: Issue, now: number, reminder: boolean): void {
   else i.followUpAt = now + gap
   issues(ctx).put(i)
   publish(ctx, i)
-  try { void env.push(ctx, i.agentId, { title: titleOf(i), message: summaryOf(i), click: `boathouse://chat/${i.agentId}`, id: pushId(i.id) }).catch(() => {}) } catch { /* no push set up */ }
+  if (pushes(i, reminder)) try { void env.push(ctx, i.agentId, pushOf(i)).catch(() => {}) } catch { /* no push set up */ }
 }
 
 function close(ctx: Ctx, i: Issue, status: 'resolved' | 'dismissed' | 'cancelled', note: string, now: number, carded = false): void {
@@ -175,9 +190,9 @@ export function running(ctx: Ctx, i: Issue, now = env.now()): void {
   issues(ctx).put(i)
 }
 
-/** Tabs stops retrying this by itself; the owner still sees it and can try again. */
-function giveUp(ctx: Ctx, i: Issue, now: number): void {
-  i.noAuto = true
+/** Back to the owner, who still sees it and can try again. `final`: Tabs stops retrying it by itself. */
+function giveUp(ctx: Ctx, i: Issue, now: number, final = true): void {
+  if (final) i.noAuto = true
   i.status = 'open'
   delete i.retryAt
   if (!i.notifiedAt) i.notifyAt = now
@@ -208,7 +223,7 @@ function settleTurn(ctx: Ctx, id: string): void {
 }
 
 function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
-  const done = ctx.loop.retryUnanswered(i.agentId, i.source ?? 'task', i.history!, by)
+  const done = ctx.loop.retryUnanswered({ agentId: i.agentId, sessionId: i.sessionId!, source: i.source ?? 'task', history: i.history!, ...(by ? { by } : {}) })
   if (!done) return false
   if (!by) i.retries++
   delete i.history // used: only a new failure report makes it runnable again
@@ -220,29 +235,26 @@ function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
   return true
 }
 
-async function startCoding(ctx: Ctx, i: Issue, now: number, by?: 'owner'): Promise<boolean> {
-  const rec = i.ref ? await env.codeSession(ctx, i.ref) : undefined
-  if (!rec || rec.state !== 'failed' || !rec.sdkSessionId || rec.archivedAt || rec.discardedAt) return false
-  const ask = await env.resumeSession(ctx, rec.id, CODING_CONTINUE, rec.cwd) // the runner's own checks apply: plugin on, not halted, memory, one worker per worktree
-  if (ask) return false
-  const cur = issues(ctx).get(i.id)
-  if (!cur || !isLive(cur)) return true // closed while the session started: it runs, and nothing more is ours to do
-  if (!by) cur.retries++
-  running(ctx, cur, now)
-  ctx.audit.log('failure_retry', cur.agentId, { id: cur.id, kind: cur.kind, by: by ?? 'auto', retry: cur.retries, cause: cur.cause })
-  return true
+/** Counted and saved before the session starts: a crash in between costs one retry and never gives an extra one. Throws, with the reason, when it was not started. */
+async function startCoding(ctx: Ctx, i: Issue, now: number, by?: 'owner'): Promise<void> {
+  if (!by) i.retries++
+  running(ctx, i, now)
+  try { await env.resumeSession(ctx, i.ref!, by) } catch (e) { // the coding plugin's own rules and the runner's: permission mode, sign-in, Stop all, memory, one worker per worktree
+    const cur = issues(ctx).get(i.id)
+    if (cur && isLive(cur)) { if (!by) cur.retries--; giveUp(ctx, cur, now, !by) }
+    throw e
+  }
+  ctx.audit.log('failure_retry', i.agentId, { id: i.id, kind: i.kind, by: by ?? 'auto', retry: i.retries, cause: i.cause })
 }
 
 async function autoRetry(ctx: Ctx, i: Issue, now: number): Promise<void> {
-  if (!mayAuto(ctx, i) || now - i.retryAt! > POLICY.staleMs) return giveUp(ctx, i, now) // a setting changed since it was planned (Stop all, Ask first, the model), or its time is long past
+  if (!mayAuto(ctx, i) || now - i.retryAt! > POLICY.staleMs) return giveUp(ctx, i, now) // a setting changed since it was planned (the switch, Stop all, Ask first, the model), or its time is long past
   if (i.kind === 'turn') {
     if (startTurn(ctx, i, now)) return
     delete i.history // the chat moved on: this message is no longer the unanswered one
     return giveUp(ctx, i, now)
   }
-  let ok = false
-  try { ok = await startCoding(ctx, i, now) } catch (e) { log.warn('failures', `[failures] ${i.id} not resumed: ${errMsg(e)}`) }
-  if (!ok) { const cur = issues(ctx).get(i.id); if (cur && cur.status === 'open') giveUp(ctx, cur, now) }
+  try { await startCoding(ctx, i, now) } catch (e) { log.warn('failures', `[failures] ${i.id} not resumed: ${errMsg(e)}`) }
 }
 
 /** What the world says about an issue, for the cases no event reports. Returns false when it closed or is running. */
@@ -259,8 +271,10 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     const cur = issues(ctx).get(i.id) // the question was asked across an await
     if (!cur || !isLive(cur)) return false
     i = cur
-    if (!rec || rec.archivedAt || rec.discardedAt) { cancel(ctx, i, 'The session is gone', now); return false }
-    if (rec.state === 'stopped') { cancel(ctx, i, 'Stopped', now); return false }
+    if (!rec || rec.gone) { cancel(ctx, i, 'The session is gone', now); return false }
+    if (rec.driven) { cancel(ctx, i, 'Followed up by the work that started it', now); return false } // a workflow step or a helper: a second follow-up here would work against that one
+    if (rec.stopped) { cancel(ctx, i, 'Stopped', now); return false }
+    if (!!i.joined !== rec.bots.includes(i.agentId) || !!i.notes !== rec.notes) { i.joined = rec.bots.includes(i.agentId); i.notes = rec.notes; issues(ctx).put(i) }
     if (rec.state === 'idle' || rec.state === 'waiting') { resolve(ctx, i, 'Resolved', now); return false } // its turn ended well, or it is asking the owner something
     if (rec.state === 'running' || rec.state === 'queued') { if (i.status === 'open') running(ctx, i, now); return false }
     if (i.status === 'retrying' && now - (i.retryStartedAt ?? 0) > 60_000) giveUp(ctx, i, now) // failed again without a report
@@ -276,7 +290,7 @@ export async function tick(ctx: Ctx, now = env.now()): Promise<void> {
       let i = row
       if (!(await sync(ctx, i, now))) continue
       i = issues(ctx).get(i.id) ?? i
-      if (i.retryAt !== undefined && now >= i.retryAt) {
+      if (i.retryAt !== undefined && (now >= i.retryAt || !mayAuto(ctx, i))) { // the switch went off, Ask first went on: told now, not at the planned time
         await autoRetry(ctx, i, now)
         const cur = issues(ctx).get(i.id)
         if (!cur || cur.status !== 'open') continue
@@ -293,7 +307,7 @@ export async function tick(ctx: Ctx, now = env.now()): Promise<void> {
 
 /**
  * The owner's buttons. `carded`: the tap came from the card, which closes itself. Throws HttpError when there is nothing to do, and the card then stays.
- * Try again goes the normal way every time: the loop's turn (gates, approvals, budget, Stop all), the Bot's own tool call for a job, the runner's resume for a session.
+ * Try again goes the normal way every time: the loop's turn (gates, approvals, Stop all), the Bot's own tool call for a job, the runner's resume for a session.
  */
 export async function act(ctx: Ctx, id: string, action: string, o: { carded?: boolean } = {}, now = env.now()): Promise<Issue> {
   const i = issues(ctx).get(id)
@@ -312,9 +326,11 @@ export async function act(ctx: Ctx, id: string, action: string, o: { carded?: bo
   if (action === 'investigate') {
     if (i.kind === 'turn') throw new HttpError(400, 'Not a job')
     if (!ctx.agents.get(i.agentId)) throw new HttpError(409, 'The Bot is gone')
-    // Only Tabs' own words and the job's name go into the prompt: the job's output is untrusted and the Bot reads it through its own tools.
-    const text = `[Tabs] The owner asked you to look into this: ${titleOf(i)}. It has failed ${i.failures === 1 ? 'once' : `${i.failures} times`}. Find the cause first (read its log or status). Do not run again anything that may already have sent or changed something until you have checked what it did. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
-    void ctx.loop.sendPrompt({ agentId: i.agentId, messageId: uid(), text, initiator: 'task', why: 'The owner asked the Bot to look into a failure', hidden: true, plain: true }).catch((e) => wakeFailed(ctx, i.agentId, titleOf(i), e))
+    if (i.kind === 'coding' && !i.joined) throw new HttpError(409, 'The Bot is not part of that session')
+    // Only Tabs' own words and the job's name go into the prompt (a session goes by its id: its title may come from what it read). The output is untrusted and the Bot reads it through its own tools.
+    const what = i.kind === 'coding' ? `coding session ${i.ref} failed: ${i.label}` : titleOf(i)
+    const text = `[Tabs] The owner asked you to look into this: ${what}. It has failed ${i.failures === 1 ? 'once' : `${i.failures} times`}. Find the cause first (read its log or status). Do not run again anything that may already have sent or changed something until you have checked what it did. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
+    void ctx.loop.sendPrompt({ agentId: i.agentId, messageId: uid(), text, initiator: 'task', why: 'The owner asked the Bot to look into a failure', hidden: true, plain: true, ...(i.sources?.length ? { inheritSources: i.sources } : {}) }).catch((e) => wakeFailed(ctx, i.agentId, titleOf(i), e))
     i.followUpAt = now + POLICY.followUpMs[0]!
     i.notifiedAt ??= now
     delete i.notifyAt
@@ -328,7 +344,7 @@ export async function act(ctx: Ctx, id: string, action: string, o: { carded?: bo
     if (i.kind === 'turn') {
       if (!startTurn(ctx, i, now, 'owner')) throw new HttpError(409, ctx.settings.get().halted ? 'Everything is stopped. Resume first.' : ctx.loop.isBusy(i.agentId) ? 'The Bot is busy. Try again when it is done.' : 'The chat has moved on. Send the message again.')
     } else if (i.kind === 'coding') {
-      if (!(await startCoding(ctx, i, now, 'owner'))) throw new HttpError(409, 'The session could not be resumed. Open it to see why.')
+      try { await startCoding(ctx, i, now, 'owner') } catch (e) { throw e instanceof HttpError ? e : new HttpError(409, 'The session could not be resumed. Open it to see why.') }
     } else {
       if (!ctx.tasks.retry(i.taskId!)) throw new HttpError(409, 'That job was already run again.')
       i.redo = false // Tasks allows one Retry per failed job

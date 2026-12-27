@@ -39,7 +39,7 @@ export interface Issue {
   /** When Tabs runs it again by itself. */
   retryAt?: number
   retryStartedAt?: number
-  /** Stop all, a Stop, or a retry that could not start: Tabs no longer retries this by itself. */
+  /** Stop all, a Stop, the switch turned off, or a retry that could not start: Tabs no longer retries this by itself. */
   noAuto?: boolean
   /** When the first card may be posted (a job's Bot gets a few minutes to deal with it first). */
   notifyAt?: number
@@ -63,8 +63,14 @@ export interface Issue {
   taskTitle?: string
   /** The failed call can be made again by the Bot (Task.retryable). */
   redo?: boolean
+  /** Untrusted sources the job's output may carry: a turn about it starts with them. */
+  sources?: string[]
   /** Coding session id. */
   ref?: string
+  /** The Bot takes part in the coding session, so it can look into it. */
+  joined?: boolean
+  /** The owner wants phone pushes about failed coding sessions. */
+  notes?: boolean
 }
 
 export const issues = (ctx: Ctx) => ctx.store<Issue>(COLL)

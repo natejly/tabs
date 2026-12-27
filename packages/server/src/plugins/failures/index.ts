@@ -1,10 +1,11 @@
 import type { Task } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, TurnDone, TurnFailed } from '../types.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
-import { act, cancel, cardOf, dropRetries, env, POLICY, record, resolve, running, summaryOf, tick, titleOf } from './engine.js'
+import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, POLICY, record, resolve, running, summaryOf, tick, titleOf } from './engine.js'
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
 
 /** A turn ended on an error card. Only a Bot's own open chat is tracked: a thread a plugin drives is that plugin's to follow up. */
@@ -52,7 +53,7 @@ function taskEvent(ctx: Ctx, { event, task }: { event: 'started' | 'finished' | 
     message: (task.result ?? '').split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '', eventId: `${task.id}:failed`,
     // A job's Bot is woken with the failure and gets first go; a coding session's Bots are told by its own plugin, so its card is not held back.
     grace: !coding && wakeRuns(ctx, task.agentId, 'task') ? POLICY.taskGraceMs : 0,
-    extra: { taskId: task.id, taskTitle: task.title, redo: !!task.retryable && !!task.retry, ...(task.sessionId ? { sessionId: task.sessionId } : {}), ...(coding ? { ref: task.handle!.slice(CODING.length) } : {}) },
+    extra: { taskId: task.id, taskTitle: task.title, redo: !!task.retryable && !!task.retry, ...(ctx.tasks.sourcesOf(task.id).length ? { sources: ctx.tasks.sourcesOf(task.id) } : {}), ...(task.sessionId ? { sessionId: task.sessionId } : {}), ...(coding ? { ref: task.handle!.slice(CODING.length) } : {}) },
   })
   return !coding && i.failures > 1 ? REPEAT(i.failures) : undefined
 }
@@ -78,6 +79,7 @@ const failures: PluginManifest = {
   alwaysOn: true,
   defaultEnabled: true,
   collections: [COLL],
+  settings: { fields: [{ key: AUTO_RETRY, kind: 'toggle', label: 'Try failed work again by itself', desc: 'When a model provider fails, Tabs runs the reply or coding session again, up to 3 times. This can use paid model time while you are away.', default: false }] },
   turnFailed,
   turnDone,
   taskEvent,
@@ -110,6 +112,7 @@ const failures: PluginManifest = {
     app.post('/api/failures/:id/:action', async (c) => {
       const action = c.req.param('action')
       if (!['retry', 'investigate', 'snooze', 'snooze-day', 'dismiss'].includes(action)) throw new HttpError(404, 'Not found')
+      if (action === 'retry' && issues(ctx).get(c.req.param('id'))?.kind === 'coding') { const no = denyNonOwner(c); if (no) return no } // as the session's own Resume
       return c.json({ ok: true, item: dto(await act(ctx, c.req.param('id'), action)) })
     })
   },

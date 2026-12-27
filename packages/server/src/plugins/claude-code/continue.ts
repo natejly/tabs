@@ -1,0 +1,76 @@
+import { codeBotsOf, codeNoteAllowed } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
+import { assertAttended } from './attended.js'
+import { notifyMode } from './codenotify.js'
+import { planOpen } from './plan.js'
+import { resume } from './runner.js'
+import { modeLevel, skipOn } from './startmode.js'
+import { sessions, type Rec } from './store.js'
+
+/**
+ * What another plugin may ask about a session, and the one thing it may start (manifest `serve`). Any plugin can make the call, so it names a session and
+ * nothing else: no words to send, no folder to open.
+ */
+export interface SessionFacts {
+  id: string
+  state: Rec['state']
+  /** Deleted, archived or put away: nobody waits for it. */
+  gone: boolean
+  /** The owner stopped it, or pressed Stop on it after it had failed. */
+  stopped: boolean
+  /** A workflow step or another session's helper: whoever started it hears how it ended and decides what comes next. */
+  driven: boolean
+  bots: string[]
+  /** The owner wants to hear about failed coding sessions (Settings > Coding > Notifications). */
+  notes: boolean
+}
+
+const driven = (s: Rec): boolean => !!s.noSkip || !!s.delegatedBy
+const gone = (s: Rec): boolean => !!(s.archivedAt || s.discardedAt || s.settledAt)
+
+export function sessionFacts(ctx: Ctx, id: string): SessionFacts | undefined {
+  const s = sessions(ctx).get(id)
+  return s && { id: s.id, state: s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
+}
+
+/** The owner's Stop on a session that had already failed: nothing is running to stop, but something may be about to carry it on. */
+export function noteStop(ctx: Ctx, id: string): void {
+  const s = sessions(ctx).get(id)
+  if (s?.state === 'failed' && !s.stopAsked) { s.stopAsked = true; sessions(ctx).put(s) }
+}
+
+/** The continuation is ours, not the caller's: it is sent as the server's own words, so nothing in the log reads as the owner's. */
+export const CONTINUE_AFTER_FAILURE = 'This session stopped on an error. Continue where you left off, and check what is already done before you repeat a step.'
+
+/**
+ * Why nobody but the owner may start this session again right now. An unattended continuation has less room than the owner's Resume: it never runs a session
+ * that asks for nothing (Full access, bypass), one the owner wants asked about everything, one that waits for them, or one whose sign-in only they may use.
+ */
+export async function unattendedProblem(ctx: Ctx, s: Rec): Promise<string | undefined> {
+  if (s.stopAsked) return 'you stopped it'
+  if (driven(s)) return 'another task started it and follows it up'
+  if (s.bypassPermissions || skipOn(ctx, s)) return 'it runs with full access, so only you can start it again'
+  const bot = ctx.agents.get(s.agentId)
+  if ([ctx.settings.get().autonomy, modeLevel(s), bot?.autonomy].includes('careful') || (bot && ctx.settings.askFirstFor(bot))) return 'it is set to ask first'
+  if (s.waiting || s.queuePaused) return 'it is waiting for you'
+  try { await assertAttended(ctx, 'task', s) } catch { return 'only you can send work to its coding agent' }
+  return undefined
+}
+
+/** Carry on a session that failed. `by` is 'owner' only when the owner asked (their button). Throws when it may not; every other check is the runner's own (Stop all, plugin on, memory, one worker per worktree, bypass at each start). */
+export async function continueSession(ctx: Ctx, id: string, by?: 'owner'): Promise<void> {
+  const failed = (): Rec => {
+    const s = sessions(ctx).get(id)
+    if (!s || gone(s)) throw new HttpError(409, 'That session is gone')
+    if (s.state !== 'failed' || !s.sdkSessionId) throw new HttpError(409, 'That session cannot be continued. Open it to see why.')
+    if (planOpen(ctx, s)) throw new HttpError(409, 'Answer the plan in that session first.')
+    return s
+  }
+  if (by !== 'owner') {
+    const why = await unattendedProblem(ctx, failed())
+    if (why) throw new HttpError(409, `Not continued: ${why}.`)
+  }
+  failed() // again: the sign-in check above may have waited
+  if (await resume(ctx, id, CONTINUE_AFTER_FAILURE, false, undefined, { from: 'system', quiet: true })) throw new HttpError(409, 'Memory is low. Try again once some is free.')
+}

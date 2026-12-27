@@ -369,7 +369,7 @@ export interface TurnFailed {
   /** It is the Bot's own open chat (not a thread a plugin drives, not a side turn): the only kind `ctx.loop.retryUnanswered` runs again. */
   own: boolean
   source: Initiator
-  /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'budget', 'halted', 'refusal', ...). */
+  /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'halted', 'refusal', ...). */
   message: string
   code?: string
   /** The message that started the turn; absent on a resumed turn. */

@@ -1,7 +1,7 @@
 // What went wrong, in words the owner can act on, and whether running it again is safe. Pure.
 import { isTransient, isUsageLimit } from '../claude-code/retry.js'
 
-export type Cause = 'transient' | 'rate_limited' | 'limit' | 'auth' | 'config' | 'budget' | 'denied' | 'refused' | 'cutoff' | 'stuck' | 'provider' | 'interrupted' | 'killed' | 'exit' | 'unknown'
+export type Cause = 'transient' | 'rate_limited' | 'limit' | 'auth' | 'config' | 'denied' | 'refused' | 'cutoff' | 'stuck' | 'provider' | 'interrupted' | 'killed' | 'exit' | 'unknown'
 
 /**
  * `auto`: only the model call failed and it is the kind of failure that passes, so Tabs may run it again by itself.
@@ -29,7 +29,6 @@ const D: Record<Cause, Omit<Diagnosis, 'cause'>> = {
   limit: { label: 'the plan is out of usage', why: 'The model plan ran out of usage.', next: 'Try again after it resets, or pick another model in Settings.', retry: 'owner', navigate: 'settings:models' },
   auth: { label: 'the model sign-in was rejected', why: 'The model provider rejected the sign-in or API key.', next: 'Sign in again in Settings, then try again.', retry: 'owner', navigate: 'settings:models' },
   config: { label: 'a model setting is missing', why: 'A model setting is missing or wrong.', next: 'Fix it in Settings, then try again.', retry: 'owner', navigate: 'settings:models' },
-  budget: { label: 'the spending cap was reached', why: 'The spending cap was reached.', next: 'Nothing runs again by itself. Raise the cap or wait for it to reset, then try again.', retry: 'owner' },
   denied: { label: 'it was not allowed', why: 'A step was declined or blocked by a rule.', next: 'Nothing is run again. Tell the Bot what to do instead.', retry: 'never' },
   refused: { label: 'the model declined', why: 'The model declined the request.', next: 'Nothing is run again. Reword the request or try another model.', retry: 'never' },
   cutoff: { label: 'the reply was cut off', why: 'The reply hit the length limit and was cut off.', next: 'Ask the Bot to continue.', retry: 'never' },
@@ -44,7 +43,7 @@ export const diagnosisOf = (cause: Cause): Diagnosis => ({ cause, ...D[cause] })
 
 const TURN_CODES: Record<string, Cause> = {
   overloaded: 'transient', network: 'transient', timeout: 'transient', rate_limited: 'rate_limited',
-  auth: 'auth', config: 'config', needs_unattended_model: 'config', budget: 'budget',
+  auth: 'auth', config: 'config', needs_unattended_model: 'config',
   refusal: 'refused', max_tokens: 'cutoff', api_error: 'provider', internal: 'unknown',
 }
 
@@ -55,23 +54,20 @@ export function diagnoseTurn(code: string | undefined, message: string): Diagnos
   if (/denial|denied|declin|approval|expired/.test(c)) return diagnosisOf('denied')
   if (/loop|stuck|round|repeat|alternat|cap|nudge|empty/.test(c)) return diagnosisOf('stuck')
   if (/limit|plan|usage|quota/.test(c) || isUsageLimit(message)) return diagnosisOf('limit')
-  if (/budget|spend/.test(c)) return diagnosisOf('budget')
   return diagnosisOf('unknown')
 }
 
 const DENIED = /\b(denied|declined|not approved|not allowed|blocked by|permission)\b/i
-const BUDGET = /\b(budget|spending cap|spend cap)\b/i
 const AUTH = /\b(401|unauthori[sz]ed|api key|sign.?in (was )?rejected|not logged in|please log in)\b/i
 
 /**
- * A background job or coding session that failed, from what it reported. Order matters: a refusal or a cap is never read as a passing provider error.
+ * A background job or coding session that failed, from what it reported. Order matters: a refusal or a used-up plan is never read as a passing provider error.
  * `coding` = a coding session (only its own model call can be the failure, so a provider error may be run again); any other job may have sent or changed
  * something before it failed, so it is never run again without the owner or the Bot looking first.
  */
 export function diagnoseTask(result: string | undefined, exitCode: number | null | undefined, coding: boolean): Diagnosis {
   const r = result ?? ''
   if (DENIED.test(r)) return diagnosisOf('denied')
-  if (BUDGET.test(r)) return diagnosisOf('budget')
   if (isUsageLimit(r)) return diagnosisOf('limit')
   if (AUTH.test(r)) return diagnosisOf('auth')
   if (/server restarted|after restart|interrupted by (a )?restart/i.test(r)) return diagnosisOf('interrupted')
