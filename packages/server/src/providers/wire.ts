@@ -14,8 +14,12 @@ export class ProviderError extends Error {
   resetsInSeconds?: number
   resetsAt?: number
   retryAfter?: number
-  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter }
+  /** Down or out of reach, and the client has already retried (see `isOutage`). */
+  outage?: boolean
+  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number; outage?: boolean }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter; this.outage = o?.outage }
 }
+/** No local server is up: an outage, but not one a quick retry fixes. */
+export const noLocalServer = (): Error => Object.assign(new Error('No local model server is running'), { outage: true })
 
 /** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
 export class StreamStall extends Error {
