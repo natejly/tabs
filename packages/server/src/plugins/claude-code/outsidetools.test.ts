@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { outsideLevelOf, outsideLevelScopes, OUTSIDE_LEVELS } from '@boathouse/protocol'
+import { outsideLevelOf, outsideLevelScopes, OUTSIDE_LEVELS } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { callTool, CODE_TTL_MS, mint, mintCode, redeemCode, who } from './outside.js'
 import { addEvent, sessions, type Rec } from './store.js'

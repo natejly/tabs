@@ -1,4 +1,4 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { effectsOf, forgetEffects, ledgerEffects, loadCheckpoint, openSteps, saveCheckpoint, stepsFrom, type Checkpoint, type DagStep } from '../../checkpoint.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

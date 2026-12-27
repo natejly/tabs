@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { BUILTIN } from '../builtin.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { relayOf } from './relay.js'
 import * as B from './session.js'
 
@@ -44,16 +44,16 @@ test('router: a Bot browses in an app tab when the desktop is connected, else it
 
 test('Bots that had the Chrome tool browse in the app instead; a Bot without it is left alone; it is on for new Bots', async () => {
   const { ctx } = mk()
-  assert.equal(boathouseBrowser.defaultEnabled, true)
+  assert.equal(tabsBrowser.defaultEnabled, true)
   const had = ctx.agents.create({ name: 'Had', plugins: ['core', 'files'] })
   const not = ctx.agents.create({ name: 'Not', plugins: ['core', 'files'] })
   // A Bot saved before the cut: Agents.update now rejects the retired id, so write the row directly.
   const raw = JSON.parse((ctx.db.prepare('SELECT data FROM agents WHERE id = ?').get(had.id) as { data: string }).data) as { plugins: string[] }
   ctx.db.prepare('UPDATE agents SET data = ? WHERE id = ?').run(JSON.stringify({ ...raw, plugins: ['core', 'chromectl', 'files'] }), had.id)
-  await boathouseBrowser.migrate!(ctx)
+  await tabsBrowser.migrate!(ctx)
   assert.deepEqual(ctx.agents.get(had.id)!.plugins, ['core', 'files', 'boathouse-browser'])
   assert.deepEqual(ctx.agents.get(not.id)!.plugins, ['core', 'files'])
-  await boathouseBrowser.migrate!(ctx) // idempotent
+  await tabsBrowser.migrate!(ctx) // idempotent
   assert.deepEqual(ctx.agents.get(had.id)!.plugins, ['core', 'files', 'boathouse-browser'])
 })
 

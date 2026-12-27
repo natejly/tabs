@@ -1,4 +1,4 @@
-import type { ThreadInfo } from '@boathouse/protocol'
+import type { ThreadInfo } from '@tabs/protocol'
 import { runWord } from './bean'
 import { formatTokens } from './format'
 import { costLabel } from './visibility'

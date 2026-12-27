@@ -1,7 +1,7 @@
 import { collectNotices } from '../../notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Platform, RequestFrame } from '@boathouse/protocol'
+import type { Platform, RequestFrame } from '@tabs/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

@@ -1,4 +1,4 @@
-import { COMMAND_SEARCH_ENGINES, type CommandPrefs } from '@boathouse/protocol'
+import { COMMAND_SEARCH_ENGINES, type CommandPrefs } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { SettingRow } from '../../pages/settingRow'
 import { isMac } from '../../components/ShortcutList'

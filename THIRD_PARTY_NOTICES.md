@@ -6,7 +6,7 @@ Parts of `packages/desktop/src/renderer/src/ui/` port behaviour and accessibilit
 [Astryx](https://github.com/meta/astryx) (`@astryxdesign/core`), taken at commit
 `484f7afb` (shallow clone, 2026-11-17). Each ported file names its source paths in a header comment.
 No StyleX, no Astryx package dependency: the logic is rewritten for React 18 and styled with
-Boathouse's own CSS and tokens.
+Tabs' own CSS and tokens.
 
 ```
 MIT License
@@ -68,6 +68,8 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 `packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast), and the Onyx theme's from its default stylesheet; the rest is written for Tabs. In `packages/desktop/src/renderer/src/plugins/claude-code/tab/`, `Details.tsx` follows its `ThreadDetailsPanel` (structure and styling), `WorkRows.tsx` and `timeline.ts` its work log, and `streamBlocks.ts` its `markdownStreamBlocks`. `packages/server/src/plugins/files/unlock.ts` follows the document decryption of its previews. The custom theme editor, theme-file import/export and the custom-CSS blocklist in `packages/protocol/src/customThemes.ts` follow T3 Code's `themeFile.ts`, `vscodeThemeImport.ts` and `themeCss.ts` (the CSS string and comment tokenizer expressions are adapted from `themeCss.ts`). The on-device Apple speech helper in `packages/desktop/native/apple-speech` and its three calls (available, prepare, transcribe) follow T3 Code's `native/apple-speech` helper and `AppleSpeech.ts` (the engine there is adapted from `@react-native-ai/apple`, MIT, Callstack); the code is written for Tabs.
 
 The interface translations for German, French, Japanese, Korean, Polish, Brazilian Portuguese, Russian, Swedish and Simplified Chinese in `packages/desktop/src/shared/locales/*.json` are seeded from T3 Code's web app catalogs (`apps/web/src/i18n/translations/`, commit 338f08bc9efa54238c9198f1d43aeb2794aa3940): 837 plain strings per language, used only where T3's English source text is identical to the Tabs text. The licence below applies to them.
+
+Copying a file (`packages/desktop/src/main/copyFile.ts`) puts the same clipboard formats on Linux as T3 Code's `copyFile.ts`; the code is written for Tabs.
 
 ```
 MIT License

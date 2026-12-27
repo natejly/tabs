@@ -6,8 +6,8 @@
 
 Put `@quarantine` at the end of the test title. Playwright needs nothing else; a node:test test also takes `{ skip: !process.env.QUARANTINE && "quarantined" }` as its second argument.
 
-- Server (node:test): `pnpm --filter @boathouse/server test` skips them (each carries `{ skip: !process.env.QUARANTINE && "quarantined" }`; Node 20 has no negative name filter); `pnpm --filter @boathouse/server test:quarantine` runs only them.
-- Desktop e2e (Playwright): the config applies `grepInvert: /@quarantine/` by default; `pnpm --filter @boathouse/desktop test:quarantine` (builds, then sets `QUARANTINE=1`) runs only them. Pass project/path args as usual, e.g. `-- --project=small-dark`.
+- Server (node:test): `pnpm --filter @tabs/server test` skips them (each carries `{ skip: !process.env.QUARANTINE && "quarantined" }`; Node 20 has no negative name filter); `pnpm --filter @tabs/server test:quarantine` runs only them.
+- Desktop e2e (Playwright): the config applies `grepInvert: /@quarantine/` by default; `pnpm --filter @tabs/desktop test:quarantine` (builds, then sets `QUARANTINE=1`) runs only them. Pass project/path args as usual, e.g. `-- --project=small-dark`.
 
 To fix one: delete the tag, run it 10 times in isolation, delete the row.
 

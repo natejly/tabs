@@ -1,4 +1,4 @@
-import type { UsageLimitAccount, UsageLimitsResponse, UsageResetOutcome } from '@boathouse/protocol'
+import type { UsageLimitAccount, UsageLimitsResponse, UsageResetOutcome } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { PlanBars } from '../components/PlanBars'

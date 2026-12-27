@@ -152,10 +152,10 @@ test('ask() rejects after 10 s and cleans up', async () => {
   assert.equal(b.ev('waiting.size'), 0);
 });
 
-test('navigate with a tabId outside the Boathouse group is refused; an error page is reported', async () => {
+test('navigate with a tabId outside the Tabs group is refused; an error page is reported', async () => {
   const tabs = [{ id: 10, status: 'complete', url: 'https://a.test/', title: 'A' }];
   const b = boot({ tabs });
-  await assert.rejects(b.sb.run('navigate', { url: 'https://b.test/', tabId: 99 }), /not in the Boathouse group/);
+  await assert.rejects(b.sb.run('navigate', { url: 'https://b.test/', tabId: 99 }), /not in the Tabs group/);
   assert.equal(b.chrome.tabs.updated, undefined);
   const r = await b.sb.run('navigate', { url: 'https://b.test/', tabId: 10 });
   assert.equal(r.tabId, 10);
@@ -595,9 +595,9 @@ test('pdf: the command guard only lets a well-formed slot and an http(s) expectU
   assert.ok(ck({ pdfUpload: 'slot-0123456789', expectUrl: 'file:///x.pdf' }));
 });
 
-// ---- the "Boathouse is using this tab" pill follows the working tab and never outlives the work ----
+// ---- the "Tabs is using this tab" pill follows the working tab and never outlives the work ----
 function pillBoot() {
-  const tabs = [10, 11].map((id) => ({ id, windowId: 5, status: 'complete', url: `https://a.test/${id}`, title: 'A' })); // the Boathouse group; the owner's own tab 99 is not in it
+  const tabs = [10, 11].map((id) => ({ id, windowId: 5, status: 'complete', url: `https://a.test/${id}`, title: 'A' })); // the Tabs group; the owner's own tab 99 is not in it
   const b = boot({ tabs });
   const on = new Set(); const ever = new Set();
   b.chrome.scripting.executeScript = async ({ target, func, args }) => { if (func.name === 'pillScript') { (args[0] ? on.add(target.tabId) : on.delete(target.tabId)); ever.add(target.tabId); } return [{ result: undefined }]; };
@@ -611,7 +611,7 @@ test('pill: only the working tab has it; moving to another tab takes it off the 
   await b.sb.run('get_text', { tabId: 11 });
   await tick();
   assert.deepEqual([...b.on], [11]);
-  await assert.rejects(b.sb.run('get_text', { tabId: 99 }), /not in the Boathouse group/);
+  await assert.rejects(b.sb.run('get_text', { tabId: 99 }), /not in the Tabs group/);
   assert.equal(b.ever.has(99), false);
 });
 
@@ -636,7 +636,7 @@ test('pill: gone when the connection drops, and after the run has been quiet for
   assert.deepEqual([...b.on], []);
 });
 
-test('pill: Stop and turning control off remove it from every Boathouse tab', async () => {
+test('pill: Stop and turning control off remove it from every Tabs tab', async () => {
   const b = pillBoot();
   await b.sb.run('get_text', { tabId: 10 });
   b.on.add(11); // left on an earlier tab by an older version

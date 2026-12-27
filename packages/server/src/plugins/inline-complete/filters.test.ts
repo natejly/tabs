@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HIDDEN } from '@boathouse/protocol/redact'
+import { HIDDEN } from '@tabs/protocol/redact'
 import { HOME_SECRET_DIRS as THEIRS_DIRS, SECRET as THEIR_SECRET } from '../claude-code/secretpaths.js'
 import { isSecretPath as theirIsSecretPath } from '../claude-code/routes.git.js'
 import { HOME_SECRET_DIRS, isSecretPath, matchesGlobs, parseGlobs, runFilters, SECRET, DEFAULT_NEVER_IN } from './filters.js'

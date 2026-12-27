@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { CodeResult, CodeShip } from '@boathouse/protocol'
+import type { CodeResult, CodeShip } from '@tabs/protocol'
 import { redactSecrets } from '../../redact.js'
 import { claimedPr, forgeOf, prInRepo, viewPr } from './forge/index.js'
 import { untrackedLines } from './details.js'

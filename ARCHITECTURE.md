@@ -1,6 +1,6 @@
 # Architecture
 
-Tabs is an agent server with an Electron desktop app, an iOS app, a local-exec daemon and the `tabs` command as clients. The package, folder and data names still say `boathouse`. Core is only the chat loop; everything else is a plugin (rule in `CLAUDE.md`).
+Tabs is an agent server with an Electron desktop app, an iOS app, a local-exec daemon and the `tabs` command as clients. Some stored and wire names still say `boathouse` (see [Names that still say boathouse](#names-that-still-say-boathouse)). Core is only the chat loop; everything else is a plugin (rule in `CLAUDE.md`).
 
 ## Packages
 
@@ -8,14 +8,14 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/protocol` | `@boathouse/protocol` | Types and pure logic shared by every client: entries, settings and API types, slot ids, data-root resolution (`dataroot.ts`), Bot id, avatar, voice and `where` helpers. No runtime dependencies on the others. |
-| `packages/server` | `@boathouse/server` | The agent server (Hono on Node, SQLite). Agent loop, transcript, approvals, audit, plugin registry, HTTP + SSE API, model providers, all built-in plugins. |
-| `packages/daemon` | `@boathouse/daemon` | Local-exec daemon: runs shell, file, browser and iMessage requests from the server on a linked computer (macOS or Linux), behind a per-surface permission check and its own audit log. Also the `tabs` command (`src/tabs/`, `docs/cli.md`). |
-| `packages/desktop` | `@boathouse/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
+| `packages/protocol` | `@tabs/protocol` | Types and pure logic shared by every client: entries, settings and API types, slot ids, data-root resolution (`dataroot.ts`), Bot id, avatar, voice and `where` helpers. No runtime dependencies on the others. |
+| `packages/server` | `@tabs/server` | The agent server (Hono on Node, SQLite). Agent loop, transcript, approvals, audit, plugin registry, HTTP + SSE API, model providers, all built-in plugins. |
+| `packages/daemon` | `@tabs/daemon` | Local-exec daemon: runs shell, file, browser and iMessage requests from the server on a linked computer (macOS or Linux), behind a per-surface permission check and its own audit log. Also the `tabs` command (`src/tabs/`, `docs/cli.md`). |
+| `packages/desktop` | `@tabs/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
 | `packages/cloud` | | Tabs Cloud: a Cloudflare Worker and D1 schema that keep sealed session and backup data on the owner's own account (`docs/cloud-sync.md`). |
 | `packages/backup-watch` | | A Cloudflare Worker that checks, from outside a hosted server, that its off-site backups are fresh and complete (`packages/backup-watch/README.md`). Nothing in the app uses it yet. |
 | `packages/siwc` | `@siwc/local` | ChatGPT sign-in (OAuth) and Responses client used by the `chatgpt` plugin. Typecheck only. |
-| `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
+| `ios/` | | SwiftUI app (`Tabs.xcodeproj`) and the `TabsKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
 | `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `server-release.mjs` (the server alone, signed, for a Linux server; docs/shipping.md), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
@@ -35,11 +35,11 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 - **Native helpers** (`packages/desktop/native/`, compiled to `resources/native/` by `scripts/build-*.mjs`, copied to `Resources/bin` when packaged): `sck` (system audio / screen capture), `ptt` (push to talk), and the `wake` and `stt` app bundles (wake phrase and Apple speech). Spawned by main-process modules (`sck.ts`, `ptt.ts`, `wake.ts`, `appleStt.ts`).
 - **Bot computers ("boxes")**: per-Bot Linux containers with a display, driven by the `computer` plugin (`plugins/computer/`) through a `ComputerBackend` that is either Docker or Apple's `container` CLI. The image is built from `packages/server/docker/box-display` (`pnpm box:build`, or in-app).
 - **Bot own computer** (`plugins/botcomputer`): a persistent home folder per Bot at `<dataRoot>/bots/<agentId>/home` on the always-on server, with its own clones, detached process groups (never killed by an app or session closing; only Stop or Wipe), a scrubbed env, a command policy plus a bubblewrap sandbox where it works, per-Bot autonomy (report / workspace / full), daily minute and disk limits, a queue of risky actions that waits on the owner with no timeout, and the activity log behind the "While you were away" digest. Its `hosts.ts` lists linked computers by the owner's names, defaulting to one marked always on; only the server's own computer can host today. A Bot's computer can live on a linked computer (a paired Tabs server): this server keeps the policy, limits and approvals and only the final run/stop/output/wipe cross to the host's `/api/botcomputer/host/*` routes (`botcomputer/remote.ts`), which refuse unless the host's owner turned hosting on.
-- **iOS**: SwiftUI client of the same HTTP + SSE API. It pairs with a server over Tailscale (`BoathouseKit/Pairing.swift`) and uses a device token. It runs no agent code.
+- **iOS**: SwiftUI client of the same HTTP + SSE API. It pairs with a server over Tailscale (`TabsKit/Pairing.swift`) and uses a device token. It runs no agent code.
 
 ## Data and flow
 
-- **Data root**: `resolveDataRoot()` in `packages/protocol/src/dataroot.ts`: `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boathouse`; an existing `~/.grokbot-clone` with a `server.db` is used until `~/.boathouse` has the migration marker. When that `server.db` is gone (damaged and moved aside, or missing), the folder that last held a database is used. Created `0700`. Holds `server.db`, `server.json` (owner token), `settings.json`, `audit.jsonl`, `logs/`, `backups/`, and `.env` (loaded last by `loadEnvFiles`).
+- **Data root**: `resolveDataRoot()` in `packages/protocol/src/dataroot.ts`: `TABS_DATA_ROOT`, else its older names `BOATHOUSE_DATA_ROOT` and `GROKBOT_DATA_ROOT`, else `~/.boathouse`; an existing `~/.grokbot-clone` with a `server.db` is used until `~/.boathouse` has the migration marker. When that `server.db` is gone (damaged and moved aside, or missing), the folder that last held a database is used. Created `0700`. Holds `server.db`, `server.json` (owner token), `settings.json`, `audit.jsonl`, `logs/`, `backups/`, and `.env` (loaded last by `loadEnvFiles`).
 - **Transcript**: `Transcript` (`transcript.ts`) is the only output channel. Each `Entry` has a per-Bot monotonic `seq` and a global `updatedSeq` that is bumped on every add or update; entries are rows in `entries` (`data` is the JSON). Every write is also published on the in-process `Hub` (`events.ts`).
 - **Clients**: `GET /events?agentId=&since=` (SSE, `http.ts`) subscribes to the hub and first replays entries with `updatedSeq > since` (per-Bot replay capped at 1000), then streams `entry` and other channels, with a periodic heartbeat that also re-checks the token. Clients reconnect with their last `updatedSeq`. Everything else is `/api/*` JSON over HTTP with `Authorization: Bearer <token>`; `/events` also accepts `?token=` for EventSource. History pages come from `Transcript.page`.
 - **Turns**: a prompt goes in through the API, `loop.ts` runs the turn against a provider (`providers/`), tools run through the pipeline with approvals and audit, and results land as entries. Server tools run in-process or in the Bot's box; tools that touch the owner's machine go through the `local-exec` slot to the daemon.
@@ -95,8 +95,18 @@ Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MI
 - `docs/shipping.md`: signing, notarization and update channels.
 - `docs/HARDENING.md`, `docs/autonomy-audit.md`: security and approval model.
 - `docs/ui-rules.md`, `docs/skills/`: UI rules; skills shipped with the app.
-- `docs/guide/`: the user guide. `BOATHOUSE.md` there is what `/guide` and the `boathouse-guide` skill show.
+- `docs/guide/`: the user guide. `TABS.md` there is what `/guide` and the `boathouse-guide` skill show.
 - `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
 - `docs/cloud-sync.md`: Tabs Cloud. `docs/cli.md`: the `tabs` command.
 - `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.
 - `docs/screen-agent.md`: the screen agent for Bot computers (the `screenagent` plugin, off by default).
+
+## Names that still say boathouse
+
+The app was called Boathouse. Text, packages (`@tabs/*`), symbols, folders and env vars (`TABS_*`) use the new name. These keep the old one, because installed copies, saved data or the OS look them up by it. Do not rename one without a migration:
+
+- **On disk:** `~/.boathouse`, the Electron data folder `Boathouse`, `~/.boathouse-capture`, `~/boathouse-scratch`, git refs under `refs/boathouse/`, Docker names `boathouse-box-*`.
+- **Stored keys and ids:** `boathouse.*` and `boathouse:*` browser storage, the `persist:boathouse-web` partitions, the plugin id (so the folder and routes) `boathouse-browser`, the tool `boathouse_browser`, the MCP server name `boathouse` (`mcp__boathouse__*` appears in saved approvals), the skills `boathouse-guide` and `how-boathouse-works`, the `boathouse` dashboard style.
+- **Between versions:** the `boathouse://` scheme, the `X-Boathouse-Client` header, the `Boathouse.*` relay methods, `boathouse-daemon-*` messages, `boathouse-plugin.json` and `boathouse-catalog.json`.
+- **Known to the OS:** bundle ids `com.natejly.boathouse*`, service labels `com.boathouse.*`, the "Boathouse Computer Use" helper and the `boathouse-*` native helpers (macOS permissions are granted to them).
+- **Old names still accepted:** `BOATHOUSE_*` env vars (`packages/protocol/src/envcompat.ts`), the `boathouse-daemon` command, "Hey Boathouse", and card titles saved before the rename.

@@ -1,5 +1,5 @@
 import { modelDisplay } from '../lib/modelDisplay'
-import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
+import type { Effort, ModelCapsInfo, ProviderInfo } from '@tabs/protocol'
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

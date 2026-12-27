@@ -1,4 +1,4 @@
-import { PROJECT_BUILTIN, PROJECT_LABELS, PROJECT_LAYER_LABELS, type CodeProjectDefaults, type ProjectRow, type ProjectScalar, type ProjectValue } from '@boathouse/protocol'
+import { PROJECT_BUILTIN, PROJECT_LABELS, PROJECT_LAYER_LABELS, type CodeProjectDefaults, type ProjectRow, type ProjectScalar, type ProjectValue } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'

@@ -1,5 +1,5 @@
-import { DEFAULT_USAGE_CONFIG, USAGE_RETENTION_OPTIONS } from '@boathouse/protocol'
-import type { ModelOverride, UsageConfig, UsagePriceOverride, UsageRangeResponse } from '@boathouse/protocol'
+import { DEFAULT_USAGE_CONFIG, USAGE_RETENTION_OPTIONS } from '@tabs/protocol'
+import type { ModelOverride, UsageConfig, UsagePriceOverride, UsageRangeResponse } from '@tabs/protocol'
 import { useState } from 'react'
 import { notifyError, useApp } from '../context'
 import { modelName, useProviders } from '../components/ModelSelect'

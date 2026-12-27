@@ -28,7 +28,7 @@ All routes land on **Bots & Models > Providers** (`D/pages/Settings.tsx:152-161`
 - Stale copy: server messages say "Settings -> Models" (`pay.ts:4-7,12`, `keys.ts:44,85,155`); the page is now "Bots & Models".
 
 ### 1b. Claude plan, how it is enabled and detected
-- Boathouse never signs the owner in (`docs/design/claude-plan-backend.md:130`; UI text `ClaudePlan.tsx:13-17`). Sign-in is `claude auth login` in the owner's own terminal.
+- Tabs never signs the owner in (`docs/design/claude-plan-backend.md:130`; UI text `ClaudePlan.tsx:13-17`). Sign-in is `claude auth login` in the owner's own terminal.
 - Detection: server runs `<claude> auth status --json` (8 s timeout) and `--version`, reading only `loggedIn`, `authMethod`, `subscriptionType` (`S/plugins/claude-plan/status.ts:42,47-61`). Cached 60 s (`:29,77-82`). State: not_installed / signed_out / expired (was seen OK, or a run saw an auth error) / signed_in (`:64-69`). Sealed (offline) server reports not_installed (`:48`).
 - Binary: installed `claude` first, SDK-bundled binary as fallback (`:10`, `S/plugins/claude-code/cli.ts:41-44`), so "Not installed" appears only when neither is found. Whether a Mac with only the bundled binary can run `claude auth login`: not verified.
 - Endpoints (owner only): `GET /api/claude-plan/status`, `PUT /api/claude-plan/config {enabled?, prewarm?}` (`claude-plan/index.ts:39-49`). Client calls: `D/api.ts:509-510`.
@@ -174,7 +174,7 @@ Tier "d" = Dev mode only. "More" rows are folded under the page's collapsed More
 | Computer (`D/plugins/computer/SettingsComputer.tsx`) | Runtime Docker/Apple containers, per-Bot box (memory limit, dock), Unused storage | "Docker", "container", "volumes". |
 | Engines & plugins (`SettingsEngines.tsx`) | Capability engines per slot, plugin catalog, install from URL or file | "engine", "capability", install from URL. |
 | Voice engines (`D/plugins/voice/SettingsVoice.tsx:134-199`) | Dictation engine, local model, setup link, shortcuts, push-to-talk, spoken reply engine, Wake word engine, Pause before done | "Wake word engine" row has no control (`:189`); "VAD", "Input Monitoring". Voice keys are desktop-local, not server. |
-| Server (`SettingsAdvanced.tsx:359-418`) | Current server check, Local/Remote, URL, owner token | Token in a password field; "Restart Boathouse to switch". |
+| Server (`SettingsAdvanced.tsx:359-418`) | Current server check, Local/Remote, URL, owner token | Token in a password field; "Restart Tabs to switch". |
 | Logs (`Settings.tsx:354-380`, `Health.tsx`) | Loop log, Recent errors, Raw health, Errors by surface, Daily digest + threshold | "surface", "wake", "loop". |
 
 Dead-key check: I grepped the server for each editable key (`dashboardStyle`, `docDiffs`, `jobStallMin`, `botGlobalHourlyUsd`, `allowWebhooks`, `healthDigest`, `retrieveExcerpts`, `agentBox`, `ctxtree`, `effort`, `concierge`, `subagentMaxConcurrent`, `dailyUsdPerBot`, `trustedDomains` and the rest of the registry list). Each has a reader outside the schema (examples: `S/plugins/canvas/tools.ts:30`, `S/tasks.ts:169`, `S/plugins/crew/floor.ts:115`, `S/hooks.ts:59`, `S/usage.ts:134`, `S/plugins/health/index.ts:43`). `docDiffs` is read only by the desktop. `voice.*` and Notch/Dictate/Commands prefs are desktop-main files (`desktop/src/main/voice.ts:41-52`), not server settings. No dead server key found; dead UI instead: the `usage` number branch (`SettingsAdvanced.tsx:158`), "Keep which?" with no control, the "Wake word engine" row.
@@ -195,7 +195,7 @@ Dead-key check: I grepped the server for each editable key (`dashboardStyle`, `d
 
 | Asked for | Today | Gap |
 |---|---|---|
-| Connect a Claude plan | Exists, as a card that detects the `claude` command-line sign-in. Sign-in itself happens in a terminal; Boathouse never holds the login. Works for chats the owner is sitting at only (no routines, heartbeats, voice or Bot-to-Bot). | No in-app sign-in, and there will not be one in this pass: the design doc keeps the login outside the app on purpose. The card needs plain steps and a plain state. |
+| Connect a Claude plan | Exists, as a card that detects the `claude` command-line sign-in. Sign-in itself happens in a terminal; Tabs never holds the login. Works for chats the owner is sitting at only (no routines, heartbeats, voice or Bot-to-Bot). | No in-app sign-in, and there will not be one in this pass: the design doc keeps the login outside the app on purpose. The card needs plain steps and a plain state. |
 | Connect a ChatGPT plan | Exists and is a real browser sign-in (OAuth with PKCE). | No progress text while the browser is open; "signed in but not usable" reads as "Not connected"; a plan-only owner is told no provider is connected. |
 | Add a key for a provider | Exists for Anthropic, OpenAI, Fireworks and any OpenAI-style service (presets for OpenRouter, Groq, Together, Mistral, DeepSeek, xAI, Gemini, LM Studio, Ollama). Keys are checked before they are saved and stored encrypted. | All of it sits in one undifferentiated card list under "Providers" at the bottom of a long page. |
 | Only show usable models | The server already keeps usable and locked models apart. The desktop pickers add the locked ones back as disabled rows. | Renderer-only fix in one function (`groupModels`), plus the quick-check list and the Bot editor's browser fallback. |

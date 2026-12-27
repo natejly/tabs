@@ -1,4 +1,4 @@
-import type { CliCommandStatus } from '@boathouse/protocol'
+import type { CliCommandStatus } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../../api'
 import { acpApi } from '../../plugins/acp-engine/api'

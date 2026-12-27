@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { buildHandoff } from './build.js'

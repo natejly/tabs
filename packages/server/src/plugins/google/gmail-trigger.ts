@@ -1,4 +1,4 @@
-import type { Routine, TriggerDef } from '@boathouse/protocol'
+import type { Routine, TriggerDef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { allowedFor } from './accounts.js'

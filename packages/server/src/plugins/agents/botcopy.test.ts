@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { autonomyPatch, AUTONOMY_LEVELS, chatStepPatch, mateFor, PERMISSION_STEPS, SURFACES, type Agent, type AgentInput, type BotCopyInfo, type BotFileExport, type BotFileView, type Mode, type Surface } from '@boathouse/protocol'
+import { autonomyPatch, AUTONOMY_LEVELS, chatStepPatch, mateFor, PERMISSION_STEPS, SURFACES, type Agent, type AgentInput, type BotCopyInfo, type BotFileExport, type BotFileView, type Mode, type Surface } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'

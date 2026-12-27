@@ -9,8 +9,8 @@ import path from 'node:path'
  *   - writes: only the server's scratch dir (HOME, TMPDIR and every package-manager cache live in it) and a few /dev nodes
  *     (the system temp dir is NOT writable: a per-server TMPDIR inside scratch replaces it);
  *   - reads: system paths, scratch, the command's install prefix and the owner's folder grants. Not the home folder, Desktop,
- *     Documents, ~/.ssh, keychains, browser profiles or the Boathouse data root (stat() of any path still works: names are not secret);
- *   - network: allowed, except loopback to Boathouse's own port and every unix socket but DNS (ssh-agent, docker, ...);
+ *     Documents, ~/.ssh, keychains, browser profiles or the Tabs data root (stat() of any path still works: names are not secret);
+ *   - network: allowed, except loopback to Tabs' own port and every unix socket but DNS (ssh-agent, docker, ...);
  *   - mach: no Apple events, pasteboard, window server, keychain daemon, LaunchServices or preferences daemon;
  *   - signals: only to itself and its own process group (never Tabs, other servers or the owner's programs); no LaunchServices opens; no preference writes.
  */

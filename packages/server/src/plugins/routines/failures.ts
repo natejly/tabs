@@ -1,4 +1,4 @@
-import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
+import type { InboxFix, InboxItem, InboxPublish } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { CODE_ENGINES, CODE_LOCAL_MACHINE, type CloudSession, type CodeEngineId, type CodeEvent, type CodeRepo } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_LOCAL_MACHINE, type CloudSession, type CodeEngineId, type CodeEvent, type CodeRepo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redact } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'

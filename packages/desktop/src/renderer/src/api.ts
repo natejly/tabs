@@ -1,9 +1,9 @@
 import type { ImportResult } from './components/onboarding/sections/projectsLogic'
-import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
+import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@tabs/protocol'
+import type { HostPressure, IntegrationsResponse, QuietHours } from '@tabs/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
@@ -11,11 +11,11 @@ import type { MemoryImportPreview } from './plugins/memory/importText'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
-} from '@boathouse/protocol'
-import type { Bookmark, BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+} from '@tabs/protocol'
+import type { Bookmark, BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@tabs/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@tabs/protocol'
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
@@ -23,7 +23,7 @@ import { approvalPath } from './lib/peerApprovals'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
+import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_IDLE_MS, uploadSettleMs, ApiTimeoutError, fetchWithTimeout, guardUpload, limiter, request, withAuthRetry, type ReqEnv } from './lib/net'
 import { setAuthExpired } from './lib/authState'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
@@ -55,7 +55,7 @@ export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number; perms?: GooglePerms; needsGrant?: boolean }
 /** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
 export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | 'builtin' | null; clientId?: string }
-/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
+/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Tabs reads (the owner's override, else Google's own flag) */
 export interface GoogleCalendar { id: string; name: string; color?: string; googleSelected: boolean; included: boolean }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
@@ -158,6 +158,7 @@ const q = (params: Record<string, string | number | undefined>) => {
   return str ? `?${str}` : ''
 }
 
+const uploads = limiter(3)
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
 async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, web?: WebPageRef): Promise<T> {
   const body = new FormData()
@@ -175,12 +176,12 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
   const conn = await getConnection()
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
-    // No progress for a while (half-open path) or an absurdly long upload: abort so the caller's failure path runs instead of hanging.
-    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, capMs: UPLOAD_CAP_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
+    // No progress for a while (half-open path): abort so the caller's failure path runs instead of hanging.
+    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
     x.open('POST', conn.url + path)
     x.setRequestHeader('authorization', `Bearer ${conn.token}`)
     x.upload.onprogress = (e) => { g.progress(); if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
-    x.upload.onload = () => g.progress() // the body is sent: now the idle clock covers the server's reply
+    x.upload.onload = () => g.progress(uploadSettleMs(file.size)) // the body is sent: now the idle clock covers the server's reply
     x.onerror = () => { g.done(); reject(new ApiError(0, 'Upload failed. Is the server reachable?')) }
     x.onload = () => {
       g.done()
@@ -191,15 +192,17 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
     x.send(body)
   })
   }
-  return withAuthRetry(authEnv(), once)
+  return uploads(() => withAuthRetry(authEnv(), once))
 }
 /** Original bytes (blob route, following the redirect from /api/files/:id/blob). */
-async function bytes(path: string): Promise<ArrayBuffer> {
-  if (isMock()) return mockBytes(path)
+const bytes = async (path: string): Promise<ArrayBuffer> => (isMock() ? mockBytes(path) : (await original(path)).arrayBuffer())
+/** The same as a Blob: the browser keeps a big one on disk, so prefer it for a file that is only passed on (saved, attached). */
+const blob = async (path: string): Promise<Blob> => (isMock() ? new Blob([await mockBytes(path)]) : (await original(path)).blob())
+async function original(path: string): Promise<Response> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, { headers: { authorization: `Bearer ${conn.token}` } })
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
-  return res.arrayBuffer()
+  return res
 }
 /** Server-rendered preview (404 = none). */
 async function thumb(type: string, id: string, v?: number): Promise<Blob> {
@@ -250,8 +253,8 @@ export const api = {
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
-  threadTags: (id: string, sid: string, tags: string[]) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
-  threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
+  threadTags: (id: string, sid: string, tags: string[]) => req<import('@tabs/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
+  threads: (id: string) => req<import('@tabs/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
@@ -364,7 +367,8 @@ export const api = {
   resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
-  cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
+  /** `chat`: the chat it is stopped from; the server then refuses work of another one. */
+  cancelTask: (id: string, chat?: { agentId: string; sessionId?: string }) => req<unknown>('POST', `/api/tasks/${id}/cancel${q({ ...chat })}`),
   retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
@@ -560,6 +564,7 @@ export const api = {
   unlockText: (base: string, password: string) => req<{ text: string }>('POST', `${base}/unlock-text`, { password }),
   unlockBytes: async (base: string, password: string): Promise<ArrayBuffer> => (await rawOk(await rawFetch(`${base}/unlock`, jsonInit('POST', { password })))).arrayBuffer(),
   bytes,
+  blob,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),
   docxHtml: (path: string) => req<DocxDoc>('GET', path),
@@ -635,7 +640,7 @@ export const api = {
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string, models?: string[]) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}), ...(models ? { models } : {}) }),
   // owner-defined OpenAI-compatible providers
-  /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
+  /** What Tabs believes about a model (context window, vision, ...), after the owner's overrides. */
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   /** Capabilities of every usable model in the connected lists (the picker's chips). */
   providerCaps: () => req<ModelCapsInfo[]>('GET', '/api/providers/caps'),
@@ -708,6 +713,14 @@ export const api = {
   displayShot: async (agentId: string): Promise<string> => {
     const conn = await getConnection()
     const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot`, { headers: { authorization: `Bearer ${conn.token}` } })
+    if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
+    return URL.createObjectURL(await res.blob())
+  },
+  /** A preview's look at the screen: a small still as an object URL (revoke it when done), or null when the screen is off. Never starts the Bot's computer and is not counted as use of it. */
+  displayPeek: async (agentId: string): Promise<string | null> => {
+    const conn = await getConnection()
+    const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot?peek=1`, { headers: { authorization: `Bearer ${conn.token}` } })
+    if (res.status === 204) return null
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
   },

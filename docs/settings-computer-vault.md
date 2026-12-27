@@ -1,6 +1,6 @@
 # Settings: Computer and Vault
 
-Audit of Boathouse Settings against a settings brief Nate supplied, with emphasis on Computer and Vault.
+Audit of Tabs Settings against a settings brief Nate supplied, with emphasis on Computer and Vault.
 
 ## Brief (as supplied)
 
@@ -11,7 +11,7 @@ Audit of Boathouse Settings against a settings brief Nate supplied, with emphasi
 - Updates: release track (Stable or Nightly).
 - Per-agent info pane (Cmd+Shift+I): live computer preview, Routines, Channels and Members, plus a gear.
 
-## Boathouse today (before this branch)
+## Tabs today (before this branch)
 
 | Area | Where | State |
 |---|---|---|
@@ -55,8 +55,8 @@ Audit of Boathouse Settings against a settings brief Nate supplied, with emphasi
 ### Other Settings
 
 - **Updates: release track.** Recommended. A Stable/Nightly select backed by electron-updater's `allowPrerelease`. Not built here.
-- **General.** Boathouse already has theme, accent, timezone and notification settings. Spell-check, language, microphone choice and hardware acceleration are missing. These are low value and deferred.
-- **Security keys.** Boathouse uses Touch ID for vault reveal and card use. WebAuthn keys are deferred.
+- **General.** Tabs already has theme, accent, timezone and notification settings. Spell-check, language, microphone choice and hardware acceleration are missing. These are low value and deferred.
+- **Security keys.** Tabs uses Touch ID for vault reveal and card use. WebAuthn keys are deferred.
 - **Info pane live preview.** Recommended next: reuse the new box thumbnail in ⌘I Details.
 
 ### iOS

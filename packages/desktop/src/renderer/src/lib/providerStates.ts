@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 
 /** Status-to-badge decisions for the Models page's Connect section, kept pure so a test can pin every state. */
 export type Badge = { text: string; cls: '' | 'ok' | 'bad' | 'warn' }
@@ -44,7 +44,7 @@ export interface KeyState {
   hasKey: boolean
   /** Button that opens the paste field. */
   primary: 'Add key' | 'Replace'
-  /** A key saved in Boathouse can be removed here; one from the server environment cannot. */
+  /** A key saved in Tabs can be removed here; one from the server environment cannot. */
   canRemove: boolean
   /** "Key ending in abcd", or null. */
   line: string | null

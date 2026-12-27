@@ -5,7 +5,7 @@ import { resourcePath } from '../../resources.js'
 import { rawCtx } from '../../rawctx.js'
 
 export const GUIDE_SKILL = 'boathouse-guide'
-export const GUIDE_FILE = resourcePath('docs', 'guide', 'BOATHOUSE.md')
+export const GUIDE_FILE = resourcePath('docs', 'guide', 'TABS.md')
 const DESCRIPTION = 'How Tabs works: features, settings, commands — read when the owner asks how to do something in this app or what a feature does'
 export const CORE_GUIDE = "If the owner asks about this app's features or settings, read the boathouse-guide skill."
 

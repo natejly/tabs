@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal, Button } from '../../ui'

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Hono } from 'hono'
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyCli, denyNonOwner } from '../../auth.js'
 import { HaltedError, type Completion } from '../../claude.js'

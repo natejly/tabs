@@ -1,6 +1,6 @@
-// The command Cursor runs as a preToolUse / beforeShellExecution hook (see hooks.ts). It asks Boathouse, over a private unix socket, whether this tool call may run, and prints Cursor's answer.
+// The command Cursor runs as a preToolUse / beforeShellExecution hook (see hooks.ts). It asks Tabs, over a private unix socket, whether this tool call may run, and prints Cursor's answer.
 // Fail closed: anything unexpected (no socket, the wrong socket, a server that cannot prove it holds the token, a bad reply, a closed connection) is a deny with exit code 2.
-// The token is never sent: both sides prove they know it with HMACs over fresh nonces. Plain ESM, no Boathouse imports.
+// The token is never sent: both sides prove they know it with HMACs over fresh nonces. Plain ESM, no Tabs imports.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'

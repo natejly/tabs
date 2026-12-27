@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
-import { CHUNKED_TRANSFER } from '@boathouse/protocol'
+import { CHUNKED_TRANSFER } from '@tabs/protocol'
 import { Bridge, bridgeRoutes } from '../bridge.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { ThrottleProxy } from './throttle-proxy.js'
@@ -34,7 +34,7 @@ async function rig() {
   const dataRoot = realpathSync(mkdtempSync(join(tmpdir(), 'bh-xfer-data-')))
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'bh-xfer-work-'))) // localRoot: the data root itself is a denied path
   writeFileSync(join(dataRoot, 'settings.json'), JSON.stringify({ localToolPermission: 'always', localRoot: work }))
-  const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, BOATHOUSE_SERVER_URL: proxy.url, BOATHOUSE_UC_CREDENTIAL: cred, BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_MACHINE_ID: machineId } })
+  const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], { cwd: daemonDir, stdio: 'ignore', env: { ...process.env, TABS_SERVER_URL: proxy.url, TABS_UC_CREDENTIAL: cred, TABS_DATA_ROOT: dataRoot, TABS_MACHINE_ID: machineId } })
   await until(() => bridge.machines.get(machineId)?.caps?.includes(CHUNKED_TRANSFER), 30_000, 'daemon hello with the chunked-transfer flag')
   return { bridge, proxy, machineId, work, done: async () => { try { child.kill('SIGKILL') } catch { /* gone */ }; await proxy.stop(); (srv as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); srv.close(); cleanup() } }
 }

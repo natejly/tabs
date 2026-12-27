@@ -1,5 +1,5 @@
-import { msgOf } from '@boathouse/protocol'
-import type { BotFile, LibraryItem } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
+import type { BotFile, LibraryItem } from '@tabs/protocol'
 import { emitNotice } from '../../notices.js'
 import type { Hono } from 'hono'
 import { z } from 'zod'

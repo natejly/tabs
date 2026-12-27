@@ -1,4 +1,4 @@
-import type { AcpAgentInput, AcpAgentView, AcpAgentsRes, AcpRegistryEntry } from '@boathouse/protocol'
+import type { AcpAgentInput, AcpAgentView, AcpAgentsRes, AcpRegistryEntry } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { useDevMode } from '../../lib/devMode'
@@ -13,7 +13,7 @@ const input = (a: AcpAgentView): AcpAgentInput => ({ id: a.id, ...(a.preset ? { 
 
 /**
  * Other agents: coding sessions on any ACP agent (Gemini CLI, Kiro, a local command). Presets are command templates picked from a list; only a custom
- * entry takes a typed command. Boathouse never installs an agent, so a missing one reads "Not installed". The agent decides which actions it asks about.
+ * entry takes a typed command. Tabs never installs an agent, so a missing one reads "Not installed". The agent decides which actions it asks about.
  */
 export function AcpSettings() {
   const dev = useDevMode()

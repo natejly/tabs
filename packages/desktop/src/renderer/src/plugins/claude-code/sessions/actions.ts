@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { t, tn } from '../../../../../shared/i18n'
 import { frontSessionId } from './front'
 import { showToast } from '../../../lib/toast'

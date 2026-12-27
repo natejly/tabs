@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import type { OCommand } from '../renderer/src/lib/omnibox'
 import { ago, boxModel, computerRows, libFileOf, libType, tabModel, slashMatch, SLASH, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 

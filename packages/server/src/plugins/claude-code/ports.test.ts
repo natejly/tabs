@@ -7,9 +7,9 @@ const PPID = '  100 50\n  200 1\n  300 1\n   50 1\n'
 
 const LSOF = ['p100', 'cnode', 'n*:3000', 'n[::]:3000', 'p200', 'cTabs\\x20Helper', 'n127.0.0.1:4000', 'p300', 'cpython3.13', 'n[::1]:24287', 'n127.0.0.1:24288', ''].join('\n')
 const PS = [
-  '  100 node server.js PATH=/usr/bin HOME=/Users/x BOATHOUSE_CC_SESSION=sess-a LANG=en_US.UTF-8',
+  '  100 node server.js PATH=/usr/bin HOME=/Users/x TABS_CC_SESSION=sess-a LANG=en_US.UTF-8',
   '  200 /Applications/Tabs.app/Contents/Frameworks/Tabs Helper PATH=/usr/bin',
-  '  300 python3 -m http.server BOATHOUSE_CC_SESSION=sess-b XBOATHOUSE_CC_SESSION=nope',
+  '  300 python3 -m http.server TABS_CC_SESSION=sess-b XTABS_CC_SESSION=nope',
   '',
 ].join('\n')
 
@@ -58,13 +58,13 @@ test('notOwn drops the app\'s own port and keeps the session\'s servers', () => 
 })
 
 test('/proc environ: only a whole variable counts', () => {
-  assert.equal(parseEnviron('PATH=/bin\0BOATHOUSE_CC_SESSION=sess-a\0LANG=C\0'), 'sess-a')
-  assert.equal(parseEnviron('XBOATHOUSE_CC_SESSION=no\0NOTE=BOATHOUSE_CC_SESSION=no\0'), undefined)
+  assert.equal(parseEnviron('PATH=/bin\0TABS_CC_SESSION=sess-a\0LANG=C\0'), 'sess-a')
+  assert.equal(parseEnviron('XTABS_CC_SESSION=no\0NOTE=TABS_CC_SESSION=no\0'), undefined)
   assert.equal(parseEnviron(''), undefined)
 })
 
 test("Linux: a server started with the session's marker is listed", { skip: process.platform !== 'linux' }, async () => {
-  const child = spawn(process.execPath, ['-e', "const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { env: { ...process.env, BOATHOUSE_CC_SESSION: 'sess-real' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const child = spawn(process.execPath, ['-e', "const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { env: { ...process.env, TABS_CC_SESSION: 'sess-real' }, stdio: ['ignore', 'pipe', 'inherit'] })
   try {
     const port = Number(String(await new Promise((ok) => child.stdout!.once('data', ok))))
     await new Promise((ok) => setTimeout(ok, 2600)) // past the shared scan's TTL

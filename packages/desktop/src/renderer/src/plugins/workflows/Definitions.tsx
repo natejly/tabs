@@ -1,4 +1,4 @@
-import type { WorkflowFileCheck, WorkflowFileView, WorkflowRun, WorkflowsView } from '@boathouse/protocol'
+import type { WorkflowFileCheck, WorkflowFileView, WorkflowRun, WorkflowsView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
 import { ErrorBanner } from '../../pages/common'

@@ -1,4 +1,4 @@
-import { engineLabel } from '@boathouse/protocol'
+import { engineLabel } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { codeApi } from '../plugins/claude-code/api'

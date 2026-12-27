@@ -16,7 +16,7 @@ Restart=always
 RestartSec=5
 # Migrations run before it answers.
 TimeoutStartSec=infinity
-# At a stop the server waits for running turns (BOATHOUSE_DRAIN_MS, 10 minutes). Only then is what is left ended.
+# At a stop the server waits for running turns (TABS_DRAIN_MS, 10 minutes). Only then is what is left ended.
 KillMode=mixed
 TimeoutStopSec=720
 UMask=0077

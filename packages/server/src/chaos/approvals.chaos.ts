@@ -4,10 +4,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { ChaosServer, waitUntil } from './harness.js'
 
-const dir = mkdtempSync(join(tmpdir(), 'boathouse-chaos-script-'))
+const dir = mkdtempSync(join(tmpdir(), 'tabs-chaos-script-'))
 const script = join(dir, 'script.json')
 // routine_create is loaded on demand, so the scripted model searches for it first, as the real one does.
 writeFileSync(script, JSON.stringify({ doc: { match: 'make the routine', steps: [{ tool: 'tool_search', input: { query: 'routine_create' } }, { tool: 'routine_create', input: { name: 'chaos side effect', cron: '0 9 * * *', prompt: 'x' } }] } }))

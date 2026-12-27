@@ -1,4 +1,4 @@
-import type { MemoryLine } from '@boathouse/protocol'
+import type { MemoryLine } from '@tabs/protocol'
 
 /** Line plus the supersede fields, when that run has published them. */
 export type MemoryViewLine = MemoryLine & {

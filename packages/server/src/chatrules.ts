@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { ChatRule, Surface } from '@boathouse/protocol'
+import type { ChatRule, Surface } from '@tabs/protocol'
 import { isDestructive, parse } from './destructive.js'
 import { uid } from './util.js'
 

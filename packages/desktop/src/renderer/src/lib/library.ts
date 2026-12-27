@@ -1,4 +1,4 @@
-import type { BotFile, Canvas, LibraryDocument, LibraryItem } from '@boathouse/protocol'
+import type { BotFile, Canvas, LibraryDocument, LibraryItem } from '@tabs/protocol'
 import type { PanelItem } from './panel'
 import type { IconName } from '../components/icons'
 import { fileIconOf } from './downloads'

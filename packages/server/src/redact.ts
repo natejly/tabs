@@ -1,7 +1,7 @@
-import { SECRET_ENV_NAME } from '@boathouse/protocol'
-import { HIDDEN, knownSecrets, redactSecrets as shapesRedacted, rememberSecret } from '@boathouse/protocol/redact'
+import { SECRET_ENV_NAME } from '@tabs/protocol'
+import { HIDDEN, knownSecrets, redactSecrets as shapesRedacted, rememberSecret } from '@tabs/protocol/redact'
 
-export { redact, redactDeep, rememberSecret } from '@boathouse/protocol/redact'
+export { redact, redactDeep, rememberSecret } from '@tabs/protocol/redact'
 
 const KNOWN = knownSecrets()
 export function rememberEnvSecrets(env: NodeJS.ProcessEnv = process.env): void {

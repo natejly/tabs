@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import './index.js'
-import { ownerTabDenied } from '@boathouse/protocol'
+import { ownerTabDenied } from '@tabs/protocol'
 import { findBrowser } from './binary.js'
 import { guardOpts } from './net.js'
 import { PROBE } from './outline.js'
@@ -208,8 +208,8 @@ test('invisible text that gives orders is left out of get_text; other invisible 
 test('on a 2x display a screenshot is still at most 1280 wide, and x and y from it land', { skip: skip || process.platform === 'win32' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hidpi-')), bin = join(dir, 'chrome')
   writeFileSync(bin, `#!/bin/sh\nexec "${findBrowser()}" --force-device-scale-factor=2 --window-size=1600,900 "$@"\n`, { mode: 0o755 })
-  const was = process.env.BOATHOUSE_BROWSER_BIN
-  process.env.BOATHOUSE_BROWSER_BIN = bin
+  const was = process.env.TABS_BROWSER_BIN
+  process.env.TABS_BROWSER_BIN = bin
   const l = await B.launcher.launch({ profile: join(dir, 'p'), visible: false, proxyPort: (proxy.address() as AddressInfo).port })
   try {
     const hi: B.Session = { agentId: 'bot2', l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
@@ -223,7 +223,7 @@ test('on a 2x display a screenshot is still at most 1280 wide, and x and y from 
     assert.equal(await B.evalIn(hi, t.targetId, 'window.hit'), 1)
   } finally {
     l.close()
-    if (was === undefined) delete process.env.BOATHOUSE_BROWSER_BIN; else process.env.BOATHOUSE_BROWSER_BIN = was
+    if (was === undefined) delete process.env.TABS_BROWSER_BIN; else process.env.TABS_BROWSER_BIN = was
   }
 })
 

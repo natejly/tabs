@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { forgetSession, sessionReads, tabSessionCache, viewSessionCache } from '../renderer/src/plugins/claude-code/tab/readCache'
 import { forgetKept, keepEvents, keepScroll, keptEvents, keptScroll } from '../renderer/src/plugins/claude-code/tab/viewKeep'
 

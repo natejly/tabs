@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import type { Block, Msg, TurnRequest } from './claude.js'
 import type { StreamHandlers } from './claude.js'
 import { kvGet } from './db.js'

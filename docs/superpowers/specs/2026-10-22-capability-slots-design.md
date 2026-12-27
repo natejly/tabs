@@ -56,7 +56,7 @@ The same seam carries the platform roadmap. Today the app is Mac-first: the daem
 ### Core: `packages/server/src/slots.ts`
 
 ```ts
-import type { Agent, BoxState, MemoryLine, ProviderId } from '@boathouse/protocol'
+import type { Agent, BoxState, MemoryLine, ProviderId } from '@tabs/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import type { PluginStatus } from './plugins/types.js'

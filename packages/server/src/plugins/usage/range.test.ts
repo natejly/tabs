@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { USAGE_FEATURES } from '@boathouse/protocol'
+import { USAGE_FEATURES } from '@tabs/protocol'
 import { usageRangeReport } from './index.js'
 import { featureGroup, foldRows, isBackground, normalize, rangeDays } from './range.js'
 import { makeCtx } from '../../testutil.js'

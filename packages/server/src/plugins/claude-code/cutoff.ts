@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeTask } from '@boathouse/protocol'
+import type { CodeEvent, CodeTask } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { runningTasks } from './sdkmsgs.js'
@@ -13,7 +13,8 @@ const flat = (t: string, n: number): string => { const one = redactSecrets(t).re
 const READS = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskList', 'TaskGet', 'TaskOutput', 'BashOutput', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMode'])
 
 const kindOf = (t: CodeTask): string => (t.workflow !== undefined ? 'workflow' : /bash|shell|command/i.test(t.kind ?? '') ? 'shell' : /agent/i.test(t.kind ?? '') ? 'subagent' : /monitor/i.test(t.kind ?? '') ? 'monitor' : 'task')
-export const lostWork = (s: Pick<Rec, 'tasks'>): NonNullable<CutOff['work']> => runningTasks(s).map((t) => { const kind = kindOf(t); return { kind, label: `${flat(t.description, 160)} (id ${flat(t.id, 60)})` } })
+/** Not what a call waited for: that call is named itself (`calls`). */
+export const lostWork = (s: Pick<Rec, 'tasks'>): NonNullable<CutOff['work']> => runningTasks(s).filter((t) => !t.foreground).map((t) => { const kind = kindOf(t); return { kind, label: `${flat(t.description, 160)} (id ${flat(t.id, 60)})` } })
 
 /** Every call of the dead process still without an answer. */
 export function openCalls(evs: readonly CodeEvent[]): Extract<CodeEvent, { kind: 'tool_use' }>[] {

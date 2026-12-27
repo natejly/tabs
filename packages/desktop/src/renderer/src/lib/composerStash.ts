@@ -1,6 +1,6 @@
 // Prompt stash (⌘S): park the current draft with its files and chips, bring it back later. Global, in localStorage; never auto-deleted.
 // Stashed uploads are only kept server-side for a day: past STASH_FILE_TTL a restore drops them and says so.
-import type { AttachmentRef, CodeAttachmentRef, ImageInput } from '@boathouse/protocol'
+import type { AttachmentRef, CodeAttachmentRef, ImageInput } from '@tabs/protocol'
 
 export const STASH_MAX = 100
 export const STASH_FILE_TTL = 24 * 3600_000

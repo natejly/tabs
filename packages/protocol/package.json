@@ -1,11 +1,12 @@
 {
-  "name": "@boathouse/protocol",
+  "name": "@tabs/protocol",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
+    "./envcompat": "./src/envcompat.ts",
     "./datalock": "./src/datalock.ts",
     "./clishim": "./src/clishim.ts",
     "./browsershim": "./src/browsershim.ts",

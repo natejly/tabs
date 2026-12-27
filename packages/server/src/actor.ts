@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 
 // The device behind the current request when it holds the owner grant; `Audit.log` stamps it on every entry written under the request.
 // Its own file so audit.ts does not import auth.ts. Background work a request starts (a turn) inherits it, which is the intent; long-lived jobs (a routine's timer, a listener) must be armed inside `outsideActor`, or every later firing would be stamped with a device that may since have been revoked.

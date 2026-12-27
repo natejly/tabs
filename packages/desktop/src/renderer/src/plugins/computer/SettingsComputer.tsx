@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BoxInfo, CapabilitySlot } from '@boathouse/protocol'
+import type { BoxInfo, CapabilitySlot } from '@tabs/protocol'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, resetCopy, UPDATE_COPY, type Danger } from './boxes'

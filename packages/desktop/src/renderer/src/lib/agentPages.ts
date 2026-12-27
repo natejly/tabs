@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { SseChannelMap } from '@boathouse/protocol'
+import type { SseChannelMap } from '@tabs/protocol'
 import { itemId } from './stage'
 import { botWebKeyOfTab } from './botWeb'
 

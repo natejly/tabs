@@ -110,13 +110,14 @@ t('the start of a session stores what is sent meanwhile, and clears it once it i
   assert.deepEqual(x.get(r.id).held?.map((m) => m.text), ['early words'])
 })
 
-t('the continuation names the cut call and the lost background work, and closes the call in the transcript', [[init(), toolUse('ag', 'Agent', { description: 'review it' }), ...taskStarted('task-9', 'ag', 'review <it> all'), toolUse('b1', 'Bash', { command: 'npm publish' }), hang()], [init(), hang()]], async (x) => {
+t('the continuation names the cut call and the lost background work, and closes the call in the transcript', [[init(), toolUse('ag', 'Agent', { description: 'review it' }), ...taskStarted('task-9', 'ag', 'review <it> all'), toolUse('b1', 'Bash', { command: 'npm publish' }), { type: 'system', subtype: 'task_started', task_id: 'fg-1', tool_use_id: 'b1', description: 'npm publish', task_type: 'local_bash', is_backgrounded: false, session_id: 'sdk-1', uuid: 'f1' } as never, hang()], [init(), hang()]], async (x) => {
   const id = await x.start()
-  await waitFor(() => x.get(id).step === 'Running npm publish')
+  await waitFor(() => x.get(id).tasks?.length === 2)
   await crash(x, id)
   await recoverAll(x.ctx)
   await waitFor(() => x.fakes.length === 2)
   const said = texts(x, 1)
+  assert.doesNotMatch(said, /fg-1/, 'the call it waited for is named once, not again as background work')
   assert.match(said, /check that it did not take effect/)
   assert.match(said, /- Bash: npm publish/)
   assert.match(said, /- subagent: review it all \(id task-9\)/, 'and a tag in a description cannot close the note')

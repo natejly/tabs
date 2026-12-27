@@ -7,9 +7,9 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 ## Add a computer that runs tools for this server
 
 1. **Settings > Serving > Let other computers use this server > Turn on**, then **Add a computer**.
-2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/boathouse-daemon install-cli` once, then the command the dialog shows (`boathouse-daemon join <url> <code>`).
+2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/tabs-daemon install-cli` once, then the command the dialog shows (`tabs-daemon join <url> <code>`).
 
-`boathouse-daemon list`, `status` and `remove` manage it there.
+`tabs-daemon list`, `status` and `remove` manage it there.
 
 ## Use this server from another computer
 

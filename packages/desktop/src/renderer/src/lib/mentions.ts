@@ -1,4 +1,4 @@
-import type { MentionChip } from '@boathouse/protocol'
+import type { MentionChip } from '@tabs/protocol'
 
 export type MentionKind = 'bot' | 'crew' | 'everyone'
 /** One row of the @ picker. */

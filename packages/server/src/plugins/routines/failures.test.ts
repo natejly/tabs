@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NEEDS_UNATTENDED_MODEL, type Routine } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, type Routine } from '@tabs/protocol'
 import { ChatGPTError } from '@siwc/local'
 import { ConfigError, NeedsUnattendedModel, isTransient, type ClaudeClient } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'

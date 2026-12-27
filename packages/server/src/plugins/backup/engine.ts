@@ -3,7 +3,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { checkOf, deriveKey, hmac, seal, secretsKey, sha256, unseal, type Kdf, type KeyStore } from './crypto.js'
 import crypto from 'node:crypto'
-import { LOCK_FILE, LOCK_NOTE } from '@boathouse/protocol/datalock'
+import { LOCK_FILE, LOCK_NOTE } from '@tabs/protocol/datalock'
 
 export type Mode = 'keychain' | 'passphrase'
 export interface RepoJson { v: 1; mode: Mode; kdf?: Kdf; check: string }

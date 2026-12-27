@@ -1,7 +1,7 @@
 import { isFileRef } from '../lib/htmlPage'
 import { Pleased, pleases } from './crewmate/pleased'
 import { HostPressureNotice } from './HostPressure'
-import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
+import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@tabs/protocol'
 import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RailResizer } from './RailResizer'

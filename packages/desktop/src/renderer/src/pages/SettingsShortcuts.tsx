@@ -1,4 +1,4 @@
-import { DEFAULT_QUICK_SHORTCUT } from '@boathouse/protocol'
+import { DEFAULT_QUICK_SHORTCUT } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../api'
 import { isMac } from '../components/ShortcutList'

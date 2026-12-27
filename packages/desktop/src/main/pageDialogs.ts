@@ -1,6 +1,6 @@
 import { t, tn } from '../shared/i18n'
 import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'

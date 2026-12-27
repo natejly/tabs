@@ -18,4 +18,4 @@ One short page for each part of Tabs, in the order you are likely to need them. 
 14. [Keyboard shortcuts](shortcuts.md)
 15. [Solving problems](troubleshooting.md)
 
-Inside the app, `/guide` opens the long reference, [BOATHOUSE.md](BOATHOUSE.md), which your Bots also read when you ask them how something works.
+Inside the app, `/guide` opens the long reference, [TABS.md](TABS.md), which your Bots also read when you ask them how something works.

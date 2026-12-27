@@ -44,7 +44,7 @@ type Assertion =
 ## Modes
 
 - **fake** (default; what CI and `replay.test.ts` run): the model is a scripted client that answers each step with its `recorded` text ("ok" when absent). Proves the harness and the conversation mechanics: sessions, history, switches, assertions that are structural. The grader is skipped.
-- **real** (`--real`): `createRouter` over keys from the environment (`BOATHOUSE_EVAL_ANTHROPIC_KEY` or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `FIREWORKS_API_KEY`). `--model` overrides the starting model; a step's own `model` still applies. A case that needs a provider with no key is skipped, not failed. The grader runs on every step with a `grade` rubric via `ClaudeClient.review` (structured JSON `{pass, reason}`) on `--grader` (default: the app's `reviewerModel` setting).
+- **real** (`--real`): `createRouter` over keys from the environment (`TABS_EVAL_ANTHROPIC_KEY` or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `FIREWORKS_API_KEY`). `--model` overrides the starting model; a step's own `model` still applies. A case that needs a provider with no key is skipped, not failed. The grader runs on every step with a `grade` rubric via `ClaudeClient.review` (structured JSON `{pass, reason}`) on `--grader` (default: the app's `reviewerModel` setting).
 
 ## Record
 
@@ -58,8 +58,8 @@ For each case: `makeCtx(client)` (temp data root, fake sandbox), `settings.put(c
 
 ## CLI / scripts
 
-- `pnpm --filter @boathouse/server eval:replay <record|list|replay> …` (`src/eval/replay-cli.ts`).
-- `scripts/evals-replay.sh`: fake replay always; real replay when `BOATHOUSE_EVAL_ANTHROPIC_KEY` is set. Non-zero on failure. This is the CI hook (no `.github` in this repo yet).
+- `pnpm --filter @tabs/server eval:replay <record|list|replay> …` (`src/eval/replay-cli.ts`).
+- `scripts/evals-replay.sh`: fake replay always; real replay when `TABS_EVAL_ANTHROPIC_KEY` is set. Non-zero on failure. This is the CI hook (no `.github` in this repo yet).
 - `src/eval/replay.test.ts` replays every case in fake mode under `pnpm test`, plus unit tests for `redactPii` and record-from-db.
 
 ## Seed cases

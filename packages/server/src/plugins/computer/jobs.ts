@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import { cap } from '../../util.js'
 import { taint } from '../files/tools.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'

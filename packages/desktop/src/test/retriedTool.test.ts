@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { recoveredFailures } from '../renderer/src/lib/groupEntries'
 
 const call = (id: string, status: string, cmd: string) =>

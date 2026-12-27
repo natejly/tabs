@@ -15,7 +15,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 interface Srv { port: number; root: string; url: string; token: string }
 async function boot(name: string, s: { port: number; root: string }): Promise<Srv> {
-  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(s.port), BOATHOUSE_DATA_ROOT: s.root, HOME: s.root, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_INSTANCE_NAME: name } })
+  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(s.port), TABS_DATA_ROOT: s.root, HOME: s.root, TABS_FAKE_PROVIDER: '1', TABS_INSTANCE_NAME: name } })
   kids.set(name, child)
   const url = `http://127.0.0.1:${s.port}`
   for (let i = 0; i < 150; i++) { try { if ((await fetch(`${url}/health`)).ok) break } catch { /* not up yet */ } await sleep(200) }

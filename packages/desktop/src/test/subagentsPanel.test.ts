@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import { SubagentCards } from '../renderer/src/components/Lists'
 import { subagentCards, subagentRows, subagentState, subagentStep } from '../renderer/src/lib/subagents'
 

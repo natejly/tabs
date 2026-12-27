@@ -1,4 +1,4 @@
-import type { CodeEngineId } from '@boathouse/protocol'
+import type { CodeEngineId } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { capsOf } from '../../providers/caps.js'
 import { windowFor } from './ctxcalc.js'

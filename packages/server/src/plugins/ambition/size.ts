@@ -1,4 +1,4 @@
-import type { AmbitionLevel } from '@boathouse/protocol'
+import type { AmbitionLevel } from '@tabs/protocol'
 
 export type Size = 'chat' | 'task' | 'big'
 

@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { usePoll } from '../../coding/hooks'

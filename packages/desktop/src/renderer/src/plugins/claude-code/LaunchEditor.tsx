@@ -1,6 +1,6 @@
 import { SecretSourceInput } from '../secrets/SecretSourceInput'
 import { rich } from '../../lib/i18nRich'
-import { CODE_ENGINE_LABELS, LAUNCH_ARGS_MAX, LAUNCH_ENV_MAX, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, LAUNCH_ARGS_MAX, LAUNCH_ENV_MAX, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { Button, Checkbox, Select, Skeleton } from '../../ui'

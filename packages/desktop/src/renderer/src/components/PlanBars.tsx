@@ -1,4 +1,4 @@
-import type { PlanWindow } from '@boathouse/protocol'
+import type { PlanWindow } from '@tabs/protocol'
 import { barTone, clamp, resetText, shownPercent, windowTitle } from '../lib/planBars'
 import { useAppOptional } from '../context'
 import { t } from '../../../shared/i18n'

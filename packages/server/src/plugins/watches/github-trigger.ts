@@ -1,4 +1,4 @@
-import type { TriggerDef } from '@boathouse/protocol'
+import type { TriggerDef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { flag, flagged, unflag } from '../routines/failures.js'

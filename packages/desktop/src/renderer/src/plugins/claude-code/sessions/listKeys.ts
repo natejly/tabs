@@ -1,5 +1,5 @@
 import { chordOf, effective } from '../../../../../shared/keybindings'
-import type { KeyRule } from '@boathouse/protocol'
+import type { KeyRule } from '@tabs/protocol'
 
 /** Everything the arrows stop on, in the order drawn: rows, folder and group headers, the Settled and Snoozed toggles. */
 export const LIST_STOPS = '.ss-row, .ss-head-main, .ss-settled'

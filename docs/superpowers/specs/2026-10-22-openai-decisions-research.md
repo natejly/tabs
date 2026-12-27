@@ -1,4 +1,4 @@
-# OpenAI Decisions API: research for Boathouse
+# OpenAI Decisions API: research for Tabs
 
 Date: 2026-10-22. Status: research only. No code changed.
 Code read: `meeting-overlay` worktree (1d853cd) and `build` worktree (448e1d4). Paths are relative to `packages/`.
@@ -28,7 +28,7 @@ Sources:
 - Model page: https://developers.openai.com/api/docs/models/gpt-6-luna
 - Pricing: https://developers.openai.com/api/docs/pricing
 
-Boathouse already lists `gpt-6-luna` as `OPENAI_CHEAP` (`server/src/providers/models.ts`). There is no OpenAI SDK. OpenAI calls are raw `fetch` (`providers/openai.ts`, `voice/transcriber.ts`), so a Decisions call would be one small fetch helper with no new dependency.
+Tabs already lists `gpt-6-luna` as `OPENAI_CHEAP` (`server/src/providers/models.ts`). There is no OpenAI SDK. OpenAI calls are raw `fetch` (`providers/openai.ts`, `voice/transcriber.ts`), so a Decisions call would be one small fetch helper with no new dependency.
 
 ## 2. The key finding for the overlay
 
@@ -81,7 +81,7 @@ Effect:
 
 This is the lowest-latency setup on paper: OpenAI's own STT plus `session.input_transcript.delta` triggers, with no chunk boundaries. But it streams all meeting audio to OpenAI for the whole meeting. That breaks the local-whisper, local-first preference. Cost would be GPT-Live at $0.05/min (about $3 per hour) plus model usage, and only "them" audio would be covered if it is the only track sent. Consider it only as an explicit cloud mode, if the local fixes above fall short.
 
-## 3. Other places in Boathouse (build branch)
+## 3. Other places in Tabs (build branch)
 
 | Current call | Where | Decisions replacement | Latency / cost | Privacy | Effort | Verdict |
 |---|---|---|---|---|---|---|

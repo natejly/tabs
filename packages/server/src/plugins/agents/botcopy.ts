@@ -1,5 +1,5 @@
 // Duplicate a Bot, save its setup to a file, make a new Bot from a file. The owner's own device only.
-import { autonomyPatch, BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, stepOfAutonomy, SURFACES, type Agent, type AgentInput, type Autonomy, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor, type Mode, type RoutineCode, type Surface } from '@boathouse/protocol'
+import { autonomyPatch, BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, stepOfAutonomy, SURFACES, type Agent, type AgentInput, type Autonomy, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor, type Mode, type RoutineCode, type Surface } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { proactivityOf } from '../../agents.js'

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeRepo, CodeSetupStage, CodeSetupView } from '@boathouse/protocol'
+import type { CodeRepo, CodeSetupStage, CodeSetupView } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'

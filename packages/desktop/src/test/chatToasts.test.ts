@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { connectionStep, planEntryToast, planNoticeEvent } from '../renderer/src/lib/chatToasts'
 import { visibleEntry } from '../renderer/src/lib/visibility'
 

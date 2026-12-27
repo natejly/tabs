@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { useEffect, useRef } from 'react'
 import { errText, transcribe, voiceInfo } from '../../api'
 import { appleLocale, appleTranscribe } from '../../lib/appleSpeech'

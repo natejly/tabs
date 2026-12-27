@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { announcedByDock, dockShowsPlan } from '../renderer/src/lib/steerPlan'
 
 const e = (entryId: string, body: Entry['body']): Entry => ({ entryId, agentId: 'a', sessionId: 's', at: 1, body } as unknown as Entry)

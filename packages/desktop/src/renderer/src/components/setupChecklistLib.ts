@@ -1,4 +1,4 @@
-import type { SetupBoxStatus } from '@boathouse/protocol'
+import type { SetupBoxStatus } from '@tabs/protocol'
 import { errText } from '../api'
 
 export interface RowT { title: string; line: string; ok: boolean; busy?: boolean; /** a real fault (red); not-OK alone is just off or not set up (gray) */ bad?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }

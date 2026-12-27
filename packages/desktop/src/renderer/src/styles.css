@@ -1,5 +1,5 @@
 /*
- * Boathouse design system.  Default theme is dark; [data-theme='light'] on <html> switches.
+ * Tabs design system.  Default theme is dark; [data-theme='light'] on <html> switches.
  *
  * TOKENS (contract): --bg --surface --surface-2 --surface-hover --border --border-strong
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
@@ -695,11 +695,11 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .chat { container-type: inline-size; --chat-col: var(--col-w); } /* the pane is the container: column cap and side inset follow the PANE width (split panes, side panel), never the window */
-.chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-4); }
-@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-6); } }
-@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-8); } }
+.chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-4); }
+@container (min-width: 560px) { .chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-6); } }
+@container (min-width: 900px) { .chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-8); } }
 .chat .transcript { padding-inline: var(--chat-pad); }
-.chat .composer-wrap { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
+.chat :is(.composer-wrap, .chat-foot) { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
 .load-earlier { color: var(--text-3); }
 .flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
 @keyframes flash { 0%, 40% { background: var(--accent-soft); } }
@@ -1300,7 +1300,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
 .pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
 .pb[data-off], .pb[data-off] * { animation-play-state: paused !important; }
-/* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
+/* Tabs mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
 .rail .pb > svg,
@@ -2509,8 +2509,6 @@ body:has(.ov) { background: transparent; }
 
 /* Typing indicator: three dots in a reply-side bubble until reply text streams in. Matches the iOS look. */
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
-.typing-row:has(.ava-mini) { align-items: center; }
-.sender-run:has(> .ava-mini) { display: flex; align-items: flex-start; gap: var(--s-2); } /* crew status row: the speaking Bot's character left of its name label */
 /* Pinned right so it stays put as the label changes; negative block margins keep the 26px button from growing the row. */
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
@@ -2916,6 +2914,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .fr-ed { overflow: hidden; }
 .fr-gutter, .fr-src, .fr-hl { margin: 0; padding: var(--s-2) 0; font: inherit; tab-size: inherit; }
 .fr-gutter { flex: none; min-width: 4ch; padding-inline: var(--s-2); text-align: right; color: var(--text-3); user-select: none; overflow: hidden; border-right: var(--hairline) solid var(--border); background: var(--surface); position: sticky; left: 0; }
+.fr-code > .fr-gutter { align-self: flex-start; min-height: 100%; } /* as tall as the text: stretched, it was cut at the first screenful and the numbers were gone further down */
 .fr-ed > .fr-gutter { position: static; }
 .fr-src { padding-inline: var(--s-3); white-space: pre; }
 .fr-stage { position: relative; flex: 1; min-width: 0; }
