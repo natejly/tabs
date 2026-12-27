@@ -15,7 +15,7 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
     const now = Date.now()
     const base = { agentId, repoId: 'r1', cwd: '/repo', prompt: 'p', source: 'agent', model: 'claude-sonnet-4-5', branch: 'greeting-helper', costUsd: 0.31, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, files: ['src/greeting.ts', 'src/greeting.test.ts'], result: { at: now, base: 'origin/main', branch: 'greeting-helper', commitsAhead: 0, filesChanged: 2, insertions: 4, deletions: 0, dirty: true } }
     const sessions: Record<string, unknown> = {
-      s1: { ...base, id: 's1', title: 'Add a greeting helper', engine: 'claude-code', state: 'running', live: true, phase: 'running', step: 'Thinking' },
+      s1: { ...base, id: 's1', title: 'Add a greeting helper', engine: 'claude-code', state: 'running', live: true, phase: 'running', step: 'Thinking', tasks: [{ id: 't2', kind: 'local_bash', description: `${'cd packages/server/src && sed -i s/a/b/ file.ts && ' + 'x'.repeat(200)}b`, status: 'running', startedAt: now, at: now }] },
       s2: { ...base, id: 's2', title: 'Codex patch', engine: 'codex', model: 'codex', state: 'idle', live: false, phase: 'ready' },
       s3: { ...base, id: 's3', title: 'Steered run', engine: 'claude-code', state: 'running', live: true, phase: 'running', step: 'Thinking' },
     }
@@ -63,12 +63,13 @@ test.beforeEach(async ({ page, env }) => {
   await page.reload()
 })
 
-test('task notes are one short line each, the detail is folded; the steer bubble is whole and has no "Cut short"', async ({ page, env }) => {
+test('a task leaves no transcript line while it runs or once it finished (the row above the message box has it); the steer bubble is whole and has no "Cut short"', async ({ page, env }) => {
   test.setTimeout(90_000)
   const tab = await openSession(page, env, 's1')
-  await expect(tab.locator('.ct-line.task')).toHaveCount(1) // the finished task left no row; the running one is the single live line
-  await expect(tab.getByText(/^Running: /)).toBeVisible()
-  expect((await tab.locator('.ct-line.task').innerText()).length).toBeLessThan(100)
+  await expect(tab.getByTestId('bgwork-row')).toContainText('Waiting on 1 command')
+  await expect(tab.getByTestId('bgwork-now')).toContainText('cd packages/server/src')
+  await expect(tab.locator('.ct-line.task')).toHaveCount(0)
+  await expect(tab.getByText(/^Running: /)).toHaveCount(0)
   await expect(tab.getByText('Task started')).toHaveCount(0)
   await expect(tab.getByText('Task completed')).toHaveCount(0)
   await expect(tab.locator('.ct-bubble').last()).toContainText('END-OF-MESSAGE')

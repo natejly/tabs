@@ -1,0 +1,225 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Locator, Page } from '@playwright/test'
+import { deleteBotsItCreates, expect, openBotChat, setMainSize, SHOWN_CHAT, shownChat, test } from '../fixtures'
+import { openSessionTab } from '../stage'
+
+// The "Waiting on ..." row above the message box: a coding session's (real server and routes, fake engine: "agents N", "commands N", "monitors N", "workflow N", "stuck commands N", "fgcommand") and a Bot chat's (scripted background workers).
+const SHOTS = process.env.SHOTS_DIR // optional: the QA screenshot folder (not committed)
+test.describe.configure({ timeout: 180_000 })
+deleteBotsItCreates()
+
+const mkRepo = () => { const d = join(mkdtempSync(join(tmpdir(), 'cc-waiting-')), 'waiting-repo'); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
+const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  return { status: r.status, body: await r.json().catch(() => ({})) as any }
+}
+const shot = async (page: Page, name: string, project: string) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(SHOTS, `${name}-${project}.png`) }) }
+
+async function session(page: Page, env: { url: string; token: string }) {
+  const sid = (await call(env, 'POST', '/api/claude-code/sessions', { engine: 'claude-code', path: mkRepo(), workspace: 'current', prompt: 'start' })).body.id as string
+  await openSessionTab(page, sid)
+  const tab = page.getByTestId('code-session')
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.', { timeout: 30_000 })
+  const over = page.locator('.cs-chat.over') // in a small window the Bot chat lies over the tab
+  await expect(async () => { if (await over.count()) await page.keyboard.press('Escape'); await expect(over).toHaveCount(0, { timeout: 500 }) }).toPass()
+  const take = tab.getByRole('button', { name: 'Take over' })
+  if (await take.isVisible().catch(() => false)) await take.click()
+  await expect(tab.getByLabel('Message to the session')).toBeEnabled()
+  const say = async (text: string, steer = false) => { expect((await call(env, 'POST', `/api/claude-code/sessions/${sid}/send`, { text, ...(steer ? { steer } : {}) })).status).toBe(200) }
+  return { sid, tab, say, row: tab.getByTestId('bgwork-row'), what: tab.getByTestId('bgwork-what'), list: page.getByRole('dialog', { name: 'Background work' }), item: (n: string) => page.getByTestId('bgwork-item').filter({ hasText: n }) }
+}
+/** Where the message box starts, and how far above it the transcript ends (its whole column: the last row in it is another one each time). */
+const place = async (box: Locator, lane: Locator) => { const b = (await box.boundingBox())!, l = (await lane.boundingBox())!; return { box: Math.round(b.y), gap: Math.round(b.y - l.y - l.height) } }
+
+test('a coding session: counts by kind, Details, stop one, stop all after one question, and gone without a jump', async ({ page, env }, info) => {
+  const { sid, tab, say, row, what, list, item } = await session(page, env)
+  const box = tab.getByTestId('ct-composer'), lane = tab.locator('.ct-lane')
+  await expect(row).toHaveCount(0)
+  await say(Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join('\n\n')) // more than the window holds, so the transcript rests on its last line
+  await expect(tab.locator('.ct-scroll')).toContainText('line 60')
+  await expect.poll(() => tab.locator('.ct-scroll').evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2)).toBe(true)
+  const before = await place(box, lane)
+
+  await say('agents 2')
+  await expect(what).toHaveText('Waiting on 2 subagents', { timeout: 20_000 })
+  await say('commands 1')
+  await expect(what).toHaveText('Waiting on 2 subagents and 1 command', { timeout: 20_000 })
+  await expect(tab.getByTestId('bgwork-now')).toHaveText('Fake command 1') // the newest one
+  await say('monitors 2')
+  await expect(what).toHaveText('Waiting on 2 subagents, 1 command and 2 monitors', { timeout: 20_000 })
+  await expect(tab.getByTestId('bgwork-status')).toHaveText('Waiting on 2 subagents, 1 command and 2 monitors') // said once it settles
+  await expect(tab.getByText(/agents? running|^Running: /)).toHaveCount(0) // one place says it, not three
+  await expect.poll(() => place(box, lane), { message: 'the box and the end of the transcript are where they were' }).toEqual(before)
+  await shot(page, 'coding-row', info.project.name)
+
+  const draft = tab.getByLabel('Message to the session')
+  await draft.fill('half a thought')
+
+  await test.step('Details: one line each, with kind, time and Stop', async () => {
+    await row.getByRole('button', { name: 'Details' }).click()
+    await expect(list.getByTestId('bgwork-item')).toHaveCount(5)
+    await expect(item('Fake monitor 1')).toHaveAttribute('data-kind', 'monitor')
+    await expect(item('Fake command 1')).toContainText('Command')
+    await expect(item('Fake command 1')).toContainText(/\d+s/)
+    await shot(page, 'coding-details', info.project.name)
+    await page.keyboard.press('Escape')
+    await expect(list).toHaveCount(0)
+    await expect(row.getByRole('button', { name: 'Details' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeVisible()
+  })
+
+  await test.step('stop one: only that one', async () => {
+    await item('Fake monitor 1').getByTestId('bgwork-item-stop').click()
+    await expect(item('Fake monitor 1').getByTestId('bgwork-item-stop')).toHaveText('Stopping') // until it has really ended
+    await expect(item('Fake monitor 1')).toHaveCount(0, { timeout: 20_000 })
+    await expect(what).toHaveText('Waiting on 2 subagents, 1 command and 1 monitor')
+    await expect(list).toBeVisible()
+    await page.keyboard.press('Escape')
+  })
+
+  await test.step('a reload shows the same', async () => {
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    if (!(await tab.isVisible().catch(() => false))) await openSessionTab(page, sid)
+    await expect(what).toHaveText('Waiting on 2 subagents, 1 command and 1 monitor', { timeout: 30_000 })
+    await expect(draft).toHaveValue('half a thought')
+  })
+
+  await test.step('stop all: asked once, naming them; the session and the draft stay', async () => {
+    await row.getByRole('button', { name: 'Stop all background work' }).click()
+    const ask = page.getByRole('alertdialog')
+    await expect(ask).toContainText('Stop 2 subagents, 1 command and 1 monitor?')
+    await shot(page, 'coding-ask', info.project.name)
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    await expect(what).toHaveText('Waiting on 2 subagents, 1 command and 1 monitor')
+    await row.getByRole('button', { name: 'Stop all background work' }).click()
+    await ask.getByRole('button', { name: 'Stop 4' }).click()
+    await expect(row.getByTestId('bgwork-stop')).toHaveText('Stopping')
+    await expect(row).toHaveCount(0, { timeout: 20_000 })
+    await expect(tab.getByTestId('bgwork-status')).toHaveText('')
+    await expect(draft).toHaveValue('half a thought')
+    await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${sid}`)).body.live).toBe(true)
+    await expect.poll(() => place(box, lane)).toEqual(before)
+  })
+})
+
+test('one thing running stops without a question; one that will not stop says so and can be tried again; the end of the process clears the row', async ({ page, env }, info) => {
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 400' }) // the refused stop
+  const { sid, tab, say, row, what } = await session(page, env)
+  await say('commands 1')
+  await expect(what).toHaveText('Waiting on 1 command', { timeout: 20_000 })
+  await row.getByRole('button', { name: 'Stop all background work' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(row).toHaveCount(0, { timeout: 20_000 })
+
+  await say('stuck commands 1')
+  await expect(what).toHaveText('Waiting on 1 command', { timeout: 20_000 })
+  await row.getByRole('button', { name: 'Stop all background work' }).click()
+  await expect(tab.getByTestId('bgwork-failed')).toHaveText('Could not stop Fake stuck command 1')
+  await shot(page, 'coding-failed', info.project.name)
+  await expect(row.getByRole('button', { name: 'Stop all background work' })).toHaveText('Stop')
+
+  // another session cannot stop it, nor can this one stop what it does not have
+  const other = (await call(env, 'POST', '/api/claude-code/sessions', { engine: 'claude-code', path: mkRepo(), workspace: 'current', prompt: 'other' })).body.id as string
+  await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${other}`)).body.live, { timeout: 20_000 }).toBe(true)
+  expect((await call(env, 'POST', `/api/claude-code/sessions/${other}/control`, { op: 'stopTask', value: 'fc-stuck1' })).status).toBe(404)
+  await call(env, 'POST', `/api/claude-code/sessions/${other}/stop`)
+
+  await call(env, 'POST', `/api/claude-code/sessions/${sid}/stop`)
+  await expect(row).toHaveCount(0, { timeout: 20_000 })
+})
+
+test('a command the turn waits for is not background work; a workflow is one thing, its own agents inside it', async ({ page, env }) => {
+  const { tab, say, row, what, item } = await session(page, env)
+  await say('workflow 3')
+  await expect(what).toHaveText('Waiting on 1 workflow', { timeout: 20_000 })
+  await expect(tab.getByTestId('bgwork-now')).toHaveText('fake-flow')
+  await say('agents 1')
+  await expect(what).toHaveText('Waiting on 1 subagent and 1 workflow', { timeout: 20_000 })
+  await say('fgcommand')
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: fgcommand', { timeout: 20_000 })
+  await page.waitForTimeout(800) // past a re-read
+  await expect(what).toHaveText('Waiting on 1 subagent and 1 workflow')
+
+  // what the old pill could do: list the agents with their models, jump to one in the transcript, open its tab
+  await row.getByRole('button', { name: 'Details' }).click()
+  await expect(item('Fake agent 1')).toContainText(/\(inherited\)/)
+  await item('Fake agent 1').getByRole('button', { name: 'Show Fake agent 1 in the transcript' }).click()
+  await expect(page.getByRole('dialog', { name: 'Background work' })).toHaveCount(0)
+  await expect(tab.locator('.tl-agent[data-agent-id="fa-1"]')).toBeInViewport()
+  await row.getByRole('button', { name: 'Details' }).click()
+  await item('Fake agent 1').getByTestId('bgwork-open').click()
+  await expect(page.getByRole('tab', { name: /Fake agent 1/ })).toBeVisible({ timeout: 15_000 })
+})
+
+test('the row keeps Details and Stop on screen at a narrow width', async ({ page, env }, info) => {
+  const { tab, say, row, what, list } = await session(page, env)
+  await say('agents 8'); await say('commands 1'); await say('monitors 2')
+  await expect(what).toHaveText('Waiting on 8 subagents, 1 command and 2 monitors', { timeout: 20_000 })
+  await shot(page, 'coding-eight', info.project.name)
+  await setMainSize(env.app, page, 420, 760)
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(420)
+  await expect(row).toBeVisible()
+  const r = (await row.boundingBox())!, stop = (await row.getByTestId('bgwork-stop').boundingBox())!, more = (await row.getByTestId('bgwork-details').boundingBox())!, box = (await tab.getByTestId('ct-composer').boundingBox())!
+  expect(stop.x + stop.width).toBeLessThanOrEqual(r.x + r.width + 0.5)
+  expect(more.x + more.width).toBeLessThanOrEqual(stop.x + 0.5)
+  expect(r.x + r.width).toBeLessThanOrEqual(420)
+  expect(Math.round(r.height)).toBe(24)
+  expect(r.y + r.height).toBeLessThanOrEqual(box.y)
+  await shot(page, 'coding-narrow', info.project.name)
+  await row.getByRole('button', { name: 'Details' }).click()
+  const l = (await list.boundingBox())!
+  expect(l.x).toBeGreaterThanOrEqual(0); expect(l.x + l.width).toBeLessThanOrEqual(420)
+  await shot(page, 'coding-narrow-details', info.project.name)
+})
+
+test('a Bot chat: its background workers in the same row, one place only; stop one, stop all, and nothing jumps', async ({ page, env }, info) => {
+  await call(env, 'POST', '/api/agents', { name: 'Waiting Bot' })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  const before = readFileSync(env.fakeScript, 'utf8')
+  const slow = (d: string) => ({ tool: 'task', input: { description: d, prompt: `slowhelper: ${d}`, background: true } })
+  writeFileSync(env.fakeScript, JSON.stringify({
+    ...JSON.parse(before),
+    'waiting-parent': { match: 'start three helpers', steps: [slow('Read the reviews'), slow('Compare the prices'), slow('Draft the summary')] },
+    'waiting-slow': { match: 'slowhelper', reply: 'Still digging.', holdMs: 600_000 },
+  }, null, 2))
+  try {
+    await openBotChat(page, 'Waiting Bot')
+    const { box, transcript } = shownChat(page), chat = page.locator(SHOWN_CHAT), row = chat.getByTestId('bgwork-row'), what = chat.getByTestId('bgwork-what')
+    await box.fill('hello'); await box.press('Enter')
+    await expect(chat.locator('.assistant').last()).toBeVisible({ timeout: 30_000 })
+    await expect(row).toHaveCount(0)
+    const top = async () => Math.round((await chat.locator('form.composer').boundingBox())!.y)
+    await expect.poll(async () => { const a = await top(); await page.waitForTimeout(300); return a === await top() }).toBe(true)
+    const y = await top(), room = await transcript.evaluate((el) => getComputedStyle(el).paddingBottom)
+
+    await box.fill('start three helpers'); await box.press('Enter')
+    await expect(what).toHaveText('Waiting on 3 subagents', { timeout: 40_000 })
+    await expect(chat.locator('.typing-row .status-link')).toHaveCount(0) // the old line that named the newest worker
+    await expect.poll(top).toBe(y)
+    expect(await transcript.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe(room)
+    await box.fill('a draft')
+    await shot(page, 'bot-row', info.project.name)
+
+    await row.getByRole('button', { name: 'Details' }).click()
+    const item = (n: string) => page.getByTestId('bgwork-item').filter({ hasText: n })
+    await expect(page.getByTestId('bgwork-item')).toHaveCount(3)
+    await shot(page, 'bot-details', info.project.name)
+    await item('Read the reviews').getByTestId('bgwork-item-stop').click()
+    await expect(what).toHaveText('Waiting on 2 subagents', { timeout: 20_000 })
+    await item('Compare the prices').getByTestId('bgwork-open').click()
+    await expect(page.getByRole('region', { name: /Conversation: Compare the prices/ })).toBeVisible({ timeout: 15_000 })
+    await openBotChat(page, 'Waiting Bot')
+
+    await row.getByRole('button', { name: 'Stop all background work' }).click()
+    await page.getByRole('alertdialog', { name: 'Stop 2 subagents?' }).getByRole('button', { name: 'Stop 2' }).click()
+    await expect(row).toHaveCount(0, { timeout: 20_000 })
+    await expect(box).toHaveValue('a draft')
+    await expect.poll(top).toBe(y)
+  } finally { writeFileSync(env.fakeScript, before) }
+})
