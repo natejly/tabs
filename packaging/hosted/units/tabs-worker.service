@@ -1,0 +1,46 @@
+[Unit]
+Description=Tabs coding sessions
+Wants=network-online.target
+After=network-online.target tailscaled.service tabs-firewall@accounts.service tabs-boot.service tabs-server.service
+Requires=tabs-firewall@accounts.service tabs-boot.service
+RequiresMountsFor=/home/tabs-work
+# Without its own disk a full build folder would stop the server from writing.
+ConditionPathIsMountPoint=/home/tabs-work
+# Written when this account is paired with the server.
+ConditionPathExists=/home/tabs-work/.boathouse/daemon-servers.json
+StartLimitIntervalSec=0
+
+[Service]
+User=tabs-work
+Group=tabs-work
+Environment=BOATHOUSE_DATA_ROOT=/home/tabs-work/.boathouse
+Environment=PATH=/home/tabs-work/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/home/tabs-work
+ExecStartPre=+/usr/local/sbin/tabs-server precheck
+ExecStart=/opt/tabs/current/node/bin/node /opt/tabs/current/daemon/daemon.mjs
+Restart=always
+RestartSec=10
+# Sessions run on when this service restarts; the new daemon picks them up again.
+KillMode=process
+
+# A runaway build or a full temporary folder must not stop the server.
+MemoryMax=60%
+TasksMax=8192
+OOMPolicy=continue
+OOMScoreAdjust=500
+CPUWeight=50
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=2G,mode=1777
+TemporaryFileSystem=/var/tmp:rw,nosuid,nodev,size=1G,mode=1777
+TemporaryFileSystem=/dev/shm:rw,nosuid,nodev,size=1G,mode=1777
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/home/tabs-work -/var/lib/tabs-handoff
+InaccessiblePaths=/var/lib/tabs /home/tabs /etc/tabs -/var/lib/tabs-incoming -/home/tabs-admin -/run/tailscale -/run/docker.sock
+PrivateDevices=yes
+ProtectProc=invisible
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

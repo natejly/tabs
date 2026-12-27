@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart the Tabs server when the health check asks for it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/tabs/health.sh --restart

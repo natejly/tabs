@@ -29,10 +29,11 @@ if (printFlags) { // before any git diff; used by test-scoped.test.mjs
 
 let mb
 try { mb = sh(`git merge-base ${base} HEAD`) } catch { mb = base }
-const changed = new Set([
+const touched = [
   ...sh(`git diff --name-only ${mb}`).split('\n'),
   ...sh('git ls-files --others --exclude-standard').split('\n'),
-].filter(Boolean).filter((f) => existsSync(f)))
+].filter(Boolean)
+const changed = new Set(touched.filter((f) => existsSync(f)))
 
 const add = (pkg, f) => { if (existsSync(join(pkg, f)) && !pkgs[pkg].includes(f)) pkgs[pkg].push(f) }
 
@@ -65,6 +66,10 @@ for (const f of changed) {
     if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
   }
 }
+
+// The setup of a hosted server is shell, firewall and systemd files, all tested by one file. A removed one counts too.
+const hosted = 'scripts/hosted-setup.test.mjs'
+if (touched.some((f) => f.startsWith('packaging/hosted/')) && existsSync(hosted) && !scriptTests.includes(hosted)) scriptTests.push(hosted)
 
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`
 const hasSpec = existsSync(spec)
