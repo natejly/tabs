@@ -1,0 +1,12 @@
+/* A question and its answer (QuestionRow.tsx): a work-log line (timeline.css .tl-row) with two halves, the question muted and the answer in the text colour. */
+.tl-ask-line { flex: 1; display: flex; gap: var(--s-2); min-width: 0; }
+.tl-ask-q { flex: 0 1 auto; }
+/* A long question gives way first; a long answer takes at most 60% of the line, or all a short question (--q, its length) leaves. */
+.tl-ask-a, .tl-ask-line > .tl-ask-end { flex: none; max-width: max(60%, calc(100% - var(--q))); }
+.tl-ask-a, .tl-ask-full { color: var(--text); }
+.tl-ask-end { color: var(--text-2); }
+.tl-ask[data-state='waiting'] .tl-ask-end { color: var(--warn); }
+.tl-ask-body { margin: 2px 0 6px 28px; padding: 2px; display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--t-13); line-height: var(--lh-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.tl-ask-body dt { color: var(--text-3); }
+.tl-ask-body dd { margin: 2px 0 0 var(--s-3); }
+.tl-ask-body .ct-sent { justify-content: flex-start; max-width: 100%; margin-top: var(--s-1); }

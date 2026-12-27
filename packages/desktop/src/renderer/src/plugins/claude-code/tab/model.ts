@@ -1,5 +1,6 @@
-import { type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { type CodeAskNote, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
 import { isStatusNote, visible } from './clean'
+import type { AskRow } from './asks'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
 
@@ -53,7 +54,8 @@ export type Row =
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
-  | { kind: 'note'; seq: number; text: string }
+  | { kind: 'note'; seq: number; text: string; /** The question card it is about, and the files sent with its answers (asks.ts folds these). */ ask?: CodeAskNote; attachments?: CodeAttachmentRef[] }
+  | AskRow
   /** A Claude Code workflow started: its block groups the agents the script runs and offers the script and Stop entire workflow (WorkflowBlock). */
   | { kind: 'workflow'; seq: number; taskId: string; name: string; description: string }
   /** Files the agent deliberately sent the owner (its send_to_owner tool). */
@@ -221,7 +223,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string; /** The own
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
-        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); if (d) pushDivider(rows, e.seq, d); else rows.push({ kind: 'note', seq: e.seq, text: e.text }) }
+        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); if (d) pushDivider(rows, e.seq, d); else rows.push({ kind: 'note', seq: e.seq, text: e.text, ...(e.ask ? { ask: e.ask, ...(e.attachments ? { attachments: e.attachments } : {}) } : {}) }) }
         break
       }
       case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break

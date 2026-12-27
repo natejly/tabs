@@ -68,7 +68,7 @@ export const listMeta = (ctx: Ctx, sid: string): Meta[] => {
   }
   return out
 }
-const refOf = ({ id, name, kind, mime, size }: Meta): CodeAttachmentRef => ({ id, name, kind, mime, size })
+export const refOf = ({ id, name, kind, mime, size }: Meta): CodeAttachmentRef => ({ id, name, kind, mime, size })
 
 /** Reads at most `max` bytes of a request body; the stream is cancelled the moment it is over, so a 2 GB upload costs nothing. */
 export async function readCapped(body: ReadableStream<Uint8Array> | null, declared: number | undefined, max: number): Promise<Buffer> {

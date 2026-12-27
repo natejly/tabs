@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { engineLabel, type Autonomy, type CodeWaiting } from '@boathouse/protocol'
+import { engineLabel, type Autonomy, type CodeAskNote, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor, skipSource, type SkipFloor } from '../../gateapi.js'
 import { FORGE_VALUE_FLAGS, PLAIN_WRAPPERS, peel, SHELL_NAMES, WRAPPERS } from '../../destructive.js'
@@ -21,8 +21,8 @@ import { takeReply } from './declinereply.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { ownWorktree, shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
-import { answerFileIds, answerFileTail } from './answerfiles.js'
-import { briefOf, config, repoOf, sessions, type Rec } from './store.js'
+import { answerFileIds, answerFileTail, saidOf, type Said } from './answerfiles.js'
+import { addEvent, briefOf, config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
 export type Verdict = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string }
@@ -99,11 +99,15 @@ const levelOf = (ctx: Ctx, rec: Rec): Autonomy => modeLevel(rec) ?? ctx.settings
 const autoOn = (ctx: Ctx, level: Autonomy = ctx.settings.get().autonomy): boolean => config(ctx).permissions.agentDecides && level !== 'careful'
 // ---- AskUserQuestion: a durable card, answered from chat, the session view, or iOS ----
 interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string; key?: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
-type Reply = { answers: string[] } | { dismissed: true }
+type Reply = { answers: string[]; said: Said } | { dismissed: true }
 /** entryId -> settle. No entry = nothing is waiting in this process (server restarted): the action resumes the session instead. */
 const waiters = new Map<string, (r: Reply) => void>()
+const ASK_NOTE = { answered: 'Answered', dismissed: 'Dismissed', timeout: 'No answer in time' } as const
+/** A note about a question card, with the card's own data on it: the tab folds these into one row. */
+const askNote = (ctx: Ctx, rec: Rec, ask: CodeAskNote, text: string, said?: Said): void =>
+  void addEvent(ctx, rec.id, { kind: 'note', text, ask: { ...ask, ...(said ? { answers: said.answers } : {}) }, ...(said?.attachments.length ? { attachments: said.attachments } : {}) })
 
-async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string, unknown>, signal: AbortSignal): Promise<Verdict> {
+async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string, unknown>, signal: AbortSignal, call?: string): Promise<Verdict> {
   const qs = (Array.isArray(input.questions) ? input.questions : []) as { question?: string; header?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
   let data: QData
   try {
@@ -120,7 +124,8 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   const e = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback, state: 'active' })
   const w: CodeWaiting = { kind: 'question', entryId: e.entryId, title: data.title }
   wait(ctx, rec, w)
-  note(ctx, rec, `Waiting for your answer: ${data.title}`)
+  const about = { id: e.entryId, ...(call ? { call } : {}), questions: qs.map((q) => String(q.question ?? '').slice(0, 2000)) }
+  askNote(ctx, rec, { ...about, state: 'waiting' }, `Waiting for your answer: ${data.title}`)
   push(ctx, rec, 'Claude Code has a question', `${data.title} needs your answer`, `boathouse://chat/${t.tAgentId}?entry=${e.entryId}`)
   const unattended = rec.source !== 'user'
   let timer: NodeJS.Timeout | undefined
@@ -139,12 +144,13 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   unwait(ctx, rec, w, signal.aborted)
   if (typeof r === 'object' && 'answers' in r) {
     audit(ctx, rec, 'AskUserQuestion', 'allow', 'owner', 'answered')
-    note(ctx, rec, 'Answered')
+    askNote(ctx, rec, { ...about, state: 'answered' }, ASK_NOTE.answered, r.said)
     return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(qs.map((q, i) => [String(q.question ?? ''), r.answers[i] ?? ''])) } }
   }
-  const why = r === 'timeout' ? 'No answer in time' : r === 'abort' ? 'Cancelled' : 'Dismissed'
+  const end = r === 'timeout' ? 'timeout' : 'dismissed', why = r === 'abort' ? 'Cancelled' : ASK_NOTE[end]
   ctx.tx.update(e.entryId, { state: 'done', note: why })
   audit(ctx, rec, 'AskUserQuestion', 'deny', r === 'timeout' ? 'timeout' : 'owner', why)
+  if (r !== 'abort') askNote(ctx, rec, { ...about, state: end }, why) // an engine that logs no call has no result to say it; an interrupted turn says so itself
   return { behavior: 'deny', message: r === 'timeout' ? 'No answer in time; make a reasonable assumption and say so' : r === 'abort' ? 'Cancelled' : 'The owner dismissed the question without answering; make a reasonable assumption and say so' }
 }
 
@@ -193,7 +199,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     note(ctx, rec, `Denied: ${toolName} (Tabs is stopped)`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
   }
-  if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
+  if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal, o.toolUseId)
   if (isOrchRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'read-only tool of this session\'s own host'), { behavior: 'allow', updatedInput: input }) // list_engines, task_status: no card, only while this session's own host is up
   if (!o.host && isOrchWrite(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the host handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: the host decides every write that reaches it, whoever calls it (a shell holding the bearer included)
   if (isWtRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "worktree_list and worktree_status: read-only git facts of this session's own repo"), { behavior: 'allow', updatedInput: input })
@@ -372,8 +378,9 @@ export const questionsWidget: WidgetType = {
         const files = answerFileIds(input.answers) // files the owner attached to an answer ride in its words
         const plain = rows.map((a) => [...a.labels, ...(a.other ? [a.other] : [])].join(', '))
         const text = rows.map((a, i) => plain[i] + (files[a.q.id] ? answerFileTail(ctx, d.sessionId, files[a.q.id]!) : ''))
+        const said = saidOf(ctx, d.sessionId, rows.map((a, i) => ({ question: a.q.question, text: plain[i]!, files: files[a.q.id] })))
         const f = waiters.get(w.entryId)
-        if (f) f({ answers: text })
+        if (f) f({ answers: text, said })
         else {
           const rec = live(ctx, d.sessionId)
           if (d.decided && ended(rec)) throw new HttpError(409, 'That session has ended, so this answer can no longer be changed')
@@ -392,6 +399,7 @@ export const questionsWidget: WidgetType = {
             if (ok && d.resume.key) rec.once = [...new Set([...(rec.once ?? []), d.resume.key])].slice(-20), save(ctx, rec) // the retried identical call is allowed without a new prompt
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Tabs was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
           } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Tabs was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
+          if (!d.resume) askNote(ctx, rec, { id: w.entryId, state: 'answered', questions: d.questions.map((q) => q.question) }, ASK_NOTE.answered, said)
         }
         return { state: 'done', note: [...new Set(plain)].join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
       },
@@ -406,6 +414,7 @@ export const questionsWidget: WidgetType = {
           const rec = live(ctx, d.sessionId)
           if (rec.waiting?.entryId === w.entryId) { delete rec.waiting; save(ctx, rec, true) }
           audit(ctx, rec, d.resume?.toolName ?? 'AskUserQuestion', 'deny', 'owner', 'dismissed after a restart', { restart: true })
+          if (!d.resume) askNote(ctx, rec, { id: w.entryId, state: 'dismissed', questions: d.questions.map((q) => q.question) }, ASK_NOTE.dismissed)
         }
         return { state: 'done', note: 'Dismissed' }
       },

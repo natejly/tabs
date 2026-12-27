@@ -27,6 +27,20 @@ export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: bo
 export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
 /** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string; files?: string[] }>), where `files` are attachment ids uploaded to the session (up to 100 across the set); `dismiss` closes it without answering. */
 export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
+/**
+ * A question card, on the session's notes about it: what was asked, how it ended and what the owner chose, so a client draws one row from the data and never reads the notes' words.
+ * Older notes carry none.
+ */
+export interface CodeAskNote {
+  /** The card's entry: notes with the same id are about one card. */
+  id: string
+  state: 'waiting' | 'answered' | 'dismissed' | 'timeout'
+  /** The call that asked. Some engines log none. */
+  call?: string
+  questions: string[]
+  /** `answered`: one per question, in order. `files` are ids of the note's `attachments`. */
+  answers?: { text: string; files?: string[] }[]
+}
 /** Plan and todo limits shared by the server's event cap and the tab. */
 export const CODE_PLAN_MAX = 20_000
 

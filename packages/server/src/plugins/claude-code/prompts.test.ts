@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { haltSessions, recoverSessions, setState, stop } from './runner.js'
+import { store as storeFile } from './attach.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 mem.level = () => 80 // resume() refuses below 20% free: the host's real memory must not decide these tests
@@ -115,6 +116,53 @@ t('an aborted question denies and closes its card', async (x) => {
   ac.abort()
   assert.equal((await p).behavior, 'deny')
   assert.equal((x.ctx.tx.get(c.entryId)!.body as { state: string }).state, 'done')
+})
+
+// ---- the session's own notes about a question: the tab draws one row from them ----
+const askNotes = (x: X) => events(x.ctx, x.rec.id).flatMap((e) => (e.kind === 'note' && e.ask ? [{ text: e.text, ask: e.ask, files: e.attachments }] : []))
+const said = async (x: X, question: string, other: string): Promise<{ logged: string; toModel: string }> => {
+  const p = x.ask('AskUserQuestion', { questions: [{ question, options: [{ label: 'a' }, { label: 'b' }] }] })
+  await waitFor(() => !!x.rec.waiting)
+  await runWidgetAction(x.ctx, x.rec.waiting!.entryId!, 'answer', answers({ q1: { other } }))
+  const r = await p as { updatedInput: Record<string, unknown> } as { updatedInput: { answers: Record<string, string> } }
+  return { logged: askNotes(x).at(-1)!.ask.answers![0]!.text, toModel: r.updatedInput.answers[question]! }
+}
+
+t('a question\'s notes say which card and call they are about, what was asked, and what the owner chose', async (x) => {
+  const meta = storeFile(x.ctx, x.rec.id, 'schema.sql', Buffer.from('create table t (id int);'), 'owner')
+  const p = ask(x.ctx, x.rec, 'AskUserQuestion', QS, new AbortController().signal, { toolUseId: 'toolu_1' })
+  const c = await card(x)
+  const about = { id: c.entryId, call: 'toolu_1', questions: ['Which database?', 'Extras?'] }
+  assert.deepEqual(askNotes(x).map((n) => [n.text, n.ask]), [['Waiting for your answer: Claude Code: DB', { ...about, state: 'waiting' }]])
+  await runWidgetAction(x.ctx, c.entryId, 'answer', answers({ q1: { options: ['o2'], files: [meta.id] }, q2: { options: ['o1', 'o2'], other: 'Queue' } }))
+  await p
+  const last = askNotes(x).at(-1)!
+  assert.equal(last.text, 'Answered')
+  assert.deepEqual(last.ask, { ...about, state: 'answered', answers: [{ text: 'SQLite', files: [meta.id] }, { text: 'Auth, Cache, Queue' }] }) // the owner's words, without what the file adds for the model
+  assert.deepEqual(last.files, [{ id: meta.id, name: 'schema.sql', kind: meta.kind, mime: meta.mime, size: meta.size }])
+})
+
+t('a dismissed question is noted as that', async (x) => {
+  const p = x.ask('AskUserQuestion', QS)
+  const c = await card(x)
+  await runWidgetAction(x.ctx, c.entryId, 'dismiss')
+  await p
+  assert.deepEqual(askNotes(x).map((n) => [n.text, n.ask.state, n.ask.id]).at(-1), ['Dismissed', 'dismissed', c.entryId])
+})
+
+t('a question nobody answered in time is noted as that', async (x) => {
+  x.ctx.approvals.ttlMs = 30
+  await x.ask('AskUserQuestion', QS)
+  assert.deepEqual(askNotes(x).map((n) => [n.text, n.ask.state]), [['Waiting for your answer: Claude Code: DB', 'waiting'], ['No answer in time', 'timeout']])
+}, { rec: { source: 'routine' } })
+
+t('a secret typed as an answer is hidden in the log, also when only the question says it is one; the session still gets it', async (x) => {
+  const key = `ghp_${'a1B2'.repeat(9)}`, pw = 'correct-horse-battery'
+  assert.deepEqual(await said(x, 'Which value?', key), { logged: '[secret hidden]', toModel: key })
+  assert.deepEqual(await said(x, 'Database password', pw), { logged: '[secret hidden]', toModel: pw }) // as in the call's own result, `"Database password"="..."`
+  assert.deepEqual(await said(x, 'Which value?', pw), { logged: pw, toModel: pw })
+  const log = JSON.stringify(events(x.ctx, x.rec.id))
+  assert.ok(!log.includes(key))
 })
 
 t('a malformed AskUserQuestion is denied, not crashed', async (x) => {
@@ -383,6 +431,7 @@ restarted('restart: a question card stays active across the restart and its answ
   await waitFor(() => fake.fakes.length === 1)
   assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /Which database\?: SQLite/)
   assert.equal(sessions(x.ctx).get(x.rec.id)!.waiting, undefined)
+  assert.deepEqual(askNotes(x).map((n) => n.ask), [{ id: e.entryId, state: 'answered', questions: ['Which database?'], answers: [{ text: 'SQLite' }] }]) // the card's id ties it to the question from before the restart
 }, {})
 
 

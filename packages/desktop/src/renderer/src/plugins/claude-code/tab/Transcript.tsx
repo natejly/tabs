@@ -13,7 +13,7 @@ import { withHelperRows } from './helperRows'
 import { detailsApi } from './viewApi'
 import { sideStart } from './sideStart'
 import { SideBriefCtx, SideBriefLine } from './SideBriefLine'
-import { buildTimeline, withoutWork, zenItems, type Item, type Work } from './timeline'
+import { buildTimeline, foldNotes, withoutWork, zenItems, type Item, type Work } from './timeline'
 import { DiffOpen, type DiffNav } from './diffNav'
 import { openSubagentTab } from './subagentRef'
 import { appBase, openAppTab } from './appTab'
@@ -33,6 +33,7 @@ import { openPageTab } from './pageTab'
 import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
+import { QuestionRow } from './QuestionRow'
 import { WorkflowBlock } from './WorkflowBlock'
 import { codeApi } from '../api'
 import { tabApi } from './api'
@@ -165,6 +166,7 @@ export function Rows(p: RowsProps) {
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} seq={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} onOpenPage={(m) => openPageTab(session, m)} /> : null)
           : b.kind === 'mcpapp' ? (sessionId ? <div key={b.seq} className="ct-mcpapp" data-seq={b.seq}><McpAppCard data={{ ref: b.ref, title: b.title, base: appBase(sessionId) }} state="done" createdAt={0} act={async () => false} /><Button variant="ghost" size="sm" data-testid="ct-mcpapp-open" onClick={() => openAppTab(session, b.ref, b.title)}>{t('Open in panel')}</Button></div> : null)
           : b.kind === 'workflow' ? <WorkflowBlock key={b.seq} row={b} session={session} sessionId={sessionId} />
+          : b.kind === 'ask' ? <QuestionRow key={b.seq} row={b} />
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`} data-seq={b.seq}>{visible(b.text)}</p>
           : null
       }
@@ -217,7 +219,8 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const w = session.waiting
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
-  const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, paused: session.queuePaused, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, session.queuePaused, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const asking = w?.kind === 'question' ? w.entryId : undefined
+  const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, paused: session.queuePaused, waitingPlan, asking, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, session.queuePaused, waitingPlan, asking, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   // The helpers this session started, from their own records (one level deep: a helper never starts another), read again when the log grows.
   const [helpers, setHelpers] = useState<CodeLineageItem[]>([])
   useEffect(() => {
@@ -229,6 +232,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const zen = settings.toolCallFilter === 'zen', failuresOnly = toolCalls(settings, 'code') === 'failures' // Settings > Chat: Failures only keeps failures; Zen drops work rows and the narration between turns' first and last replies
   const [finding, setFinding] = useState(false) // ⌘F: Zen is lifted meanwhile, so a match in a hidden reply can be shown
   const [target, setTarget] = useState<number | null>(null)
+  const findable = useMemo(() => (finding ? foldNotes(rows) : []), [finding, rows]) // what is on screen: a question and its answer are one match, folded notes none
   const withHelpers = useMemo(() => withHelperRows(built, helpers), [built, helpers])
   const all = useMemo(() => (zen && !finding ? zenItems(withoutWork(withHelpers)) : showTools ? (failuresOnly ? withoutWork(withHelpers, true) : withHelpers) : withoutWork(withHelpers)), [withHelpers, showTools, zen, failuresOnly, finding])
   const list = useMemo(() => all.slice(-limit), [all, limit])
@@ -330,7 +334,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   [list, ranges, session, sessionId, hasBot, name, planDone, fresh, hasDiff, diff, known, hasQueued, queuedAct, fg, live, rw, cardBelow])
   return (
     <div className="ct-scroll-wrap" ref={wrap}>
-    {finding && <CodingFind rows={rows} root={box} show={setTarget} onClose={() => setFinding(false)} />}
+    {finding && <CodingFind rows={findable} root={box} show={setTarget} onClose={() => setFinding(false)} />}
     {sessionId && <ReviewSelection root={box} sid={sessionId} mode="reply" session={session} />}
     <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <SideBriefCtx.Provider value={side.brief}>

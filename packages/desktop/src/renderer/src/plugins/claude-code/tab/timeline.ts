@@ -3,6 +3,7 @@ import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse
 import { queuedLast } from '../../../lib/queueOrder'
 import { boundaries, buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'
+import { foldAsks, settleAsks } from './asks'
 
 /** Pure view model of the coding transcript: events to the rows the tab draws. The components decide nothing. */
 
@@ -71,7 +72,7 @@ export type Item =
   | { kind: 'changes'; seq: number; c: Changes }
   | { kind: 'approval'; seq: number; a: Approval }
 
-export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string; paused?: boolean }
+export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string; /** The question card the session waits on. */ asking?: string; paused?: boolean }
 
 // ---------- small helpers ----------
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -200,8 +201,9 @@ const NEAR = 3 // a note folds into a call at most this many rows away
 /** Every wording of an auto-approval note. One that finds no call is dropped, never drawn: an orchestrating session logs these for subagent calls that have no row in the main transcript (hundreds of them), and the audit log keeps every one as an event. */
 const AUTO = /^(?:Skip permissions|Approved at start): |^Auto-approved(?: by [^:]+)?: /
 
-/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. An auto-approval note with no matching call is dropped; any other note with no call stays a plain row. */
+/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. An auto-approval note with no matching call is dropped; any other note with no call stays a plain row. A question's notes fold into its own row (asks.ts). */
 export function foldNotes(rows: Row[]): Row[] {
+  rows = foldAsks(rows)
   const tools = rows.map((r, i) => (r.kind === 'tool' ? i : -1)).filter((i) => i >= 0)
   if (!tools.length) return rows.some((r) => r.kind === 'note' && AUTO.test(r.text)) ? rows.filter((r) => !(r.kind === 'note' && AUTO.test(r.text))) : rows
   const drop = new Set<number>()
@@ -335,7 +337,7 @@ function groupEntries(entries: Entry[]): Item[] {
 }
 
 export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
-  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine, paused: o.paused }), o.waitingPlan))
+  const rows = settleAsks(foldNotes(drawable(buildRows(events, { engine: o.engine, paused: o.paused }), o.waitingPlan)), o)
   const at = new Map(events.map((e) => [e.seq, e.at]))
   const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
   const cards = new Map<string, Work>()
@@ -357,7 +359,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
       if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)
-    } else entries.push(r)
+    } else entries.push(r.kind === 'ask' ? { ...r, at: at.get(r.seq) } : r)
   })
   // A pending approval is its own row at the foot, in place of the call it raised.
   let tailApproval: Item | undefined
