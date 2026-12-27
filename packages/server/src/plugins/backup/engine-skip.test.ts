@@ -60,3 +60,27 @@ test('a backup folder that refuses a write fails the run instead of blaming the 
     assert.deepEqual(snapshots(repo), [])
   } finally { fs.openSync = write; fs.rmSync(d, { recursive: true, force: true }) }
 })
+
+test('a folder that cannot be listed for any reason, such as a dead mount, is named and never fails the run; one deleted meanwhile is not', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-mount-'))
+  const { readdirSync, statSync } = fs
+  try {
+    const root = path.join(d, 'root'), mount = path.join(root, 'files', 'mount')
+    fs.mkdirSync(mount, { recursive: true })
+    fs.writeFileSync(path.join(root, 'files', 'a.txt'), 'a')
+    fs.writeFileSync(path.join(d, 'db'), 'db')
+    const key = crypto.randomBytes(32)
+    for (const code of ['EIO', 'ENOTCONN', 'ELOOP', 'ENOENT']) {
+      const dead = (real: Function) => (f: string, ...a: unknown[]) => { // everything on it fails, as on a mount whose other end is gone
+        if (path.resolve(f) === mount) throw Object.assign(new Error(`${code}: stubbed`), { code, path: f })
+        return real(f, ...a)
+      }
+      Object.assign(fs, { readdirSync: dead(readdirSync), statSync: dead(statSync) })
+      const repo = path.join(d, code)
+      const r = await backup(repo, key, root, path.join(d, 'db'), listFiles(root, []))
+      Object.assign(fs, { readdirSync, statSync })
+      assert.deepEqual(r.skipped, code === 'ENOENT' ? [] : [{ path: 'files/mount/', why: 'read' }], code)
+      assert.deepEqual(readSnapshot(repo, key, r.snapshot).map((e) => e.path), ['server.db', 'files/a.txt'], code)
+    }
+  } finally { Object.assign(fs, { readdirSync, statSync }); fs.rmSync(d, { recursive: true, force: true }) }
+})

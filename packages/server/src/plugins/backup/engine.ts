@@ -127,7 +127,8 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
       if (at?.startsWith(repo + path.sep)) throw e // the backup folder's own trouble, not this file's
       if (code === 'ENOENT') continue // deleted since the list was made: nothing is missing
       const large = code === 'ERR_FS_FILE_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE'
-      if (large || code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') skipped.push({ path: f.split(path.sep).join('/'), why: large ? 'large' : 'read' }) // one bad file never fails the whole snapshot
+      const folder = f.endsWith(path.sep) // could not be listed: whatever the reason (a dead mount gives EIO or ENOTCONN), the rest is still backed up
+      if (large || folder || code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') skipped.push({ path: f.split(path.sep).join('/'), why: large ? 'large' : 'read' }) // one bad file never fails the whole snapshot
       else throw e
     }
   }
