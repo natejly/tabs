@@ -7,7 +7,7 @@ import type { AttachmentRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { markVerified } from '../../download.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { MODEL_SHA256, setTools } from '../transcription/whisper.js'
 import { attachments, claim, content, expire } from './attach.js'
 import { audioWait, transcriptStatus, type TranscriptStatus } from './audio.js'
@@ -17,9 +17,9 @@ let go = ''
 beforeEach(() => { setTools({ whisper: FAKE, ffmpeg: null, brew: null }) })
 afterEach(() => { setTools(undefined); audioWait.ms = 240_000; delete process.env.FAKE_WHISPER_GO })
 
-type X = { ctx: Ctx; a: string; app: ReturnType<typeof createApp>; up(name: string, says: string): Promise<AttachmentRef>; status(id: string, method?: string): Promise<TranscriptStatus>; until(id: string, state: string): Promise<TranscriptStatus> }
+type X = { ctx: Ctx; claude: FakeClaude; a: string; app: ReturnType<typeof createApp>; up(name: string, says: string): Promise<AttachmentRef>; status(id: string, method?: string): Promise<TranscriptStatus>; until(id: string, state: string): Promise<TranscriptStatus> }
 async function withCtx(fn: (x: X) => Promise<void>, model = true): Promise<void> {
-  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const claude = new FakeClaude([]), { ctx, root, cleanup } = makeCtx(claude)
   if (model) { fs.mkdirSync(path.join(root, 'whisper'), { recursive: true }); const f = path.join(root, 'whisper', 'ggml-base.en.bin'); fs.writeFileSync(f, 'x'); markVerified(f, MODEL_SHA256['base.en']!) }
   process.env.FAKE_WHISPER_GO = go = path.join(root, 'go')
   const a = ctx.agents.ensureMain().id, app = createApp(ctx, 'tok')
@@ -31,7 +31,7 @@ async function withCtx(fn: (x: X) => Promise<void>, model = true): Promise<void>
   }
   const status = async (id: string, method = 'GET') => await (await app.request(`/api/attachments/${id}/transcript`, { method, headers: H })).json() as TranscriptStatus
   const until = async (id: string, state: string) => { for (let i = 0; i < 200; i++) { const s = await status(id); if (s.state === state) return s; await new Promise((r) => setTimeout(r, 25)) } throw new Error(`never ${state}: ${JSON.stringify(await status(id))}`) }
-  try { await fn({ ctx, a, app, up, status, until }) } finally { ctx.plugins.get('files')!.halt!(ctx); cleanup() }
+  try { await fn({ ctx, claude, a, app, up, status, until }) } finally { ctx.plugins.get('files')!.halt!(ctx); cleanup() }
 }
 const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const })
 const read = (ctx: Ctx, a: string, input: Record<string, unknown>, t = turn(), tails: string[] = [], signal = new AbortController().signal) =>
@@ -67,20 +67,60 @@ test('an attached recording: upload and send do not wait, the message only point
 }))
 
 test('a long recording: the tool returns the part that is done and says to call again; Stop ends the wait, not the work', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, up, until }) => {
-  const ref = await up('talk.mp3', 'SLOW')
-  for (let i = 0; i < 100 && !transcriptStatus(ctx, attachments(ctx).get(ref.id)!).text; i++) await new Promise((r) => setTimeout(r, 25))
+  const ref = await up('talk.mp3', 'MORE')
+  for (let i = 0; i < 100 && transcriptStatus(ctx, attachments(ctx).get(ref.id)!).atMs !== 75_000; i++) await new Promise((r) => setTimeout(r, 25))
   audioWait.ms = 50
   const t = turn(), part = await read(ctx, a, { id: ref.id }, t)
-  assert.match(part, /still being transcribed \(00:04 of 01:15 done\).*call attachment_read again/)
-  assert.match(part, /launch is on Friday/)
-  assert.doesNotMatch(part, /budget/)
+  assert.match(part, /still being transcribed \(01:15 of 01:30 done\).*call attachment_read again/)
+  assert.match(part, /lines 1-1 of 1;.*\n\[00:00\] The launch is on Friday\. .*budget/)
+  assert.doesNotMatch(part, /everything we agreed/, 'the last line can still grow, so a Bot that goes on from the next one would miss the rest of it')
   assert.equal(t.tainted, true)
   audioWait.ms = 240_000
   const ac = new AbortController(), wait = read(ctx, a, { id: ref.id }, turn(), [], ac.signal)
   ac.abort()
   await assert.rejects(wait, /Stopped/)
+  await assert.rejects(read(ctx, a, { id: ref.id }, turn(), [], ac.signal), /Stopped/)
   fs.writeFileSync(go, '')
-  assert.match((await until(ref.id, 'ready')).text!, /budget/)
+  await until(ref.id, 'ready')
+  assert.match(await read(ctx, a, { id: ref.id, from: 2 }), /lines 2-2 of 2\..*\n\[01:05\] That is everything we agreed.* The door code is 4417\.$/)
+}))
+
+test('a Bot that keeps asking for a recording that is still waiting is not stopped as stuck; repeating a finished one still is', { timeout: 60_000 }, () => withCtx(async ({ ctx, claude, a, up, until }) => {
+  const one = await up('one.wav', 'SLOW 1'), two = await up('two.wav', 'two')
+  await until(one.id, 'running')
+  audioWait.ms = 10
+  // six times the same call, then the two in turn: neither is going in circles
+  const asks = [...Array<AttachmentRef>(6).fill(two), ...Array.from({ length: 8 }, (_, i) => (i % 2 ? two : one))]
+  claude.script = [...asks.map((r, i) => [toolUse(`t${i}`, 'attachment_read', { id: r.id })]), [text('Still working on them.')]]
+  const said = () => JSON.stringify(claude.calls.at(-1)!.messages)
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm1', text: 'summarise both', attachments: [one.id, two.id] })
+  await ctx.loop.idle(a)
+  assert.equal(claude.calls.length, asks.length + 1)
+  assert.match(said(), /waiting for another recording/)
+  assert.doesNotMatch(said(), /Not run: identical|without progress/)
+  assert.deepEqual(ctx.tx.page(a).filter((e) => e.body.kind === 'error'), [])
+  fs.writeFileSync(go, '')
+  await until(two.id, 'ready')
+  claude.calls = []
+  claude.script = [...[1, 2, 3].map((i) => [toolUse(`r${i}`, 'attachment_read', { id: two.id })]), [text('Done.')]]
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm2', text: 'and now?' })
+  await ctx.loop.idle(a)
+  assert.match(said(), /Not run: identical/)
+}))
+
+test('a message from the owner ends the wait at once, with the part that is done; the work goes on', { timeout: 60_000 }, () => withCtx(async ({ ctx, claude, a, up, status, until }) => {
+  const ref = await up('talk.wav', 'SLOW')
+  await until(ref.id, 'running')
+  claude.script = [[toolUse('t1', 'attachment_read', { id: ref.id })], [text('It is noon.')]]
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm1', text: 'summarise it', attachments: [ref.id] })
+  await waitFor(() => ctx.agents.get(a)!.watching === 'Transcribing talk.wav')
+  const t0 = Date.now()
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm2', text: 'never mind, what time is it?' })
+  await ctx.loop.idle(a)
+  assert.ok(Date.now() - t0 < 5000)
+  const last = JSON.stringify(claude.calls[1]!.messages.at(-1))
+  assert.match(last, /still being transcribed.*the owner sent a message, so the wait ended early.*never mind, what time is it\?/)
+  assert.equal((await status(ref.id)).state, 'running')
 }))
 
 test('speech to text not set up: the file still attaches, and the Bot, the tool and the viewer all say where to set it up', () => withCtx(async ({ ctx, a, up, status }) => {

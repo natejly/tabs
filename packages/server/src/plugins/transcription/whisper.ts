@@ -133,7 +133,7 @@ export const resetGpuFallback = (): void => { gpuFailed = false }
 /** Auto saw the GPU fail: keep it off for the rest of this run. */
 export const noteGpuFailure = (): void => { gpuFailed = true }
 
-const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
+export const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
 const ownFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
 const LINKS = 'voice.whisperLinks' // { modelId: absolute path } of files the owner linked with "Use existing"
 const links = (ctx: Ctx): Record<string, string> => { try { const j = JSON.parse(kvGet(ctx.db, LINKS) ?? '{}') as Record<string, unknown>; return Object.fromEntries(Object.entries(j).filter(([id, v]) => typeof v === 'string' && MODELS.some((m) => m.id === id))) as Record<string, string> } catch { return {} } }

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { markVerified } from '../../download.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { audioProblem, clock, transcribeFile, type AudioProgress } from './audiofile.js'
 import type { TranscriptionError } from './errors.js'
 import { linkModel, MODEL_SHA256, resetGpuFallback, setModel, setTools } from './whisper.js'
@@ -59,8 +58,29 @@ test('ffmpeg reads the file when it is there: no playlist, no network, 16 kHz mo
     assert.match(ff!, /-protocol_whitelist file -format_whitelist \S+ -i \S+\/rec -map 0:a:0 -t 10800 -ar 16000 -ac 1/)
     assert.doesNotMatch(ff!, /hls|concat|http/)
     const wav = ff!.split(' ').at(-1)!
-    assert.ok(wav.startsWith(os.tmpdir()) && wh!.includes(`-f ${wav}`) && !fs.existsSync(wav))
+    assert.ok(wh!.includes(`-f ${wav}`) && !fs.existsSync(wav))
     await assert.rejects(m.go('NOTAUDIO', 'memo.m4a'), says(/could not be read as audio/))
+  } finally { m.cleanup() }
+})
+
+test('the decoded copy is only readable by the owner, and one a stopped or killed server left behind is removed', { timeout: 20_000 }, async () => {
+  const m = mk()
+  try {
+    setTools({ whisper: FAKE, ffmpeg: FAKE })
+    const plugin = m.ctx.plugins.get('transcription')!, stop = plugin.start!(m.ctx)
+    const ac = new AbortController(), run = m.go('SLOW', 'memo.m4a', ac.signal), over = assert.rejects(run, says(/stopped/))
+    await waitFor(() => m.calls().length === 2) // decoded, and whisper is reading it
+    const wav = m.calls()[0]!.split(' ').at(-1)!, dir = path.dirname(wav)
+    assert.ok(fs.existsSync(wav) && wav.startsWith(m.root + path.sep), 'in the data folder, not the shared temp folder')
+    assert.equal(fs.statSync(dir).mode & 0o077, 0)
+    stop() // a quit: the process is gone before the run's own cleanup gets a turn
+    assert.equal(fs.existsSync(wav), false)
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(wav, 'left by a server that was killed')
+    plugin.start!(m.ctx)
+    assert.equal(fs.existsSync(wav), false)
+    assert.ok(fs.existsSync(path.join(m.root, 'whisper', 'ggml-base.en.bin')))
+    ac.abort()
+    await over
   } finally { m.cleanup() }
 })
 

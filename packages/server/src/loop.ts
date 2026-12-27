@@ -59,6 +59,8 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 /** A tool's own wait line (ToolDef.watches); a hook that throws is just not a wait. */
 const watchLine = (def: ToolDef, input: Record<string, unknown>, ctx: Ctx, t: Target): string | undefined => { try { return def.watches?.(input, { ctx, t }) || undefined } catch { return undefined } }
+/** Whether this call only asks how something is getting on (ToolDef.poll); a hook that throws is just not a poll. */
+const isPoll = (def: ToolDef | undefined, input: unknown, ctx: Ctx, t: Target): boolean => { const p = def?.poll; try { return typeof p === 'function' ? p((input ?? {}) as Record<string, unknown>, { ctx, t }) : !!p } catch { return false } }
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
 const FLOOD_MAX = 5
@@ -1824,7 +1826,8 @@ export class Loop {
 
       // H2: corrective ladder per call (note, then not run, then halt); streaks count rounds, not calls inside one parallel round.
       const sigOf = (u: ToolUse) => `${u.name}:${canon(u.input)}`
-      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })), maxRounds)
+      const polls = uses.map((u) => isPoll(snap.defs.find((d) => d.name === u.name), u.input, ctx, t))
+      const stuck = guard.stuck.plan(uses.map((u, i) => ({ name: u.name, sig: sigOf(u), poll: polls[i]! })), maxRounds)
       const stuckEvent = (kind: StuckKind, action: 'note' | 'block' | 'halt', tool: string) => ctx.trace.event({ type: 'stuck', kind, action, tool, turnId: guard.turnId })
       if (stuck.halt) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
@@ -1848,7 +1851,7 @@ export class Loop {
       uses.forEach((u, i) => {
         const p = stuck.calls[i]!
         if (p.block) return stuckEvent('repeat', 'block', u.name)
-        const same = !snap.defs.find((d) => d.name === u.name)?.poll && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
+        const same = !polls[i] && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })

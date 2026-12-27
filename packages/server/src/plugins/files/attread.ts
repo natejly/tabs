@@ -10,7 +10,7 @@ import { pageRange } from '../../tools/range.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { renderPdfPage } from '../../uploads/render.js'
 import { attachments, materialize, type Attachment } from './attach.js'
-import { AUDIO_SOURCE, isAudio, readTranscript } from './audio.js'
+import { AUDIO_SOURCE, isAudio, isTranscribing, readTranscript } from './audio.js'
 
 const MATCHES = 40, LINE_CHARS = 300, SCAN_STOP = 1000
 const PAGE = /^--- page (\d+) ---$/
@@ -126,6 +126,9 @@ const fileLines = async function* (file: string): AsyncGenerator<string> {
   try { yield* rl } finally { rl.close(); stream.destroy() }
 }
 
+/** The Bot's own recording a call would wait for, while its transcript is being made. */
+const pendingAudio = (id: unknown, { ctx, t }: Pick<ToolCtx, 'ctx' | 't'>): Attachment | undefined => { const a = typeof id === 'string' ? attachments(ctx).get(id) : undefined; return a?.agentId === t.agent.id && isAudio(a) && isTranscribing(ctx, a) ? a : undefined }
+
 /** Ranged reads and search over an attachment's extracted text. Owner uploads are owner content; a source on the row taints the turn like any untrusted read. */
 export const attachmentTool: ToolDef = {
   name: 'attachment_read',
@@ -145,6 +148,8 @@ export const attachmentTool: ToolDef = {
   required: ['id'],
   when: hasAttachments,
   summary: (i) => `Read attachment ${i.id}`,
+  poll: (i, c) => !!pendingAudio(i.id, c),
+  watches: (i, c) => { const a = pendingAudio(i.id, c); return a && `Transcribing ${a.name}` },
   async run(i, c) {
     const a = attachments(c.ctx).get(str(i.id, 'id'))
     if (!a || a.agentId !== c.t.agent.id) throw new Error('No such attachment. Use an id from an "attached file" note.')

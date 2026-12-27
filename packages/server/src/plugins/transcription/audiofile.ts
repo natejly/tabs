@@ -10,7 +10,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_MIN_FREE } from '../../uploads/limits.js'
 import { TranscriptionError } from './errors.js'
 import { recordStt } from './transcriber.js'
-import { checkModel, chosenModel, cpuOnly, findBinary, findFfmpeg, localStatus, modelFile, noteGpuFailure, segmentOf } from './whisper.js'
+import { checkModel, chosenModel, cpuOnly, findBinary, findFfmpeg, localStatus, modelDir, modelFile, noteGpuFailure, segmentOf } from './whisper.js'
 
 /** whisper.cpp holds the whole recording in memory (about 230 MB an hour), so a longer one is cut here and says so. */
 export const MAX_AUDIO_HOURS = 3
@@ -23,6 +23,11 @@ const LINE_CHARS = 240
 const NATIVE = /\.(wav|mp3|flac|ogg|oga)$/i
 // Only plain containers and only this file: a playlist or a reference inside a hostile file cannot make ffmpeg open another file or the network.
 const SAFE_INPUT = ['-protocol_whitelist', 'file', '-format_whitelist', 'wav,w64,aiff,caf,mp3,mov,ogg,flac,aac,matroska']
+
+/** Where a recording is decoded to while it is read: owner-only, and in the models folder because backups skip that one. */
+const tempDir = (ctx: Ctx): string => path.join(modelDir(ctx), 'tmp')
+/** At start and at stop: a quit does not wait for a running transcript to remove its own file, and a killed server cannot. */
+export const clearTempAudio = (ctx: Ctx): void => fs.rmSync(tempDir(ctx), { recursive: true, force: true })
 
 /** Filled in while the recording is transcribed: `[mm:ss] text` lines, how far it got and, once known, how long the recording is. */
 export interface AudioProgress { lines: string[]; atMs: number; totalMs?: number }
@@ -70,10 +75,11 @@ export async function transcribeFile(ctx: Ctx, file: string, name: string, p: Au
   const more = `Install ffmpeg (${process.platform === 'linux' ? 'sudo apt install ffmpeg' : 'brew install ffmpeg'}) and try again.`
   if (!ff && !NATIVE.test(name)) throw fail(`Reading this audio format needs ffmpeg, which is not installed. ${more}`)
   const unreadable = () => fail(`This file could not be read as audio. It may be damaged, or not a recording.${ff ? '' : ` If it plays elsewhere: ${more}`}`)
-  const wav = path.join(os.tmpdir(), `boathouse-${randomUUID()}.wav`)
+  const dir = tempDir(ctx), wav = path.join(dir, `${randomUUID()}.wav`)
   try {
     if (ff) {
-      if (freeBytes(os.tmpdir()) < DISK_MIN_FREE) throw fail('The disk is nearly full. Free some space and try again.')
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      if (freeBytes(dir) < DISK_MIN_FREE) throw fail('The disk is nearly full. Free some space and try again.')
       await run(ff, ['-nostdin', '-v', 'error', '-y', ...SAFE_INPUT, '-i', file, '-map', '0:a:0', '-t', String(MAX_MS / 1000), '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav', wav], signal).catch((e) => { throw e instanceof TranscriptionError ? e : unreadable() })
     }
     const args = ['-m', modelFile(ctx, id), '-f', ff ? wav : file, '-l', /\.en(-|$)/.test(id) ? 'en' : 'auto', '-t', '4', '-pp'] // -pp: progress on stderr, so a long silence does not look like a stall

@@ -76,9 +76,15 @@ export function transcriptStatus(ctx: Ctx, a: Attachment): TranscriptStatus {
   return message ? { state: 'unavailable', message } : j?.error ? { state: 'failed', message: j.error } : { state: 'none' }
 }
 
+/** Whether reading it now would wait for a transcript, so asking again is a poll and not a loop. */
+export function isTranscribing(ctx: Ctx, a: Attachment): boolean {
+  const j = jobsOf(ctx).get(a.blobId!)
+  return j ? !j.error : !fs.existsSync(textFile(ctx, a.blobId!)) && !audioProblem(ctx)
+}
+
 const far = (j: Job) => (j.begun ? `${clock(j.atMs)}${j.totalMs ? ` of ${clock(j.totalMs)}` : ''} done` : 'waiting for another recording')
 
-/** For attachment_read: the transcript's lines, made now if need be. A long recording gives the part that is done after `audioWait.ms`; Stop ends the wait and not the work. */
+/** For attachment_read: the transcript's lines, made now if need be. A long recording gives the part that is done after `audioWait.ms`, or at once when the owner sends a message; Stop ends the wait and not the work. */
 export async function readTranscript(c: ToolCtx, a: Attachment): Promise<{ lines: string[]; note: string }> {
   const { ctx } = c, id = a.blobId!
   let text = jobsOf(ctx).has(id) ? undefined : readText(ctx, id)
@@ -93,13 +99,19 @@ export async function readTranscript(c: ToolCtx, a: Attachment): Promise<{ lines
       const iv = setInterval(say, 1000)
       let wait: ReturnType<typeof setTimeout> | undefined
       try {
-        await Promise.race([job.done, new Promise<void>((r) => { wait = setTimeout(r, audioWait.ms) }), new Promise<never>((_, rej) => c.signal.addEventListener('abort', () => rej(new Error('Stopped')), { once: true }))])
+        await new Promise<void>((r) => {
+          wait = setTimeout(r, audioWait.ms)
+          void job.done.then(() => r())
+          for (const s of [c.signal, c.steerSignal]) if (s?.aborted) r(); else s?.addEventListener('abort', () => r(), { once: true })
+        })
       } finally { clearInterval(iv); clearTimeout(wait) }
+      if (c.signal.aborted) throw new Error('Stopped')
       if (job.error) throw none(job.error)
       if (job.ac.signal.aborted) throw none('Transcribing was stopped.')
     }
     text = readText(ctx, id)
-    if (text === undefined && job) return { lines: [...job.lines], note: `; still being transcribed (${far(job)}), so this is only the part done so far: call attachment_read again to wait for more` }
+    // Without the last line: more may still be joined to it, and a Bot that goes on from the next line would never see that.
+    if (text === undefined && job) return { lines: job.lines.slice(0, -1), note: `; still being transcribed (${far(job)}), so this is only the part done so far: ${c.steerSignal?.aborted ? 'the owner sent a message, so the wait ended early; call attachment_read again if you still need the rest' : 'call attachment_read again to wait for more'}` }
   }
   return text?.trim() ? { lines: text.split('\n'), note: '' } : { lines: [], note: '; no speech was found in it' }
 }
