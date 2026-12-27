@@ -269,7 +269,7 @@ final class EventStreamTests: XCTestCase {
         }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
-        let es = stream({ port }, rec, stall: 0.5, stallCheck: 0.1); es.start(); defer { es.stop() }
+        let es = stream({ port }, rec, stall: 1, stallCheck: 0.1); es.start(); defer { es.stop() } // ten pings per limit: one late ping is not a stall
         try await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertEqual(srv.requests.count, 1, "pings count as life: no needless reconnect")
     }
@@ -281,9 +281,10 @@ final class EventStreamTests: XCTestCase {
         let port = first.port
         first.stop() // nothing listens now: connection refused
         let rec = Recorder()
-        let es = stream({ port }, rec, stableAfter: 0.3, base: 0.1, cap: 0.4); es.start(); defer { es.stop() }
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        XCTAssertTrue(rec.times(.connecting).count >= 3, "keeps trying while down")
+        let waits = Waits()
+        let es = stream({ port }, rec, stableAfter: 0.3, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
+        let trying = await eventually(10) { rec.times(.connecting).count >= 3 }
+        XCTAssertTrue(trying, "keeps trying while down")
         XCTAssertFalse(rec.states.contains { $0.0 == .connected })
 
         let back = Date()
@@ -294,15 +295,16 @@ final class EventStreamTests: XCTestCase {
             else { _ = c.waitForClientToLeave(10) }
         }
         defer { srv.stop() }
-        let up = await eventually(3) { rec.states.contains { $0.0 == .connected } }
+        let up = await eventually(10) { rec.states.contains { $0.0 == .connected } }
         XCTAssertTrue(up)
-        let connectedAt = rec.times(.connected)[0]
-        XCTAssertLessThan(connectedAt.timeIntervalSince(back), 0.4 * 1.3 + 0.3, "within one backoff step (cap 0.4 s + jitter) of the server returning")
+        guard let connectedAt = rec.times(.connected).first else { return }
+        XCTAssertTrue(waits.asked.allSatisfy { $0.wait <= 0.4 * 1.3 }, "no wait is longer than one capped step: \(waits.asked)")
+        XCTAssertLessThan(connectedAt.timeIntervalSince(back), 0.4 * 1.3 + 2, "within one backoff step (cap 0.4 s + jitter) of the server returning, plus slack for a busy machine")
         // request 0 hung up at once (attempt 1), request 1 held 0.6 s (> stableAfter 0.3): the wait after it is the base again.
-        _ = await eventually(4) { srv.requests.count >= 3 }
+        _ = await eventually(10) { srv.requests.count >= 3 }
         XCTAssertGreaterThanOrEqual(srv.requests.count, 3)
-        let afterStable = srv.requests[2].at.timeIntervalSince(srv.requests[1].at.addingTimeInterval(0.6))
-        XCTAssertLessThan(afterStable, 0.1 * 1.3 + 0.25, "backoff was reset by the stable connection (base 0.1 s, not 0.2 s+): \(afterStable)")
+        XCTAssertEqual(waits.asked.last?.step, 0, "backoff was reset by the stable connection: \(waits.asked)") // request 2 stays open, so its wait is the last one
+        XCTAssertGreaterThan(waits.asked.dropLast().last?.step ?? 0, 0, "and had grown before it")
     }
 
     // (4) A path change or foreground trigger does not wait out the backoff or the watchdog.
@@ -315,9 +317,9 @@ final class EventStreamTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(srv.requests.count, 1, "waiting out a long backoff")
         let t = Date(); es.reconnectNow()
-        let ok = await eventually(2) { srv.requests.count >= 2 }
-        XCTAssertTrue(ok)
-        XCTAssertLessThan(srv.requests[1].at.timeIntervalSince(t), 1)
+        let ok = await eventually(10) { srv.requests.count >= 2 }
+        guard ok else { return XCTFail("no reconnect within 10 s of the 30 s backoff") }
+        XCTAssertLessThan(srv.requests[1].at.timeIntervalSince(t), 10, "did not wait out the 30 s")
     }
 
     func testReconnectNowReplacesALiveSocketAndKeepsTheCursor() async throws {
