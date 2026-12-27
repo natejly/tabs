@@ -34,10 +34,11 @@ export function offer(found: Found[], finalText: string, delivered: ReadonlySet<
 
 /**
  * One exec, no daemon: files newer than this turn's start. The turn's age is measured on the host and turned into an
- * epoch with the box's own clock, so host/VM clock drift cannot hide or invent files. Output: `size\tpath\0` records.
+ * epoch with the box's own clock, so host/VM clock drift cannot hide or invent files. Output: `size\tpath\0` records, with one NUL
+ * before the first, so what a login shell's profile prints does not become a part of it (as in expandScript).
  */
 export const scanScript = (turnSeconds: number): string =>
-  `since=$(( $(date +%s) - ${Math.max(1, Math.ceil(turnSeconds))} - 2 )); find ${SCAN_ROOTS.join(' ')} \\( -name '.*' -o -name node_modules -o -name __pycache__ \\) -prune -o -type f -size -${COPY_FILE_MAX + 1}c -size +0c -newermt "@$since" -printf '%s\\t%p\\0' 2>/dev/null | head -z -n 400; true`
+  `printf '\\0'; since=$(( $(date +%s) - ${Math.max(1, Math.ceil(turnSeconds))} - 2 )); find ${SCAN_ROOTS.join(' ')} \\( -name '.*' -o -name node_modules -o -name __pycache__ \\) -prune -o -type f -size -${COPY_FILE_MAX + 1}c -size +0c -newermt "@$since" -printf '%s\\t%p\\0' 2>/dev/null | head -z -n 400; true`
 
 export function parseScan(output: string): Found[] {
   const out: Found[] = []

@@ -26,10 +26,12 @@ export interface ExecOpts {
   as?: 'screen'
   /** Server code only: text fed to the command's stdin (keeps bytes out of argv and logs). */
   input?: string
+  /** Server code only, when it reads the output as data: characters to keep (default 100,000). Past it the middle is dropped and the result says `cut`. */
+  maxOutput?: number
 }
-export interface ExecResult { output: string; exitCode: number | null }
+export interface ExecResult { output: string; exitCode: number | null; /** The middle of `output` is missing: it was longer than what is kept. */ cut?: boolean }
 /** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
-export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean }
+export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean; /** As ExecOpts.maxOutput. */ maxOutput?: number }
 export type DisplayAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3; /** Held for the click: ctrl, shift, alt, super. */ modifiers?: string[] }
   | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number; /** Drag only. */ button?: 'left' | 'right' | 'middle'; /** Drag only: points to pass through (at most 20); the last one is the end. */ path?: { x: number; y: number }[] }
@@ -62,6 +64,7 @@ export interface Sandbox {
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
   /** Run one program with an argument vector: no shell, so model text never becomes a command string. Callers check it exists. `detach` returns at once. */
   execArgv?(agentId: string, argv: string[], o?: ExecArgvOpts): Promise<ExecResult>
+  /** The whole file as text, byte for byte when it is UTF-8. A file over 5 MB comes back as its start and a last line `[truncated: only the first 5 MB of this file is shown]`; nothing else may be left out unsaid. */
   readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
   list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>

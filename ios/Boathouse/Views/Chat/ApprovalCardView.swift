@@ -197,7 +197,7 @@ struct ApprovalMore: View {
             Button("Always allow") { pick(.alwaysAllow) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Permissions.")
+            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Safety.")
         }
     }
 }
