@@ -9,4 +9,4 @@ Everything Bots made and everything you uploaded: documents, canvases, files and
 - Deleted items go to the Trash for 30 days.
 - Small apps drawn in a chat are listed here too. Deleting one is permanent; it does not go to the Trash.
 - **Save** on a reply, code block or table puts it in the Library.
-- **Backup to Google Drive** (**Settings > Connections > Library backup**) is off by default. It needs a connected Google account.
+- **Backup to Google Drive** (**Settings > Backup & storage > Library backup**) is off by default. It needs a connected Google account.

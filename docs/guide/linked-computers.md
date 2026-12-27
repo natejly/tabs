@@ -21,4 +21,4 @@ Use the join link from the same dialog, or **Settings > Serving > Pair another c
 
 **One pairing works in both directions.** The computer you pair from also offers itself to the one you paired with, so Bots and coding sessions on either one can use the other. With pairing without a code on, your own computer's offer is taken by itself; otherwise Tabs asks on the other computer first. For that, both need this version of Tabs, the app open, and **Let other computers use this server** turned on. If you paired an older version, update both and press **Pair both ways** under **Your other computers**. Removing a computer on one side does not remove it on the other: do that on each.
 
-**SSH environments** (**Settings > Connections**) add a computer by SSH host; they have not been tried against a real host. On a server with no app, `tabs serve` and `tabs pair` do the same from a terminal ([the `tabs` command](../cli.md)).
+**SSH environments** (**Settings > Serving**) add a computer by SSH host; they have not been tried against a real host. On a server with no app, `tabs serve` and `tabs pair` do the same from a terminal ([the `tabs` command](../cli.md)).

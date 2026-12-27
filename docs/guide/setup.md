@@ -5,7 +5,7 @@
 Open Tabs. The setup page needs one thing: an **agent**, meaning the model your Bots run on.
 
 - Sign in to a Claude plan or a ChatGPT plan, or set up a coding agent (Claude Code, Codex, Cursor and others) from the same list.
-- Or choose **Start without an agent** and add one later in **Settings > Models**, which also takes API keys and local models.
+- Or choose **Start without an agent** and add one later: plans, local models and hosted models that take an API key in **Settings > Models**, coding agents in **Settings > Coding agents**.
 
 Everything else is optional and can be done later:
 
@@ -18,6 +18,6 @@ Everything else is optional and can be done later:
 | Sync and back up | [Tabs Cloud](cloud-sync.md). |
 | Your Bot | Name and face of your first Bot (Tabby to start with). |
 
-Run the page again with **Settings > General > Run setup again**.
+Run the page again with **Run setup again** in **Settings > General > Get started**.
 
 To install Tabs itself, see the [README](../../README.md#install).
