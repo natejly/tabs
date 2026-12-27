@@ -17,6 +17,7 @@ import { profileEnv } from '../claude-code/profiles.js'
 registerEngine({
   id: 'codex',
   enforcesAsk: true,
+  hostTools: true,
   fast: true, // `serviceTier: fast` on turn/start (switch.ts)
   attendedOnly: async (ctx, rec) => { const home = rec?.profile ? profileEnv(ctx, rec)?.CODEX_HOME : undefined; return (home ? await authOfHome(home) : (await codexStatus(ctx)).auth) !== 'apiKey' }, // the session's own account decides, not the default one // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
   hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
@@ -24,7 +25,7 @@ registerEngine({
   remoteBin: 'codex',
   remoteMissing: notInstalledOn,
   admit(ctx, o) {
-    if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
+    if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections, or change the coding engine.')
     if (!o?.remote && !resolveCodex()) throw new HttpError(409, NOT_INSTALLED) // a session on another computer needs the CLI there, not here
   },
   fingerprint: codexFingerprint,
@@ -47,7 +48,7 @@ const codex: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  optIn: true,
+  everyBot: true,
   // Status stays ready: a needs-setup plugin would put a "connect Codex" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {
     app.get('/api/codex/status', async (c) => {

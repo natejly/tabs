@@ -6,7 +6,8 @@ import { recordError } from '../../errors.js'
 import { DEFAULT_BOX_IMAGE, resolveImage, type DockerFn } from './docker.js'
 
 export const SCREEN = { width: 1280, height: 800 }
-const ENV = ['env', 'DISPLAY=:1']
+// The locale is for `xdotool type`: in the C locale a box starts in, it refuses anything that is not ASCII.
+const ENV = ['env', 'DISPLAY=:1', 'LANG=C.UTF-8']
 const KEYS = /^[A-Za-z0-9_+\- ]{1,100}$/
 const BUTTON = { left: '1', middle: '2', right: '3' } as const
 const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
@@ -202,17 +203,17 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o "$f" && convert "$f" -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
-      const b64 = r.stdout.trim()
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', `f=$(mktemp /tmp/s.XXXXXX.png) && trap 'rm -f "$f"' EXIT && scrot -o ${opt.pointer ? '-p ' : ''}"$f" && convert "$f" -resize "\${1}x" -quality 70 jpg:- | base64 -w0${opt.pixels ? ` && printf '\\n' && { identify -format '%#' "$f" 2>/dev/null || true; }` : ''}`, 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
+      const [b64 = '', pixels = ''] = r.stdout.trim().split('\n')
       if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
-      return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
+      return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width), ...(pixels ? { pixels } : {}) }
     },
     async zoom(id, region, opt = {}) {
       const [x, y, w, h, mw] = regionArgs(region, opt.maxWidth)
       opt.signal?.throwIfAborted()
       await awake(id)
       // The five integers are positional parameters: no value is ever part of the script text.
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o "$f" && convert "$f" -crop "${3}x${4}+${1}+${2}" +repage -resize "${5}x>" -quality 70 jpg:- | base64 -w0', 'sh', x, y, w, h, mw], { killAfterMs: INPUT_BACKSTOP_MS, signal: opt.signal })
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o -p "$f" && convert "$f" -crop "${3}x${4}+${1}+${2}" +repage -resize "${5}x>" -quality 70 jpg:- | base64 -w0', 'sh', x, y, w, h, mw], { killAfterMs: INPUT_BACKSTOP_MS, signal: opt.signal })
       const b64 = r.stdout.trim()
       if (r.code !== 0 || !b64) { const err = new Error(`Zoom failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       const width = Math.min(Number(w), Number(mw))

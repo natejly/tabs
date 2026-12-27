@@ -73,6 +73,7 @@ export function ImageAnnotator({ src, mediaType, onDone, onCancel }: { src: stri
     if (t) { e.preventDefault(); setTool(t) }
   }
   const r = canvas.current?.getBoundingClientRect()
+  const labelX = label && r && img ? (label.x / img.naturalWidth) * r.width + canvas.current!.offsetLeft : 0
   return (
     <Dialog title={t('Draw on picture')} size="lg" className="img-annot" onClose={onCancel} onKeyDown={key}
       footer={<>{err && <span className="error-text" role="alert">{err}</span>}<Button variant="ghost" onClick={onCancel}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!img} onClick={() => void done()}>{t('Done')}</Button></>}>
@@ -91,7 +92,7 @@ export function ImageAnnotator({ src, mediaType, onDone, onCancel }: { src: stri
       <div className="img-annot-stage">
         <canvas ref={canvas} className="img-annot-canvas" data-testid="img-annot-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
         {label && r && img && (
-          <input className="img-annot-label" autoFocus aria-label={t('Label text')} value={label.s} style={{ left: (label.x / img.naturalWidth) * r.width + canvas.current!.offsetLeft, top: (label.y / img.naturalHeight) * r.height + canvas.current!.offsetTop, color: ink }}
+          <input className="img-annot-label" autoFocus aria-label={t('Label text')} value={label.s} style={{ left: `min(${labelX}px, 100% - 120px)`, maxWidth: `calc(100% - ${labelX}px)`, top: (label.y / img.naturalHeight) * r.height + canvas.current!.offsetTop, color: ink }}
             onChange={(e) => setLabel({ ...label, s: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitLabel() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLabel(null) } }} onBlur={commitLabel} />
         )}

@@ -1,8 +1,6 @@
-import { SILENT_BUDGET_SOURCES } from '../../claude.js'
 import type { PluginManifest } from '../types.js'
 import { DEFAULT_NEVER_IN } from './filters.js'
 import { createEngine, ID, mountRoutes } from './route.js'
-import { DEFAULT_DAILY_USD, SOURCE } from './spend.js'
 
 /**
  * Inline completion, server side: one owner-only route that turns the text around the caret into a short continuation on the owner's chosen model,
@@ -31,19 +29,13 @@ const inlineComplete: PluginManifest = {
       { key: 'speed', kind: 'select', label: 'Speed', options: [{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'frugal', label: 'Frugal' }], default: 'balanced' },
       { key: 'lines', kind: 'select', label: 'Lines', options: [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }], default: 'two' },
       { key: 'acceptKey', kind: 'select', label: 'Accept with', options: [{ value: 'tab', label: 'Tab' }, { value: 'arrow', label: 'Right arrow' }], default: 'tab' },
-      { key: 'dailyUsd', kind: 'number', label: 'Daily limit (USD)', desc: '0 turns the dollar limit off.', min: 0, max: 1000, default: DEFAULT_DAILY_USD },
       { key: 'neverIn', kind: 'text', label: 'Never complete in', desc: 'One file pattern per line.', multiline: true, default: DEFAULT_NEVER_IN },
       { key: 'announce', kind: 'toggle', label: 'Announce', default: true },
     ],
     devOnly: [],
+    gone: ['dailyUsd'],
   },
   routes(app, ctx) { mountRoutes(app, ctx, createEngine(ctx)) },
-  // A refused budget for this source is silent: no audit row, no paused Bot, no alert (a completion is cosmetic).
-  start() {
-    const had = SILENT_BUDGET_SOURCES.has(SOURCE)
-    SILENT_BUDGET_SOURCES.add(SOURCE)
-    return () => { if (!had) SILENT_BUDGET_SOURCES.delete(SOURCE) }
-  },
 }
 
 export default inlineComplete

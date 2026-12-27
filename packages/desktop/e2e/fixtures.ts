@@ -74,7 +74,7 @@ async function seed(url: string, token: string, theme: string) {
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
     return r.json() as Promise<any>
   }
-  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme, showBotToolCalls: true }) // tool rows are hidden by default; the specs here were written with them shown, as an owner gets from Settings > Chat
+  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme, showBotToolCalls: true, composerControls: 'full' }) // tool rows are hidden by default, and mode, model and context sit in the + menu; the specs here were written with them shown, as an owner gets from Settings > Chat
   await call('POST', '/api/onboarding/complete')
   // Bot computers are off by default since #637 (Code mode is on again since #640), and most specs script box_* tools to raise an approval card: seed every Bot with them on, as an owner would from Settings > Connections. The server here is offline (fake provider), so no runtime or image build starts.
   const mk = async (name: string): Promise<string> => {
@@ -189,7 +189,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`, ...(process.env.REAL_SITES === '1' ? ['--disable-blink-features=AutomationControlled'] : [])], // real sites: Playwright's debugging port sets navigator.webdriver, which Google rejects on its own
         env: {
-          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
+          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_LOWFX: process.env.BOATHOUSE_LOWFX ?? '0', /* headless runs draw in software, which would switch off the motion under test */ BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
           BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_OPEN_IN_CHROME_STUB: OPEN_LOG, BOATHOUSE_PREVIEW_DEAD_PROXY: PREVIEW_PROXY, ...keyEnv(keys),
         },
       })

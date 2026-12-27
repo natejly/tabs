@@ -1,4 +1,4 @@
-/* OpenBot feel, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
+/* Page structure and content, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
  *
  * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
  * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
@@ -30,9 +30,10 @@ html.vibrant .main { background: var(--bg); }
 input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; }
 
 /* ---------- buttons: accent primary, flat ---------- */
-.btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
-.btn.primary { background-color: var(--accent); }
-.btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); }
+.btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent-fill); }
+.btn.primary { background-color: var(--accent-fill); }
+.btn.primary:hover:not(:disabled) { background-color: var(--accent-fill-hover); }
+.btn.primary:disabled:not([aria-busy='true']) { background-color: var(--fill-disabled); border-color: transparent; color: var(--label-3); }
 
 /* ---------- page shell ---------- */
 .page { padding: var(--s-10) var(--s-8) var(--s-12); }
@@ -66,7 +67,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* One-line tool rows between the prose: icon, label, detail at 70%. */
 .tool-row { margin: 0; }
 .tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--t-13); }
-.tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
+.tool-head:hover, .tool-group-head:hover { background: var(--hv-card); color: var(--text-2); }
 .tool-label { font-weight: 400; color: var(--text-3); }
 .tool-preview { color: var(--text-3); font-size: var(--t-13); }
 .tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
@@ -94,7 +95,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 1; }
 .approval-more { order: 0; margin-left: 0; margin-right: auto; }
 .approval-actions .kbd { font-family: var(--mono); font-size: var(--t-11); }
-.approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }
+.approval.resolved { max-width: 672px; }
 .approval-line { color: var(--text-3); font-size: var(--t-13); }
 .approval.ok .approval-line { color: var(--text-2); }
 
@@ -105,21 +106,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .empty-title { font-size: var(--t-13); font-weight: 500; }
 .empty-desc { font-size: var(--t-13); color: var(--text-3); }
 
-/* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
-@keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
-.palette { animation: dialog-in 200ms var(--ease-out); }
-.modal-backdrop { animation: fade 160ms var(--ease-out); }
-.transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
-.approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
-
-/* Reduced motion keeps the fades and drops the movement. */
-@media (prefers-reduced-motion: reduce) {
-  @keyframes fade-only { from { opacity: 0; } }
-  .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
-  .tool-row.status-running .tool-head { animation: none !important; }
-}
-
-
 /* ---------- app chrome is not selectable (a stray selection painted grey boxes behind tabs); content stays selectable ---------- */
 button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
 
@@ -129,14 +115,24 @@ html[data-rail-hidden] .rail { margin-right: calc(-1 * var(--rail-w)); pointer-e
 html { --traffic-x: 12px; /* the lights' left edge and centre line: HIG unified compact row; main/chromeMetrics.ts replaces all three with what the OS drew (lib/appearance.ts applyChromeMetrics) */ --traffic-cy: 19px; /* main/frame.ts TOP_RAIL_CENTRE */ --traffic-w: 60px; /* 14 + 2 * 23 */ --traffic-inset: var(--traffic-x); --rail-btn-x: var(--traffic-inset); --top-rail-cy: var(--traffic-cy); /* the window row's centre: lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
 html[data-mac] { --rail-btn-x: calc(var(--traffic-x) + var(--traffic-w) + var(--s-3)); } /* right of the traffic-light cluster, one normal gap, on the same row */
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
+html:not([data-mac]) { --rail-btn-x: 22px; } /* no lights: the 32px toggle is centred over the 76px rail's tiles */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
+.window-row { --row-end: var(--s-2); /* what the row keeps clear at its right: the panel's margin, or the system's window buttons */ flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--row-end) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
 /* Windows/Linux: the system buttons sit over the right end of the row (titleBarOverlay). */
-html:not(.darwin) .window-row { padding-right: max(var(--s-2), calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%) + var(--s-2))); }
+html:not(.darwin) .window-row { --row-end: max(var(--s-2), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-2))); }
+/* A see-through Linux window has no system buttons: ours, at GNOME's size (24px circles, 13px apart). */
+html:not(.darwin) body:has(> .win-ctl) .window-row { --row-end: 122px; }
+html:not(.darwin) body:has(> .win-ctl) > .settings-scrim { padding-top: calc(var(--top-rail-cy) * 2); } /* Settings starts under the window buttons, not behind them */
+.win-ctl { position: fixed; z-index: 125; /* over a dialog (120), under menus (130) */ right: 9px; top: calc(var(--top-rail-cy) - 12px); display: flex; gap: 13px; -webkit-app-region: no-drag; }
+.win-ctl button { -webkit-app-region: no-drag; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); transition: background var(--dur-hover) var(--ease-out); }
+.win-ctl .ui-btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.win-ctl .ui-btn.ghost:active:not(:disabled) { background: color-mix(in srgb, var(--text) 26%, transparent); }
+.win-ctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+html.inactive .win-ctl .ui-btn { color: var(--label-3); }
 .rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal svg { transform: scaleX(-1); } /* the icon's bar sits on the sidebar's side (left) */
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
@@ -145,4 +141,4 @@ html:not(.darwin) .window-row { padding-right: max(var(--s-2), calc(100% - env(t
 html[data-dragging] webview, html[data-dragging] iframe { pointer-events: none !important; }
 
 /* a chat, session or tab window (lib/popScope.ts): the way back to the main window sits where the sidebar toggle does */
-.pop-dock { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); -webkit-app-region: no-drag; }
+.pop-dock.rail-reveal svg { transform: none; }

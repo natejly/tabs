@@ -28,13 +28,14 @@ export const deletable = (i: LibraryItem): boolean => !!i.open
 
 const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
 export type Tint = 'blue' | 'orange' | 'amber' | 'green' | 'purple' | 'red' | 'gray'
-const TINT: Record<string, Tint> = { md: 'blue', txt: 'blue', docx: 'blue', doc: 'blue', html: 'orange', htm: 'orange', css: 'orange', zip: 'amber', json: 'amber', yaml: 'amber', yml: 'amber', xlsx: 'green', xls: 'green', csv: 'green', tsv: 'green', m4a: 'purple', mp3: 'purple', wav: 'purple', mp4: 'purple', mov: 'purple', pdf: 'red', pptx: 'orange', ppt: 'orange', key: 'orange', png: 'purple', jpg: 'purple', jpeg: 'purple', gif: 'purple', webp: 'purple', svg: 'purple', heic: 'purple', avif: 'purple' }
+const TINT: Record<string, Tint> = { md: 'blue', txt: 'blue', docx: 'blue', doc: 'blue', html: 'orange', htm: 'orange', css: 'orange', zip: 'amber', json: 'amber', yaml: 'amber', yml: 'amber', xlsx: 'green', xls: 'green', csv: 'green', tsv: 'green', m4a: 'purple', mp3: 'purple', wav: 'purple', mp4: 'purple', mov: 'purple', m4v: 'purple', webm: 'purple', pdf: 'red', pptx: 'orange', ppt: 'orange', key: 'orange', png: 'purple', jpg: 'purple', jpeg: 'purple', gif: 'purple', webp: 'purple', svg: 'purple', heic: 'purple', avif: 'purple' }
 
 /** The card's corner badge: the file extension (4 letters at most), or the kind for items with no extension. */
-export function badgeOf(i: Pick<LibraryItem, 'kind' | 'title' | 'mime'>): { label: string; tint: Tint } {
+export function badgeOf(i: Pick<LibraryItem, 'kind' | 'title' | 'mime' | 'open'>): { label: string; tint: Tint } {
+  if (i.open?.type === 'ui') return { label: 'WIDGET', tint: 'purple' }
   const ext = i.kind === 'google' ? '' : extOf(i.title)
   if (ext) return { label: ext.slice(0, 4).toUpperCase(), tint: TINT[ext] ?? 'gray' }
-  if (i.kind === 'canvas') return { label: 'APP', tint: 'orange' }
+  if (i.kind === 'canvas') return { label: 'CANVAS', tint: 'orange' }
   if (i.kind === 'google') return { label: /spreadsheet/.test(i.mime ?? '') ? 'SHEET' : /presentation/.test(i.mime ?? '') ? 'SLIDES' : 'GDOC', tint: /spreadsheet/.test(i.mime ?? '') ? 'green' : 'blue' }
   return { label: i.kind === 'doc' ? 'DOC' : 'FILE', tint: i.kind === 'doc' ? 'blue' : 'gray' }
 }
@@ -44,12 +45,12 @@ export const tabBadge = (name: string): { tint: Tint; glyph: IconName | null; ex
 export const baseName = (title: string): string => title.split('/').pop() || title
 
 /** The card's second line: the Bot it belongs to and the folder it sits in (a file keeps no record of the chat or task that made it); Google items name their account. */
-export function sourceLine(i: Pick<LibraryItem, 'kind' | 'title' | 'author' | 'external'>, bot?: string): string {
+export function sourceLine(i: Pick<LibraryItem, 'kind' | 'title' | 'author' | 'external' | 'open'>, bot?: string): string {
   if (i.kind === 'google') return i.external?.account ? `Google · ${i.external.account}` : 'Google'
   const folder = i.title.includes('/') ? i.title.slice(0, i.title.lastIndexOf('/')) : ''
   const parts = [bot, folder].filter(Boolean)
   if (parts.length) return parts.join(' · ')
-  return i.kind === 'canvas' ? 'Canvas' : i.kind === 'doc' ? 'Doc' : i.author === 'owner' ? 'Uploaded' : ''
+  return i.open?.type === 'ui' ? 'Widget' : i.kind === 'canvas' ? 'Canvas' : i.kind === 'doc' ? 'Doc' : i.author === 'owner' ? 'Uploaded' : ''
 }
 
 /** "Untitled note.md", then "Untitled note 2.md"...: the first name not already taken (case-insensitive, like the file store). */

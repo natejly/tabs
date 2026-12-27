@@ -16,7 +16,7 @@ struct PlanCardView: View {
             if !done.isEmpty {
                 // Desktop .plan-card > .collapse: height and opacity over --dur-snap on --ease-out.
                 Button { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { showDone.toggle() } } label: {
-                    Text("\(done.count) done").font(.caption).foregroundStyle(Theme.text3)
+                    Text("\(done.count) done").font(.caption).foregroundStyle(Theme.text3).tapTarget()
                 }.buttonStyle(.plain)
                 if showDone {
                     VStack(alignment: .leading, spacing: 8) { ForEach(done, id: \.id) { row($0, names, cancelled) } }
@@ -39,7 +39,7 @@ struct PlanCardView: View {
                 else if r.state == "completed" { Image(systemName: "checkmark").foregroundStyle(Theme.ok) }
                 else if bad { Image(systemName: "xmark").foregroundStyle(Theme.bad) }
                 else { Image(systemName: "circle").foregroundStyle(Theme.text3) }
-            }.font(.system(size: 11, weight: .semibold)).frame(width: 16, height: 18)
+            }.font(.caption.weight(.semibold)).frame(width: 16, height: 18)
             .accessibilityLabel(r.state == "in_progress" ? "In progress" : r.state == "completed" ? "Done" : bad ? "Blocked" : "Pending")
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.item.content).font(.subheadline).foregroundStyle(r.state == "completed" ? Theme.text3 : Theme.text)

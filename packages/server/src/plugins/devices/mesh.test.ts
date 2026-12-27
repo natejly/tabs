@@ -9,7 +9,7 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
-import { flushMeshOutbox, meshIdle, setMeshEnv } from './mesh.js'
+import { flushMeshOutbox, magicDnsOf, meshIdle, phoneAddress, pingPeers, setMeshEnv } from './mesh.js'
 
 type Node = Awaited<ReturnType<typeof node>>
 /** One in-process server on 127.0.0.1; `stop`/`start` take it offline and bring it back on the same port. */
@@ -113,6 +113,33 @@ test('self lists the https serve name before the plain-http tailnet addresses', 
     const self = res.body.servers.find((s) => s.self)!
     assert.deepEqual(self.addresses.map((x) => x.kind), ['serve', 'magicdns', 'tailnet'])
   } finally { a.close() }
+})
+
+test('a phone code carries the server\'s Tailscale name: an iPhone refuses plain http to a bare number', async () => {
+  const a = await node('mac')
+  const start = async (url: string, phone = true) => (await a.json<{ url: string }>('POST', '/api/devices/pair/start', { url, phone })).body.url
+  try {
+    setMeshEnv(a.ctx, { dns: 'mac.tail1234.ts.net', tailnetIp: '100.64.1.2', port: 4100 })
+    assert.equal(await start('http://100.64.1.2:4100'), 'http://mac.tail1234.ts.net:4100')
+    assert.equal(await start('http://100.64.1.2:4100', false), 'http://100.64.1.2:4100', 'a computer keeps the number')
+    assert.equal(await start('https://mac.tail1234.ts.net'), 'https://mac.tail1234.ts.net')
+    assert.equal(await start('http://100.64.9.9:4100'), 'http://100.64.9.9:4100', 'not this server\'s own address')
+    setMeshEnv(a.ctx, { dns: null, tailnetIp: '100.64.1.2', port: 4100 })
+    assert.equal(await start('http://100.64.1.2:4100'), 'http://100.64.1.2:4100', 'no name: the number is all there is')
+    assert.equal(await phoneAddress(a.ctx, 'http://localhost:4100'), 'http://localhost:4100')
+  } finally { a.close() }
+  const st = (on: boolean | undefined) => ({ Self: { DNSName: 'mac.tail1234.ts.net.' }, CurrentTailnet: { MagicDNSEnabled: on } })
+  assert.deepEqual([magicDnsOf(st(true)), magicDnsOf(st(undefined)), magicDnsOf(st(false)), magicDnsOf({}), magicDnsOf(null)], ['mac.tail1234.ts.net', 'mac.tail1234.ts.net', undefined, undefined, undefined])
+})
+
+test('the iPhone app may use plain http to the addresses a phone code carries, and to nothing else', () => {
+  const read = (f: string) => fs.readFileSync(new URL(`../../../../../ios/${f}`, import.meta.url), 'utf8')
+  const plist = read('Boathouse/Resources/Info.plist'), yml = read('project.yml') // the project file generates the plist
+  for (const k of ['100.64.0.0/10', 'ts.net']) {
+    assert.match(plist, new RegExp(`<key>${k.replaceAll('.', '\\.')}</key>\\s*<dict>\\s*<key>NSExceptionAllowsInsecureHTTPLoads</key>\\s*<true/>`), k)
+    assert.ok(yml.includes(`            ${k}:\n`), k)
+  }
+  assert.doesNotMatch(plist + yml, /NSAllowsArbitraryLoads/)
 })
 
 test('discovery and join: the phone sees both servers, joins once, and revoking on either side kills every token', async () => {
@@ -222,6 +249,82 @@ test('revoke while a server is offline waits in the outbox; unlinking cascades',
       assert.match(audit, /mesh_linked|mesh_hello/)
     }
   } finally { a.close(); b.close() }
+})
+
+test('a link token goes only to an address that proves it is the linked server', async () => {
+  const a = await node('mac'), b = await node('sliger'), other = await node('intruder')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<{ id: string; urls: string[]; proven?: true }>('mesh_peers')
+    tokenFor(a, bId)
+    assert.ok((await a.json<MeshView>('GET', '/api/mesh')).body.servers.find((s) => s.id === bId)?.online)
+    assert.equal(store.get(bId)!.proven, true)
+    // the same address now belongs to another Tabs server, and to something that is not Tabs at all
+    const got: string[] = []
+    const plain = (await import('node:http')).createServer((q, r) => { if (q.headers.authorization) got.push(q.url!); r.writeHead(404); r.end('nope') })
+    await new Promise<void>((r) => plain.listen(0, '127.0.0.1', r))
+    const failures = () => other.ctx.audit.list({ kinds: ['auth_failure'] }).length
+    const before = failures()
+    for (const url of [other.base, `http://127.0.0.1:${(plain.address() as AddressInfo).port}`]) {
+      store.put({ ...store.get(bId)!, urls: [url] })
+      await pingPeers(a.ctx)
+      assert.equal(failures(), before, 'the other server never saw a token it had to refuse')
+      assert.deepEqual(got, [])
+    }
+    store.put({ ...store.get(bId)!, urls: [other.base, b.base] }) // a wrong address first: the right one is still found
+    await pingPeers(a.ctx)
+    assert.ok((await a.json<MeshView>('GET', '/api/mesh')).body.servers.find((s) => s.id === bId)?.online)
+    plain.close()
+  } finally { a.close(); b.close(); other.close() }
+})
+
+/** Something at an address that is not the linked server; `got` is every request that brought it a token. */
+async function stranger(answer: 'nothing' | 'other-tabs') {
+  const got: string[] = []
+  const srv = (await import('node:http')).createServer((q, r) => { if (q.headers.authorization) got.push(q.url!); r.writeHead(404, { 'content-type': 'application/json' }); r.end(answer === 'other-tabs' ? '{"error":"Unknown"}' : '') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  return { got, url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => { srv.closeAllConnections(); srv.close() } }
+}
+type Rec = { id: string; urls: string[]; proven?: true }
+
+test('port forwarding sends the link token to no address that cannot prove it is the linked server', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('nothing')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    store.put({ ...store.get(bId)!, proven: true, urls: [x.url] })
+    await a.json('GET', '/api/mesh/remote-ports')
+    await a.json('POST', '/api/mesh/forward', { peer: bId, port: 5173 })
+    assert.deepEqual(x.got, [])
+  } finally { x.close(); a.close(); b.close() }
+})
+
+test('a link that never proved itself takes an old server only at the first address', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('nothing')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    const { proven: _p, ...rec } = store.get(bId)!
+    await b.stop()
+    store.del(bId); store.put({ ...rec, urls: [b.base, x.url] })
+    await pingPeers(a.ctx)
+    assert.deepEqual(x.got, [])
+  } finally { x.close(); a.close(); b.close() }
+})
+
+test('a revoke notice is kept while the server it is for sleeps, even if another Tabs server took one of its addresses', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('other-tabs')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    const phone = await pair(a)
+    seen.add((await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body.servers[1]!.deviceToken!)
+    await b.stop()
+    store.put({ ...store.get(bId)!, urls: [x.url, b.base] })
+    assert.equal((await a.json('DELETE', `/api/devices/${phone.deviceId}`)).status, 200)
+    await meshIdle(a.ctx)
+    assert.equal(a.ctx.store('mesh_outbox').list().length, 1)
+  } finally { x.close(); a.close(); b.close() }
 })
 
 test('hello cannot take over another peer: a link row speaks only for its own server', async () => {

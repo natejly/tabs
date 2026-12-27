@@ -177,8 +177,47 @@ export function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknow
   return out
 }
 
+/** The words a page shows, for find in thread: no tags, scripts or styles, capped. A match aid, not a sanitizer: it is only ever compared and never drawn. */
+export function pageText(html: string, cap = 8000): string {
+  return html.slice(0, 500_000).replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?(<\/\1\s*>|$)/gi, ' ').replace(/<!--[\s\S]*?(-->|$)/g, ' ').replace(/<[^<>]*>/g, ' ')
+    .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" })[e]!).replace(/\s+/g, ' ').trim().slice(0, cap)
+}
+
+/** Keep an HTML page the agent wrote (html_render). Stored as `.txt`: the server never serves it as HTML, only the desktop's sandbox runs it. */
+export function storePage(ctx: Ctx, rec: Pick<Rec, 'id'>, title: unknown, html: string): CodeMediaRef {
+  const b = Buffer.from(html, 'utf8')
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(html)) throw new Refused('Refused: this holds private key material')
+  const { n, bytes } = usage(ctx, rec.id)
+  if (b.length > limitFor(ctx, 'text')) throw new Refused('The page is too large')
+  if (n >= LIMITS.perSession || bytes + b.length > LIMITS.sessionBytes) throw new Refused('This session has already sent as much as it may')
+  const d = dir(ctx, rec.id)
+  fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+  const id = `${crypto.randomBytes(8).toString('hex')}.txt`
+  fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
+  const base = (typeof title === 'string' ? title : '').replace(/[\u0000-\u001f\u007f/\\]+/g, ' ').replace(/^[\s.-]+/, '').trim().slice(0, 80)
+  return { id, name: `${base || 'page'}.html`, kind: 'text', mime: 'text/plain', size: b.length, page: true, ...(pageText(html) ? { text: pageText(html) } : {}) }
+}
+
+/** A picture an engine made itself (Codex image generation): from its bytes, or from the file it saved inside `roots`. Images only, under the same caps as a sent file. */
+export function keepImage(ctx: Ctx, rec: Pick<Rec, 'id'>, src: { bytes?: Buffer; file?: string; roots: string[] }): CodeMediaRef | undefined {
+  if (!sendEnabled(ctx)) return undefined
+  try {
+    const rp = src.bytes ? undefined : resolveShare(src.file, src.roots.filter((r) => fs.existsSync(r)), ctx.cfg.dataRoot)
+    const b = src.bytes ?? readCapped(ctx, rp!)
+    const c = classify(b, '')
+    const had = usage(ctx, rec.id)
+    if (c.kind !== 'image' || b.length > limitFor(ctx, 'image') || had.n >= LIMITS.perSession || had.bytes + b.length > LIMITS.sessionBytes) return undefined
+    const d = dir(ctx, rec.id)
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
+    fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
+    return { id, name: rp ? cleanName(path.basename(rp)).slice(0, 120) : `image.${c.ext}`, kind: c.kind, mime: c.mime, size: b.length }
+  } catch { return undefined }
+}
+
 /** "2 images", "a video", "3 files": the owner's one-line notice. */
-export function summarize(items: Pick<CodeMediaRef, 'kind'>[]): string {
+export function summarize(items: Pick<CodeMediaRef, 'kind' | 'page'>[]): string {
+  if (items.length && items.every((i) => i.page)) return items.length === 1 ? 'a page' : `${items.length} pages`
   const WORD: Record<CodeMediaKind, [string, string]> = { image: ['an image', 'images'], video: ['a video', 'videos'], audio: ['an audio clip', 'audio clips'], pdf: ['a PDF', 'PDFs'], text: ['a text file', 'text files'], file: ['a file', 'files'] }
   const by = new Map<CodeMediaKind, number>()
   for (const i of items) by.set(i.kind, (by.get(i.kind) ?? 0) + 1)
@@ -195,19 +234,37 @@ export const mediaTool = (sid: string): McpTool => ({
   inputSchema: { type: 'object', required: ['files'], additionalProperties: false, properties: { files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: LIMITS.perCall, description: 'Paths of the files to send' }, caption: { type: 'string', description: 'One or two sentences on what these are' } } },
 })
 
-/** The call as the host receives it. Not an approval: sending the owner a file reads nothing new (the model could print it), so the engine's permission flow lets it through (prompts.ask) and the checks above are the decision. */
-export function callMedia(ctx: Ctx, sid: string, args: Record<string, unknown>): McpResult {
+const sender = (ctx: Ctx, sid: string): Rec | McpResult => {
   const rec = liveRec(ctx, sid) ?? sessions(ctx).get(sid)
   if (!rec) return errResult('This session has ended.')
   if (rec.remote) return errResult('Sessions on another computer cannot send files yet.')
   if (!sendEnabled(ctx)) return errResult('The owner turned off sending files in Settings -> Coding.')
+  return rec
+}
+function post(ctx: Ctx, rec: Rec, items: CodeMediaRef[], raw: unknown): void {
+  const caption = typeof raw === 'string' ? raw.replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '').trim().slice(0, LIMITS.caption) : ''
+  addEvent(ctx, rec.id, { kind: 'media', items, ...(caption ? { caption } : {}) })
+  announceMedia(ctx, rec, summarize(items))
+}
+
+/** html_render: the page shows live in the session's transcript. */
+export function callPage(ctx: Ctx, sid: string, args: { html: string; title?: unknown; caption?: unknown }): McpResult & { page?: CodeMediaRef } {
+  const rec = sender(ctx, sid)
+  if ('content' in rec) return rec
+  try {
+    const page = storePage(ctx, rec, args.title, args.html)
+    post(ctx, rec, [page], args.caption)
+    return { content: [{ type: 'text', text: 'The page is now shown to the owner in this session.' }], page }
+  } catch (e) { return errResult(e instanceof Refused ? e.message : 'Could not show that page') }
+}
+
+/** The call as the host receives it. Not an approval: sending the owner a file reads nothing new (the model could print it), so the engine's permission flow lets it through (prompts.ask) and the checks above are the decision. */
+export function callMedia(ctx: Ctx, sid: string, args: Record<string, unknown>): McpResult {
+  const rec = sender(ctx, sid)
+  if ('content' in rec) return rec
   try {
     const s = shareFiles(ctx, rec, args.files)
-    const caption = typeof args.caption === 'string' ? args.caption.replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '').trim().slice(0, LIMITS.caption) : ''
-    if (s.ok.length) {
-      addEvent(ctx, sid, { kind: 'media', items: s.ok, ...(caption ? { caption } : {}) })
-      announceMedia(ctx, rec, summarize(s.ok))
-    }
+    if (s.ok.length) post(ctx, rec, s.ok, args.caption)
     const lines = [...(s.ok.length ? [`Sent ${summarize(s.ok)} to the owner.`] : []), ...s.failed.map((f) => `Not sent: ${f.path}: ${f.reason}`)]
     return s.ok.length ? { content: [{ type: 'text', text: lines.join('\n') }] } : errResult(lines.join('\n'))
   } catch (e) { return errResult(e instanceof Refused ? e.message : 'Could not send those files') }

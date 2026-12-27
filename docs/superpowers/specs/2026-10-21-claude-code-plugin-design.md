@@ -1,5 +1,7 @@
 # Claude Code: Boathouse runs Nate's coding sessions
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Status: design, 2026-10-21. Builds on the plugin hooks (`plugins/types.ts`), the approval gate (`approvals.ts`), the widgets registry, the notify plugin, the meetings plugin as the house pattern for a long-running job with a chat card, and the iOS spec (`2026-10-21-ios-app-design.md`) for what the phone can show.
 
 Size: large, about 28 files and 3.5-4k lines including tests (server ~1.4k, protocol ~80, renderer ~1.3k, tests ~900). Three sonnet-sized tasks plus a review pass: (1) protocol types + server plugin (runner, permissions, low-memory check, tools, routes), (2) server git + QA-and-merge queue, (3) desktop renderer (card, panel, session page, pill, command, Apps view). Hard parts: the SDK's streaming-input contract (steering a live turn) and keeping the merge worker honest about git state.

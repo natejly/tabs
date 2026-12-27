@@ -47,8 +47,21 @@ export function darwinFrame(platform: string, osRelease = '') {
 }
 
 /** Windows and Linux: no native title bar, only the system buttons drawn over the app's own top row (the renderer pads .window-row by env(titlebar-area-*)). */
-export const overlayColors = (dark: boolean) => ({ color: '#00000000', symbolColor: dark ? '#e6e6e6' : '#1f1f1f', height: TOP_RAIL_H })
+export const overlayColors = (dark: boolean) => ({ color: '#00000000', symbolColor: dark ? '#e6e6e6' : '#1f1f1f', height: TOP_RAIL_CENTRE * 2 }) // the system centres its buttons in this height, so they share the row's centre line
 export const overlayFrame = (platform: string, dark: boolean) => (platform === 'darwin' ? {} : { titleBarStyle: 'hidden' as const, titleBarOverlay: overlayColors(dark) })
+
+/**
+ * What lets the desktop show through the frame. macOS: native vibrancy. Windows 11 22H2 and later: acrylic. Linux: a transparent window, with no blur (no desktop offers one an app can rely on),
+ * so the page tints it much more heavily (glass.css html.backdrop-clear). BOATHOUSE_OPAQUE_WINDOW=1 turns the Linux and Windows ones off, for a desktop without compositing.
+ */
+export type Backdrop = 'vibrancy' | 'acrylic' | 'clear' | null
+export function backdropFor(platform: string, osRelease: string, env: { reduced?: boolean; opaque?: boolean } = {}): Backdrop {
+  if (env.reduced) return null
+  if (platform === 'darwin') return 'vibrancy'
+  if (env.opaque) return null
+  if (platform === 'win32') return Number(osRelease.split('.')[2]) >= 22621 ? 'acrylic' : null
+  return platform === 'linux' ? 'clear' : null
+}
 
 /** Native vibrancy material per appearance. 'sidebar' is already a bright wash in light, so the light frame tint over it read as opaque; 'popover' lets the desktop through there (measured over a striped backdrop). Dark keeps 'sidebar'. */
 export const vibrancyMaterial = (dark: boolean) => (dark ? 'sidebar' : 'popover') as 'sidebar' | 'popover'

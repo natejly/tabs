@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { errText } from '../../api'
+import { formatRelative } from '../../lib/format'
 import { openItem } from '../../lib/stage'
 import { useApp } from '../../context'
 import { askConfirm, Banner, Button, MenuTrigger, SegmentedControl, Select, Spinner, type MenuEntry } from '../../ui'
@@ -8,11 +9,12 @@ import { codeApi } from '../claude-code/api'
 import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
 import { issueLinkApi, issuesApi, linkOf, type Detail, type Label, type Patch, type Reaction, type Ref } from './api'
 import { eventText, feedOf, TRACKER_NAME } from './model'
+import { reactionSign } from '../pulls/model'
 import { t } from '../../../../shared/i18n'
 import '../pulls/pulls.css'
 
-const ago = (iso: string): string => iso.slice(0, 16).replace('T', ' ')
-const EMOJI: Record<string, string> = { '+1': '+1', '-1': '-1', laugh: 'laugh', hooray: 'hooray', confused: 'confused', heart: 'heart', rocket: 'rocket', eyes: 'eyes' }
+const ago = (iso: string): string => formatRelative(Date.parse(iso), Date.now())
+const REACTIONS = ['+1', '-1', 'laugh', 'hooray', 'confused', 'heart', 'rocket', 'eyes']
 
 /** Reaction chips and an add menu. GitHub does not say which reactions are the owner's own, so a chip pressed here toggles for the rest of this view. */
 function Reactions({ groups, onReact }: { groups: Reaction[]; onReact(content: string, on: boolean): void }) {
@@ -21,8 +23,8 @@ function Reactions({ groups, onReact }: { groups: Reaction[]; onReact(content: s
   const counts = new Map(groups.map((g) => [g.content, g.count]))
   return (
     <div className="pr-react">
-      {[...new Set([...counts.keys(), ...mine])].map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{EMOJI[c] ?? c} {(counts.get(c) ?? 0) + (mine.has(c) ? 1 : 0)}</Button>)}
-      <Select label={t('Add reaction')} value="" placeholder={t('React')} options={Object.entries(EMOJI).filter(([v]) => !mine.has(v)).map(([value, label]) => ({ value, label }))} onChange={flip} />
+      {[...new Set([...counts.keys(), ...mine])].map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{reactionSign(c)} {(counts.get(c) ?? 0) + (mine.has(c) ? 1 : 0)}</Button>)}
+      <Select label={t('Add reaction')} value="" placeholder={t('React')} options={REACTIONS.filter((v) => !mine.has(v)).map((value) => ({ value, label: reactionSign(value) }))} onChange={flip} />
     </div>
   )
 }
@@ -89,13 +91,13 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
       </div>
       {d.caps.labels && (
         <div className="pr-bar" aria-label={t('Labels')}>
-          {d.labels.map((l) => <Button key={l.name} size="sm" variant="secondary" aria-label={`Remove label ${l.name}`} disabled={busy} onClick={() => void patch({ removeLabels: [l.name] })}>{l.name} x</Button>)}
+          {d.labels.map((l) => <span key={l.name} className="pr-badge pr-tag">{l.name}<Button size="sm" variant="ghost" icon="x" className="pr-x" aria-label={`Remove label ${l.name}`} disabled={busy} onClick={() => void patch({ removeLabels: [l.name] })} /></span>)}
           {labelOpts.length > 0 && <Combobox label={t('Add label')} value="" placeholder={t('Add label')} options={labelOpts} onChange={(v) => { if (v) void patch({ addLabels: [v] }) }} />}
         </div>
       )}
       {d.caps.assignees && (
         <div className="pr-bar" aria-label={t('Assignees')}>
-          {d.assignees.map((a) => <Button key={a.login} size="sm" variant="secondary" aria-label={`Unassign ${a.login}`} disabled={busy} onClick={() => void patch({ removeAssignees: [a.login] })}>{a.login} x</Button>)}
+          {d.assignees.map((a) => <span key={a.login} className="pr-badge pr-tag">{a.login}<Button size="sm" variant="ghost" icon="x" className="pr-x" aria-label={`Unassign ${a.login}`} disabled={busy} onClick={() => void patch({ removeAssignees: [a.login] })} /></span>)}
           {peopleOpts.length > 0 && <Combobox label={t('Assign')} value="" placeholder={t('Assign')} options={peopleOpts} onChange={(v) => { if (v) void patch({ addAssignees: [v] }) }} />}
         </div>
       )}

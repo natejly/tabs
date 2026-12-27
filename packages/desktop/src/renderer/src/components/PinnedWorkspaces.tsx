@@ -4,46 +4,37 @@ import { ViewActive } from './KeepAlive'
 import { WebTab } from './WebTab'
 import './pinnedworkspace.css'
 import { pinItemId, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
-import { DIRTY_FORM_JS, discardable, idleSince, noteBot, touchSite, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
+import { DIRTY_FORM_JS, barHeld, discardable, idleSince, noteBot, touchSite, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
 import type { StageItem } from '../lib/stage'
 
-const PEEK_MS = 3000 // the toolbar shows this long when a workspace comes to the front, so it is known to be there
-const HIDE_MS = 700
-const IDLE_MS = 2500 // no pointer movement on the bar this long: it goes
+const HIDE_MS = 200 // focus passing between the bar's own controls and menus is not leaving it
 const SWEEP_MS = 60_000
 
-/** One pinned site's workspace: the whole content area, no chat and no Bot tabs. Its toolbar is a slim overlay that shows from the top edge. */
+/** One pinned site's workspace: the whole content area, no chat, no Bot tabs and no toolbar. ⌘L brings the slim toolbar over the page's top edge for as long as the owner is in it (lib/pinnedWorkspace.ts barHeld). */
 const Workspace = memo(function Workspace({ pin, on }: { pin: PinnedSite; on: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const [bar, setBar] = useState(false)
-  const moved = useRef(0)
   const hide = useRef<ReturnType<typeof setTimeout>>()
   // `botId` is empty on purpose: the page belongs to no Bot's tab set, so no Bot is told it exists (WebTab reports it as nobody's).
   const tab = useMemo<StageItem>(() => ({ id: pinItemId(pin.id), kind: 'web', ref: pin.id, botId: '', title: pin.title || pin.home }), [pin.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const noop = useCallback(() => {}, [])
-  const keepUp = () => { const el = root.current; return !!el && (!!el.querySelector('.wtb input:focus') || !!el.querySelector('.wtb [aria-expanded="true"]')) } // typing an address or an open menu keeps it
-  const leave = useCallback(() => {
-    clearTimeout(hide.current)
-    hide.current = setTimeout(function again() { if (keepUp()) hide.current = setTimeout(again, HIDE_MS); else setBar(false) }, HIDE_MS)
-  }, [])
-  const reveal = useCallback(() => { clearTimeout(hide.current); setBar(true) }, [])
-  useEffect(() => { if (!on) { clearTimeout(hide.current); setBar(false); return }; reveal(); hide.current = setTimeout(leave, PEEK_MS); return () => clearTimeout(hide.current) }, [on]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A pointer that goes straight into the page (a guest surface) may never send the host a mouseout, and :hover is not updated either: the bar goes when the pointer has not moved on it for a while.
-  useEffect(() => {
-    if (!bar) return
-    let t: ReturnType<typeof setInterval> | undefined
-    const first = setTimeout(() => { t = setInterval(() => { const el = root.current; if (el && Date.now() - moved.current > IDLE_MS && !keepUp()) setBar(false) }, 500) }, PEEK_MS)
-    return () => { clearTimeout(first); clearInterval(t) }
-  }, [bar]) // eslint-disable-line react-hooks/exhaustive-deps
+  const held = (navigated = false) => {
+    const el = root.current
+    const f = el?.querySelector('.wtb :focus')
+    return barHeld({ on, focus: !f ? null : f.matches('input') ? 'address' : 'control', menuOpen: !!el?.querySelector('.wtb [aria-expanded="true"]'), navigated })
+  }
+  const gone = () => { clearTimeout(hide.current); setBar(false) }
+  // Asked again while it is up: an open menu takes focus out of the bar and gives it back, or to the page, with no blur here.
+  const leave = () => { clearTimeout(hide.current); hide.current = setTimeout(function again() { if (held()) hide.current = setTimeout(again, HIDE_MS); else setBar(false) }, HIDE_MS) }
+  useEffect(() => { if (!on) gone(); return () => clearTimeout(hide.current) }, [on]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The page went somewhere (the pin's record follows its address): the bar goes, and a focused button lets go so it does not come straight back.
+  useEffect(() => { if (held(true)) return; root.current?.querySelector<HTMLElement>('.wtb :focus')?.blur(); gone() }, [pin.url]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={root} className={`pws-item${on ? ' on' : ''}`} data-pin={pin.id} data-bar={bar || undefined} aria-label={pin.name || pin.title || pin.home} role="region" {...(on ? {} : { inert: '' })}
-      onMouseMove={(e) => { if ((e.target as Element).closest('.wtb, .pws-hot')) { moved.current = Date.now(); if (on && !bar) reveal() } }} // a real move only: hover can be re-reported under a still pointer
-      onMouseOut={(e) => { if (on && (e.target as Element).closest('.wtb, .pws-hot')) leave() }}
-      onFocusCapture={() => { if (on) reveal() }} onBlurCapture={() => { if (on) leave() }}>
+      onFocusCapture={(e) => { if (on && (e.target as Element).closest('.wtb')) { clearTimeout(hide.current); setBar(true) } }} onBlurCapture={() => { if (on) leave() }}>
       <ViewActive.Provider value={on}>
         <WebTab tab={tab} focused={on} close={noop} setTitle={noop} setDirty={noop} />
       </ViewActive.Provider>
-      <div className="pws-hot" aria-hidden="true" />
     </div>
   )
 })

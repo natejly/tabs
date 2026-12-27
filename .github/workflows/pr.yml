@@ -10,6 +10,8 @@ jobs:
   scoped:
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096 # the renderer build needs about 3 GB; Node's default on this runner is about 2 GB
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

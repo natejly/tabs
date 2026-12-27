@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { startCheckpoints } from './checkpoint.js'
 import { done, Gate, init, installFake, newRec, say, setup, toolUse } from './fakesdk.js'
-import { startSession, steer, stop, timing } from './runner.js'
+import { sendHeldNow, startSession, steer, stop, timing } from './runner.js'
 import { codeBus, sessions, type Rec } from './store.js'
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
@@ -106,5 +106,33 @@ test('a hung git call cannot hold idle: the seal gives up after timing.sealMs', 
     gate.open()
     await waitFor(() => x.get().state === 'idle', 4000)
     assert.ok(Date.now() - t0 < 3000, `idle came after ${Date.now() - t0} ms, not after the 6 s git call`)
+  }, gate)
+})
+
+// The turn's result is already in: a "Send now" here cuts nothing, so the reply it gets is a whole turn, not the abort of the old one.
+test('a now steer during the seal: the answer to it ends the turn, and the session reads idle without Stop', async () => {
+  const gate = new Gate(), answer = new Gate()
+  await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: answer.promise }, init(), say('done that too'), done(), { wait: new Gate().promise }]], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
+    gate.open()
+    await new Promise((r) => setTimeout(r, 300))
+    await steer(x.ctx, x.id, 'one more thing', 'now')
+    fs.rmSync(x.flag)
+    answer.open()
+    await waitFor(() => x.get().state === 'idle', 5000) // was: held `running` for timing.steerGraceMs (30 s)
+  }, gate)
+})
+
+test('held words sent now during the seal: the answer ends the turn too', async () => {
+  const gate = new Gate(), answer = new Gate()
+  await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: answer.promise }, init(), say('done that too'), done(), { wait: new Gate().promise }]], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
+    await steer(x.ctx, x.id, 'after this', 'next', undefined, undefined, { from: 'owner', wait: true }) // held by the server
+    gate.open()
+    await new Promise((r) => setTimeout(r, 300))
+    await sendHeldNow(x.ctx, x.id)
+    fs.rmSync(x.flag)
+    answer.open()
+    await waitFor(() => x.get().state === 'idle', 5000)
   }, gate)
 })

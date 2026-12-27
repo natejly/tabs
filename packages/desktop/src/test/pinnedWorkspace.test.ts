@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { DISCARD_MS, discardable, frontSite, isLoaded, loadSite, loadedSites, activeSite, resetWorkspaces, unloadSite, noteBot, lastBotId } from '../renderer/src/lib/pinnedWorkspace'
+import { DISCARD_MS, barHeld, discardable, frontSite, isLoaded, loadSite, loadedSites, activeSite, resetWorkspaces, unloadSite, noteBot, lastBotId } from '../renderer/src/lib/pinnedWorkspace'
 
 beforeEach(() => resetWorkspaces())
 
@@ -29,4 +29,16 @@ test('idle discard: only a workspace that is behind, idle long enough, with no f
 test('the last Bot workspace is remembered for links out of a pinned site', () => {
   noteBot('bot1'); noteBot(null); noteBot('bot2')
   assert.equal(lastBotId(), 'bot2')
+})
+
+test('a pinned site has no toolbar: it stays only while the owner is in it, and a navigation takes it away unless an address is being typed', () => {
+  const base = { on: true, focus: null, menuOpen: false } as const
+  assert.equal(barHeld(base), false, 'nothing holds it: hidden')
+  assert.equal(barHeld({ ...base, focus: 'address' }), true, '⌘L put the cursor in the address')
+  assert.equal(barHeld({ ...base, focus: 'control' }), true)
+  assert.equal(barHeld({ ...base, menuOpen: true }), true, 'an open menu holds focus outside the bar')
+  assert.equal(barHeld({ ...base, focus: 'address', on: false }), false, 'a parked workspace never shows it')
+  assert.equal(barHeld({ ...base, focus: 'control', menuOpen: true, navigated: true }), false)
+  assert.equal(barHeld({ ...base, focus: 'address', navigated: true }), true, 'what is being typed is kept')
+  assert.equal(barHeld({ ...base, navigated: true }), false)
 })

@@ -1130,16 +1130,19 @@ p('C14', 'cc.maxTurns sets options.maxTurns; on a live terminal the Stop that re
   assert.ok(x.notes(t).includes('Reached the limit of 1 turns; Resume continues it'))
 })
 
-p('C15', 'cc.maxBudgetUsd sets options.maxBudgetUsd; on a live terminal a StatusLine cost at the cap fails the session at the next Stop', HOLD, async (x) => {
-  const id = await x.start({ cc: { maxBudgetUsd: 2 } })
-  assert.equal(x.opts(id).maxBudgetUsd, 2)
+p('C15', 'an old cc.maxBudgetUsd is accepted and dropped: no process gets it, and a live terminal goes on whatever the StatusLine says it cost', HOLD, async (x) => {
+  const cc = { maxBudgetUsd: 2, maxTurns: 9 } as never
+  const id = await x.start({ cc })
+  assert.equal('maxBudgetUsd' in x.opts(id), false)
+  assert.deepEqual(x.get(id).cc, { maxTurns: 9 })
   x.live(true)
-  const t = await x.start({ prompt: 'Second', cc: { maxBudgetUsd: 2 } })
+  const t = await x.start({ prompt: 'Second', cc })
   x.pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
-  x.pty().hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 2.5 } } })
+  x.pty().hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 250 } } })
   x.pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'spent it' })
-  await waitFor(() => x.get(t).state === 'failed')
-  assert.match(x.get(t).error!, /^Budget of \$2 reached/)
+  await waitFor(() => x.get(t).costUsd === 250)
+  assert.equal(x.get(t).live, true)
+  assert.notEqual(x.get(t).state, 'failed')
 })
 
 p('C16', 'an append system prompt is added to Claude Code\'s own preset', HOLD, async (x) => {
@@ -1261,6 +1264,24 @@ p('C30', 'cc.autocompact passes --autocompact, and control autocompact calls app
   await x.ready(id)
   assert.equal((await x.ctl(id, { op: 'autocompact', value: true })).status, 200)
   assert.deepEqual(x.q(id).flags, [{ autoCompactEnabled: true }])
+})
+
+p('C30b', 'a default start leaves auto-compact to Claude Code; the owner\'s threshold reaches a start, and the start\'s own choice wins', HOLD, async (x) => {
+  const flag = (id: string) => (x.opts(id).extraArgs as Record<string, string> | undefined)?.autocompact
+  const a = await x.start()
+  assert.equal(flag(a), undefined)
+  assert.equal(x.get(a).cc?.autocompact, undefined)
+  assert.doesNotMatch(JSON.stringify(x.opts(a).settings ?? {}), /compact/i) // nothing of ours turns it off either
+  x.ctx.settings.put({ codeAutoCompact: 400_000 }, 'owner')
+  assert.equal(flag(await x.start({ prompt: 'Second' })), '400000')
+  assert.equal(flag(await x.start({ prompt: 'Third', cc: { autocompact: 'auto' } })), 'auto')
+  x.ctx.settings.put({ codeAutoCompact: 0 }, 'owner')
+  x.live(true)
+  await x.start({ prompt: 'Fourth' })
+  assert.ok(!x.pty().argv.includes('--autocompact'))
+  const st = x.pty().settings() // its PreCompact/PostCompact hooks only report a compaction
+  assert.equal(st.autoCompactEnabled, undefined)
+  assert.equal(st.autoCompactWindow, undefined)
 })
 
 p('C31', 'cc.sandbox turns on the sandbox in the session\'s settings', HOLD, async (x) => {

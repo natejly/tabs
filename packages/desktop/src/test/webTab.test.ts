@@ -78,7 +78,7 @@ test('a huge address cannot fill the store: saved as its origin and path, but th
 test('login copy is truthful for a remote server, and main refuses to send cookies to a plain-http one', async () => {
   const { LOGIN_HINT, SHARE_NOTE } = await import('../renderer/src/lib/webTab')
   const { shareRefusal } = await import('../main/remote')
-  assert.match(LOGIN_HINT(), /stays on this Mac/)
+  assert.match(LOGIN_HINT(), /stays on this computer/)
   assert.doesNotMatch(LOGIN_HINT('box.example.com'), /this Mac/)
   assert.match(LOGIN_HINT('box.example.com'), /box\.example\.com/)
   assert.doesNotMatch(SHARE_NOTE('Kite', 'box.example.com'), /this Mac/)

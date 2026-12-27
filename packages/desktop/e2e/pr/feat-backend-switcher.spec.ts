@@ -25,8 +25,11 @@ const addRemote = () => {
   writeFileSync(file, JSON.stringify({ ...cur, backends: [local, linux], activeBackendId: 'local', remoteServer: null }))
 }
 
+test.beforeEach(addRemote)
+
 test('the page never sees a token: not in the list, not in getRemoteServer', async ({ page }) => {
   const seen = await page.evaluate(async () => JSON.stringify([await window.desktop.listBackends!(), await window.desktop.getRemoteServer()]))
+  expect(seen).toContain('sliger-ubuntu')
   expect(seen).not.toContain(SECRET)
   expect(seen).not.toMatch(/token/i)
 })
@@ -36,16 +39,16 @@ test('⌘K "Serving settings…" opens Settings > Serving', async ({ page }) => 
   await page.locator('.palette-list').waitFor()
   await page.keyboard.insertText('>Serving settings')
   await page.getByRole('option', { name: /Serving settings…/ }).first().click()
-  await expect(page.getByRole('button', { name: 'Pair a new server' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pair another computer' })).toBeVisible()
   await expect(page.getByTestId('backend-chip')).toHaveCount(0)
 })
 
 test('Settings > Serving: rename, and remove a non-active backend after confirming', async ({ page }) => {
-  // Dev mode stays off: Backends is an everyday setting on Advanced, like the chip and the palette entry above.
+  // Dev mode stays off: Serving is an everyday page, like the chip and the palette entry above.
   expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))).toBe(false)
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'backends')
   const sec = page.locator('.settings-page')
-  await expect(sec.getByRole('button', { name: 'Pair a new server' })).toBeVisible()
+  await expect(sec.getByRole('button', { name: 'Pair another computer' })).toBeVisible()
   const row = sec.locator('.set-row').filter({ hasText: 'sliger-ubuntu' })
   await expect(row).toContainText(DEAD)
   await row.getByRole('button', { name: 'Rename' }).click()

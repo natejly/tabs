@@ -166,15 +166,15 @@ export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): 
 const CLI_ALLOWED = [
   'POST /api/devices/pair/start', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
   'POST /api/claude-code/sessions', 'PATCH /api/claude-code/sessions/:id(/mode)?',
-  'POST /api/claude-code/sessions/:id/(send|interrupt|question|model)',
+  'POST /api/claude-code/sessions/:id/(send|interrupt|question|model|settle|clear)',
   'POST /api/claude-code/repos', 'PUT /api/claude-code/config', // refused again per route unless the folder is already approved
-  'POST /api/workflows/(store|signal|signal-all|runs)', 'POST /api/workflows/runs/:id/(cancel|signal)', // answering a run's question or resuming it is a person's call: not here
+  'POST /api/workflows/(store|signal|signal-all)', 'POST /api/workflows/runs/:id/(cancel|signal)', // answering a run's question or resuming it is a person's call: not here
   'DELETE /api/workflows/store',
   'POST /api/boathouse-browser/(setup|:id/open)', 'POST /api/tabscli/(db/reclaim|feedback)',
   '(PUT|DELETE) /api/themes/environment', 'POST /api/themes/environment/publish',
   // Reads are on the list too (fail closed): a GET can carry a secret (a webhook URL with its key, delivery bodies, the phone's ntfy topic), so only what `tabs` itself reads is open. HEAD is judged as GET.
   'GET /api/tabscli/(info|db|trace|feedback|usage)', 'GET /api/health/summary', 'GET /api/bind', 'GET /api/agents', 'GET /api/themes/environment', 'GET /api/boathouse-browser/setup',
-  'GET /api/usage/(limits|range)', 'GET /api/claude-code/(summary|default-engine|config|sessions)', 'GET /api/claude-code/sessions/:id(/question)?',
+  'GET /api/usage/(limits|range)', 'GET /api/claude-code/(summary|default-engine|config|sessions)', 'GET /api/claude-code/sessions/:id(/question|/messages)?',
   'GET /api/workflows(/store|/runs)?', 'GET /api/workflows/runs/:id',
 ].map((r) => { const [m, pth] = r.split(' ') as [string, string]; return new RegExp(`^${m} ${pth!.replace(/:\w+/g, '[^/]+')}$`) })
 export const cliMayCall = (method: string, path: string): boolean => CLI_ALLOWED.some((re) => re.test(`${method === 'HEAD' ? 'GET' : method} ${path}`))

@@ -9,6 +9,7 @@ import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
 import { setTags } from './tags.js'
+import { archiveSides } from './sidelife.js'
 import { setArchived, setNeverAutoSettle, setSnooze, settledPage } from './lifecycle.js'
 import { machineView } from './machines.js'
 import { SNOOZE_FOREVER } from '@boathouse/protocol'
@@ -72,7 +73,9 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const p = Flag.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'Say on: true or false')
-    return c.json(pub(setArchived(ctx, c.req.param('id'), p.data.on)))
+    const s = setArchived(ctx, c.req.param('id'), p.data.on)
+    await archiveSides(ctx, s, p.data.on)
+    return c.json(pub(s))
   })
   app.post(`${B}/sessions/:id/auto-settle`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

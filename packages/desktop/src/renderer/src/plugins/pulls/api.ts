@@ -1,4 +1,4 @@
-import type { CodeDiffFile } from '@boathouse/protocol'
+import type { CodeDiffFile, CodeReviewRes } from '@boathouse/protocol'
 import { req } from '../../api'
 import type { Row, StateFilter } from './model'
 
@@ -32,6 +32,8 @@ export const pullsApi = {
   edit: (url: string, b: { title?: string; body?: string; addLabels?: string[]; removeLabels?: string[]; addReviewers?: string[]; removeReviewers?: string[] }) => req('POST', '/api/pulls/edit', { url, ...b }),
   react: (id: string, content: string, on: boolean) => req('POST', '/api/pulls/react', { id, content, on }),
   editComment: (id: string, body: string) => req('POST', '/api/pulls/comment', { id, body }),
+  guide: (url: string) => req<CodeReviewRes>('GET', `/api/pulls/guide?url=${q(url)}`),
+  writeGuide: (url: string) => req<CodeReviewRes>('POST', '/api/pulls/guide', { url }),
   diff: (url: string, commit?: string) => req<{ files: CodeDiffFile[] }>('GET', `/api/pulls/diff?url=${q(url)}${commit ? `&commit=${commit}` : ''}`),
   review: (url: string) => req<Review>('GET', `/api/pulls/review?url=${q(url)}`),
   artifacts: (url: string, page: number, commit?: string, html?: number) => req<Artifacts>('GET', `/api/pulls/artifacts?url=${q(url)}&page=${page}${commit ? `&commit=${commit}` : ''}${html ? `&html=${html}` : ''}`),

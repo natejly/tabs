@@ -26,12 +26,9 @@ const CONCIERGE = ['off', 'suggest', 'auto']
 
 const plugin: PluginManifest = {
   id: 'crew',
-  // a paired device may lower the crew spend caps and the concierge level, never raise them (a missing stored value is the default)
+  // a paired device may lower the concierge level, never raise it (a missing stored value is the default)
   deviceLoosens: {
-    crew: (rc, bc) => {
-      for (const k of ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd'] as const) if (typeof rc[k] === 'number' && (rc[k] as number) > (typeof bc[k] === 'number' ? (bc[k] as number) : DEFAULT_CREW_SETTINGS[k])) return true
-      return rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf((bc.concierge as string | undefined) ?? DEFAULT_CREW_SETTINGS.concierge)
-    },
+    crew: (rc, bc) => rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf((bc.concierge as string | undefined) ?? DEFAULT_CREW_SETTINGS.concierge),
   },
   capabilities: ['gate'],
   performSuggestion: (ctx, { payload: p, memberIds }) => {

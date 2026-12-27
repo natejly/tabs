@@ -14,7 +14,7 @@ import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
 import { t, localeTag } from '../../../shared/i18n'
 
-export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
+export interface FileRef { type: 'file' | 'canvas' | 'doc' | 'ui'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
 export type FileAction = 'pin' | 'open' | 'side' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'exportPdf' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
@@ -34,6 +34,13 @@ export async function saveFile(f: Pick<FileRef, 'type' | 'id' | 'name'>): Promis
 
 /** The Move to Trash confirm, shared by the menu and Library Quick Look. `done` runs after the server has deleted. */
 export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'id' | 'name'>; onClose(): void; done(p: Promise<unknown>): void }) {
+  // A chat widget has no Trash: say so, and say what goes.
+  if (f.type === 'ui') return (
+    <Modal size="sm" title={t('Delete {name}?', { name: f.name })} onClose={onClose} footer={<>
+      <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
+      <Button type="button" onClick={() => { onClose(); done(api.deleteGenui(f.id)) }} variant="danger">{t('Delete')}</Button>
+    </>}><p>{t('The widget and its saved values are removed for good.')}</p></Modal>
+  )
   return (
     <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={onClose} footer={<>
       <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
@@ -81,16 +88,16 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       ['side', { label: t('Open side by side'), icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId, { beside: true }) }],
       ['popout', { label: t('Pop out'), icon: 'panel', onSelect: pop.run }],
       ['pin', f.type === 'canvas' && { label: f.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => run(api.pinCanvas(f.id, !f.pinned)) }],
-      ['rename', f.type !== 'doc' && { label: t('Rename'), icon: 'edit', onSelect: () => setDlg('rename') }],
+      ['rename', (isFile || f.type === 'canvas') && { label: t('Rename'), icon: 'edit', onSelect: () => setDlg('rename') }],
       ['duplicate', isFile && { label: t('Duplicate'), icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
       ['move', isFile && { label: t('Move to…'), icon: 'folder', onSelect: () => setDlg('move') }],
-      ['download', f.type !== 'doc' && { label: t('Download'), icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
+      ['download', (isFile || f.type === 'canvas') && { label: t('Download'), icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
       ['export', (f.type === 'doc' || (isFile && markdownNotes(f.kind, f.name))) && canExport() && { label: t('Export'), icon: 'arrowIn', sub: ([['md', 'Markdown'], ['pdf', 'PDF'], ['html', 'HTML']] as const).map(([fmt, label]) => ({ label: `Export as ${label}`, onSelect: () => void exportAs(fmt).catch(fail) })) }],
       ['exportPdf', f.type === 'canvas' && { label: t('Export as PDF'), icon: 'arrowIn', onSelect: () => void exportCanvasPdf().catch(fail) }],
       ['copy', isFile && { label: t('Copy path'), icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
       ['reveal', isFile && canReveal() && { label: t('Reveal in Finder'), icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
-      ['history', f.type !== 'doc' && { label: t('Version history'), icon: 'activity', onSelect: () => setDlg('history') }],
-      ['delete', { label: t('Move to Trash'), icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
+      ['history', (isFile || f.type === 'canvas') && { label: t('Version history'), icon: 'activity', onSelect: () => setDlg('history') }],
+      ['delete', { label: f.type === 'ui' ? t('Delete') : t('Move to Trash'), icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
     ]
     const shown = all.filter(([a, m]) => m && !hide.includes(a) && !(a === 'side' && hide.includes('open'))).map(([, m]) => m as MenuItem)
     const top = extra?.() ?? []
@@ -98,7 +105,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       const have = new Set(top.flatMap((m) => (typeof m === 'object' && 'label' in m ? [m.label] : [])))
       return [...top, 'sep', ...shown.filter((m) => typeof m !== 'object' || !('label' in m) || !have.has(m.label))]
     }
-    const i = shown.findIndex((m) => m !== 'sep' && 'label' in m && m.label === 'Move to Trash')
+    const i = shown.findIndex((m) => m !== 'sep' && 'label' in m && (m.label === 'Move to Trash' || m.label === 'Delete'))
     return i > 0 ? [...shown.slice(0, i), 'sep', ...shown.slice(i)] : shown
   }
   return (

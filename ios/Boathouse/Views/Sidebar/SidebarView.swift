@@ -1,23 +1,16 @@
 import BoathouseKit
 import SwiftUI
 
-/// Home ("Your Bots"): a NEEDS YOU strip for pending approvals above a 2-column grid of Bot cards, grouped as the desktop rail is
-/// (Pinned, each crew, Recent, Hidden), with a New message bar. Search and the list rows still work (search results are the old list rows).
+/// Home ("Bots"): a flat list. Pinned Bots are a row of large avatars, then one section per crew, Unassigned and Hidden.
 struct SidebarView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSettings = false
-    @State private var showApps = false
     @State private var showNewCrew = false
     @State private var showQuick = false
     @State private var showCode = false
     @State private var query = ""
-    @State private var showSearch = false
-    @FocusState private var searching: Bool
-    @State private var showHidden = false
-    @State private var editMode: EditMode = .inactive
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rail-collapsed") ?? [])
-    /// What the owner just answered on a NEEDS YOU card (shown for a few seconds in its place).
-    @State private var answered: String?
 
     private var rail: RailModel {
         Rail.model(agents: state.agents, crewsState: state.crews, unread: state.unreadAgents.union(state.agents.filter { $0.markedUnread == true }.map(\.id)), nowMs: Date().timeIntervalSince1970 * 1000)
@@ -28,24 +21,19 @@ struct SidebarView: View {
         UserDefaults.standard.set(Array(collapsed), forKey: "rail-collapsed")
     }
 
-    private var columns: [GridItem] { [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)] }
-    private var bots: [Agent] { state.agents.filter { $0.kind == "bot" && $0.archived != true && $0.hidden != true } }
-
-    private var subtitle: String {
-        let n = state.pendingList.count
-        return "\(bots.count) \(bots.count == 1 ? "Bot" : "Bots"), " + (n == 0 ? "all clear" : "\(n) \(n == 1 ? "needs" : "need") you")
+    /// Main first, then the owner's pins.
+    private var pinnedIds: [String] {
+        let main = state.agents.first(where: { $0.isMain == true })
+        return (main.map { [$0.id] } ?? []) + rail.pinned
     }
+    private var pins: [Agent] { pinnedIds.compactMap { state.agent($0) } }
 
-    /// Home rows are grouped like the desktop rail: Pinned (main first), one section per crew (its chat, then its Bots), Unassigned (everyone else), then Hidden.
+    /// Grouped like the desktop rail: one section per crew (its chat, then its Bots), then Unassigned (everyone else).
     private struct HomeSection: Identifiable { var id: String; var title: String; var crew: Crew?; var bots: [Agent] }
     private var sections: [HomeSection] {
         let r = rail
-        let main = state.agents.first(where: { $0.isMain == true })
-        let pinned = (main.map { [$0.id] } ?? []) + r.pinned
         var out: [HomeSection] = []
-        let pins = pinned.compactMap { state.agent($0) }
-        if !pins.isEmpty { out.append(HomeSection(id: "pinned", title: "Pinned", crew: nil, bots: pins)) }
-        var inCrew = Set<String>(pinned)
+        var inCrew = Set<String>(pinnedIds)
         for t in r.crews {
             let members = t.crew.memberIds.filter { !inCrew.contains($0) }.compactMap { state.agent($0) }.filter { $0.isMain != true && $0.hidden != true && $0.archived != true }
             inCrew.formUnion(members.map(\.id))
@@ -56,103 +44,157 @@ struct SidebarView: View {
         return out
     }
 
+    private var needle: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+
     var body: some View {
         @Bindable var s = state
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !q.isEmpty {
-                    let agentHits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
-                    let crewHits = state.crews.crews.filter { $0.name.lowercased().contains(q) }
-                    ForEach(agentHits) { BotRow(agent: $0) }
-                    ForEach(crewHits) { CrewRow(crew: $0) }
-                    if agentHits.isEmpty && crewHits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
-                } else {
-                    if state.agents.isEmpty { emptyState }
-                    ForEach(sections) { sec in
-                        sectionHeader(sec.id, sec.title, crew: sec.crew)
-                        if !collapsed.contains(sec.id) {
-                            ForEach(sec.bots) { BotRow(agent: $0) }
-                        }
-                    }
-                    let un = Rail.unlisted(agents: state.agents)
-                    if !un.isEmpty {
-                        sectionHeader("hidden", "Hidden (\(un.count))")
-                        if !collapsed.contains("hidden") { ForEach(un) { BotRow(agent: $0) } }
-                    }
-                }
+        list
+            .navigationTitle("Bots")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { profileButton }
+                ToolbarItem(placement: .topBarTrailing) { addMenu }
             }
-            .padding(.horizontal, 20).padding(.bottom, 24)
+            .searchable(text: $query, prompt: "Search Bots and crews")
+            .refreshable { await state.refresh() }
+            .sheet(isPresented: $showSettings) { AppSettingsSheet() }
+            .sheet(isPresented: $s.showNewBot) { NewBotSheet() }
+            .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
+            .sheet(isPresented: $showQuick) { QuickComposeSheet() }
+            .sheet(isPresented: $showCode) { NewCodeSessionSheet() }
+    }
+
+    private var list: some View {
+        List {
+            if needle.isEmpty { homeRows } else { searchRows }
         }
-        .background(Theme.page)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { top }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
-        .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await state.refresh() }
-        .sheet(isPresented: $showSettings) { AppSettingsSheet() }
-        .sheet(isPresented: $s.showNewBot) { NewBotSheet() }
-        .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
-        .sheet(isPresented: $showQuick) { QuickComposeSheet() }
-        .sheet(isPresented: $showCode) { NewCodeSessionSheet() }
-        .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.height(260), .medium]) }
+    }
+
+    @ViewBuilder private var searchRows: some View {
+        let q = needle
+        let agentHits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
+        let crewHits = state.crews.crews.filter { $0.name.lowercased().contains(q) }
+        ForEach(agentHits) { BotRow(agent: $0).homeRow() }
+        ForEach(crewHits) { CrewRow(crew: $0).homeRow() }
+        if agentHits.isEmpty && crewHits.isEmpty { ContentUnavailableView.search(text: query).homeRow() }
+    }
+
+    @ViewBuilder private var homeRows: some View {
+        if state.agents.isEmpty { emptyState.homeRow() }
+        pinnedRows
+        ForEach(sections) { sec in
+            Section {
+                if !collapsed.contains(sec.id) {
+                    ForEach(sec.bots) { BotRow(agent: $0).homeRow() }
+                }
+            } header: { sectionHeader(sec.id, sec.title, crew: sec.crew) }
+        }
+        hiddenSection
+    }
+
+    /// Large tiles; at accessibility text sizes names would not fit three across, so they become ordinary rows.
+    @ViewBuilder private var pinnedRows: some View {
+        let pinned = pins
+        if typeSize.isAccessibilitySize {
+            ForEach(pinned) { BotRow(agent: $0).homeRow() }
+        } else if !pinned.isEmpty {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: Metrics.gap)], spacing: Metrics.gap) {
+                ForEach(pinned) { PinnedTile(agent: $0) }
+            }
+            .homeRow()
+        }
+    }
+
+    @ViewBuilder private var hiddenSection: some View {
+        let un = Rail.unlisted(agents: state.agents)
+        if !un.isEmpty {
+            Section {
+                if !collapsed.contains("hidden") { ForEach(un) { BotRow(agent: $0).homeRow() } }
+            } header: { sectionHeader("hidden", "Hidden (\(un.count))") }
+        }
     }
 
     /// No Bots to show: say why (unreachable, still connecting, or truly none) instead of an empty block.
     @ViewBuilder private var emptyState: some View {
-        VStack(spacing: 14) {
-            if state.banner.isUnreachable {
-                Text("Can't reach \(state.serverName)").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-                Text("Your Bots will show up when the backend answers.").font(.system(size: 14)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
-                HStack(spacing: 10) {
-                    Button("Retry") { state.retryNow() }.buttonStyle(AccentButtonStyle())
-                    Button("Backends…") { state.open(.backends) }.buttonStyle(.bordered)
-                }
-            } else if state.backendOK == true {
-                Text("No Bots yet").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
+        if state.banner.isUnreachable {
+            ContentUnavailableView {
+                Label("Can't reach \(state.serverName)", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("Your Bots will show up when the backend answers.")
+            } actions: {
+                Button("Retry") { state.retryNow() }.buttonStyle(AccentButtonStyle())
+                Button("Backends…") { state.open(.backends) }.buttonStyle(AccentButtonStyle(filled: false))
+            }
+        } else if state.backendOK == true {
+            ContentUnavailableView {
+                Label("No Bots yet", systemImage: "bubble.left.and.bubble.right")
+            } actions: {
                 Button("New Bot") { state.showNewBot = true }.buttonStyle(AccentButtonStyle())
-            } else {
-                ProgressView()
-                Text("Connecting to \(state.serverName)…").font(.system(size: 14)).foregroundStyle(Theme.text3)
-                Button("Backends…") { state.open(.backends) }.buttonStyle(.bordered)
+            }
+        } else {
+            ContentUnavailableView {
+                VStack(spacing: Metrics.inner) {
+                    ProgressView()
+                    Text("Connecting to \(state.serverName)…").font(.subheadline).foregroundStyle(Theme.text3)
+                }
+            } actions: {
+                Button("Backends…") { state.open(.backends) }.buttonStyle(AccentButtonStyle(filled: false))
             }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 56)
     }
 
     /// A section header. A crew's header is the crew: its name opens the crew chat, the chevron collapses, long-press has the crew menu and Move up / Move down.
-    @ViewBuilder private func sectionHeader(_ key: String, _ title: String, crew: Crew? = nil) -> some View {
-        let chevron = Button { toggle(key) } label: {
-            BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
-                .frame(width: 28, height: 28).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed. Expand" : ", expanded. Collapse"))
-        if let crew {
-            let ids = rail.crews.map(\.crew.id), i = ids.firstIndex(of: crew.id) ?? 0
-            HStack(spacing: 2) {
-                Button { state.open(.crew(crew.id)) } label: {
-                    HStack(spacing: 6) {
-                        Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2).lineLimit(1)
-                        Image(systemName: "bubble.left").font(.system(size: 11)).foregroundStyle(Theme.text3)
-                        if state.unreadAgents.contains(crew.id) { Circle().fill(Theme.accent).frame(width: 7, height: 7) }
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Open the \(title) crew chat")
-                chevron
+    private func sectionHeader(_ key: String, _ title: String, crew: Crew? = nil) -> some View {
+        Group {
+            if let crew { crewHeader(key, title, crew: crew) } else { plainHeader(key, title) }
+        }
+        .textCase(nil)
+        .padding(.horizontal, Metrics.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bg)
+        .listRowInsets(EdgeInsets())
+    }
+
+    private func chevron(_ key: String) -> some View {
+        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+            .rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
+    }
+
+    private func crewHeader(_ key: String, _ title: String, crew: Crew) -> some View {
+        let ids = rail.crews.map(\.crew.id), i = ids.firstIndex(of: crew.id) ?? 0
+        let unread = state.unreadAgents.contains(crew.id)
+        return HStack(spacing: Metrics.tight) {
+            HStack(spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2).lineLimit(1)
+                Image(systemName: "bubble.left").font(.caption).foregroundStyle(Theme.text3)
+                if unread { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
+            }
+            .frame(minHeight: Metrics.tap).contentShape(Rectangle())
+            .crewActions(crew, moveUp: i > 0 ? { moveCrew(crew.id, by: -1) } : nil, moveDown: i < ids.count - 1 ? { moveCrew(crew.id, by: 1) } : nil,
+                         tap: { state.open(.crew(crew.id)) })
+            .accessibilityLabel("Open the \(title) crew chat" + (unread ? ", unread" : ""))
+            Button { toggle(key) } label: { chevron(key).tapTarget() }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed. Expand" : ", expanded. Collapse"))
+            Spacer()
+        }
+    }
+
+    private func plainHeader(_ key: String, _ title: String) -> some View {
+        Button { toggle(key) } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text3).lineLimit(1)
+                chevron(key)
                 Spacer()
             }
-            .padding(.top, 18).padding(.bottom, 2)
-            .crewActions(crew, moveUp: i > 0 ? { moveCrew(crew.id, by: -1) } : nil, moveDown: i < ids.count - 1 ? { moveCrew(crew.id, by: 1) } : nil)
-        } else {
-            Button { toggle(key) } label: {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
-                    BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).padding(.top, 18).padding(.bottom, 4)
-            .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed" : ", expanded"))
+            .frame(minHeight: Metrics.tap).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed" : ", expanded"))
     }
 
     private func moveCrew(_ id: String, by delta: Int) {
@@ -160,118 +202,163 @@ struct SidebarView: View {
         Task { await state.rowAction { _ = try await $0.saveLayout(layout); return nil } }
     }
 
-    /// Connection state on the avatar's dot: green connected, amber reconnecting, red unreachable or unpaired.
-    private var dotColor: Color {
+    private var profileButton: some View {
+        Button { showSettings = true } label: {
+            Text(state.ownerInitials).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                .frame(width: 32, height: 32).background(Theme.surface2, in: Circle())
+                .tapTarget()
+                .overlay(alignment: .bottomTrailing) { connectionMark }
+                .overlay(alignment: .topTrailing) { waitingCount }
+        }
+        .accessibilityLabel("Profile and settings, " + (state.banner.message ?? "connected") + (state.approvalBadge > 0 ? ", \(state.approvalBadge) waiting for you" : ""))
+    }
+
+    /// Green connected, amber reconnecting; unreachable or unpaired also gets its own symbol, so it does not rest on colour.
+    @ViewBuilder private var connectionMark: some View {
         switch state.banner {
-        case .none: return Theme.ok
-        case .reconnecting: return Theme.warn
-        default: return Theme.bad
+        case .none: dot(Theme.ok)
+        case .reconnecting: dot(Theme.warn)
+        default:
+            Image(systemName: "wifi.exclamationmark").font(.caption2.weight(.bold)).foregroundStyle(Theme.bad)
+                .padding(2).background(Theme.bg, in: Circle())
         }
     }
 
-    private var top: some View {
-        VStack(spacing: 8) {
-            if showSearch {
-                HStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        BHIcon(name: "search", size: 18).foregroundStyle(Theme.text3)
-                        TextField("Search", text: $query).focused($searching).font(.system(size: 17)).submitLabel(.search)
-                        if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
-                    }
-                    .padding(.horizontal, 16).frame(height: 44).glassSurface(Capsule())
-                    Button("Cancel") { showSearch = false; query = ""; searching = false }
-                }
-            } else {
-                HStack {
-                    Button { showSettings = true } label: {
-                        ZStack(alignment: .bottomTrailing) {
-                            Text(state.ownerInitials).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                                .glassCircle()
-                            Circle().fill(dotColor).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.page, lineWidth: 2)).offset(x: 1, y: 1)
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if state.approvalBadge > 0 { Text("\(state.approvalBadge)").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.onMate).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.warn, in: Capsule()).offset(x: 6, y: -4) }
-                        }
-                    }
-                    .accessibilityLabel("Profile and settings, " + (state.banner.message ?? "connected") + (state.approvalBadge > 0 ? ", \(state.approvalBadge) waiting for you" : ""))
-                    Spacer()
-                    Menu {
-                        Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
-                        Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
-                        Button { state.open(.coding(nil)) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
-                        Divider()
-                        Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
-                        Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
-                    } label: {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text).glassCircle()
-                    }.accessibilityLabel("New bot, task or session")
-                }
-            }
-        }
-        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 4)
+    private func dot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 10, height: 10).overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2)).padding(6)
     }
 
-    private var bottom: some View {
-        GlassGroup(spacing: 10) {
-            HStack(spacing: 10) {
-                Button { showApps = true } label: {
-                    ZStack(alignment: .topTrailing) {
-                        BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).glassCircle(52)
-                        Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.text2).offset(x: -9, y: 10)
-                    }
-                }.accessibilityLabel("Apps")
-                Button { showSearch = true; searching = true } label: {
-                    HStack(spacing: 8) {
-                        BHIcon(name: "search", size: 18)
-                        Text("Search").font(.system(size: 17))
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(Theme.text3).padding(.horizontal, 18).frame(maxWidth: .infinity).glassPill(height: 52)
-                }.accessibilityLabel("Search")
-            }
+    @ViewBuilder private var waitingCount: some View {
+        if state.approvalBadge > 0 {
+            Text("\(state.approvalBadge)").font(.caption2.weight(.bold)).foregroundStyle(Theme.onMate)
+                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Theme.warn, in: Capsule())
         }
-        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+    }
+
+    private var addMenu: some View {
+        Menu {
+            Button { state.showNewBot = true } label: { Label("New Bot", systemImage: "person.crop.circle.badge.plus") }
+            Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
+            Divider()
+            Menu {
+                Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
+                Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
+                Button { state.open(.coding(nil)) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
+            } label: { Label("Work", systemImage: "hammer") }
+        } label: {
+            Image(systemName: "plus").tapTarget()
+        }
+        .accessibilityLabel("New bot, task or session")
     }
 }
 
-/// A pending approval on Home: who is asking, what, and Approve / Not now answered in place.
+private extension View {
+    /// A flat Home row: no separator, the page shows through.
+    func homeRow() -> some View {
+        listRowInsets(EdgeInsets(top: 2, leading: Metrics.gutter, bottom: 2, trailing: Metrics.gutter))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}
+
+extension AppState {
+    /// Opening a hidden or archived Bot puts it back.
+    func restoreIfPutAway(_ agent: Agent) {
+        guard agent.archived == true || agent.hidden == true else { return }
+        Task { await rowAction { if agent.archived == true { try await $0.archiveAgent(agent.id, archived: false) } else { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: false)) }; return nil } }
+    }
+}
+
+/// One pinned Bot: a large avatar over its name. A tap opens it, a long press has the Bot menu.
+struct PinnedTile: View {
+    @Environment(AppState.self) private var state
+    let agent: Agent
+    @ScaledMetric private var size: CGFloat = 72
+
+    private var unread: Bool { state.unreadAgents.contains(agent.id) || agent.markedUnread == true }
+    private var waiting: Bool { agent.status == .waiting || state.pendingList.contains { $0.botId == agent.id } }
+    private var selected: Bool { state.split && state.path.first == .chat(agent.id) }
+
+    private var label: String {
+        let preview = state.previews[agent.id].map(RowTime.plain) ?? ""
+        return "\(agent.name), Pinned, \(preview.isEmpty ? (agent.role ?? "") : preview)" + (waiting ? ", waiting for you" : "") + (unread ? ", unread" : "")
+    }
+
+    var body: some View {
+        VStack(spacing: Metrics.gap) {
+            BotCrewmate(agent: agent, size: size)
+                .overlay(alignment: .topTrailing) { mark }
+            Text(agent.name).font(.caption).foregroundStyle(Theme.text).lineLimit(1)
+        }
+        .padding(.vertical, Metrics.gap).padding(.horizontal, Metrics.tight)
+        .frame(maxWidth: .infinity)
+        .background(selected ? Theme.surface2 : Color.clear, in: RoundedRectangle(cornerRadius: Metrics.cardRadius))
+        .contentShape(Rectangle())
+        .botActions(agent, tap: {
+            state.restoreIfPutAway(agent)
+            state.openFromHome(agentId: agent.id)
+        })
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var mark: some View {
+        if waiting {
+            Image(systemName: "exclamationmark.circle.fill").font(.body).foregroundStyle(Theme.warn).background(Theme.bg, in: Circle())
+        } else if unread {
+            Circle().fill(Theme.accent).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2))
+        }
+    }
+}
+
+/// A pending approval in the "Needs you" queue: who is asking, the exact command, and Approve / Not now. Approve opens the sheet when lines are hidden or Face ID is needed.
 struct NeedsYouCard: View {
     @Environment(AppState.self) private var state
     let pending: PendingApproval
     let answered: (String) -> Void
     @State private var busy = false
+    @State private var clipped = true
+    @State private var showSheet = false
 
     var body: some View {
         let agent = state.agent(pending.botId)
+        let command = ApprovalDetail.shown(ApprovalBody(pending))?.text
+        let sensitive = ApprovalSensitivity.isSensitive(pending)
         let tone = Color(mateOf: agent)
         VStack(alignment: .leading, spacing: 12) {
             Button { state.open(agentId: pending.botId) } label: {
                 HStack(spacing: 12) {
                     BotCrewmate(agent: agent, size: 44, fixed: .waiting)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(state.name(of: pending.botId)) · \(AgentStatus.waiting.call)").font(.system(size: 12, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Theme.text3).lineLimit(1)
-                        Text(pending.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.leading).lineLimit(3)
-                        if !pending.summary.isEmpty { Text(pending.summary).font(.system(size: 13)).foregroundStyle(Theme.text3).multilineTextAlignment(.leading).lineLimit(3) }
+                        Text("\(state.name(of: pending.botId)) · \(AgentStatus.waiting.call)").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(pending.title).font(.headline).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+                        if !pending.summary.isEmpty { Text(pending.summary).font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
                     }
                     Spacer(minLength: 0)
                 }
             }.buttonStyle(.plain)
-            if !pending.canApprove { Text(ApprovalDetail.cutNote).font(.system(size: 13)).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
+            if let command { ExactCommand(text: command, clipped: $clipped) { showSheet = true } }
+            if !pending.canApprove { Text(ApprovalDetail.cutNote).font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
             HStack(spacing: 10) {
                 if pending.canApprove {
-                    Button { answer(.allowOnce, "Approved. \(state.name(of: pending.botId)): \(pending.title)") } label: { Text("Approve").frame(maxWidth: .infinity).frame(minHeight: 44).background(tone, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(Theme.onMate) }
+                    Button {
+                        if sensitive || (command != nil && clipped) { showSheet = true } else { answer(.allowOnce, "Approved. \(state.name(of: pending.botId)): \(pending.title)") }
+                    } label: { Text("Approve").frame(maxWidth: .infinity, minHeight: Metrics.tap).background(tone, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(Theme.onMate) }
                 }
                 Button { answer(.deny, "Not now. \(state.name(of: pending.botId)) will not run it.") } label: {
-                    Text("Not now").frame(maxWidth: .infinity).frame(minHeight: 44).foregroundStyle(Theme.text)
+                    Text("Not now").frame(maxWidth: .infinity, minHeight: Metrics.tap).foregroundStyle(Theme.text)
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.borderStrong, lineWidth: 1))
+                        .contentShape(Rectangle())
                 }
             }
-            .font(.system(size: 15, weight: .semibold)).buttonStyle(.plain)
+            .font(.subheadline.weight(.semibold)).buttonStyle(.plain)
             .disabled(busy || !state.canWrite)
         }
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(tone.opacity(0.53), lineWidth: 1))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius).strokeBorder(tone.opacity(0.53), lineWidth: 1))
+        .sheet(isPresented: $showSheet, onDismiss: { Task { await state.refreshApprovals() } }) {
+            ApprovalSheet(approvalId: pending.approvalId, agentId: pending.botId, fallback: ApprovalBody(pending), sensitive: sensitive)
+        }
     }
 
     private func answer(_ r: ApprovalResolution, _ line: String) {
@@ -283,133 +370,6 @@ struct NeedsYouCard: View {
     }
 }
 
-/// One Bot on the Home grid: its Crewmate, name and role, its status word and a one-line status.
-struct HomeBotCard: View {
-    @Environment(AppState.self) private var state
-    let agent: Agent
-
-    var body: some View {
-        PresenceMood(agent: agent) { mood in
-            let (call, line) = status(mood)
-            let dest = NavDestination.chat(agent.id)
-            let unread = state.unreadAgents.contains(agent.id) || agent.markedUnread == true
-            let label: some View = VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    BotCrewmate(agent: agent, size: 40, fixed: mood)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(agent.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                        Text(agent.role ?? "").font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    if unread { Circle().fill(Color(mateOf: agent)).frame(width: 9, height: 9).accessibilityLabel("Unread") }
-                }
-                (Text(call).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text) + Text(line.isEmpty ? "" : " · \(line)").font(.system(size: 13)).foregroundStyle(Theme.text3))
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(12).frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 18))
-            Group {
-                if state.split { Button { state.open(dest) } label: { label } } else { NavigationLink(value: dest) { label } }
-            }
-            .buttonStyle(.plain)
-            .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("\(agent.name), \(call)" + (line.isEmpty ? "" : ", \(line)"))
-            .botActions(agent)
-        }
-    }
-
-    /// The status word for the mood and what the Bot is doing.
-    private func status(_ mood: MateMood) -> (String, String) {
-        let live = Visibility.presenceLine(state.activity[agent.id])
-        let preview = state.previews[agent.id].map(RowTime.plain) ?? ""
-        switch mood {
-        case .working: return ("Working", live ?? "")
-        case .thinking: return ("Thinking", live ?? "")
-        case .waiting: return ("Needs you", "")
-        case .error: return ("Something broke", "Tap to see what happened")
-        case .done: return ("Finished", preview)
-        case .idle, .sleepy, .happy: return ("Ready", preview.isEmpty ? (agent.role ?? "") : preview)
-        }
-    }
-}
-
-/// The grid behind the bottom-left button: the app-wide places. Computer and Terminals belong to a Bot, so they ask which one first.
-struct AppsGridSheet: View {
-    @Environment(AppState.self) private var state
-    @Environment(\.dismiss) private var dismiss
-    private enum Tile: String, CaseIterable, Identifiable {
-        case library, coding, computer, crews, apps, settings
-        var id: String { rawValue }
-        var title: String { rawValue.capitalized }
-        /// The same symbols as the chat's ⋯ menu.
-        var icon: String { switch self { case .library: "books.vertical"; case .coding: "chevron.left.forwardslash.chevron.right"; case .computer: "display"; case .crews: "person.3"; case .apps: "square.grid.2x2"; case .settings: "gearshape" } }
-    }
-    @State private var picking: Tile?
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                GlassGroup(spacing: 12) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                        ForEach(Tile.allCases) { t in
-                            Button { tap(t) } label: {
-                                VStack(spacing: 8) {
-                                    Image(systemName: t.icon).font(.system(size: 24)).foregroundStyle(Theme.text)
-                                    Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
-                                }
-                                .frame(maxWidth: .infinity).frame(height: 88)
-                                .glassSurface(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: true)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .navigationTitle("Apps").navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(item: $picking) { t in
-                BotPickList(title: t.title) { id in
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { state.screen = ScreenRoute(id: id) }
-                }
-            }
-        }
-    }
-
-    private func tap(_ t: Tile) {
-        switch t {
-        case .library: go(.library)
-        case .coding: go(.coding(nil))
-        case .crews: go(.crews)
-        case .apps: go(.apps)
-        case .computer: picking = t
-        case .settings: go(.settings)
-        }
-    }
-    private func go(_ d: NavDestination) { dismiss(); state.path.append(d) }
-}
-
-/// Which Bot? For the app-wide Computer and Terminals tiles.
-struct BotPickList: View {
-    @Environment(AppState.self) private var state
-    let title: String
-    let pick: (String) -> Void
-    var body: some View {
-        List(state.agents.filter { $0.kind == "bot" && $0.archived != true }) { a in
-            Button { pick(a.id) } label: {
-                HStack(spacing: 12) { BotCrewmate(agent: a, size: 32); Text(a.name).foregroundStyle(Theme.text) }
-            }
-        }
-        .glassSheet()
-        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 /// Every crew, opening its chat.
 struct CrewsListView: View {
     @Environment(AppState.self) private var state
@@ -418,33 +378,10 @@ struct CrewsListView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if state.crews.crews.isEmpty { Text("No crews yet").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
                 ForEach(state.crews.crews) { CrewRow(crew: $0) }
-            }.padding(.horizontal, 20)
+            }.padding(.horizontal, Metrics.gutter)
         }
-        .background(Theme.page)
+        .background(Theme.bg)
         .navigationTitle("Crews").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct StatusDot: View {
-    let status: AgentStatus
-    @ScaledMetric(relativeTo: .caption) private var dot = 8.0
-    @State private var nudge = false
-    var body: some View {
-        Circle().fill(color).frame(width: dot, height: dot)
-            .offset(x: status == .working && nudge ? 3 : 0)
-            .opacity(status == .thinking && nudge ? 0.4 : 1)
-            .onChange(of: status) { _, _ in
-                nudge = false
-                withAnimation(.easeInOut(duration: 0.28)) { nudge = true }
-                Task {
-                    try? await Task.sleep(nanoseconds: 320_000_000)
-                    withAnimation(.easeInOut(duration: 0.22)) { nudge = false }
-                }
-            }
-            .accessibilityLabel(status.call)
-    }
-    private var color: Color {
-        switch status { case .idle: return Theme.borderStrong; case .thinking: return Theme.info; case .working: return Theme.ok; case .waiting: return Theme.warn }
     }
 }
 
@@ -479,50 +416,62 @@ enum RowTime {
     }
 }
 
-/// The home-list row, shared by Bots and Crews: big avatar, name and time, then the last message (orange "Waiting for you: ..." with a dot when it needs the owner). No card, no divider.
+/// The home-list row, shared by Bots and Crews: avatar, name and time, then the last message ("Waiting for you: ..." with a hand when it needs the owner). No card, no divider.
 struct ChatRow<Avatar: View>: View {
     @Environment(AppState.self) private var state
+    @Environment(\.dynamicTypeSize) private var typeSize
     let dest: NavDestination
     let name: String
     let time: Double?
     let subtitle: String
     /// "Waiting for you: <what>" when the owner has to answer.
     var waitingText: String? = nil
-    var badge: String? = nil
     var unread = false
     let open: () -> Void
     @ViewBuilder let avatar: Avatar
+
+    /// Starts "<name>, " always: UI tests find rows that way.
+    private var label: String {
+        let rest = [RowTime.label(time), waitingText ?? subtitle].filter { !$0.isEmpty }
+        return "\(name), " + rest.joined(separator: ", ") + (unread ? ", unread" : "")
+    }
+
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 14) {
+            HStack(spacing: Metrics.inner) {
                 avatar
-                    .overlay(alignment: .bottomTrailing) {
-                        if let badge {
-                            Image(systemName: badge).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).padding(4)
-                                .background(Theme.warn, in: Circle()).overlay(Circle().strokeBorder(Theme.page, lineWidth: 2)).offset(x: 4, y: 4)
-                        }
-                    }
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(RowTime.label(time)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(name).font(.headline).foregroundStyle(Theme.text).lineLimit(1)
+                        Spacer(minLength: Metrics.gap)
+                        Text(RowTime.label(time)).font(.subheadline).foregroundStyle(Theme.text3).lineLimit(1)
                     }
-                    HStack(spacing: 8) {
-                        if let waitingText { Text(waitingText).font(.system(size: 15)).foregroundStyle(Theme.warn).lineLimit(1) }
-                        else { Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1) }
+                    HStack(spacing: Metrics.gap) {
+                        preview.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         Spacer(minLength: 0)
-                        if waitingText != nil { Circle().fill(Theme.warn).frame(width: 10, height: 10) }
-                        else if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
+                        if unread { Circle().fill(Theme.accent).frame(width: 10, height: 10) }
                     }
                 }
             }
-            .frame(minHeight: 95).contentShape(Rectangle())
-            .padding(.horizontal, state.split ? 8 : 0)
-            .background(state.split && state.path.first == dest ? Theme.surface2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .padding(.vertical, 6)
+            .frame(minHeight: Metrics.tap).contentShape(Rectangle())
+            .padding(.horizontal, state.split ? Metrics.gap : 0)
+            .background(state.split && state.path.first == dest ? Theme.surface2 : Color.clear, in: RoundedRectangle(cornerRadius: Metrics.cardRadius))
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var preview: some View {
+        if let waitingText {
+            HStack(spacing: Metrics.tight) {
+                Image(systemName: "hand.raised.fill")
+                Text(waitingText)
+            }.foregroundStyle(Theme.warn)
+        } else {
+            Text(subtitle).foregroundStyle(Theme.text3)
+        }
     }
 }
 
@@ -532,9 +481,12 @@ struct BotRow: View {
     private var pending: PendingApproval? { state.pendingList.first { $0.botId == agent.id } }
     var body: some View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
-                waitingText: waiting, badge: agent.isMain == true || state.crews.layout.pins.contains(agent.id) ? "star.fill" : nil,
+                waitingText: waiting,
                 unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true,
-                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60) }
+                open: {
+                    state.restoreIfPutAway(agent)
+                    state.openFromHome(agentId: agent.id)
+                }) { BotCrewmate(agent: agent, size: Metrics.rowAvatar) }
             .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
             .botActions(agent)
     }
@@ -549,18 +501,30 @@ struct BotRow: View {
 }
 
 extension View {
-    /// The Bot's context menu and the confirmations behind it, shared by the list row and the Home card.
-    func botActions(_ agent: Agent) -> some View { modifier(BotActions(agent: agent)) }
+    /// The Bot's menu, swipes and the confirmations behind them, shared by the list row and the pinned tile.
+    /// A tile passes `tap`: a context menu or swipe on one cell of a list row can take the whole row, a Menu cannot.
+    func botActions(_ agent: Agent, tap: (() -> Void)? = nil) -> some View { modifier(BotActions(agent: agent, tap: tap)) }
 }
 
 struct BotActions: ViewModifier {
     @Environment(AppState.self) private var state
     let agent: Agent
+    var tap: (() -> Void)? = nil
+
+    @ViewBuilder private func held(_ content: Content) -> some View {
+        if let tap {
+            Menu { menu } label: { content } primaryAction: { tap() }
+                .buttonStyle(.plain)
+        } else {
+            content
+                .contextMenu { menu }
+                .swipeActions(edge: .leading) { leadingSwipe }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) { trailingSwipe }
+        }
+    }
+
     func body(content: Content) -> some View {
-        content
-            // Tapping a hidden/archived Bot opens it and puts it back.
-            .simultaneousGesture(TapGesture().onEnded { if agent.archived == true { restore(archived: true) } else if agent.hidden == true { restore(archived: false) } })
-            .contextMenu { menu }
+        held(content)
             .confirmationDialog("Archive \(agent.name)?", isPresented: Binding(get: { archiveNote != nil }, set: { if !$0 { archiveNote = nil } }), titleVisibility: .visible) {
                 Button("Archive") { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: true); return "Archived \(agent.name). Bring it back from the Bench." } } }
             } message: { Text("It leaves the rail and the search results. All of its data is kept. \(archiveNote ?? "")") }
@@ -575,8 +539,37 @@ struct BotActions: ViewModifier {
             } message: { Text("This can't be undone.") }
     }
 
-    private func restore(archived: Bool) {
-        Task { await state.rowAction { if archived { try await $0.archiveAgent(agent.id, archived: false) } else { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: false)) }; return nil } }
+    private func toggleUnread() {
+        Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(markedUnread: agent.markedUnread != true)); return nil } }
+    }
+    private func togglePin() {
+        let pinned = state.crews.layout.pins.contains(agent.id)
+        Task { await state.rowAction { _ = try await $0.saveLayout(state.crews.layout.pinning(agent.id, !pinned)); return nil } }
+    }
+    private func toggleHidden() {
+        Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: agent.hidden != true)); return nil } }
+    }
+    private func bringBack() {
+        Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: false); return "Brought back \(agent.name)." } }
+    }
+
+    @ViewBuilder private var leadingSwipe: some View {
+        if agent.isMain != true {
+            let pinned = state.crews.layout.pins.contains(agent.id)
+            Button { togglePin() } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }.tint(Theme.info)
+        }
+        Button { toggleUnread() } label: { Label(agent.markedUnread == true ? "Read" : "Unread", systemImage: "message.badge") }.tint(Theme.ok)
+    }
+
+    @ViewBuilder private var trailingSwipe: some View {
+        if agent.isMain != true {
+            Button { toggleHidden() } label: { Label(agent.hidden == true ? "Unhide" : "Hide", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
+            if agent.archived == true {
+                Button { bringBack() } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }.tint(Theme.warn)
+            } else {
+                Button { Task { await askArchive() } } label: { Label("Archive", systemImage: "archivebox") }.tint(Theme.warn)
+            }
+        }
     }
 
     @State private var archiveNote: String?
@@ -587,16 +580,13 @@ struct BotActions: ViewModifier {
     @ViewBuilder private var menu: some View {
         let pinned = state.crews.layout.pins.contains(agent.id)
         Button { state.path.append(.botEditor(agent.id)) } label: { Label("Edit", systemImage: "pencil") }
-        Button { Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(markedUnread: agent.markedUnread != true)); return nil } } } label: {
-            Label(agent.markedUnread == true ? "Mark as read" : "Mark as unread", systemImage: "circle") }
+        Button { toggleUnread() } label: { Label(agent.markedUnread == true ? "Mark as read" : "Mark as unread", systemImage: "circle") }
         if agent.isMain != true {
-            Button { Task { await state.rowAction { _ = try await $0.saveLayout(state.crews.layout.pinning(agent.id, !pinned)); return nil } } } label: {
-                Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
+            Button { togglePin() } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
             Divider()
-            Button { Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: agent.hidden != true)); return nil } } } label: {
-                Label(agent.hidden == true ? "Unhide" : "Hide from sidebar", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
+            Button { toggleHidden() } label: { Label(agent.hidden == true ? "Unhide" : "Hide from sidebar", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
             if agent.archived == true {
-                Button { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: false); return "Brought back \(agent.name)." } } } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
+                Button { bringBack() } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
             } else {
                 Button { Task { await askArchive() } } label: { Label("Archive…", systemImage: "archivebox") }
             }
@@ -623,14 +613,17 @@ struct CrewRow: View {
         let p = state.previews[crew.id] ?? ""
         ChatRow(dest: .crew(crew.id), name: crew.name, time: members.compactMap(\.lastActiveAt).max() ?? crew.createdAt,
                 subtitle: p.isEmpty ? "\(members.count) \(members.count == 1 ? "Bot" : "Bots")" : RowTime.plain(p),
-                unread: state.unreadAgents.contains(crew.id), open: { state.open(.crew(crew.id)) }) { CrewAvatar(members: members, size: 60) }
+                unread: state.unreadAgents.contains(crew.id), open: { state.open(.crew(crew.id)) }) { CrewAvatar(members: members, size: Metrics.rowAvatar) }
             .crewActions(crew)
     }
 }
 
 extension View {
     /// A crew's context menu and the sheets behind it (Details, Rename, Settings, Ungroup, Delete); `move` adds Move up / Move down.
-    func crewActions(_ crew: Crew, moveUp: (() -> Void)? = nil, moveDown: (() -> Void)? = nil) -> some View { modifier(CrewActions(crew: crew, moveUp: moveUp, moveDown: moveDown)) }
+    /// With `tap` (a section header) it is a Menu that taps through and long-presses to the same items.
+    func crewActions(_ crew: Crew, moveUp: (() -> Void)? = nil, moveDown: (() -> Void)? = nil, tap: (() -> Void)? = nil) -> some View {
+        modifier(CrewActions(crew: crew, moveUp: moveUp, moveDown: moveDown, tap: tap))
+    }
 }
 
 struct CrewActions: ViewModifier {
@@ -638,36 +631,47 @@ struct CrewActions: ViewModifier {
     let crew: Crew
     var moveUp: (() -> Void)?
     var moveDown: (() -> Void)?
+    var tap: (() -> Void)?
     @State private var showSettings = false
     @State private var deleting = false
     @State private var fileCount: Int?
 
-    func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                if let moveUp { Button { moveUp() } label: { Label("Move up", systemImage: "arrow.up") } }
-                if let moveDown { Button { moveDown() } label: { Label("Move down", systemImage: "arrow.down") } }
-                Button { state.path.append(.crewDetails(crew.id)) } label: {
-                    Label("Details", systemImage: "info.circle")
+    @ViewBuilder private func held(_ content: Content) -> some View {
+        if let tap {
+            Menu { menu } label: { content } primaryAction: { tap() }
+                .buttonStyle(.plain)
+        } else {
+            content.contextMenu { menu }
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if let moveUp { Button { moveUp() } label: { Label("Move up", systemImage: "arrow.up") } }
+        if let moveDown { Button { moveDown() } label: { Label("Move down", systemImage: "arrow.down") } }
+        Button { state.path.append(.crewDetails(crew.id)) } label: {
+            Label("Details", systemImage: "info.circle")
+        }
+        Button { showSettings = true } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+        Button { showSettings = true } label: {
+            Label("Crew settings", systemImage: "gearshape")
+        }
+        Button {
+            Task {
+                if await state.rowAction({ try await $0.deleteCrew(crew.id); return nil }) {
+                    state.path = []
                 }
-                Button { showSettings = true } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-                Button { showSettings = true } label: {
-                    Label("Crew settings", systemImage: "gearshape")
-                }
-                Button {
-                    Task {
-                        if await state.rowAction({ try await $0.deleteCrew(crew.id); return nil }) {
-                            state.path = []
-                        }
-                    }
-                } label: {
-                    Label("Ungroup", systemImage: "rectangle.3.group.bubble")
-                }
-                Button(role: .destructive) { deleting = true } label: { Label(fileCount == nil ? "Loading files…" : "Delete crew", systemImage: "trash") }
-                    .disabled(fileCount == nil)
             }
+        } label: {
+            Label("Ungroup", systemImage: "rectangle.3.group.bubble")
+        }
+        Button(role: .destructive) { deleting = true } label: { Label(fileCount == nil ? "Loading files…" : "Delete crew", systemImage: "trash") }
+            .disabled(fileCount == nil)
+    }
+
+    func body(content: Content) -> some View {
+        held(content)
             .sheet(isPresented: $showSettings) { CrewSettingsView(id: crew.id) }
             .confirmationDialog("Delete \(crew.name)?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete crew", role: .destructive) {
@@ -706,12 +710,14 @@ struct NewBotSheet: View {
                 Section("Name") { TextField("Name", text: $name) }
                 Section("Instructions") { TextEditor(text: $instructions).frame(minHeight: 120) }
                 Section("Color") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.tap), spacing: Metrics.tight)], spacing: Metrics.tight) {
                         ForEach(Bean.colors, id: \.hex) { c in
                             Button { color = c.hex } label: {
                                 Circle().fill(Bean.color(c.hex)).frame(width: 30, height: 30)
                                     .overlay(Circle().strokeBorder(Theme.text, lineWidth: color == c.hex ? 2.5 : 0).padding(-3))
+                                    .tapTarget()
                             }.buttonStyle(.plain).accessibilityLabel(c.name)
+                                .accessibilityAddTraits(color == c.hex ? .isSelected : [])
                         }
                     }.padding(.vertical, 4)
                     Picker("Pattern", selection: $blade) { ForEach(Self.patterns, id: \.0) { Text($0.1).tag($0.0) } }
@@ -803,16 +809,5 @@ struct NewCrewSheet: View {
                 }
             }
         }
-    }
-}
-
-
-/// Small count pill for badges.
-struct CountDot: View {
-    let n: Int
-    var body: some View {
-        Text(n > 99 ? "99+" : "\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.accent, in: Capsule())
-            .accessibilityLabel("\(n) waiting")
     }
 }

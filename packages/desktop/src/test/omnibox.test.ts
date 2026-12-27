@@ -159,11 +159,12 @@ test('Stop all needs a deliberate 3+ letter prefix; Start a task shows for any p
   assert.ok(!labels('plan').includes('Start a task'))
 })
 
-test('empty state keeps recents and adds a short Create group', () => {
+test('empty state leads with recents and ends with a short Create group', () => {
   const r = buildRows('', withCmds)
   const create = r.filter((x) => x.k === 'cmd').map((x) => rowLabel(x, bots))
   assert.deepEqual(create, ['New bot', 'New crew', 'New routine'])
-  assert.deepEqual(r.slice(0, 3).map((x) => x.k), ['cmd', 'cmd', 'cmd']) // the actions lead the empty box, recents follow
+  assert.notEqual(r[0]!.k, 'cmd') // Enter on an empty box goes back to recent work, it never starts making a Bot
+  assert.deepEqual(r.slice(-3).map((x) => x.k), ['cmd', 'cmd', 'cmd'])
   assert.deepEqual(kinds(''), buildRows('', src).map((x) => x.k)) // no commands supplied: unchanged
 })
 
@@ -179,10 +180,10 @@ test('search hits sit after ranked rows and before Ask, under All and Search', (
 })
 
 const sess = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, botId: 'k', title: `Fix bug ${i}`, repo: 'tabs', state: 'Done', at: NOW - i * 3_600_000 }))
-test('empty box lists the 12 newest coding sessions after the create actions', () => {
+test('empty box lists the 12 newest coding sessions before the create actions', () => {
   const cmds: OCommand[] = [{ id: 'nb', label: 'New bot', run: 'new-bot', create: true }]
   const rows = buildRows('', { ...src, commands: cmds, sessions: sess(20) })
-  assert.deepEqual(rows.map((r) => r.k), ['cmd', ...Array(12).fill('session'), 'item', 'item', 'item'])
+  assert.deepEqual(rows.map((r) => r.k), [...Array(12).fill('session'), 'item', 'item', 'item', 'cmd'])
   assert.deepEqual(buildRows('', { ...src, sessions: sess(20) }, 'session').length, 12)
 })
 test('typing matches sessions by title and project, and adds full-text matches the title misses once', () => {

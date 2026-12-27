@@ -5,14 +5,14 @@ import { mergeSettingsPatch, sameSettings } from '../renderer/src/lib/settingsPa
 
 test('mergeSettingsPatch: top-level keys replace, nested records merge one level, the input is untouched', () => {
   const cur = { ...DEFAULT_SETTINGS, trustedDomains: ['a.com'], agentBox: 'm1' }
-  const n = mergeSettingsPatch(cur, { theme: DEFAULT_SETTINGS.theme === 'dark' ? 'light' : 'dark', agentBox: null, budget: { ntfy: false } as typeof cur.budget, trustedDomains: ['b.com'] })
+  const n = mergeSettingsPatch(cur, { theme: DEFAULT_SETTINGS.theme === 'dark' ? 'light' : 'dark', agentBox: null, budget: { ntfy: false }, loop: { maxRounds: 7 } as typeof cur.loop, trustedDomains: ['b.com'] })
   assert.notEqual(n.theme, cur.theme)
   assert.equal(n.agentBox, null)
   assert.deepEqual(n.trustedDomains, ['b.com']) // arrays replace
   assert.equal(n.budget.ntfy, false)
-  assert.equal(n.budget.hardStop, cur.budget.hardStop) // untouched nested keys kept
+  assert.deepEqual([n.loop.maxRounds, n.loop.persistence], [7, cur.loop.persistence]) // untouched nested keys kept
   assert.equal(cur.budget.ntfy, DEFAULT_SETTINGS.budget.ntfy)
-  assert.equal(n.loop, cur.loop) // keys not in the patch keep identity
+  assert.equal(n.context, cur.context) // keys not in the patch keep identity
 })
 
 test('sameSettings keeps the current object for an identical copy', () => {

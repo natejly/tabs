@@ -23,21 +23,23 @@ const cases: [CardState, IntegrationItem, AppRow | undefined, boolean][] = [
 
 test('cardState gives each of the eight states', () => {
   for (const [want, i, r, connecting] of cases) assert.equal(cardState(i, r, connecting), want)
-  assert.equal(cardState(item({ status: 'verified' })), 'available') // Unverified is a badge, not a state
+  assert.equal(cardState(item({ status: 'verified' })), 'available') // Unverified is a Dev mode badge, not a state
   assert.equal(cardState(item({ state: 'connected' })), 'connected') // rows not loaded yet: connected, nothing wrong known
 })
 
 const html = (state: CardState, i: IntegrationItem, r?: AppRow) => renderToStaticMarkup(createElement(IntegrationCard, { item: i, row: r, state, onOpen: () => {}, onAction: () => {} }))
 
-test('each state shows its pill, its one action, and never nests the button in the card button', () => {
+test('each state is said once (its pill, or the button that says it), shows its one action, and never nests the button in the card button', () => {
   const want: Record<CardState, { pill: string; button: string | null }> = {
-    available: { pill: 'Not connected', button: 'Connect' }, connecting: { pill: 'Connecting', button: null }, connected: { pill: 'Connected', button: null },
-    'needs-signin': { pill: 'Sign in again', button: 'Sign in again' }, review: { pill: 'Review changes', button: 'Review changes' },
-    unreachable: { pill: 'Cannot reach Notion', button: 'Retry' }, 'vendor-app': { pill: 'Not connected', button: 'Set up with your own app' }, unavailable: { pill: 'Not available yet', button: null },
+    available: { pill: '', button: 'Connect' }, connecting: { pill: 'Connecting', button: null }, connected: { pill: 'Connected', button: null },
+    'needs-signin': { pill: 'Sign-in expired', button: 'Sign in again' }, review: { pill: '', button: 'Review changes' },
+    unreachable: { pill: 'Cannot reach Notion', button: 'Retry' }, 'vendor-app': { pill: '', button: 'Set up with your own app' }, unavailable: { pill: 'Not available yet', button: null },
   }
   for (const [state, i, r] of cases) {
     const h = html(state, i, r)
-    assert.ok(h.includes(want[state].pill), `${state}: pill`)
+    const badges = [...h.matchAll(/<span class="badge[^"]*">(.*?)<\/span>/g)].map((m) => m[1])
+    assert.deepEqual(badges, want[state].pill ? [want[state].pill] : [], `${state}: pill`)
+    assert.equal(/ui-btn primary/.test(h), state === 'needs-signin' || state === 'review', `${state}: only a card that needs you now has a main button`)
     const buttons = [...h.matchAll(/<button\b[^>]*data-testid="integration-[^"]*"[^>]*>(.*?)<\/button>/g)]
     if (want[state].button === null) assert.equal(buttons.length, 0, `${state}: no action`)
     else { assert.equal(buttons.length, 1, `${state}: one action`); assert.ok(buttons[0]![1]!.includes(want[state].button!), `${state}: label`) }
@@ -47,9 +49,8 @@ test('each state shows its pill, its one action, and never nests the button in t
   }
 })
 
-test('Unverified is a badge on an unverified entry only; the connected card shows the account label', () => {
-  assert.ok(html('available', item()).includes('Unverified'))
-  assert.ok(!html('available', item({ status: 'verified' })).includes('Unverified'))
+test('Unverified is not on the card outside Dev mode (the opened service says it); the connected card shows the account label', () => {
+  assert.ok(!html('available', item()).includes('Unverified'))
   assert.ok(html('connected', item({ state: 'connected' }), row({ account: { label: 'sam@example.com' } })).includes('sam@example.com'))
 })
 

@@ -121,7 +121,7 @@ test('a failed container exec is recorded with the bot id', async () => {
     return { stdout: '', stderr: '', combined: '', code: 0 }
   }
   try {
-    const box = createDockerBox('img', { docker })
+    const box = createDockerBox('img', { lazyStart: true, docker })
     await assert.rejects(() => box.exec('bot-9', 'echo hi'), /docker exploded/)
     const hit = recentErrors().find((e) => e.botId === 'bot-9')
     assert.equal(hit?.source, 'exec')

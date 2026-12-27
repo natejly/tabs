@@ -1,17 +1,26 @@
 /// <reference types="vite/client" />
 import type { Entry } from '@boathouse/protocol'
 import type { FC, ReactNode } from 'react'
+import type { SetupSection } from './onboarding/sections/types'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { MoreRows, MoreSec, Sec } from '../pages/common'
 
 type PanelProps = { agentId?: string; /** The chat-status row's phase (plugins/avatar/mood.ts rowMood). */ mood?: 'thinking' | 'working'; /** The `chat-top` slot: the open thread's entries, its session and whether it is running. */ thread?: { entries: Entry[]; sessionId: string; busy: boolean } }
-type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC>; routeMeters?: Record<string, FC> }
-// plugins/<id>/surfaces.tsx exports `panels` / `settingsSections` / `routeMeters`; no edit here to add a plugin's.
+type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC>; routeMeters?: Record<string, FC>; setupSections?: Record<string, SetupSection> }
+// plugins/<id>/surfaces.tsx exports `panels` / `settingsSections` / `routeMeters` / `setupSections`; no edit here to add a plugin's.
 const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.tsx', { eager: true })).map(([path, m]) => [/plugins\/([^/]+)\/surfaces\.tsx$/.exec(path)![1]!, m] as const)
 const PANEL: Record<string, Record<string, FC<PanelProps>>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.panels ? [[id, m.panels]] : [])))
 const SETTING: Record<string, Record<string, FC>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.settingsSections ? [[id, m.settingsSections]] : [])))
 const METER: [string, Record<string, FC>][] = surfaces.flatMap(([id, m]) => (m.routeMeters ? [[id, m.routeMeters] as [string, Record<string, FC>]] : []))
+
+const SETUP: [string, SetupSection[]][] = surfaces.flatMap(([id, m]) => (m.setupSections ? [[id, Object.values(m.setupSections)] as [string, SetupSection[]]] : []))
+
+/** The setup page rows of enabled plugins. */
+export function useSetupSections(): SetupSection[] {
+  const on = new Set(useDesktopPlugins().enabled)
+  return SETUP.flatMap(([id, rows]) => (on.has(id) ? rows : []))
+}
 
 /** Keeps the desktop plugin registry in step with the server's enabled plugins; renders the shell unchanged. */
 export function PluginSyncGate({ children }: { children: ReactNode }) {

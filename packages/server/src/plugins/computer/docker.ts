@@ -5,6 +5,7 @@ import type { BoxState } from '@boathouse/protocol'
 import type { ExecArgvOpts, ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { Capture, errMsg } from '../../util.js'
+import { ComputerOff } from './off.js'
 import { dockerBackend, spawnCli, wrapBackend, type ComputerBackend } from './backend.js'
 
 export interface BoxSpawnOpts {
@@ -202,7 +203,7 @@ export function boxVolumeId(v: string): string | undefined {
   return p ? v.slice(p.length).replace(/-snap$/, '').replace(/-chrome$/, '') || undefined : undefined
 }
 
-export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number; /** Per-Bot limits read when a container is created (memoryGb: 1, 2, 4 or 8; default 2). */ limits?: (agentId: string) => { memoryGb?: number }; /** A path out of the box was refused because it is the browser's private data. */ onBlocked?: (agentId: string, tool: string, path: string) => void; /** The box is about to stop (idle, owner, snapshot); best effort, bounded. */ beforeStop?: (agentId: string) => Promise<void> } = {}): Sandbox {
+export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number; /** Per-Bot limits read when a container is created (memoryGb: 1, 2, 4 or 8; default 2). */ limits?: (agentId: string) => { memoryGb?: number }; /** A path out of the box was refused because it is the browser's private data. */ onBlocked?: (agentId: string, tool: string, path: string) => void; /** The box is about to stop (idle, owner, snapshot); best effort, bounded. */ beforeStop?: (agentId: string) => Promise<void>; /** Tests of the start mechanics only: any call may start the box. Off in the app, where only `start` does (gate.ts). */ lazyStart?: boolean } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
   const memGb = (id: string): number => { const g = o.limits?.(id).memoryGb; return g !== undefined && MEMORY_GB.includes(g) ? g : 2 }
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
@@ -335,11 +336,13 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     return img
   }
 
-  async function start0(agentId: string): Promise<void> {
+  /** `owner`: the owner asked (gate.ts). Without it nothing is created, pulled, started or replaced; a box already running is used as it is. */
+  async function start0(agentId: string, owner: boolean): Promise<void> {
     const run: DockerFn = (args, ro) => base(args, { killAfterMs: START_MS, ...ro }) // a frozen daemon must not hang the turn forever
     await adopt(agentId)
     const name = boxName(agentId)
     let s = await state(agentId)
+    if (!owner && s !== 'running') throw new ComputerOff()
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
     const mounts = o.mounts?.(agentId) ?? []
     // A box made from an older display image has no `box`/`chrome` users: it is replaced (volumes kept) once nothing runs in it.
@@ -357,7 +360,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
           differs = cid.code === 0 && iid.code === 0 && !!cid.stdout.trim() && !!iid.stdout.trim() && cid.stdout.trim() !== iid.stdout.trim()
         }
         if (have.code === 0 && got && differs) {
-          if (s === 'running' && (await running(name))) { stale.add(agentId); iso.delete(agentId); return }
+          if (!owner || (s === 'running' && (await running(name)))) { stale.add(agentId); iso.delete(agentId); return }
           await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId); onNode.delete(agentId)
         }
       }
@@ -367,7 +370,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (mounts.length && s !== 'absent' && !mounted.has(agentId)) {
       const m = await run(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', name])
       if (m.code === 0 && !mounts.every((x) => m.stdout.split(' ').includes(x.dest))) {
-        if (s === 'running' && (await running(name))) { stale.add(agentId); return }
+        if (!owner || (s === 'running' && (await running(name)))) { stale.add(agentId); return }
         await run(['rm', '-f', name]); s = 'absent'
       }
     }
@@ -436,8 +439,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && ${POLICY_CMD} && echo isolated`
 
   /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
-  async function start(agentId: string): Promise<void> {
-    await locked(agentId, () => start0(agentId))
+  async function start(agentId: string, owner: boolean): Promise<void> {
+    await locked(agentId, () => start0(agentId, owner))
     if (iso.has(agentId)) return
     const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
     // Exit 3: the image has no `box-provision`, so there is no `box` user and no isolation. Only the plain node image (the owner is told, and it has no browser volume) may run that way; any other image is refused, never run as root.
@@ -447,11 +450,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }
 
-  /** Lazy start; concurrent callers share one attempt. */
+  /** Ready a running box for use (never starts a stopped one); concurrent callers share one attempt. */
   function ensure(agentId: string, signal?: AbortSignal): Promise<void> {
     let p = ensuring.get(agentId)
     if (!p) {
-      p = start(agentId).finally(() => ensuring.delete(agentId))
+      p = start(agentId, !!o.lazyStart).finally(() => ensuring.delete(agentId))
       ensuring.set(agentId, p)
     }
     return signal ? raceAbort(p, signal) : p
@@ -534,7 +537,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /** Replace the contents of `to` with `from` using a throwaway container as root (the box must not be using them). */
   async function copyVol(from: string, to: string, strip = ''): Promise<void> {
     await run(['volume', 'create', to])
-    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', `find /to -mindepth 1 -delete; cp -a /from/. /to/${strip}`], { killAfterMs: 30 * 60_000 })
+    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await resolveImage(image, run), 'sh', '-c', `find /to -mindepth 1 -delete; cp -a /from/. /to/${strip}`], { killAfterMs: 30 * 60_000 })
     if (r.code !== 0) throw new Error(`Could not copy the computer's files: ${(r.stderr || r.stdout).trim().slice(-300)}`)
   }
   /** A snapshot carries no logins: the sealed copy, and any cookie store (on disk or the dangling link to the RAM one). Restoring one leaves the grants "missing". */
@@ -558,6 +561,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
 
   return {
     state,
+    start: (agentId) => busy(agentId, () => start(agentId, true)),
     isolated: async (agentId) => (await ensure(agentId), iso.get(agentId) === true),
     label: boxName,
     exec,

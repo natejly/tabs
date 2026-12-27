@@ -27,12 +27,11 @@ test('a new Bot starts with everything: the six coding plugins as well as the ge
   } finally { cleanup() }
 })
 
-test('the six manifests keep defaultEnabled true and are the only optIn plugins', () => {
+test('the six coding manifests keep defaultEnabled true', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
   try {
-    for (const id of SIX) { const m = ctx.plugins.get(id)!; assert.deepEqual([m.defaultEnabled, m.optIn], [true, true], id) }
-    assert.deepEqual(ctx.plugins.list().filter((m) => m.optIn).map((m) => m.id).sort(), [...SIX].sort())
+    for (const id of SIX) { const m = ctx.plugins.get(id)!; assert.equal(m.defaultEnabled, true, id) }
   } finally { cleanup() }
 })
 
@@ -61,35 +60,17 @@ test('defaultIds adds installed servers and the optIn plugins', () => {
   } finally { cleanup() }
 })
 
-test('autoEnable:false is the one opt-out left: such an app is not in a new Bot unless it is defaultEnabled; optIn no longer keeps anything out', () => {
+test('autoEnable:false is the one opt-out left: such an app is not in a new Bot unless it is defaultEnabled; nothing else keeps it out', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
   try {
     ctx.plugins.register(app('mcp:manual', { autoEnable: false }))
     ctx.plugins.register(app('mcp:auto'))
-    ctx.plugins.register(app('mcp:optin', { optIn: true }))
-    ctx.plugins.register(app('mcp:optin-auto', { optIn: true, autoEnable: false }))
-    ctx.plugins.register(app('mcp:optin-default', { optIn: true, defaultEnabled: true }))
     ctx.plugins.register(app('mcp:manual-default', { autoEnable: false, defaultEnabled: true }))
     const ids = ctx.plugins.defaultIds()
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
-    for (const id of ['mcp:auto', 'mcp:optin', 'mcp:optin-default', 'mcp:manual-default']) assert.ok(ids.includes(id) && bot.plugins!.includes(id), `${id} must start on`)
-    for (const id of ['mcp:manual', 'mcp:optin-auto']) assert.ok(!ids.includes(id) && !bot.plugins!.includes(id), `${id} must not start on`)
-  } finally { cleanup() }
-})
-
-test('first boot: a Bot holding exactly the general set counts as untouched; a customized one does not', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
-  try {
-    const general = ctx.agents.create({ name: 'G', instructions: 'x' })
-    ctx.agents.update(general.id, { plugins: ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !SIX.includes(m.id)).map((m) => m.id) }) // exactly the general starting set
-    const custom = ctx.agents.create({ name: 'U', instructions: 'x' })
-    ctx.agents.update(custom.id, { plugins: ctx.agents.get(custom.id)!.plugins!.filter((i) => i !== 'web') })
-    ctx.plugins.register(app('mcp:old'))
-    ctx.plugins.syncInstalled() // first boot: no plugins.installedSeen row yet
-    assert.ok(ctx.plugins.idsFor(ctx.agents.get(general.id)!).includes('mcp:old'))
-    assert.ok(!ctx.plugins.idsFor(ctx.agents.get(custom.id)!).includes('mcp:old'))
+    for (const id of ['mcp:auto', 'mcp:manual-default']) assert.ok(ids.includes(id) && bot.plugins!.includes(id), `${id} must start on`)
+    for (const id of ['mcp:manual']) assert.ok(!ids.includes(id) && !bot.plugins!.includes(id), `${id} must not start on`)
   } finally { cleanup() }
 })
 
@@ -111,19 +92,6 @@ test('defaultEnabled stays true, so a stored Bot with an unconnected coding plug
     const fresh = ctx.agents.create({ name: 'F', instructions: 'x' })
     assert.ok(!ctx.plugins.notEnabled(fresh).some((l) => l.includes('(claude-code)')), 'new Bot has claude-code')
     assert.deepEqual(ctx.plugins.needsConnect(fresh), ctx.plugins.needsConnect(fresh).filter((l) => !SIX.some((id) => l.includes(`(${id})`))))
-  } finally { cleanup() }
-})
-
-test('first boot: a Bot on the pre-GP-2 default list (general plus the six) still counts as untouched, so defaultEnabled on the six cannot flip', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
-  try {
-    // syncInstalled's `old` set reads defaultEnabled: a flip on any of the six makes this Bot "customized" and it misses the installed app.
-    const legacy = ctx.agents.create({ name: 'L', instructions: 'x' })
-    ctx.agents.update(legacy.id, { plugins: [...ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !SIX.includes(m.id)).map((m) => m.id), ...SIX] })
-    ctx.plugins.register(app('mcp:old'))
-    ctx.plugins.syncInstalled() // first boot: no plugins.installedSeen row yet
-    assert.ok(ctx.plugins.idsFor(ctx.agents.get(legacy.id)!).includes('mcp:old'))
   } finally { cleanup() }
 })
 

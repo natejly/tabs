@@ -51,7 +51,7 @@ test('journey 1: new bot opens a chat where the Bot greets you, with no starter 
   const shot = shooter(page, 'new-bot', info)
   await shot('start')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
@@ -93,7 +93,7 @@ test('journey 2: sidebar, search, new bot, new crew', async ({ page }, info) => 
   await page.keyboard.press('Escape')
   await expect(page.locator('.palette')).toHaveCount(0)
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')
@@ -161,9 +161,9 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await page.getByRole('menuitem', { name: 'Quote' }).click()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> /)
     await page.getByRole('textbox', { name: 'Message' }).fill('')
-    // selecting transcript text offers "Add to chat"
+    // selecting transcript text offers the selection bar
     await reply.selectText()
-    await page.getByRole('button', { name: 'Add to chat' }).click()
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Quote' }).click()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> Mock reply/)
     await page.getByRole('textbox', { name: 'Message' }).fill('')
     await reply.hover()
@@ -223,7 +223,7 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await page.keyboard.press('Escape')
 })
 
-test('journey 5: settings, no bubbles row, dev budget, google permissions, backup', async ({ page, env }, info) => {
+test('journey 5: settings, no bubbles row, no spending limits, google permissions, backup', async ({ page, env }, info) => {
   const shot = shooter(page, 'settings', info)
   execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
   await page.reload()
@@ -243,19 +243,18 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Models › Spending (Agent loop does not duplicate them)
-  await page.getByRole('tab', { name: 'Models', exact: true }).click()
-  const cap = page.getByRole('combobox', { name: 'Daily limit, all Bots' })
-  await cap.selectOption('5')
-  await expect(cap).toHaveValue('5')
-  await shot('limits-capped')
+  // Usage has no spending limits
+  await page.getByRole('tab', { name: 'Usage', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'By Bot' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /Daily limit/ })).toHaveCount(0)
+  await shot('usage')
   await openSettingsPage(page, 'General')
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
+  await expect(page.getByRole('region', { name: 'Connected', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
   await shot('apps')
-  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
+  await page.getByRole('region', { name: 'Connected', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
   await shot('google-account')
   await expect(page.getByLabel('Gmail access')).toHaveValue('read')
@@ -264,7 +263,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
   // Backups live under Safety (the Backup app card points there)
-  await page.locator('.back', { hasText: 'Apps' }).click()
+  await page.locator('.back', { hasText: 'Connections' }).click()
   await page.getByRole('tab', { name: 'Safety', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
@@ -284,17 +283,17 @@ test('journey 7: settings apps tab, plugins section, dev gates the engines page'
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  const apps = page.getByRole('region', { name: 'Apps', exact: true })
+  const apps = page.getByRole('region', { name: 'Connected', exact: true })
   await expect(apps).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & Macs
+  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & plugins
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await shot('apps-tab')
-  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & Macs
+  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & plugins
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await openSettingsPage(page, 'General') // the Dev mode switch lives on General
   await dev.click()
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
   await expect(plugins).toBeVisible()
   await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()

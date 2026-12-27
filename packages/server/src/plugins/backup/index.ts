@@ -13,7 +13,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
-import { backup, listFiles, openRepo, prune, quarantine, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
+import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
 
 /** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
 export const deps: { keys?: KeyStore; home: string; volumes: string; platform: NodeJS.Platform } = { home: os.homedir(), volumes: '/Volumes', platform: process.platform }
@@ -121,6 +121,18 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   return r
 }
 
+/** This computer's local backups, for a plugin that copies them elsewhere. `dir` holds one folder per repo. */
+export const localBackups = (ctx: Ctx): { enabled: boolean; mode: Mode; repoId?: string; dir: string; running: boolean } => {
+  const c = config(ctx)
+  return { enabled: c.enabled, mode: c.mode, ...(c.repoId ? { repoId: c.repoId } : {}), dir: path.join(c.targets.local.path, REPO_DIR), running: busy }
+}
+/** The object files a snapshot needs and their size on disk; throws when it cannot be read with this computer's saved key. */
+export async function snapshotNeeds(ctx: Ctx, repoId: string, snapshot: string): Promise<{ object: string; bytes: number }[]> {
+  const key = await keysOf(ctx).get(`${repoId}.passphrase`)
+  if (!key) throw new Error('The backup passphrase is not saved on this computer: enter it again in Settings > Backups')
+  return readSnapshot(path.join(localBackups(ctx).dir, repoId), key, snapshot).map((e) => ({ object: e.object, bytes: e.size + 28 }))
+}
+
 let lowDisk = false
 /** Scheduler step: nothing while disabled or while a run is due later. */
 export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
@@ -137,6 +149,7 @@ export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
 const view = (ctx: Ctx) => {
   const c = config(ctx)
   return {
+    keychain: mac(),
     config: { enabled: c.enabled, mode: c.mode, intervalHours: c.intervalHours, keep: c.keep, targets: c.targets },
     volumes: detectVolumes(), cloudFolders: detectCloud(), lastRuns: runs(ctx).targets, running: busy,
   }

@@ -62,10 +62,12 @@ struct EntryRow: View, Equatable {
         case .document(let d):
             DocCardView(id: d.documentId, type: "doc", title: d.title, version: nil) { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
-            if a.type == "canvas", a.version != nil {
+            if a.type == "ui" {
+                WidgetTextRow(id: a.id, title: a.title, version: a.version)
+            } else if a.type == "canvas", a.version != nil {
                 CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
             } else if a.type == "canvas" {
-                OpenRow(icon: "panel", title: a.title, subtitle: "Canvas" + (a.version.map { " · v\($0)" } ?? "")) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
+                OpenRow(icon: "macwindow", title: a.title, subtitle: "Canvas" + (a.version.map { " · v\($0)" } ?? "")) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
             } else {
                 DocCardView(id: a.id, type: a.type == "doc" ? "doc" : "file", title: a.title, version: a.version) {
                     viewing = ViewerItem(kind: a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
@@ -127,15 +129,20 @@ struct HandoffCard: View {
                     HandoffShot(agentId: agentId) { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }
                 }
                 if widget.state != "done" {
-                    HStack(spacing: 8) {
-                        Button("Open screen") { state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle())
-                        Button("Take control") { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle(filled: false))
-                        Button("Cancel") { Task { try? await state.api?.widgetAction(entryId, action: "cancel"); await state.loadTranscript(agentId) } }
-                            .font(.subheadline).foregroundStyle(Theme.text2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 8) { buttons }
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Take control") { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle())
+        Button("Open screen") { state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle(filled: false))
+        Button { Task { try? await state.api?.widgetAction(entryId, action: "cancel"); await state.loadTranscript(agentId) } } label: { Text("Cancel").tapTarget() }
+            .font(.subheadline).foregroundStyle(Theme.text2)
     }
 }
 
@@ -164,7 +171,7 @@ struct HandoffShot: View {
 
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { content.frame(maxWidth: .infinity, alignment: .leading).padding(12).card() }
+    var body: some View { content.frame(maxWidth: .infinity, alignment: .leading).padding(Metrics.inner).card() }
 }
 
 /// Compact document card (Claude-style): first-page thumbnail over title and type. Left-aligned at ~170pt rather than a full-width row; rows are separate list items, so no side-by-side wrap.
@@ -182,13 +189,12 @@ struct DocCardView: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
-                if !deleted { FileThumb(fileId: id, kind: kind, thumbType: type, version: version, symbol: type == "doc" ? "doc.text" : nil, size: 170, height: 120).clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLg, topTrailingRadius: Theme.radiusLg)) }
+                if !deleted { FileThumb(fileId: id, kind: kind, thumbType: type, version: version, symbol: type == "doc" ? "doc.text" : nil, size: 170, height: 120).clipShape(UnevenRoundedRectangle(topLeadingRadius: Metrics.cardRadius, topTrailingRadius: Metrics.cardRadius)) }
                 Text(title).font(.subheadline.weight(.semibold)).strikethrough(deleted).lineLimit(2).multilineTextAlignment(.leading).padding(.horizontal, 10)
                 Text(deleted ? "Deleted" : label + (version.map { " · v\($0)" } ?? "")).font(.caption).foregroundStyle(Theme.text2).padding(.horizontal, 10).padding(.bottom, 8)
             }
             .foregroundStyle(deleted ? Theme.text3 : Theme.text)
-            .frame(width: 170, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.border))
+            .frame(width: 170, alignment: .leading).card()
         }
         .buttonStyle(.plain).disabled(deleted)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,16 +217,19 @@ struct OpenRow: View {
     @State private var deleted = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                BHIcon(name: icon, size: 20).foregroundStyle(deleted ? Theme.text3 : Theme.accent)
+            HStack(spacing: Metrics.inner) {
+                Image(systemName: icon).font(.title3).foregroundStyle(deleted ? Theme.text3 : Theme.accent)
+                    .frame(width: Metrics.tap, height: Metrics.tap).background(Theme.surface2, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.subheadline.weight(.medium)).strikethrough(deleted)
+                    Text(title).font(.subheadline.weight(.semibold)).strikethrough(deleted)
                     Text(deleted ? "Deleted" : subtitle).font(.caption).foregroundStyle(Theme.text3)
                 }
-                Spacer(); BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3)
+                Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text3).accessibilityHidden(true)
             }
-            .foregroundStyle(deleted ? Theme.text3 : Theme.text).padding(12).card()
+            .foregroundStyle(deleted ? Theme.text3 : Theme.text).padding(Metrics.inner).card()
         }
+        .buttonStyle(.plain)
         .task(id: fileId) {
             guard let fileId, let api = state.api else { return }
             do { _ = try await api.file(fileId); deleted = false }
@@ -253,37 +262,41 @@ struct UserBubble: View {
                 }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
-                // Owner bubbles are filled with the accent (iMessage style); a message from another Bot sits left on surface2.
-                if fromBot == nil {
-                    Text(m.text).font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 9)
-                        .foregroundStyle(Theme.accentFg) // the theme's contrast-checked foreground on the accent (white on standard accents)
-                        .background(Theme.accent, in: OwnerBubble.shape(run: run))
-                        .frame(maxWidth: OwnerBubble.maxWidth, alignment: .trailing)
-                } else {
-                let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 4, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
-                Text(m.text).font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 10)
-                    .foregroundStyle(Theme.text)
-                    .background(Theme.surface2, in: shape)
-                    .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
-                }
+                // Owner bubbles are filled with the accent (iMessage style); a message from another Bot sits left in the Bot grey.
+                BubbleText(text: m.text, mine: fromBot == nil, run: run)
+                    .bubbleWidth(fromBot == nil ? .trailing : .leading)
             }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
-        .padding(.leading, fromBot == nil ? 48 : 0)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 }
 
-/// The owner's sent-bubble look, shared with the unsent (outbox) bubble so they are identical.
-enum OwnerBubble {
-    /// About 75% of the screen, so the bubble never runs the full width.
-    static var maxWidth: CGFloat { UIScreen.main.bounds.width * 0.75 }
-    /// 4pt corners where a run joins; the last of a run (and a lone message) has the tail corner at bottom right.
-    static func shape(run: Bubbles.Mark?) -> UnevenRoundedRectangle {
-        let r = Theme.radiusBubble
-        guard let run else { return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: 4, topTrailingRadius: r, style: .continuous) }
-        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: run.tail ? r : 4, topTrailingRadius: run.joinsPrevious ? 4 : r, style: .continuous)
+/// One text bubble, shared by sent, unsent (outbox) and other Bots' messages so they match.
+struct BubbleText: View {
+    let text: String
+    let mine: Bool
+    var run: Bubbles.Mark?
+    var body: some View {
+        Text(text).font(.body).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 10)
+            .foregroundStyle(mine ? Theme.accentFg : Theme.text) // accentFg is the theme's contrast-checked text on the accent
+            .background(mine ? Theme.accent : Theme.agentBubble, in: Self.shape(run: run, mine: mine))
+    }
+
+    /// Round all over, with small corners on the sender's side only where a run of bubbles joins.
+    static func shape(run: Bubbles.Mark?, mine: Bool) -> UnevenRoundedRectangle {
+        let r = Metrics.bubbleRadius, joint: CGFloat = 6
+        let top = run?.joinsPrevious == true ? joint : r
+        let bottom = run?.tail == false ? joint : r
+        return UnevenRoundedRectangle(topLeadingRadius: mine ? r : top, bottomLeadingRadius: mine ? r : bottom, bottomTrailingRadius: mine ? bottom : r, topTrailingRadius: mine ? top : r, style: .continuous)
+    }
+}
+
+extension View {
+    /// A column `Metrics.bubbleWidth` of the chat wide; shorter content hugs its side of it.
+    func bubbleWidth(_ side: Alignment) -> some View {
+        containerRelativeFrame(.horizontal, alignment: side) { width, _ in width * Metrics.bubbleWidth }
     }
 }
 
@@ -325,21 +338,20 @@ struct AssistantBubble: View {
         if let run { bubble(run) } else { prose }
     }
 
-    /// Texting UI (desktop `.bubbles .bub-agent .assistant`): raised surface, radius 20 with 4pt corners where a run joins.
+    /// Texting UI (desktop `.bubbles .bub-agent .assistant`): grey surface, the sent bubble's shape mirrored.
     /// No avatar: the Bot's crewmate shows only while it works (`WorkingPresence`); crew chats name the speaker in `SpeakerRow`.
     private func bubble(_ run: Bubbles.Mark) -> some View {
-        let r = Theme.radiusBubble
-        let shape = UnevenRoundedRectangle(topLeadingRadius: run.joinsPrevious ? 4 : r, bottomLeadingRadius: run.tail ? r : 4, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
+        let shape = BubbleText.shape(run: run, mine: false)
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
                 Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
-                    .font(.system(size: 15)).lineSpacing(3)
+                    .font(.body).lineSpacing(3)
                 ReactionPills(entry: entry, reactions: m.reactions)
             }
-            .padding(.horizontal, 14).padding(.vertical, 9)
+            .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Theme.agentBubble, in: shape)
-            Spacer(minLength: 24)
+            Spacer(minLength: 40)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
@@ -351,7 +363,7 @@ struct AssistantBubble: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
                 Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
-                    .font(.system(size: 15)).lineSpacing(4)
+                    .font(.body).lineSpacing(4)
                 ReactionPills(entry: entry, reactions: m.reactions)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -371,7 +383,11 @@ struct QuoteButton: View {
         if let replyTo, let q = quote {
             Button { scrollTo(replyTo) } label: {
                 Text(q).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 0.5))
+                    .tapTarget()
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("Replying to \(q)")
         }
     }
@@ -386,15 +402,15 @@ struct ReactionPills: View {
             HStack(spacing: 4) {
                 ForEach(Array(reactions.enumerated()), id: \.offset) { _, r in
                     if r.by == "owner" {
-                        Button(r.emoji) { Task { try? await state.api?.react(entry.entryId, emoji: r.emoji, on: false) } }
+                        Button { Task { try? await state.api?.react(entry.entryId, emoji: r.emoji, on: false) } } label: { Text(r.emoji).tapTarget() }
                             .accessibilityLabel("Remove your reaction")
                     } else {
-                        Text(r.emoji).accessibilityLabel("Bot reaction")
+                        Text(r.emoji).frame(minHeight: Metrics.tap).accessibilityLabel("Bot reaction")
                     }
                 }
             }
-            .font(.system(size: 17)).buttonStyle(.plain)
-            .padding(.horizontal, 8).padding(.vertical, 4)
+            .font(.body).buttonStyle(.plain)
+            .padding(.horizontal, 8)
             .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         }
     }
@@ -406,10 +422,16 @@ struct ReactionMenu: View {
     let quote: String
     @Binding var reply: ReplyDraft?
     var body: some View {
-        ForEach(reactionEmoji, id: \.self) { emoji in
-            Button(emoji) { Task { try? await state.api?.react(entry.entryId, emoji: emoji, on: true) } }
+        ControlGroup {
+            ForEach(reactionEmoji, id: \.self) { emoji in
+                Button(emoji) { Task { try? await state.api?.react(entry.entryId, emoji: emoji, on: true) } }
+            }
         }
-        Button("Reply") { reply = ReplyDraft(entryId: entry.entryId, quote: ChatParity.quote(of: [entry], id: entry.entryId) ?? String(quote.prefix(120))) }
+        .controlGroupStyle(.compactMenu)
+        Button { reply = ReplyDraft(entryId: entry.entryId, quote: ChatParity.quote(of: [entry], id: entry.entryId) ?? String(quote.prefix(120))) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+        if !quote.isEmpty {
+            Button { UIPasteboard.general.string = quote } label: { Label("Copy", systemImage: "doc.on.doc") }
+        }
     }
 }
 
@@ -454,18 +476,19 @@ struct PlanWidgetView: View {
                     HStack(alignment: .top, spacing: 8) { Text("\(i + 1).").foregroundStyle(Theme.text3); Text(s) }.font(.footnote)
                 }
                 if plan.steps.count > PlanWidget.collapseAfter {
-                    Button(all ? "Show fewer" : "Show \(plan.steps.count - PlanWidget.collapseAfter) more") { all.toggle() }.font(.caption).foregroundStyle(Theme.text3)
+                    Button { all.toggle() } label: { Text(all ? "Show fewer" : "Show \(plan.steps.count - PlanWidget.collapseAfter) more").tapTarget() }.font(.caption).foregroundStyle(Theme.text3)
                 }
                 section("Files", plan.files); section("Risks", plan.risks); section("Assumptions", plan.assumptions)
                 if active {
                     HStack {
-                        Button("Build") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "build", input: [:]) } } }
-                            .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite).accessibilityLabel("Build")
+                        Spacer(minLength: 0)
                         Button("Revise") { NotificationCenter.default.post(name: .focusComposer, object: nil) }
                             .buttonStyle(AccentButtonStyle(filled: false)).accessibilityLabel("Revise")
+                        Button("Build") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "build", input: [:]) } } }
+                            .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite).accessibilityLabel("Build")
                     }
                 } else if let note, !note.isEmpty {
-                    HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
+                    HStack(spacing: 8) { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
         }
@@ -505,6 +528,7 @@ struct QuestionsWidgetView: View {
                                 let on = picks[item.id]?.contains(o.id) == true
                                 Button { toggle(item, o.id) } label: {
                                     HStack { Image(systemName: on ? "checkmark.circle.fill" : "circle"); Text(o.label); Spacer() }
+                                        .frame(minHeight: Metrics.tap).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).accessibilityLabel(o.label).accessibilityAddTraits(on ? .isSelected : [])
                             }
@@ -515,10 +539,11 @@ struct QuestionsWidgetView: View {
                 if active {
                     let answers = q.answers(picks: picks, other: other)
                     HStack {
+                        Button { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } } label: { Text(q.decided == nil ? "Dismiss" : "Keep").tapTarget() }
+                            .font(.footnote).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
+                        Spacer(minLength: 0)
                         Button(q.decided == nil ? "Submit" : "Override") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || answers == nil).accessibilityLabel("Submit answers")
-                        Button(q.decided == nil ? "Dismiss" : "Keep") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
-                            .font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                     }
                 }
             }
@@ -550,37 +575,49 @@ struct ChoiceCardView: View {
                 if active {
                     switch card.kind {
                     case .choice:
-                        ForEach(card.options) { o in
-                            Button { toggle(o.id) } label: {
-                                HStack {
-                                    Image(systemName: picked.contains(o.id) ? "checkmark.circle.fill" : "circle")
-                                    Text(o.label)
-                                    Spacer()
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(o.label)
-                            .accessibilityAddTraits(picked.contains(o.id) ? .isSelected : [])
+                        ForEach(Array(card.options.enumerated()), id: \.element.id) { i, o in
+                            optionRow(letter: String(Character(UnicodeScalar(UInt8(65 + i % 26)))), label: o.label, on: picked.contains(o.id)) { toggle(o.id) }
                         }
                         if card.other { TextField("Other", text: $other).textFieldStyle(.roundedBorder).accessibilityLabel("Other") }
-                        Button("Send") { Task { await send() } }.buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || !canSend)
-                            .accessibilityLabel("Send answer")
+                        HStack {
+                            Spacer(minLength: 0)
+                            Button("Send") { Task { await send() } }.buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || !canSend)
+                                .accessibilityLabel("Send answer")
+                        }
                     case .confirm(let label):
                         HStack {
-                            Button(label) { act("confirm") }.buttonStyle(AccentButtonStyle()).accessibilityLabel(label)
+                            Spacer(minLength: 0)
                             Button("No") { act("decline") }.buttonStyle(AccentButtonStyle(filled: false)).accessibilityLabel("No")
+                            Button(label) { act("confirm") }.buttonStyle(AccentButtonStyle()).accessibilityLabel(label)
                         }.disabled(busy || !state.canWrite)
                     }
-                    Button("Dismiss") { act("dismiss") }.font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
+                    Button { act("dismiss") } label: { Text("Dismiss").tapTarget() }.font(.footnote).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                         .accessibilityLabel("Dismiss")
                 } else if let note, !note.isEmpty {
                     HStack(spacing: 8) {
-                        BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok)
+                        Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ok)
                         Text(note).font(.subheadline)
                     }
                 }
             }
         }
+    }
+
+    /// A choice as a full-width row behind a lettered square; a tick marks the picked ones.
+    private func optionRow(letter: String, label: String, on: Bool, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            HStack(spacing: Metrics.inner) {
+                Text(letter).font(.footnote.weight(.semibold)).foregroundStyle(on ? Theme.accentFg : Theme.text2)
+                    .frame(minWidth: 28, minHeight: 28).background(on ? Theme.accent : Theme.surface2, in: RoundedRectangle(cornerRadius: 8))
+                Text(label).font(.subheadline).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if on { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
+            }
+            .frame(minHeight: Metrics.tap).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var canSend: Bool { !picked.isEmpty || !other.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -731,9 +768,10 @@ struct WidgetModelCard: View {
                 if let t = typing {
                     TextField(t.label, text: $words, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
                     HStack {
+                        Spacer(minLength: 0)
+                        Button("Cancel") { typing = nil }.buttonStyle(AccentButtonStyle(filled: false))
                         Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); if t.confirm { confirming = a; typing = nil; words = "" } else { run(a) { typing = nil; words = "" } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Button("Cancel") { typing = nil }.buttonStyle(AccentButtonStyle(filled: false))
                     }
                 } else if !model.actions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -748,7 +786,7 @@ struct WidgetModelCard: View {
                         }
                     }
                 } else if let note, !note.isEmpty {
-                    HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
+                    HStack(spacing: 8) { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
         }
@@ -775,6 +813,7 @@ struct WidgetModelCard: View {
         busy = true
         Task {
             defer { busy = false }
+            if a.faceID, !(await Lock.authenticate(reason: "\(a.label): \(model.title)")) { return }
             await state.attempt { try await state.api?.widgetAction(entryId, action: a.action, json: a.input) }
             then()
             await state.loadTranscript(agentId)
@@ -792,8 +831,9 @@ struct SuggestionCard: View {
             Text(s.reason).font(.footnote).foregroundStyle(Theme.text2)
             if s.status == "open" {
                 HStack {
-                    Button("Accept") { run { _ = try await state.api?.acceptSuggestion(s.suggestionId) } }.buttonStyle(AccentButtonStyle())
+                    Spacer(minLength: 0)
                     Button("Dismiss") { run { _ = try await state.api?.dismissSuggestion(s.suggestionId) } }.buttonStyle(AccentButtonStyle(filled: false))
+                    Button("Accept") { run { _ = try await state.api?.acceptSuggestion(s.suggestionId) } }.buttonStyle(AccentButtonStyle())
                 }.disabled(busy || !state.banner.canWrite)
             } else { Text(s.status.capitalized + (s.note.map { " · \($0)" } ?? "")).font(.caption).foregroundStyle(Theme.text3) }
         } }
@@ -819,7 +859,7 @@ struct EventLineRow: View {
                         Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Theme.text3).accessibilityHidden(true)
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                             .animation(reduceMotion ? nil : Motion.snappy(Motion.snap), value: expanded)
-                    }.frame(maxWidth: .infinity)
+                    }.frame(maxWidth: .infinity, minHeight: Metrics.tap).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
@@ -855,13 +895,34 @@ struct BotCard: View {
     }
 }
 
-/// Canvas shown inline in chat: slim header, rounded clipped web view, bottom grip to resize (height, remembered per canvas; double-tap resets).
-/// Falls back to the old OpenRow if the html can't be fetched.
+/// A chat widget as text: its title and the values the server wrote out. No buttons: it is answered on the computer.
+private struct WidgetTextRow: View {
+    @Environment(AppState.self) private var state
+    let id: String, title: String, version: Int?
+    @State private var text: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            if let text, !text.isEmpty { Text(text).font(.subheadline).textSelection(.enabled) }
+            Text("Open on your computer to use it.").font(.caption).foregroundStyle(Theme.text3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(Metrics.inner).card()
+        .task(id: version) { if let w = try? await state.api?.widget(id) { text = w.fallback } }
+    }
+}
+
+/// Canvas shown inline in chat: a picture of the real page under a slim header, tap to open it full. Without a picture, a stored HTML page is shown in the
+/// offline web view (bottom grip to resize; height remembered per canvas, double-tap resets) and a code page is just its title.
 struct CanvasEmbedRow: View {
     @Environment(AppState.self) private var state
     let id: String, title: String, version: Int?
     let open: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var picture: UIImage?
+    @State private var width: CGFloat = 0
     @State private var html: String?
+    @State private var noPage = false
     @State private var failed = false
     @State private var height: CGFloat?
     @State private var dragStart: CGFloat?
@@ -872,28 +933,55 @@ struct CanvasEmbedRow: View {
     private var fallback: CGFloat { min(Self.maxH, max(Self.minH, (UIScreen.main.bounds.height * 0.7).rounded())) }
     private var h: CGFloat { height ?? CGFloat(UserDefaults.standard.double(forKey: Self.key(id)).nonZero ?? fallback) }
 
+    private func resize(by delta: CGFloat) {
+        let next = Self.clamp(h + delta, UIScreen.main.bounds.height)
+        height = next
+        UserDefaults.standard.set(Double(next), forKey: Self.key(id))
+    }
+
     var body: some View {
-        if failed {
-            OpenRow(icon: "panel", title: title, subtitle: "Canvas" + (version.map { " · v\($0)" } ?? ""), action: open)
+        if failed || noPage {
+            OpenRow(icon: "macwindow", title: title, subtitle: noPage ? "Open on your computer" : "Canvas" + (version.map { " · v\($0)" } ?? ""), action: open)
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    BHIcon(name: "panel", size: 13).foregroundStyle(Theme.accent)
+                    Image(systemName: "macwindow").font(.footnote).foregroundStyle(Theme.accent).accessibilityHidden(true)
                     Text(title).font(.caption.weight(.medium)).lineLimit(1)
                     if let version { Text("v\(version)").font(.caption2).foregroundStyle(Theme.text3) }
                     Spacer(minLength: 0)
-                    Button(action: open) { BHIcon(name: "panel", size: 14).frame(width: 36, height: 28) }
+                    Button(action: open) { Image(systemName: "arrow.up.right.square").tapTarget() }
                         .accessibilityLabel("Open in panel")
                 }
-                .padding(.horizontal, 8).frame(minHeight: 28)
+                .padding(.leading, Metrics.inner).frame(minHeight: Metrics.tap)
                 Divider()
+                if let picture {
+                    Button(action: open) {
+                        Color.clear
+                            .frame(height: CGFloat(CanvasPicture.height(width: width, pictureWidth: picture.size.width, pictureHeight: picture.size.height)))
+                            .frame(maxWidth: .infinity)
+                            .overlay(alignment: .top) { Image(uiImage: picture).resizable().frame(width: width, height: width * picture.size.height / max(1, picture.size.width)) }
+                            .clipped()
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Picture of \(title)")
+                    .accessibilityHint("Opens it full size")
+                } else {
                 Group {
                     if let html { OfflineWebView(html: html) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
-                .frame(height: h)
+                .frame(height: html == nil ? Self.minH : h)
+                if html != nil {
                 Capsule().fill(Theme.text3.opacity(0.5)).frame(width: 36, height: 4)
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    .accessibilityLabel("Resize canvas").accessibilityAddTraits(.isButton)
+                    .accessibilityElement().accessibilityLabel("Resize canvas")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: resize(by: 100)
+                        case .decrement: resize(by: -100)
+                        @unknown default: break
+                        }
+                    }
                     .gesture(DragGesture(minimumDistance: 2).onChanged { g in
                         let start = dragStart ?? h
                         dragStart = start
@@ -903,12 +991,23 @@ struct CanvasEmbedRow: View {
                         UserDefaults.standard.set(Double(h), forKey: Self.key(id))
                     })
                     .onTapGesture(count: 2) { UserDefaults.standard.removeObject(forKey: Self.key(id)); height = fallback }
+                }
+                }
             }
+            .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
-            .task(id: version) {
+            .task(id: "\(version ?? 0)-\(scheme == .dark)") {
                 guard let api = state.api else { return }
-                do { html = try await api.canvas(id).html } catch { failed = true }
+                do {
+                    let data = try await api.canvasPicture(id, version: version, dark: scheme == .dark)
+                    if let img = UIImage(data: data) { picture = img; return }
+                } catch APIError.notFound {} catch { if picture != nil { return } }
+                picture = nil
+                do {
+                    let doc = try await api.canvas(id)
+                    if let page = doc.offlinePage { html = page } else { noPage = true }
+                } catch { failed = true }
             }
         }
     }

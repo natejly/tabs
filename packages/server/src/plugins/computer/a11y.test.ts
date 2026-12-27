@@ -235,7 +235,7 @@ test('the helper runs as `box` for the Bot and as `chrome` for the screen: exec 
     if (args[0] === 'exec' && args.includes('sh') && args.includes('-c')) return { ...ok, stdout: 'isolated', combined: 'isolated' }
     return ok
   }
-  const box = createDockerBox('img', { docker })
+  const box = createDockerBox('img', { lazyStart: true, docker })
   const last = () => calls.filter((c) => c[0] === 'exec').at(-1)!
   await box.execArgv!('a1', ['box-a11y', 'snapshot'], { as: 'bot' })
   assert.deepEqual(last().slice(0, 5), ['exec', '-u', 'box', 'boathouse-box-a1', 'env'])
@@ -260,7 +260,7 @@ test('the browser policy blocks chrome://password-manager as well as settings', 
     if (args[0] === 'exec' && args.includes('sh') && args.includes('-c')) return { ...ok, stdout: 'isolated', combined: 'isolated' }
     return ok
   }
-  await createDockerBox('img', { docker }).execArgv!('a1', ['true'])
+  await createDockerBox('img', { lazyStart: true, docker }).execArgv!('a1', ['true'])
   const prov = calls.find((c) => c.some((a) => a.includes('URLBlocklist')))!
   const policy = prov.find((a) => a.includes('URLBlocklist'))!
   const list = JSON.parse(/'(\{"URLBlocklist":[^']*\})'/.exec(policy)![1]) as { URLBlocklist: string[] }

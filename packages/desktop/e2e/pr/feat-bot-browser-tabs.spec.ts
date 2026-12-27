@@ -43,6 +43,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
     'bt-held': { match: 'bt poke while held', steps: [step({ action: 'read_page' })] },
     'bt-free': { match: 'bt poke after take back', steps: [step({ action: 'read_page' })] },
   }))
+  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), agentPages: 'off' }) // this spec is about the background tab; showing it beside the chat is feat-agent-pages-appear
   await page.reload(); await page.locator('.rail').waitFor()
   const botItem = page.locator('.stage-item[data-kind="botweb"]')
   const active = () => page.locator('.chat-stage').getAttribute('data-stage') // whether the Stage is showing
@@ -110,7 +111,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
 
   // 3. Take over: the Bot's next action is held.
   await bar.getByRole('button', { name: 'Take over' }).click()
-  await expect(bar).toContainText('You have control')
+  await expect(bar).toContainText("You're driving")
   await expect(page.locator('.bt-stage.held')).toBeVisible()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '') // the page takes the owner's own mouse and keys now
   await shot('taken-over')
@@ -120,7 +121,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press('ControlOrMeta+i')
   await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click()
-  await expect(bar).toContainText('You have control')
+  await expect(bar).toContainText("You're driving")
   await expect(page.locator('.bt-stage.held')).toBeVisible()
   await run('bt poke while held')
   expect((await outputs()).at(-1)).toContain('The owner is using the browser right now')

@@ -1,5 +1,7 @@
 # Boathouse — build spec
 
+> Historical build spec, written before the plugin architecture and the name Tabs. The code wins. For what the app does today see the [user guide](guide/README.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 Architecture and product loop. The model is Claude (see `personal-agent/docs/reverse-engineering/boathouse/` for the
 reverse-engineering notes). Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
 so they can be split later.

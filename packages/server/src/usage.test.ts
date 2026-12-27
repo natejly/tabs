@@ -36,7 +36,7 @@ test('each call is a ledger row with payer, reason, chat and Bot', () => {
   assert.ok(Math.abs(get('day', '2026-10-26').usd - (get('payer', 'openai_key:image').usd + get('payer', 'openai_key').usd + get('payer', 'claude_code').usd)) < 1e-9)
 })
 
-test('the aggregate table and budget totals are unchanged by the ledger', () => {
+test('the aggregate table and today\'s total are unchanged by the ledger', () => {
   const u = make()
   u.record({ agentId: 'a', model: 'openai:gpt-6.1-sol', tokens: t(1_000_000) })
   assert.equal(u.spentToday().total, u.report().rows[0].usd)
@@ -51,15 +51,11 @@ test('breakdown respects the range', () => {
   assert.equal(u.report(30).breakdown!.day.length, 1)
 })
 
-test('A10: an unpriced model counts at a fallback price while a hard-stop cap is set', () => {
-  const settings = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01 } }
-  const u = new Usage(new Database(':memory:') as never, () => settings)
-  u.now = () => Date.parse('2026-10-26T12:00:00Z')
+test('an unknown model costs $0, whatever it used; its tokens are still counted', () => {
+  const u = make()
   u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
-  assert.ok(u.spentToday().total > 0.01)
-  assert.equal(u.check('x', { source: 'routine', model: 'openai:some-new-model-2027' })?.scope, 'total')
-  u.record({ agentId: 'y', source: 'routine', model: 'local:llama', tokens: t(50_000_000) }) // local stays free
-  assert.equal(u.spentToday().perBot.y, 0)
+  assert.equal(u.spentToday().total, 0)
+  assert.equal(u.report().rows[0].inputTokens, 50_000_000)
 })
 
 test('MA-3 11: a local model with an owner price costs money and stays billed as local; unpriced stays free; history is untouched', () => {
@@ -99,55 +95,23 @@ test('an OpenAI cache write is billed at 1.25x input, a read at the model cr', (
   assert.equal(estimateUsd('openai:gpt-6.1-terra', { ...z, cacheRead: 1e6 }), 0.05)
 })
 
-test('isPaused: a daily-cap pause lifts when the cap is raised or Stop at the limit is turned off; still over the cap stays paused', () => {
-  const cfg = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0, dailyUsdPerBot: 0.01 } }
+test('isPaused: a pause an old spending limit left behind no longer counts; a computer-time pause holds until tomorrow', () => {
   const db = new Database(':memory:')
   db.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)') // the pause flags live in the key-value table
-  const u = new Usage(db as never, () => cfg)
-  u.now = () => Date.parse('2026-10-26T12:00:00Z')
-  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
-  assert.equal(u.check('x', { source: 'routine' })?.scope, 'bot')
-  u.pause('x', { daily: true })
-  assert.equal(u.isPaused('x'), true) // still over its cap
-  cfg.budget = { ...cfg.budget, dailyUsdPerBot: 1_000_000 } // raised
-  assert.equal(u.isPaused('x'), false)
-  cfg.budget = { ...cfg.budget, dailyUsdPerBot: 0.01 }
-  assert.equal(u.isPaused('x'), false, 'cleared for good, not re-paused by a read')
-  u.pause('x', { daily: true })
-  assert.equal(u.isPaused('x'), true)
-  cfg.budget = { ...cfg.budget, hardStop: false }
-  assert.equal(u.isPaused('x'), false)
-  u.pause('x') // a Bot computer's own limit is not a daily-cap pause: it stays until tomorrow
-  assert.equal(u.isPaused('x'), true)
-})
-
-test('isPaused: a daily pause and a plain pause on one key never drop each other, in either order, per Bot and global', () => {
-  const cfg = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01, dailyUsdPerBot: 0.01 } }
-  const db = new Database(':memory:')
-  db.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)')
-  const u = new Usage(db as never, () => cfg)
+  const u = new Usage(db as never, () => DEFAULT_SETTINGS)
   let now = Date.parse('2026-10-26T12:00:00Z')
   u.now = () => now
-  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
-  const lift = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 1_000_000, dailyUsdTotal: 1_000_000 } }
-  const raise = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 0.01, dailyUsdTotal: 0.01 } }
-  for (const key of ['x', '']) {
-    for (const order of ['plain-daily', 'daily-plain']) {
-      raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
-      if (order === 'plain-daily') { u.pause(key); u.pause(key, { daily: true }) } else { u.pause(key, { daily: true }); u.pause(key) }
-      assert.equal(u.isPaused('x'), true)
-      lift()
-      assert.equal(u.isPaused('x'), true, `${order} ${key || 'global'}: lifting the daily cap keeps the plain pause`)
-      raise()
-      assert.equal(u.isPaused('x'), true, 'the plain pause is not re-armed as a daily one: still paused')
-      now = Date.parse('2026-10-27T12:00:00Z')
-      assert.equal(u.isPaused('x'), false, 'next day both are clear')
-    }
-  }
-  raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
-  u.pause('x', { daily: true })
-  lift()
-  assert.equal(u.isPaused('x'), false, 'a daily pause alone lifts at once')
+  const day = u.today()
+  db.prepare('INSERT INTO settings VALUES(?,?)').run('budgetPaused', JSON.stringify({ x: `${day}|daily`, '': `${day}|daily`, y: `${day}|both` }))
+  assert.equal(u.isPaused('x'), false)
+  assert.equal(u.isPaused('y'), true, 'its computer time ran out as well')
+  assert.equal(u.isPaused('z'), false, 'the old all-Bots pause holds nobody')
+  u.pause('x')
+  assert.equal(u.isPaused('x'), true)
+  u.unpause('x')
+  assert.deepEqual([u.isPaused('x'), u.isPaused('y')], [false, true])
+  now = Date.parse('2026-10-27T12:00:00Z')
+  assert.equal(u.isPaused('y'), false, 'next day it is clear')
 })
 
 test('OpenAI-table pricing: openai:gpt-5.4 is priced from the OpenAI table; the bare id would be Opus', () => {

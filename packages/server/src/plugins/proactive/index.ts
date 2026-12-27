@@ -88,18 +88,21 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
   if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
-  const p = promiseOf(e.text)
+  const p = promiseOf(e.text, Date.now(), ctx.settings.timezone())
   if (p) {
+    // The Bot scheduled it itself, or is restating a reminder that is already set.
+    if (e.tools?.includes('routine_create') || e.tools?.includes('routine_update')) return
+    if (ctx.scheduler.list(e.agentId).some((r) => r.state === 'active' && !r.paused && r.trigger.kind === 'once' && Math.abs(r.trigger.at - p.at) < 60_000)) return
     const name = `Follow up: ${p.what}`.slice(0, 80)
     if (!ctx.scheduler.list(e.agentId).some((r) => r.name === name && r.state === 'active')) {
       try {
         const r = ctx.scheduler.create(e.agentId, {
           name,
-          prompt: `You promised to act once this lands: ${p.what}. Check it. Tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`,
+          prompt: `You told the owner: "${p.line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`,
           trigger: { kind: 'once', at: p.at },
         })
         onRoutine(ctx, r)
-        ctx.suggestions.addNotice(e.agentId, `Scheduled a follow-up for ${p.what}.`)
+        ctx.suggestions.addNotice(e.agentId, `Scheduled a follow-up: ${p.what}.`)
       } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
     }
     return

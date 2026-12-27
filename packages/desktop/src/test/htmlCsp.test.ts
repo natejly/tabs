@@ -50,12 +50,12 @@ test('an html preview block is served from its own sandbox policy: scripts run, 
 })
 test('a preview block is registered once per content, refused when it is not text or too big, and only a real address resolves', () => {
   const u = registerSnippet('<p>hi</p><script>1</script>')!
-  assert.match(u, /^canvas:\/\/s\/[a-f0-9]{32}\/1$/)
+  assert.match(u, /^canvas:\/\/s-[a-f0-9]{32}\/1$/)
   assert.equal(registerSnippet('<p>hi</p><script>1</script>'), u)
   assert.equal(snippetHtml(parseSnippetUrl(u)!), '<p>hi</p><script>1</script>')
   assert.equal(registerSnippet('x'.repeat(MAX_SNIPPET + 1)), null)
   for (const bad of [null, 5, {}, undefined]) assert.equal(registerSnippet(bad), null)
-  for (const bad of ['canvas://s/abc/1', `${u}?x`, `${u}/..`, u.replace('/1', '/2'), u.toUpperCase()]) assert.equal(parseSnippetUrl(bad), null, bad)
+  for (const bad of ['canvas://s-abc/1', `${u}?x`, `${u}/..`, u.replace('/1', '/2'), u.toUpperCase()]) assert.equal(parseSnippetUrl(bad), null, bad)
   for (let i = 0; i < 120; i++) registerSnippet(`<p>${i}</p>`)
   assert.equal(snippetHtml(parseSnippetUrl(u)!), undefined) // the oldest fall out
 })

@@ -4,7 +4,7 @@ import type { ProviderInfo } from '@boathouse/protocol'
 import { body, HOSTED_ROW, providersOf, rig } from './test/fakeComplete.js'
 
 type Item = { id: string; speed: string; where: string; reason?: string; reasonKey?: string; auto?: boolean }
-type Models = { items: Item[]; auto?: string; suggest?: string; usage: { calls: number; usd: number; capUsd: number; paused?: string } }
+type Models = { items: Item[]; auto?: string; suggest?: string; usage: { calls: number; usd: number; paused?: string } }
 const models = async (r: ReturnType<typeof rig>): Promise<Models> => (await r.get('/api/complete/models')).json() as Promise<Models>
 
 const PLAN: ProviderInfo = { id: 'claude-cli', name: 'Plan', connected: true, source: null, models: [{ id: 'claude-cli:m1', label: 'Plan one', pays: 'plan' }] }

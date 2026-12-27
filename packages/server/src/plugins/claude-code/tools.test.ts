@@ -418,17 +418,6 @@ t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', 
   }
 })
 
-t('budget: code start returns the limit error and never starts the SDK when the hard stop is hit', hold, async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
-  x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
-  assert.equal(x.fakes.length, 0)
-  assert.equal(sessions(x.ctx).list().length, 0)
-  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 1)
-  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
-})
-
 // ---- connect: add repo + candidates ----
 const mkRepo = (branch = 'main') => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-add-')))

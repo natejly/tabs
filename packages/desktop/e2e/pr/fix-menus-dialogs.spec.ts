@@ -4,7 +4,7 @@ import { expect, test, SHOWN_CHAT } from '../fixtures'
 const css = (page: import('@playwright/test').Page, sel: string, props: string[]) =>
   page.locator(sel).first().evaluate((e, p) => { const c = getComputedStyle(e); return Object.fromEntries(p.map((k) => [k, c.getPropertyValue(k)])) }, props)
 
-test('halted banner overlays and shifts nothing; Resume is a 32px r8 primary', async ({ page, env }) => {
+test('halted banner is a row at the top that leaves the message box where it is; Resume is a 32px r6 primary', async ({ page, env }) => {
   const top = () => page.locator(`${SHOWN_CHAT} .composer`).first().evaluate((e) => Math.round(e.getBoundingClientRect().top))
   const before = await top()
   await page.keyboard.press('ControlOrMeta+k')
@@ -12,11 +12,11 @@ test('halted banner overlays and shifts nothing; Resume is a 32px r8 primary', a
   await page.getByRole('option', { name: /^Stop all\b/ }).first().click()
   const banner = page.locator('.halted-banner')
   await expect(banner).toBeVisible()
-  expect(await css(page, '.halted-banner', ['position', 'border-top-left-radius'])).toEqual({ position: 'absolute', 'border-top-left-radius': '12px' })
+  expect(await css(page, '.halted-banner', ['position'])).toEqual({ position: 'relative' }) // in the column, so it lies over nothing
   expect(await banner.evaluate((e) => Math.round(e.getBoundingClientRect().height))).toBeGreaterThanOrEqual(40)
   expect(await top()).toBe(before)
   const resume = banner.getByRole('button', { name: 'Resume' })
-  expect(await resume.evaluate((e) => [e.getBoundingClientRect().height, getComputedStyle(e).borderTopLeftRadius])).toEqual([32, '8px'])
+  expect(await resume.evaluate((e) => [e.getBoundingClientRect().height, getComputedStyle(e).borderTopLeftRadius])).toEqual([32, '6px'])
   await resume.click()
   const confirm = page.getByRole('dialog').getByRole('button', { name: /^Resume \d+ routine/ })
   if (await confirm.isVisible({ timeout: 1500 }).catch(() => false)) await confirm.click()

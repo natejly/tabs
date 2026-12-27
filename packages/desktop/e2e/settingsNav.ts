@@ -3,15 +3,15 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', integrations: 'Integrations', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
-  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 }
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */
 const LEGACY_IDS: Record<string, SettingsPage> = {
-  autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'connections', providers: 'models', modelsaccounts: 'models',
+  autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'backends', providers: 'models', modelsaccounts: 'models',
   system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines', 'engines&plugins': 'advanced/engines',
   context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
-  notifications: 'connections', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
+  notifications: 'general', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
 }
 /** Settings that live on the Bot now: the Bot editor tab to open instead. */
 export const BOT_IDS: Record<string, string> = { bots: 'routines', routines: 'routines', tasks: 'routines', checkins: 'routines', briefings: 'routines', memory: 'memory', memoryfiles: 'memory' }
@@ -42,21 +42,32 @@ export async function openSettingsPage(page: Page, idOrLabel: string): Promise<v
   const tab = page.locator('.set-nav').getByRole('tab', { name: label, exact: true })
   if (await tab.isVisible()) await tab.click()
   else await page.getByLabel('Settings page', { exact: true }).selectOption({ label })
+  await openFolds(page)
+}
+
+/** Open the page's "More" folds, so a spec reaches a rarely used row as before it was folded. Blocks that load late get a second look. */
+export async function openFolds(page: Page): Promise<void> {
+  await page.locator('.settings-page').waitFor()
+  await page.locator('.settings-page details[data-setting="general.phone-setup"]:not([open])').evaluateAll((els) => els.forEach((e) => ((e as HTMLDetailsElement).open = true)))
+  const folds = page.locator('.settings-page [data-more] .more-toggle[aria-expanded=false]')
+  for (let i = 0; i < 2; i++) {
+    await folds.evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
+    await page.waitForTimeout(150)
+  }
 }
 
 /** Open a Bot's settings tab (what used to be the Bots and Memory pages) through Settings search, the way an owner finds it: the row's name, then its result. */
-export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | 'spending' | 'model' | 'permissions'): Promise<void> {
-  const q = { routines: 'Routines', memory: 'Search memories', spending: 'Daily limit each Bot', model: 'Bot models', permissions: 'Standing permissions' }[tab]
+export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | 'model' | 'permissions'): Promise<void> {
+  const q = { routines: 'Routines', memory: 'Search memories', model: 'Bot models', permissions: 'Standing permissions' }[tab]
   await ensureSettingsOpen(page)
   await page.getByRole('combobox', { name: 'Search settings' }).fill(q)
   await page.getByRole('option').filter({ hasText: 'On each Bot' }).first().click() // Dev mode adds rows on Agent tuning that can rank first
   await page.getByTestId('bot-settings').getByRole('tab').first().waitFor()
 }
 
-/** Settings > Models with the Usage view open (the 'See usage' button; Usage is no longer a page of its own). */
+/** Settings > Usage. */
 export async function openUsage(page: Page): Promise<void> {
-  await openSettingsPage(page, 'Models')
-  await page.getByRole('button', { name: 'See usage' }).click()
+  await openSettingsPage(page, 'usage')
 }
 
 /** Turn Dev mode on (its switch is on Labs), leaving Settings open on that page. */
@@ -66,16 +77,14 @@ export async function enableDevMode(page: Page): Promise<void> {
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
 }
 
-/** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory, routines and spending live now. */
-export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' | 'Spending' = 'General'): Promise<void> {
+/** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory and routines live now. */
+export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' = 'General'): Promise<void> {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await page.getByRole('tab', { name: tab, exact: true }).click()
 }
 
-/** Models > Coding agents is collapsed until opened: open it (once) so the engine rows inside it can be reached. */
+/** The coding engine rows are on Settings > Coding, with the rarely used ones in its More group. */
 export async function openCodingAgents(page: Page): Promise<void> {
-  const toggle = page.locator('.settings-page button.more-toggle', { hasText: 'Coding agents' })
-  await toggle.waitFor()
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await openSettingsPage(page, 'Coding')
 }
