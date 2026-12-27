@@ -42,8 +42,7 @@ test('boot -> hooks -> Stop all -> stop with every built-in: no plugin scope vio
     assert.deepEqual(thrown.map(String), [], 'no hook threw')
     assert.ok(!thrown.some((e) => e instanceof PluginScopeError))
     assert.deepEqual(errs.filter((e) => /PluginScopeError|^plugin [\w:-]+: |kernel-only|needs the .* capability|safety key/.test(e)), [], 'no scope violation logged during boot, Stop all or stop')
-    // One throw ends that plugin's whole migrate: a guide over the skill size limit (docs/guide/BOATHOUSE.md) leaves Bots without most built-in skills.
-    assert.deepEqual(errs.filter((e) => e.startsWith('[migrate]')), [], 'every migrate step ran')
+    assert.deepEqual(errs.filter((e) => e.startsWith('[migrate] ')), [], 'every plugin finished its start-up work')
     assert.ok(ctx.plugins.list().length >= BUILTIN.length)
   } finally { log.error = orig; cleanup() }
 })

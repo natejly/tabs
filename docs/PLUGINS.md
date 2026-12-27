@@ -140,16 +140,6 @@ The transcript (`transcript.ts` via `tx.cardOf`, wired in `ctx.ts`) calls the ow
 - Desktop does not read `body.card`. It renders widgets with its own React in `plugins/<id>/widgets.ts(x)` (`renderers`, keyed by widget type).
 - iOS: `WidgetCards.resolve` (`WidgetCards.swift`) uses the SwiftUI view for types in `WidgetCards.custom`, else the server's `card` (`WidgetCardModel(card:)`, lenient decode), else the built-in switch. So a new widget with a `CardSpec` gets a phone card with no Swift change; a bespoke view means adding the type to `custom` and a view in `EntryRow.swift`.
 
-### Approval cards
-
-Give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
-
-### The box browser
-
-Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's volume in `/home/box/.chrome-profile`). Other plugins reach it only through `plugins/computer/browser.ts`: `browserFor(ctx, agentId)` returns `{ ensure, cdp, onStart, view }`. `ensure(agentId)` starts the screen and Chromium and returns `'ready'` or `'unavailable'` (no display image); `cdp(agentId)` returns a client with `send(method, params)` and `close()`, or null when Chromium is not running; `onStart(agentId, cb)` fires when `ensure` newly starts it and returns an unsubscribe. `browserFor` is `ctx.slots.get('browser', { agent })`; the sandbox is reached through `plugins/computer/sandbox.ts`, a thin adapter over the `sandbox` slot (the Docker provider gives its sandbox the `display` and `pipe`).
-
-The `chromeimport` plugin has no tools (the Bot cannot start or read an import). The Mac side is the `browser-logins` slot (agent side, macOS only; provider `chrome-macos`); the Bot's browser is reached through `browserFor` above. Daemon: `packages/daemon/src/chrome.ts` is the only code that touches Chrome's cookie database and the Keychain.
-
 ## 7. Safety
 
 The kernel owns, and plugins cannot change:
