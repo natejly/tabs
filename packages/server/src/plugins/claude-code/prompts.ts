@@ -21,8 +21,8 @@ import { takeReply } from './declinereply.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { ownWorktree, shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
-import { answerFileIds, answerFileTail, saidOf, type Said } from './answerfiles.js'
-import { addEvent, briefOf, config, repoOf, sessions, type Rec } from './store.js'
+import { answerFileIds, answerFileTail, saidOf, type Given, type Said } from './answerfiles.js'
+import { addEvent, briefOf, config, events, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
 export type Verdict = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string }
@@ -99,13 +99,22 @@ const levelOf = (ctx: Ctx, rec: Rec): Autonomy => modeLevel(rec) ?? ctx.settings
 const autoOn = (ctx: Ctx, level: Autonomy = ctx.settings.get().autonomy): boolean => config(ctx).permissions.agentDecides && level !== 'careful'
 // ---- AskUserQuestion: a durable card, answered from chat, the session view, or iOS ----
 interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string; key?: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
-type Reply = { answers: string[]; said: Said } | { dismissed: true }
+type Reply = { answers: string[]; given: Given[] } | { dismissed: true }
 /** entryId -> settle. No entry = nothing is waiting in this process (server restarted): the action resumes the session instead. */
 const waiters = new Map<string, (r: Reply) => void>()
 const ASK_NOTE = { answered: 'Answered', dismissed: 'Dismissed', timeout: 'No answer in time' } as const
 /** A note about a question card, with the card's own data on it: the tab folds these into one row. */
 const askNote = (ctx: Ctx, rec: Rec, ask: CodeAskNote, text: string, said?: Said): void =>
   void addEvent(ctx, rec.id, { kind: 'note', text, ask: { ...ask, ...(said ? { answers: said.answers } : {}) }, ...(said?.attachments.length ? { attachments: said.attachments } : {}) })
+
+/** How much of a question its card and its notes keep. */
+const CARD_Q = 300, NOTE_Q = 2000
+/** A card's questions once the call that asked them is gone (a restart), from the card's note, else the card. undefined = that copy was cut, or may have been: the card trims what it cut. */
+function askedAs(ctx: Ctx, sid: string, entryId: string, d: Questions): (string | undefined)[] {
+  const long = (s: string, max: number): boolean => s.length > max - 20
+  const noted = d.questions.some((q) => long(q.question, CARD_Q)) ? events(ctx, sid, 0, Infinity).flatMap((e) => (e.kind === 'note' && e.ask?.id === entryId ? [e.ask.questions] : []))[0] : undefined
+  return d.questions.map((q, i) => { const n = noted?.[i], s = n ?? q.question; return long(s, n === undefined ? CARD_Q : NOTE_Q) ? undefined : s })
+}
 
 async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string, unknown>, signal: AbortSignal, call?: string): Promise<Verdict> {
   const qs = (Array.isArray(input.questions) ? input.questions : []) as { question?: string; header?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
@@ -115,7 +124,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
       sessionId: rec.id,
       ...parseQuestions({
         title: `Claude Code: ${qs[0]?.header || qs[0]?.question || 'question'}`.slice(0, 200),
-        questions: qs.map((q, i) => ({ id: `q${i + 1}`, header: q.header?.slice(0, 24) || undefined, question: String(q.question ?? '').slice(0, 300), multi: q.multiSelect === true, options: (q.options ?? []).map((o, k) => ({ id: `o${k + 1}`, label: String(o.label ?? '').slice(0, 80) })) })),
+        questions: qs.map((q, i) => ({ id: `q${i + 1}`, header: q.header?.slice(0, 24) || undefined, question: String(q.question ?? '').slice(0, CARD_Q), multi: q.multiSelect === true, options: (q.options ?? []).map((o, k) => ({ id: `o${k + 1}`, label: String(o.label ?? '').slice(0, 80) })) })),
       }, 4),
     }
   } catch { return { behavior: 'deny', message: 'Tabs could not show those questions. Ask the owner in plain text instead.' } }
@@ -124,7 +133,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   const e = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback, state: 'active' })
   const w: CodeWaiting = { kind: 'question', entryId: e.entryId, title: data.title }
   wait(ctx, rec, w)
-  const about = { id: e.entryId, ...(call ? { call } : {}), questions: qs.map((q) => String(q.question ?? '').slice(0, 2000)) }
+  const about = { id: e.entryId, ...(call ? { call } : {}), questions: qs.map((q) => String(q.question ?? '').slice(0, NOTE_Q)) }
   askNote(ctx, rec, { ...about, state: 'waiting' }, `Waiting for your answer: ${data.title}`)
   push(ctx, rec, 'Claude Code has a question', `${data.title} needs your answer`, `boathouse://chat/${t.tAgentId}?entry=${e.entryId}`)
   const unattended = rec.source !== 'user'
@@ -144,7 +153,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   unwait(ctx, rec, w, signal.aborted)
   if (typeof r === 'object' && 'answers' in r) {
     audit(ctx, rec, 'AskUserQuestion', 'allow', 'owner', 'answered')
-    askNote(ctx, rec, { ...about, state: 'answered' }, ASK_NOTE.answered, r.said)
+    askNote(ctx, rec, { ...about, state: 'answered' }, ASK_NOTE.answered, saidOf(ctx, rec.id, r.given.map((g, i) => ({ ...g, question: String(qs[i]?.question ?? '') })))) // the call's whole question, not the card's cut one
     return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(qs.map((q, i) => [String(q.question ?? ''), r.answers[i] ?? ''])) } }
   }
   const end = r === 'timeout' ? 'timeout' : 'dismissed', why = r === 'abort' ? 'Cancelled' : ASK_NOTE[end]
@@ -378,9 +387,9 @@ export const questionsWidget: WidgetType = {
         const files = answerFileIds(input.answers) // files the owner attached to an answer ride in its words
         const plain = rows.map((a) => [...a.labels, ...(a.other ? [a.other] : [])].join(', '))
         const text = rows.map((a, i) => plain[i] + (files[a.q.id] ? answerFileTail(ctx, d.sessionId, files[a.q.id]!) : ''))
-        const said = saidOf(ctx, d.sessionId, rows.map((a, i) => ({ question: a.q.question, text: plain[i]!, files: files[a.q.id] })))
+        const given = rows.map((a, i): Given => ({ text: plain[i]!, files: files[a.q.id] }))
         const f = waiters.get(w.entryId)
-        if (f) f({ answers: text, said })
+        if (f) f({ answers: text, given })
         else {
           const rec = live(ctx, d.sessionId)
           if (d.decided && ended(rec)) throw new HttpError(409, 'That session has ended, so this answer can no longer be changed')
@@ -399,7 +408,7 @@ export const questionsWidget: WidgetType = {
             if (ok && d.resume.key) rec.once = [...new Set([...(rec.once ?? []), d.resume.key])].slice(-20), save(ctx, rec) // the retried identical call is allowed without a new prompt
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Tabs was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
           } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Tabs was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
-          if (!d.resume) askNote(ctx, rec, { id: w.entryId, state: 'answered', questions: d.questions.map((q) => q.question) }, ASK_NOTE.answered, said)
+          if (!d.resume) { const asked = askedAs(ctx, d.sessionId, w.entryId, d); askNote(ctx, rec, { id: w.entryId, state: 'answered', questions: d.questions.map((q) => q.question) }, ASK_NOTE.answered, saidOf(ctx, d.sessionId, given.map((g, i) => ({ ...g, question: asked[i] })))) }
         }
         return { state: 'done', note: [...new Set(plain)].join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
       },

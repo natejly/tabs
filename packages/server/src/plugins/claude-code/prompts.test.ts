@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { haltSessions, recoverSessions, setState, stop } from './runner.js'
 import { store as storeFile } from './attach.js'
-import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
+import { addEvent, DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 mem.level = () => 80 // resume() refuses below 20% free: the host's real memory must not decide these tests
 
@@ -163,6 +163,14 @@ t('a secret typed as an answer is hidden in the log, also when only the question
   assert.deepEqual(await said(x, 'Which value?', pw), { logged: pw, toModel: pw })
   const log = JSON.stringify(events(x.ctx, x.rec.id))
   assert.ok(!log.includes(key))
+})
+
+const LONG_ASK = `${'The staging copy is behind the live one, and the import needs to sign in to it before it can run. '.repeat(4)}Type the staging Database password` // the card keeps the first 300 characters: the words that make the answer a secret are past them
+t('a question longer than its card is judged whole: the answer it makes a secret is hidden, any other is not', async (x) => {
+  const pw = 'correct-horse-battery'
+  assert.deepEqual(await said(x, LONG_ASK, pw), { logged: '[secret hidden]', toModel: pw })
+  assert.ok(!JSON.stringify(events(x.ctx, x.rec.id)).includes(pw))
+  assert.deepEqual(await said(x, LONG_ASK.replace(/Database password$/, 'region'), pw), { logged: pw, toModel: pw })
 })
 
 t('a malformed AskUserQuestion is denied, not crashed', async (x) => {
@@ -434,6 +442,26 @@ restarted('restart: a question card stays active across the restart and its answ
   assert.deepEqual(askNotes(x).map((n) => n.ask), [{ id: e.entryId, state: 'answered', questions: ['Which database?'], answers: [{ text: 'SQLite' }] }]) // the card's id ties it to the question from before the restart
 }, {})
 
+for (const [what, question, noted, logged] of [
+  ['the note about the card still has all of a long question, so its secret answer is hidden', LONG_ASK, true, '[secret hidden]'],
+  ['and an ordinary answer to one is kept', LONG_ASK.replace(/Database password$/, 'region'), true, 'correct-horse-battery'],
+  ['with only the card\'s cut copy left, the answer is hidden', LONG_ASK, false, '[secret hidden]'],
+  ['also when the cut fell on a space, which the card trims', `${LONG_ASK.slice(0, 295)}     ${LONG_ASK.slice(295)}`, false, '[secret hidden]'],
+] as const) restarted(`restart: ${what}`, async (x, fake) => {
+  const e = x.ctx.tx.add(x.agentId, x.ctx.agents.get(x.agentId)!.currentSessionId, {
+    kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', state: 'active', fallback: 'q',
+    data: { title: 'Claude Code: Q', sessionId: x.rec.id, questions: [{ id: 'q1', question: question.slice(0, 300).trim(), options: [{ id: 'o1', label: 'a' }, { id: 'o2', label: 'b' }], multi: false }] },
+  })
+  if (noted) addEvent(x.ctx, x.rec.id, { kind: 'note', text: 'Waiting for your answer: Claude Code: Q', ask: { id: e.entryId, call: 'c1', state: 'waiting', questions: [question] } })
+  x.rec.waiting = { kind: 'question', entryId: e.entryId, title: 'Claude Code: Q' }
+  sessions(x.ctx).put(x.rec)
+  recoverSessions(x.ctx)
+  await runWidgetAction(x.ctx, e.entryId, 'answer', answers({ q1: { other: 'correct-horse-battery' } }))
+  await waitFor(() => fake.fakes.length === 1)
+  assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /: correct-horse-battery\n/) // the session still gets it
+  assert.deepEqual(askNotes(x).at(-1)!.ask.answers, [{ text: logged }])
+  assert.equal(JSON.stringify(events(x.ctx, x.rec.id)).includes('correct-horse-battery'), logged !== '[secret hidden]')
+}, {})
 
 t('a tainted session never auto-allows Bash by rule; an untainted one does', async (x) => {
   const p = x.ask('Bash', { command: 'pnpm test' })
