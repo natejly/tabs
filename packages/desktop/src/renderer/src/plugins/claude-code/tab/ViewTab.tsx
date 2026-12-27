@@ -15,6 +15,7 @@ import { appBase, parseAppRef } from './appTab'
 import { McpAppCard } from '../../mcp/McpAppCard'
 import { PageRender } from './PageRender'
 import { parsePageRef } from './pageTab'
+import { forgetSession, viewSessionCache } from './readCache'
 import { t } from '../../../../../shared/i18n'
 
 const SubagentTab = lazy(() => import('./SubagentTab').then((m) => ({ default: m.SubagentTab })))
@@ -31,7 +32,7 @@ export function ViewTab({ tab, setDirty }: TabViewProps) {
   const { devMode } = useApp()
   const themed = useCodeTheme()
   const [gone, setGone] = useState(false)
-  const { data: s, reload } = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (e instanceof ApiError && e.status === 404) { setGone(true); return null } throw e } }, gone ? null : 3000, id)
+  const { data: s, reload } = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (e instanceof ApiError && e.status === 404) { setGone(true); forgetSession(id); return null } throw e } }, gone ? null : 3000, id, { store: viewSessionCache })
   useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) void reload() }), [id, reload]) // the session changed (a turn ended, a rename or Bot change elsewhere): the view follows at once
   if (file) return s ? <div className="wb-item" {...themed} data-testid="code-view-file"><Suspense fallback={<Spinner label={t('Loading…')} />}><FilePane session={s} path={file.path} onDirty={(d) => setDirty?.(d)} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title={t('This session no longer exists')} /></div> : <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
   if (sub) return s ? <div className="wb-item" {...themed} data-testid="code-view-sub"><Suspense fallback={<Spinner label={t('Loading…')} />}><SubagentTab session={s} toolId={sub.toolId} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title={t('This session no longer exists')} /></div> : <div className="stage-panel"><Spinner label={t('Loading…')} /></div>

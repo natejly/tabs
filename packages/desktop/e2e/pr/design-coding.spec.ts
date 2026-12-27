@@ -239,10 +239,14 @@ test('Details: one left edge, one column of buttons at the right, and the pull r
     const card = e.querySelector('.dp-card')!.getBoundingClientRect()
     const left = (sel: string) => { const x = e.querySelector(sel)!; const r = document.createRange(); r.selectNodeContents(x); return Math.round((x.tagName === 'svg' ? x : r).getBoundingClientRect().left - card.left) }
     const mid = (sel: string) => { const b = e.querySelector(sel)!.getBoundingClientRect(); return Math.round(card.right - (b.left + b.width / 2)) }
-    return { left: [left('[data-testid="dp-state"]'), left('[data-testid="dp-fork"] svg'), left('#dp-h-goal'), left('[data-testid="dp-server"] svg'), left('[data-testid="dp-goal-set"] .ui-btn-label')], right: [mid('[data-testid="dp-server-stop"] svg'), mid('.dp-chev svg')] }
+    return { left: [left('[data-testid="dp-state"]'), left('[data-testid="dp-fork"] svg'), left('#dp-h-goal'), left('[data-testid="dp-server"] svg')], right: [mid('[data-testid="dp-server-stop"] svg'), mid('.dp-chev svg')] }
   })
   expect(Math.max(...g.left) - Math.min(...g.left), JSON.stringify(g)).toBeLessThanOrEqual(2)
   expect(Math.max(...g.right) - Math.min(...g.right), JSON.stringify(g)).toBeLessThanOrEqual(1)
+  // with no goal the section is one line: its name, "No goal", and Set goal at the right
+  const [name, none, set] = await Promise.all(['#dp-h-goal', '[data-testid="dp-goal-none"]', '[data-testid="dp-goal-set"]'].map(async (sel) => (await d.locator(sel).boundingBox())!))
+  for (const b of [none!, set!]) expect(Math.abs(b.y + b.height / 2 - (name!.y + name!.height / 2))).toBeLessThanOrEqual(2)
+  expect(set!.x).toBeGreaterThan(none!.x)
   expect((await d.innerText()).split('PR #482').length - 1).toBe(1)
   await expect(d).not.toContainText('Machine load is fine')
   await shot(page, i, 'details')

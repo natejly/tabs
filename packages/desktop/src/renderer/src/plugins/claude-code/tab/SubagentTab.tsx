@@ -5,7 +5,7 @@ import { tabApi } from './api'
 import { buildGroups, buildTimeline } from './timeline'
 import { reportedModels } from './model'
 import { findAgent } from './subagentRef'
-import { AgentAvatar, SubagentModel } from './WorkRows'
+import { AgentAvatar, SubagentModel, SubagentReply } from './WorkRows'
 import { Rows } from './Transcript'
 import { t } from '../../../../../shared/i18n'
 
@@ -40,9 +40,9 @@ export function SubagentTab({ session, toolId }: { session: CodeSession; toolId:
           <span className="tl-agent-title truncate">{w.label}</span>
           <SubagentModel w={w} inherited={session.model} engine={session.engine} known={known} catalog={session.caps?.models} />
         </div>
-        {prompt && <p className="tl-subtab-text">{prompt}</p>}
+        {prompt && <div className="tl-subtab-prompt"><SubagentReply text={prompt} /></div>}
         <Rows items={buildGroups(w.children ?? [])} session={session} sessionId={session.id} live={live} onPlanDone={() => {}} known={known} />
-        {w.output && w.status !== 'running' && <p className="tl-subtab-text" data-testid="subagent-result">{w.output}</p>}
+        {w.output && w.status !== 'running' && <SubagentReply text={w.output} testid="subagent-result" />}
         <p className="tl-subtab-text">{t('Read-only. Message the main session to steer this agent.')}</p>
       </div>
     </div>

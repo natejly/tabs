@@ -96,6 +96,16 @@ export function rehome(ctx: Ctx, r: Rec, to: string): void {
   if (a) try { postInstead(ctx, to, `Coding session ${titleOf(r)} now belongs to ${a.name}: its approval modes apply to the session from here. ${a.skipPermissions ? 'Skip permissions is ON for this Bot, so its approvals are waived.' : a.autonomy === 'high' ? 'This Bot acts on its own.' : 'Skip permissions is off for this Bot.'}`) } catch { /* no chat (tests, boot) */ }
 }
 
+/** The owner sends the session from one Bot's tabs to another: the receiver becomes the home and the sender leaves. Other participants stay, a home that was not the sender included. */
+export function sendTo(ctx: Ctx, s: Rec, to: string, from: string): string[] {
+  addBot(ctx, s, to, 'owner')
+  const r = target(ctx, s)
+  if (from !== to && botsOf(r).includes(from)) r.bots = botsOf(r).filter((b) => b !== from)
+  if (r.agentId !== to) rehome(ctx, r, to)
+  save(ctx, r, true)
+  return botsOf(r)
+}
+
 /** The owner takes a Bot out. It stops seeing the session; the worker, the owner and the other Bots carry on. */
 export function removeBot(ctx: Ctx, s: Rec, botId: string): string[] {
   const r = target(ctx, s)

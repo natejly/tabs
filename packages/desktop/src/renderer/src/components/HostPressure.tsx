@@ -108,7 +108,7 @@ export function MachineLoad({ machineId, sessionId }: { machineId?: string; sess
   if (!m?.issues.length) return null
   const heavy = m.heaviest.some((a) => a.sessionId === sessionId)
   return (
-    <div className="hp-detail" data-testid="dp-machine-load">
+    <div className="hp-detail dp-sec" data-testid="dp-machine-load">
       <div className="hp-detail-row">
         <Icon name="warn" size={14} />
         <span className="hp-title truncate">{m.issues.map((i) => i.label).join(' · ')}</span>

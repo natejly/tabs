@@ -9,7 +9,7 @@ import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSessionTab, showChat } from '../stage'
 
-// A coding session's "+" (Browser, Side chat and the rest, one letter each), the same choices in an empty panel, F6 and Escape between the message box and the panel,
+// A coding session's panel launcher (Browser, Side chat and the rest, one letter each; the header "+" is gone), F6 and Escape between the message box and the panel,
 // and each session's panel coming back. Real server, fake engine; the dev server is a 127.0.0.1 fixture page.
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) })
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -31,7 +31,7 @@ const shot = (page: Page, n: string, project: string) => page.screenshot({ path:
 const shownTab = (page: Page, kind: string) => page.locator(`.stage-item[data-kind="${kind}"]:not(.kept)`)
 const active = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return { pane: a?.closest('.stage-item')?.getAttribute('data-kind') ?? null, label: a?.getAttribute('aria-label') ?? a?.tagName ?? '' } })
 
-test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel coming back', async ({ page, env }, info) => {
+test('the panel launcher: letters, Browser, Side chat, keys, and the panel coming back', async ({ page, env }, info) => {
   test.setTimeout(240_000)
   const start = async (name: string, title: string) => (await call(env, 'POST', '/api/claude-code/sessions', { path: mkRepo(name), engine: 'claude-code', prompt: title, title, workspace: 'current' })).id as string
   const one = await start('pp-one', 'Panel one'), two = await start('pp-two', 'Panel two')
@@ -40,9 +40,8 @@ test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel 
   const tab = page.locator(`.stage-item[data-tab="code:${one}"]:not(.kept)`).getByTestId('code-session')
   const box = tab.getByLabel('Message to the session')
   await expect(box).toBeEnabled({ timeout: 30_000 })
-  const plus = page.locator(`.stage-item[data-tab="code:${one}"]:not(.kept)`).getByTestId('ct-plus')
-  const openDetails = async () => { if (!(await plus.isVisible())) await page.locator(`.stage-item[data-tab="code:${one}"]:not(.kept)`).getByTestId('ct-details-toggle').click(); await expect(plus).toBeVisible() }
-  const menu = page.getByRole('menu', { name: 'Add to the panel' })
+  const menu = page.getByTestId('ct-launcher')
+  const openLauncher = async () => { await box.click(); await page.keyboard.press(`${MOD}+Alt+Backslash`); await expect(menu).toBeFocused() }
 
   // Typing a surface's letter in the message box only types it.
   await box.click(); await page.keyboard.type('bsfd')
@@ -51,12 +50,9 @@ test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel 
   await box.fill('')
 
   // The menu, from the keyboard: Browser and Side chat lead, each row with its letter.
-  await openDetails()
-  await plus.focus(); await page.keyboard.press('Enter')
-  await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem').nth(0)).toContainText('Browser')
-  await expect(menu.getByRole('menuitem').nth(1)).toContainText('Side chat')
-  await expect(menu.getByRole('menuitem', { name: /Browser/ }).locator('kbd')).toHaveText('B')
+  await openLauncher()
+  await expect(menu.getByRole('button').nth(0)).toContainText('Browser')
+  await expect(menu.getByRole('button').nth(1)).toContainText('Side chat')
   await shot(page, '1-menu', info.project.name)
 
   // B with no dev server: a blank page beside the session, the keyboard in its address bar.
@@ -83,14 +79,15 @@ test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel 
 
   // A running dev server: Browser opens on its address. The pointer opens the menu, a letter picks.
   await page.route('**/api/claude-code/sessions/*/ports', (r) => r.fulfill({ json: { ports: [{ port, pid: 1, process: 'node' }] } }))
-  await openDetails(); await plus.click(); await expect(menu).toBeVisible()
+  await page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('pane-close').click()
+  await openLauncher()
   await page.keyboard.press('b')
   await expect(shownTab(page, 'web').getByTestId('omnibox')).toContainText(String(port), { timeout: 15_000 })
   await shot(page, '3-dev-server', info.project.name)
 
-  // Side chat: the question, then the chat beside; the second time it goes there, with no question.
-  await box.click()
-  await openDetails(); await plus.click(); await page.keyboard.press('s')
+  // Side chat: the question, then the chat beside.
+  await page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('pane-close').click()
+  await openLauncher(); await page.keyboard.press('s')
   const ask = page.getByTestId('ct-side')
   await expect(ask).toBeVisible()
   await expect(ask.getByLabel('Question')).toBeFocused()
@@ -100,10 +97,6 @@ test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel 
   const side = (await call(env, 'GET', '/api/claude-code/sessions?side=1') as { id: string; sideOf?: { sessionId: string } }[]).find((s) => s.sideOf?.sessionId === one)!
   const sidePane = page.locator(`.stage-item[data-tab="code:${side.id}"]:not(.kept)`)
   await expect(sidePane).toBeVisible()
-  await box.click()
-  await openDetails(); await plus.click(); await page.keyboard.press('s')
-  await expect(sidePane).toHaveClass(/focused/) // it went there
-  await expect(ask).toHaveCount(0)
 
   // An empty panel is the same list; F fills it with Files.
   await box.click()
@@ -132,8 +125,7 @@ test('the panel "+": letters, Browser, Side chat, launcher, keys, and the panel 
   const second = page.locator(`.stage-item[data-tab="code:${two}"]:not(.kept)`)
   await expect(second).toBeVisible({ timeout: 20_000 })
   await second.getByLabel('Message to the session').click()
-  if (!(await second.getByTestId('ct-plus').isVisible())) await second.getByTestId('ct-details-toggle').click()
-  await second.getByTestId('ct-plus').click(); await page.keyboard.press('d')
+  await page.keyboard.press(`${MOD}+Alt+Backslash`); await expect(menu).toBeFocused(); await page.keyboard.press('d')
   await expect(page.getByTestId('code-view-diff')).toBeVisible()
   await page.locator('.top-rail .bs-tab', { hasText: 'Panel one' }).first().locator('.bs-body').click()
   await expect(page.locator(`.stage-item[data-tab="code:${one}"]:not(.kept)`)).toBeVisible()

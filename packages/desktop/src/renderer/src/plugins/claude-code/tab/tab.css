@@ -18,6 +18,7 @@
 .ct-model:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: none; flex-wrap: nowrap; justify-content: flex-end; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; white-space: nowrap; }
+.ct-host { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 180px; margin-right: var(--s-1); }
 
 /* Needs-you banner and status line */
 .ct-needs { flex: none; display: flex; gap: var(--s-2); align-items: center; padding: var(--s-2) var(--s-4); background: var(--surface); border-bottom: var(--hairline) solid var(--warn); font-size: var(--t-13); min-width: 0; }
@@ -280,7 +281,7 @@
 .dp-session .env-picker > svg, .dp-session .env-picker > .hint { flex: none; }
 .dp-session .ct-title { min-width: min(12ch, 100%); }
 /* html_render pages (PageRender.tsx) */
-.cm-page { flex-basis: 100%; }
+.canvas-card.cm-page { flex: 1 0 100%; max-width: none; margin-inline: calc(-1 * var(--s-1)); } /* a page runs the whole lane: out through .cm-row's side padding */
 .cm-page iframe, .cm-page-fill iframe { display: block; width: 100%; border: 0; background: transparent; }
 .cm-page-note { margin: 0; padding: var(--s-2) var(--s-3); }
 .cm-page-fill { height: 100%; width: 100%; overflow: hidden; }

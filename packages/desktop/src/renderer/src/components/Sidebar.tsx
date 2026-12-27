@@ -25,6 +25,7 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { dropDraft } from '../lib/composerDrafts'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -367,7 +368,7 @@ export function Sidebar() {
     const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
+    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { dropDraft(a.id); if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       details,
       edit,

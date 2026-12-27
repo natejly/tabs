@@ -29,6 +29,9 @@ export const scoped = (key: string): string => winPrefix + prefix + key
 /** Like `scoped`, but shared by every window of this app: unsent drafts follow a chat into its pop-out window. */
 export const serverScoped = (key: string): string => prefix + key
 
+/** Whether a `serverScoped` key belongs to the current server. The local one has no prefix, so there it is any key without an origin's. */
+export const onThisServer = (k: string): boolean => prefix ? k.startsWith(prefix) : !/^[a-z][a-z0-9+.-]*:\/\/[^|]*\|/i.test(k)
+
 // A pop-out window of a chat, session or tab runs the whole app but keeps its own saved state (open tabs, layout, selection) under this prefix, so it never overwrites the main window's.
 let winPrefix = ''
 let winAgent: string | null = null

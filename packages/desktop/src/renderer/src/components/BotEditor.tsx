@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, grantName, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, grantName, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 
@@ -7,8 +7,10 @@ import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { instanceLabel, runOnLabelOf, runOnOf, runOnPatch, type RunOnValue } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
+import { LEVEL_ITEMS, MODE_LABEL, modeOf, modePatch, PLAN_DESC, SKIP_CONFIRM_COPY, SKIP_DESC, type ComposerMode } from '../lib/composerMode'
 import { contrastOn } from '../lib/botColor'
 import { botDeleteCopy } from '../lib/undoDelete'
+import { dropDraft } from '../lib/composerDrafts'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { ALL_TOOLS, TOOL_CHOICES, applyToolChoices } from '../lib/recommendTools'
 import './editor-fidelity.css'
@@ -101,21 +103,49 @@ function BotRunOn({ agentId, current, runOn, onSaved }: { agentId: string; curre
   )
 }
 
-/** Per-Bot permission scale and standing approvals. Saves at once. */
-function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[]; autonomy?: 'careful' | 'balanced' | 'high'; skipPermissions?: boolean; autoMode?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+/** The chat's permission mode (the composer chip's four choices and Plan first), set from Bot settings. Same fields as the chip (modeOf/modePatch); saved as the Bot's own value, so New chat keeps it. */
+function BotPermissionMode({ agent, onSaved }: { agent: { id: string; autonomy?: 'careful' | 'balanced' | 'high'; skipPermissions?: boolean; autoMode?: boolean; autonomyBase?: 'careful' | 'balanced' | 'high'; autoBase?: boolean; planMode?: boolean }; onSaved(): Promise<unknown> | void }) {
   const { settings } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const run = (patch: { allowTools?: string[] } | ReturnType<typeof chatStepPatch>) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
-  const tools = agent.allowTools ?? []
-  const step = chatStep(agent, settings.autonomy)
-  const setStep = async (next: typeof step) => {
-    if (needsActConfirmation(step, next) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: t('Turn on') })) return
-    await run(chatStepPatch(next))
+  const mode = modeOf(agent, settings.autonomy)
+  const plan = !!agent.planMode
+  // What a new chat will start with: differs from `mode` after a chip pick in this chat.
+  const own: ComposerMode = agent.skipPermissions ? 'skip' : modeOf({ autonomy: agent.autonomyBase, autoMode: agent.autoBase ?? agent.autoMode }, settings.autonomy)
+  const save = (patch: Parameters<typeof api.updateAgent>[1]) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const setMode = async (next: ComposerMode) => {
+    if (next === mode) return
+    if (next === 'skip' && !await askConfirm({ title: t('Skip permissions?'), body: SKIP_CONFIRM_COPY, confirmLabel: t('Skip permissions'), danger: true })) return
+    if (next !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : mode, next) && !await askConfirm({ title: t('Act on its own?'), body: `${ACT_ON_OWN_CONFIRMATION_COPY} ${t('Set here, it also applies to every new chat with this Bot.')}`, confirmLabel: t('Turn on') })) return
+    await save({ ...modePatch(next), lasting: true })
   }
+  const desc = mode === 'skip' ? SKIP_DESC : LEVEL_ITEMS.find((l) => l.id === mode)?.desc
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <Field setting="autonomy.skip-permissions" label={t('Permission level')}>{(id) => <select id={id} value={step} onChange={(e) => void setStep(e.target.value as typeof step)}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
+      <Field setting="autonomy.skip-permissions" label={t('Permission mode')}>{(id) => (<>
+        <select id={id} value={mode} onChange={(e) => void setMode(e.target.value as ComposerMode)}>
+          {LEVEL_ITEMS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          <option value="skip">{MODE_LABEL.skip}</option>
+        </select>
+        <span className="hint desc">{desc}. {own === mode ? t('Kept for every new chat with this Bot. The mode chip in a chat changes that chat only.') : t('Picked in this chat only. New chats start with {own}.', { own: MODE_LABEL[own] })}</span>
+      </>)}</Field>
+      {own !== mode && mode !== 'skip' && <div className="row gap"><Button type="button" size="sm" onClick={() => void save({ ...modePatch(mode), lasting: true })}>{t('Keep for new chats')}</Button></div>}
+      <div className="row gap">
+        <span className="grow stack"><span className="item-title">{t('Plan first')}</span><span className="hint">{PLAN_DESC}. {t('This chat only.')}</span></span>
+        <Switch checked={plan} onChange={(on) => void save({ planMode: on })} label={t('Plan first')} />
+      </div>
+    </>
+  )
+}
+
+/** Per-Bot standing approvals and apps. Saves at once. */
+function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[] }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+  const [err, setErr] = useState<string | null>(null)
+  const run = (patch: { allowTools?: string[] }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const tools = agent.allowTools ?? []
+  return (
+    <>
+      {err && <div className="error-text" role="alert">{err}</div>}
       <fieldset data-setting="autonomy.standing">
         <legend>{t('Always allowed')}</legend>
         {tools.length === 0 && <span className="hint">{t('Nothing yet. Choose Always allow on an approval card to add one.')}</span>}
@@ -276,6 +306,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
     if (!existing || !await askConfirm({ ...botDeleteCopy(existing.name), danger: true })) return
     try {
       await api.deleteAgent(existing.id)
+      dropDraft(existing.id)
       removeAgent(existing.id)
       await refreshAgents()
       close()
@@ -400,6 +431,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
 
         {tab === 'general' && (
           <>
+            {existing && <BotPermissionMode agent={agents.find((a) => a.id === existing.id) ?? existing} onSaved={refreshAgents} />}
             <div className="ed-grid">
               <div className="ed-card" data-testid="editor-preview">
                 <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={220} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>

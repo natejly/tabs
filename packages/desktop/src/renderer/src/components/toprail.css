@@ -98,6 +98,29 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 .top-rail .bs-group:not([data-on]) .bs-tab + .bs-tab::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); }
 .top-rail .bs-group[data-on] .bs-tab.on .bs-dot { border-color: transparent; }
 
+/* Tabs in one of your groups: half a tab wide (down to the icon alone), flush together over the group's tinted band (.bs-ug::before). The front tab is wider so its title shows. The columns come from lib/tabGroups.ts groupColumns. */
+.top-rail .bs-ug { --g-min: 32px; --g-max: 116px; --g-front-min: 128px; --g-front-max: 168px; display: grid; grid-auto-flow: column; align-items: end; flex: 0 1 auto; }
+.top-rail .bs-ug > .bs-tab { width: auto; min-width: 0; max-width: none; z-index: 1; }
+.top-rail .bs-ug > .bs-tab.on { z-index: 2; }
+.top-rail .bs-ug > .bs-tab.on:not([data-pinned]) { min-width: var(--g-front-min); } /* a held, squished tab picked next still shows its name */
+/* Closing with the mouse holds every width (lib/stripMotion.ts holdWidths): the columns then follow the held tabs. */
+.top-rail .bs-ug:has(> .bs-tab[data-held]) { flex: none; grid-template-columns: none !important; grid-auto-columns: max-content; }
+.top-rail .bs-ug > .bs-tab::after, .top-rail .bs-tab:has(+ .bs-ug)::after { content: none; }
+.top-rail .bs-ug > .bs-tab:not(.on):hover::before { border-radius: var(--r-card); background: color-mix(in srgb, var(--tg) 24%, transparent); }
+.top-rail .bs-ug > .bs-tab:not(.on) { color: var(--text-2); }
+.top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-x { display: none; } /* a resting grouped tab gives the room to its name */
+/* ...so its sound and recording marks move to that edge, with room kept after the name. Icon-only tabs keep the rule above (64px). */
+@container (min-width: 65px) { .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-alerts { right: 6px; } }
+@container (min-width: 73px) {
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-alerts) .bs-body { padding-right: 26px; }
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-rec):has(.bs-aud) .bs-body { padding-right: 44px; }
+}
+.top-rail .bs-ug > .bs-ghw { margin-bottom: 11px; align-self: end; }
+.top-rail .bs-ug::after { content: none; } /* the band says it: an underline at the rail's foot would float clear of it */
+/* A group snaps as one, from its chip: a member's own snap point would pull a group at the strip's edge past its name. */
+.top-rail .bs-scroll .bs-ug { scroll-snap-align: start; }
+.top-rail .bs-scroll .bs-ug > .bs-tab { scroll-snap-align: none; }
+
 /* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 7px; }
 
@@ -127,6 +150,11 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
   overflow: visible;
   .cs-chat { --row-over: 40px; margin-top: calc(-1 * var(--row-over)); background: var(--bg); border-radius: var(--radius-panel); overflow: hidden; }
   .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
+  /* A rounded corner never touches another: where the chat and the Stage meet, the facing corners are square; only the outer ones (on the window) stay round. */
+  .chat-stage[data-stage='on'] .cs-chat { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .chat-stage[data-stage='on'] .stage { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .cs-chat { border-radius: var(--radius-panel); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .stage { border-radius: var(--radius-panel); border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
   /* the find bar starts under the row's buttons, not behind them, and takes over the space the messages kept for the row */
   .cs-chat .chat > .find-bar { margin-top: var(--row-over); }

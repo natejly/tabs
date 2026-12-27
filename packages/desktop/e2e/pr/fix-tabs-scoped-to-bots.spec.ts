@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 
-// Each Bot has its own tabs, active tab and split. Switching Bots swaps the strip; switching back restores it without reloading a page (no new request, same webContents). Move to another Bot from the chip menu.
+// Each Bot has its own tabs, active tab and split. Switching Bots swaps the strip; switching back restores it without reloading a page (no new request, same webContents). Send to another Bot from the chip menu.
 // 127.0.0.1 fixture pages only.
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/tabs-scoped'
 let srv: Server, port = 0
@@ -79,8 +79,8 @@ test('tabs belong to the Bot they were opened in: switch, restore, split, move',
   // Move a tab A -> B from the chip menu: A keeps one, B has two, the page is the same one.
   const moved = aIds[0]!
   await page.locator(`.top-rail .bs-tab[data-tab-id="${moved}"]`).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Move to…' }).click()
-  await page.getByRole('menu', { name: 'Move to' }).getByRole('menuitem').filter({ has: page.locator('.truncate', { hasText: new RegExp(`^${bName}$`) }) }).click()
+  await page.getByRole('menuitem', { name: 'Send to…' }).click()
+  await page.getByRole('menu', { name: 'Send to' }).getByRole('menuitem').filter({ has: page.locator('.truncate', { hasText: new RegExp(`^${bName}$`) }) }).click()
   await expect(chips).toHaveCount(1)
   await shot('after-move-a')
   await bot(B)

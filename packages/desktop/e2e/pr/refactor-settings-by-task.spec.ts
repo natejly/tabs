@@ -205,8 +205,7 @@ test('Safety: Stop all, What Bots can do, Your data; Commands on this computer a
   await page.locator('.rail').waitFor()
   // Turning it off happens in the Bot editor.
   await openBotEditor(page, env.throwaway, 'General')
-  await page.getByTestId('bot-settings').getByText('More', { exact: true }).click()
-  await page.getByTestId('bot-settings').getByLabel('Permission level').selectOption('ask') // Ask first clears skipPermissions
+  await page.getByTestId('bot-settings').getByLabel('Permission mode').selectOption('ask') // Ask first clears skipPermissions
   await page.keyboard.press('Escape')
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the select saves through the API a beat later' }).toBe(false)
 })

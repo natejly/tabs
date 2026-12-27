@@ -170,6 +170,16 @@ function AgentSignIns({ items }: { items: { agent: 'claude' | 'codex'; s: AgentS
   )
 }
 
+/** The tools Tabs itself serves every coding session (claude-code/browsermcp.ts), in the owner's words. */
+const builtIn = (): [string, string][] => [
+  [t('Tabs beside the session'), t('Open a website, a dev server, a diff, a file, the terminal or the pull request beside the session, then list, switch to and close those tabs. No approval needed.')],
+  [t('Live pages'), t('Show a chart or dashboard it wrote, in the transcript or as a tab beside the session. No approval needed.')],
+  [t('Browser'), t('Read and use web pages in a browser tab of its own. Asks before a site you have not allowed, a send or a payment.')],
+  [t('Files to you'), t('Put pictures and files from its folder in the transcript.')],
+  [t('Devices'), t('See and drive the phone simulator. Acting on it follows the session permission mode.')],
+  [t('Helpers'), t('Start and steer other coding sessions. Follows the session permission mode.')],
+]
+
 export function ToolsPage() {
   const { settings, patchSettings } = useApp()
   const [data, setData] = useState<Data | null>(null)
@@ -214,6 +224,10 @@ export function ToolsPage() {
             </div>
           </SettingRow>
         ))}
+      </Sec>
+      <Sec title={t('Built in')}>
+        <p className="hint">{t('Claude Code, Codex and ACP agents that accept HTTP servers get these from Tabs, with nothing to set up. Cursor and Grok get none.')}</p>
+        {builtIn().map(([name, desc]) => <SettingRow key={name} label={name} desc={desc} />)}
       </Sec>
       {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
         <Sec title={t('Needs sign-in')} setting="tools.signins">

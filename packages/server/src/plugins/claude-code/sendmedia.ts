@@ -248,12 +248,13 @@ function post(ctx: Ctx, rec: Rec, items: CodeMediaRef[], raw: unknown): void {
 }
 
 /** html_render: the page shows live in the session's transcript. */
-export function callPage(ctx: Ctx, sid: string, args: { html: string; title?: unknown; caption?: unknown }): McpResult {
+export function callPage(ctx: Ctx, sid: string, args: { html: string; title?: unknown; caption?: unknown }): McpResult & { page?: CodeMediaRef } {
   const rec = sender(ctx, sid)
   if ('content' in rec) return rec
   try {
-    post(ctx, rec, [storePage(ctx, rec, args.title, args.html)], args.caption)
-    return { content: [{ type: 'text', text: 'The page is now shown to the owner in this session.' }] }
+    const page = storePage(ctx, rec, args.title, args.html)
+    post(ctx, rec, [page], args.caption)
+    return { content: [{ type: 'text', text: 'The page is now shown to the owner in this session.' }], page }
   } catch (e) { return errResult(e instanceof Refused ? e.message : 'Could not show that page') }
 }
 

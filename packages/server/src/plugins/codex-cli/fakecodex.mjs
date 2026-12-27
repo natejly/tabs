@@ -227,6 +227,7 @@ async function handle(m) {
     case 'thread/rollback': if (mode('norollback') || !mode('norevert')) return send({ id: m.id, error: { code: -32601, message: 'method not found' } }); log({ rollback: p.numTurns }); return reply({ thread: { id: p.threadId } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
+      if (mode('nostart') && /\bREFUSED\b/.test(text)) return send({ id: m.id, error: { code: -32603, message: 'turn refused' } }) // a turn/start Codex rejects (mode file: "nostart")
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
       if (/\bINSTANT\b/.test(text)) { // the reply and the whole turn in ONE write, as a loaded machine can deliver them
         const id = `turn-${Date.now().toString(36)}`
