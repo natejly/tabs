@@ -71,7 +71,7 @@ test('the command: a good folder is up to date after it, and it says so in one l
 test('an older database is brought up to date, and the versions tell', async () => {
   const root = site()
   const db = openDb(root)
-  db.exec("UPDATE agents SET data = json_set(data, '$.name', 'Tabs')")
+  db.exec("UPDATE agents SET data = json_set(data, '$.name', 'Boathouse')") // the main Bot's name before version 4
   db.pragma('user_version = 3')
   db.close()
   const r = await checkData(root)
