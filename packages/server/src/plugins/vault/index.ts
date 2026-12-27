@@ -4,6 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { backupSecrets, restoreSecrets } from './carry.js'
 import { makeHooks } from './resolve.js'
 import { deps } from './secure.js'
 import { byName, KINDS, pub, secrets, textOf, upsert } from './store.js'
@@ -117,6 +118,8 @@ const vault: PluginManifest = {
   guide: VAULT_GUIDE,
   routes,
   migrate: (ctx) => { ctx.vault = makeHooks(ctx) },
+  backupSecrets,
+  restoreSecrets,
   onAgentDelete: (ctx, id) => {
     for (const s of secrets(ctx).list()) if (s.agents.includes(id)) secrets(ctx).put({ ...s, agents: s.agents.filter((a) => a !== id) })
   },
