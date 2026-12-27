@@ -12,7 +12,7 @@ import { setTags } from './tags.js'
 import { archiveSides } from './sidelife.js'
 import { setArchived, setNeverAutoSettle, setSnooze, settledPage } from './lifecycle.js'
 import { machineView } from './machines.js'
-import { SNOOZE_FOREVER } from '@boathouse/protocol'
+import { SNOOZE_FOREVER } from '@tabs/protocol'
 import { setUnread } from './unread.js'
 
 const Adopt = z.object({ engine: z.string(), id: z.string().max(100), repo: z.string().min(1).max(200), botId: z.string().min(1).max(100) })

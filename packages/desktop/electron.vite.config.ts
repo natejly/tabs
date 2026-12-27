@@ -7,7 +7,7 @@ const here = (p: string) => resolve(fileURLToPath(new URL('.', import.meta.url))
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
-const deps = () => externalizeDepsPlugin({ exclude: ['@boathouse/protocol', 'electron-updater'] })
+const deps = () => externalizeDepsPlugin({ exclude: ['@tabs/protocol', 'electron-updater'] })
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },

@@ -1,4 +1,4 @@
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import * as B from './session.js'
 import { secretsFor } from './vault.js'

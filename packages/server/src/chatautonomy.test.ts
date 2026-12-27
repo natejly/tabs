@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { autonomyPatch, chatStep, chatStepPatch, skipPatch } from '@boathouse/protocol'
+import { autonomyPatch, chatStep, chatStepPatch, skipPatch } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 test('a chat step overrides the global level for that chat only, and never lifts a blocked surface', () => {

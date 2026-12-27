@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus } from '@tabs/protocol'
 import { chatMood } from '../renderer/src/plugins/avatar/mood'
 
 const dir = join(import.meta.dirname, '../renderer/src/plugins/avatar')

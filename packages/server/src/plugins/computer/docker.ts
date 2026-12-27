@@ -1,8 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { BoxState } from '@boathouse/protocol'
+import type { BoxState } from '@tabs/protocol'
 import type { ExecArgvOpts, ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { foregroundLaunch, stopInBox } from '../../jobs.js'
@@ -204,8 +204,8 @@ export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:4'
 const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
- * The image a new box starts from: an explicit BOATHOUSE_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
- * ponytail: setting BOATHOUSE_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ * The image a new box starts from: an explicit TABS_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting TABS_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
  */
 export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
   if (configured !== DEFAULT_BOX_IMAGE) return configured

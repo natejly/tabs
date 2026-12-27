@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, isProfileColor, isProfileEngine, PROFILE_BADGE_MAX, PROFILE_ENGINES, PROFILE_ID, PROFILE_NAME_MAX, PROFILES_PER_ENGINE, type EngineProfile, type ProfileEngine, type ProfilesRes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, isProfileColor, isProfileEngine, PROFILE_BADGE_MAX, PROFILE_ENGINES, PROFILE_ID, PROFILE_NAME_MAX, PROFILES_PER_ENGINE, type EngineProfile, type ProfileEngine, type ProfilesRes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { engineChanged } from './clistate.js'
@@ -10,7 +10,7 @@ import { sessions, type Rec } from './store.js'
 /**
  * Engine accounts (profiles), parity row 5. A stored profile is a name plus a private folder `<dataRoot>/engine-profiles/<engine>/<id>` (mode 0700) that the CLI uses as its own
  * config and sign-in home: CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex.
- * Boathouse only ever creates, lists and deletes the folder; it never opens a file in it. The folder is under the data root, so the secret-folder policy already refuses a worker's
+ * Tabs only ever creates, lists and deletes the folder; it never opens a file in it. The folder is under the data root, so the secret-folder policy already refuses a worker's
  * read of it (policy.ts secretRoots). The Default profile is the CLI's normal location and is never stored.
  */
 export interface StoredProfile { id: string; engine: ProfileEngine; name: string; createdAt: number; color?: EngineProfile['color']; badge?: string }

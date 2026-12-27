@@ -12,7 +12,7 @@ import { liveRec } from './runner.js'
  */
 import { PATH, remoteBase } from './remoteurl.js'
 
-/** The mcpServers entry for a remote session, or none while the switch is off or the session has no host. The bearer is in the remote claude's argv (the daemon strips BOATHOUSE_ and TOKEN env on the way): it is that session's random token, good only on this route and only while the session lives. */
+/** The mcpServers entry for a remote session, or none while the switch is off or the session has no host. The bearer is in the remote claude's argv (the daemon strips TABS_ and TOKEN env on the way): it is that session's random token, good only on this route and only while the session lives. */
 export function remoteServers(ctx: Ctx, sid: string): Record<string, { type: 'http'; url: string; headers: Record<string, string> }> {
   const base = remoteBase(ctx)
   const h = hostOf(ctx, sid)

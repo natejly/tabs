@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { CodeRepo, HostLoad, LoadWeight } from '@boathouse/protocol'
+import type { CodeRepo, HostLoad, LoadWeight } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { machineLoad } from '../../machineload.js'
 import { isServerMachine, listCodeMachines } from './machines.js'

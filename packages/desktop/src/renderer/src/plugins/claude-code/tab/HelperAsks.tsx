@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { codeApi } from '../api'
 import { usePoll } from '../../coding/hooks'
 import { detailsApi } from './viewApi'

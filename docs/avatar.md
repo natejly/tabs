@@ -48,6 +48,6 @@ Dev gallery: open the app at `#rowers` to see every mood (`data-mood` on each) w
 
 ## iOS
 
-`MoodAvatar` sits in the chat header. It is off by default, behind Settings > Appearance > Animated avatar, and the mapping lives in BoathouseKit `AvatarMood.swift`.
+`MoodAvatar` sits in the chat header. It is off by default, behind Settings > Appearance > Animated avatar, and the mapping lives in TabsKit `AvatarMood.swift`.
 
 Known gaps: there is no listening signal at the header, so listening never fires; speaking from `SpeakingNow` only updates on re-render; the main Bot shows its mark with no mood face; not yet tested on a device.

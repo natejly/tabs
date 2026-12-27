@@ -1,4 +1,4 @@
-// Opt-in conformance run against the real `claude` CLI: BOATHOUSE_LIVE_CLAUDE=1 (case j also needs BOATHOUSE_LIVE_LONG=1). It spends plan usage.
+// Opt-in conformance run against the real `claude` CLI: TABS_LIVE_CLAUDE=1 (case j also needs TABS_LIVE_LONG=1). It spends plan usage.
 // Nothing here prints model output or tool input: only fixture strings are compared, and only timings are logged.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -14,15 +14,15 @@ import { createCliClient } from './client.js'
 import { handlers } from './rig.js'
 import { defaultBin } from './status.js'
 
-const LIVE = process.env.BOATHOUSE_LIVE_CLAUDE === '1'
-const LONG = process.env.BOATHOUSE_LIVE_LONG === '1'
+const LIVE = process.env.TABS_LIVE_CLAUDE === '1'
+const LONG = process.env.TABS_LIVE_LONG === '1'
 const MODEL = 'claude-cli:claude-haiku-5-5'
 const WORD = 'kumquat-7731'
 const ALPHA = 'ALPHA-4410'
 const BETA = 'BETA-5521'
 const CODE = 'ZEBRA-4417'
 
-const live = (name: string, fn: () => Promise<void>, ms = 120_000) => test(name, { skip: LIVE ? false : 'set BOATHOUSE_LIVE_CLAUDE=1', timeout: ms }, fn)
+const live = (name: string, fn: () => Promise<void>, ms = 120_000) => test(name, { skip: LIVE ? false : 'set TABS_LIVE_CLAUDE=1', timeout: ms }, fn)
 
 // A dummy key in the environment: the child must not see it (init's apiKeySource check would fail the run otherwise).
 let prevKey: string | undefined
@@ -76,7 +76,7 @@ function fixtures(counts: Record<string, number>): PluginManifest {
 
 /** A real Loop on the real CLI, behind a wrapper script that counts spawns. Every call and error is recorded; results are asserted, not logs. */
 function setup() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-live-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-live-'))
   const spawns = path.join(dir, 'spawns')
   const bin = path.join(dir, 'claude-wrap.sh')
   fs.writeFileSync(bin, `#!/bin/sh\necho x >> '${spawns}'\nexec '${defaultBin()}' "$@"\n`, { mode: 0o700 })
@@ -258,7 +258,7 @@ live('i. prewarm: a pooled process serves the first turn, no second spawn', asyn
   } finally { s.done() }
 })
 
-test('j. a card held six minutes still returns its result and the run finishes', { skip: LIVE && LONG ? false : 'set BOATHOUSE_LIVE_CLAUDE=1 and BOATHOUSE_LIVE_LONG=1', timeout: 10 * 60_000 }, async () => {
+test('j. a card held six minutes still returns its result and the run finishes', { skip: LIVE && LONG ? false : 'set TABS_LIVE_CLAUDE=1 and TABS_LIVE_LONG=1', timeout: 10 * 60_000 }, async () => {
   const r = loopCase()
   try {
     await r.ask(SAY)

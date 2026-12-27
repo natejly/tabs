@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus } from '@tabs/protocol'
 import type { AvatarMood } from '../../lib/avatarAnim'
 
 export type { AvatarMood }

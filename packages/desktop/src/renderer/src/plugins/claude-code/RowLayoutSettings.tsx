@@ -1,4 +1,4 @@
-import { DEFAULT_ROW_LAYOUT, parseRowLayout, ROW_FORMS, ROW_ITEM_LABELS, ROW_LINES, splitItem, type RowLayout, type RowLine } from '@boathouse/protocol'
+import { DEFAULT_ROW_LAYOUT, parseRowLayout, ROW_FORMS, ROW_ITEM_LABELS, ROW_LINES, splitItem, type RowLayout, type RowLine } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'

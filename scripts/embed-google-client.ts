@@ -1,5 +1,5 @@
 // Embed the default Google OAuth client: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET from the env or `--env-file <path>`.
-// Run: pnpm --filter @boathouse/server exec tsx ../../scripts/embed-google-client.ts [--env-file .env]
+// Run: pnpm --filter @tabs/server exec tsx ../../scripts/embed-google-client.ts [--env-file .env]
 // Never prints the secret.
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 import { EmptyState, Spinner } from '../../../ui'
 import { tabApi } from './api'
 import { buildGroups, buildTimeline } from './timeline'

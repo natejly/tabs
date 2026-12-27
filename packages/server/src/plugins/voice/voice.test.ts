@@ -5,8 +5,8 @@ import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
 import { setTools } from '../transcription/whisper.js'
 import { slidingLimiter } from './limit.js'
 
-beforeEach(() => { delete process.env.OPENAI_API_KEY; process.env.BOATHOUSE_VOICE_MOCK = '1'; setTools({ whisper: null, brew: null, ffmpeg: null }) })
-afterEach(() => { delete process.env.BOATHOUSE_VOICE_MOCK; setTools(undefined) })
+beforeEach(() => { delete process.env.OPENAI_API_KEY; process.env.TABS_VOICE_MOCK = '1'; setTools({ whisper: null, brew: null, ffmpeg: null }) })
+afterEach(() => { delete process.env.TABS_VOICE_MOCK; setTools(undefined) })
 
 test('sliding limiter lets max through per window, then recovers', () => {
   let t = 0; const ok = slidingLimiter(2, 1000, () => t)
@@ -22,7 +22,7 @@ test('GET /api/voice says dictation is unavailable with no local model; the mock
     assert.deepEqual([info.dictation.available, info.dictation.reason, info.streaming, info.language], [false, 'not_installed', true, 'auto'])
     const r = await app.request('/api/voice/transcribe', { method: 'POST', headers: { ...h, 'content-type': 'audio/webm' }, body: new Uint8Array(4) })
     assert.deepEqual(await r.json(), { text: 'mocked transcript' })
-    delete process.env.BOATHOUSE_VOICE_MOCK
+    delete process.env.TABS_VOICE_MOCK
     const bad = await app.request('/api/voice/transcribe?language=zz9x', { method: 'POST', headers: { ...h, 'content-type': 'audio/webm' }, body: new Uint8Array(4) })
     assert.equal(bad.status, 400)
     const none = await app.request('/api/voice/transcribe', { method: 'POST', headers: { ...h, 'content-type': 'audio/webm' }, body: new Uint8Array(4) })
@@ -42,7 +42,7 @@ test('POST /api/voice/speak: the mock plays a WAV, a missing key and bad input a
     assert.equal((await speak({ text: '  ', voice: 'marin' })).status, 400)
     assert.equal((await speak({ text: 'Hi', voice: 'nobody' })).status, 400)
     assert.equal((await speak({ text: 'x'.repeat(4001), voice: 'marin' })).status, 413)
-    delete process.env.BOATHOUSE_VOICE_MOCK
+    delete process.env.TABS_VOICE_MOCK
     assert.equal((await speak({ text: 'Hello there.', voice: 'marin' })).status, 503) // Tabs stores no OpenAI key
     const info = await (await app.request('/api/voice', { headers: h })).json() as { tts: { engine: string } }
     assert.equal(info.tts.engine, 'local')

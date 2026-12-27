@@ -1,5 +1,5 @@
 import { useContext, type DragEvent } from 'react'
-import type { FromServer } from '@boathouse/protocol'
+import type { FromServer } from '@tabs/protocol'
 import { absoluteIn } from '../../../shared/chipPath'
 import { FileLinkCtx } from '../components/fileLinkEnv'
 

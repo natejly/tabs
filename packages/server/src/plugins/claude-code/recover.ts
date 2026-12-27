@@ -1,5 +1,5 @@
 // Crash recovery and error excerpts for the runner. Restart bookkeeping only; the runner does the respawn.
-import { scrubSecrets } from '@boathouse/protocol'
+import { scrubSecrets } from '@tabs/protocol'
 import { redactSecrets } from '../../redact.js'
 
 export const MAX_RESTARTS = 3

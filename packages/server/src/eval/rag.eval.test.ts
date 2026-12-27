@@ -19,7 +19,7 @@ test('eval (fake embedder): hybrid beats keyword on paraphrases without hurting 
   assert.ok(keyword.isolationOk && hybrid.isolationOk)
 })
 
-test('eval (local engine): only with BOATHOUSE_EVAL_LOCAL and a llama-server that runs EmbeddingGemma 2', { skip: !process.env.BOATHOUSE_EVAL_LOCAL || !localAvailable() }, async () => {
+test('eval (local engine): only with TABS_EVAL_LOCAL and a llama-server that runs EmbeddingGemma 2', { skip: !process.env.TABS_EVAL_LOCAL || !localAvailable() }, async () => {
   const rows = await runLocal()
   console.log('\n' + table(rows))
   const r = rows[0]!

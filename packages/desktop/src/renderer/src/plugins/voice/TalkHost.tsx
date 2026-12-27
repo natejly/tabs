@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText, voiceCall, voiceInfo } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'

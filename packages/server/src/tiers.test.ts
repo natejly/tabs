@@ -1,7 +1,7 @@
 import { normModel } from './providers/models.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MODEL, REVIEWER_MODEL } from '@boathouse/protocol'
+import { DEFAULT_MODEL, REVIEWER_MODEL } from '@tabs/protocol'
 import { tierModel } from './providers/models.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 

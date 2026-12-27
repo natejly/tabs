@@ -1,4 +1,4 @@
-import type { CodeMentionPr } from '@boathouse/protocol'
+import type { CodeMentionPr } from '@tabs/protocol'
 import { gh } from './gh.js'
 import { detectForge, forgeOf, forgeOff, remoteOf } from './forge/index.js'
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
+import { SCRATCH_BRANCH, type CodeScratchUsage } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { HttpError, errMsg } from '../../util.js'

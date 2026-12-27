@@ -6,11 +6,11 @@ import { after, describe, test } from 'node:test'
 import { initLog, log } from './log.js'
 import { rememberSecret } from './redact.js'
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-log-'))
-const env = process.env.BOATHOUSE_LOG_LEVEL
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-log-'))
+const env = process.env.TABS_LOG_LEVEL
 after(() => {
-  if (env === undefined) delete process.env.BOATHOUSE_LOG_LEVEL
-  else process.env.BOATHOUSE_LOG_LEVEL = env
+  if (env === undefined) delete process.env.TABS_LOG_LEVEL
+  else process.env.TABS_LOG_LEVEL = env
   fs.rmSync(dir, { recursive: true, force: true })
   fs.rmSync(path.resolve(':memory:'), { recursive: true, force: true })
 })
@@ -21,26 +21,26 @@ const read = () => {
 }
 
 describe('log', { concurrency: 1 }, () => {
-  test('BOATHOUSE_STDERR_LOGFILE=1 skips the file append; unset appends', () => {
-    delete process.env.BOATHOUSE_LOG_LEVEL
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-log-dup-'))
+  test('TABS_STDERR_LOGFILE=1 skips the file append; unset appends', () => {
+    delete process.env.TABS_LOG_LEVEL
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-log-dup-'))
     const f = path.join(d, 'logs', 'server.log')
     const orig = process.stderr.write
     process.stderr.write = (() => true) as typeof process.stderr.write
     try {
-      process.env.BOATHOUSE_STDERR_LOGFILE = '1'
+      process.env.TABS_STDERR_LOGFILE = '1'
       initLog(d)
       log.info('server', 'redirected')
       assert.equal(fs.existsSync(f), false)
-      delete process.env.BOATHOUSE_STDERR_LOGFILE
+      delete process.env.TABS_STDERR_LOGFILE
       initLog(d)
       log.info('server', 'standalone')
       assert.match(fs.readFileSync(f, 'utf8'), /standalone/)
-    } finally { process.stderr.write = orig; delete process.env.BOATHOUSE_STDERR_LOGFILE; fs.rmSync(d, { recursive: true, force: true }) }
+    } finally { process.stderr.write = orig; delete process.env.TABS_STDERR_LOGFILE; fs.rmSync(d, { recursive: true, force: true }) }
   })
 
   test('default level is info: debug is dropped, info is a JSON line on stderr and in the log file', () => {
-    delete process.env.BOATHOUSE_LOG_LEVEL
+    delete process.env.TABS_LOG_LEVEL
     initLog(dir)
     const got: string[] = []
     const orig = process.stderr.write
@@ -61,8 +61,8 @@ describe('log', { concurrency: 1 }, () => {
     assert.equal((fs.statSync(path.join(dir, 'logs', 'server.log')).mode & 0o777), 0o600)
   })
 
-  test('BOATHOUSE_LOG_LEVEL=warn drops info and keeps warn and error', () => {
-    process.env.BOATHOUSE_LOG_LEVEL = 'warn'
+  test('TABS_LOG_LEVEL=warn drops info and keeps warn and error', () => {
+    process.env.TABS_LOG_LEVEL = 'warn'
     initLog(dir)
     log.info('server', 'no-info-line')
     log.warn('box', 'kept-warn')
@@ -73,15 +73,15 @@ describe('log', { concurrency: 1 }, () => {
     assert.match(text, /"level":"error".*"kept-error"/)
   })
 
-  test('BOATHOUSE_LOG_LEVEL=debug keeps debug', () => {
-    process.env.BOATHOUSE_LOG_LEVEL = 'debug'
+  test('TABS_LOG_LEVEL=debug keeps debug', () => {
+    process.env.TABS_LOG_LEVEL = 'debug'
     initLog(dir)
     log.debug('server', 'shown-debug')
     assert.match(read(), /shown-debug/)
   })
 
   test('redacts secrets in the message and in fields', () => {
-    delete process.env.BOATHOUSE_LOG_LEVEL
+    delete process.env.TABS_LOG_LEVEL
     initLog(dir)
     rememberSecret('fwtest_abcdefghijklmnop')
     log.info('auth', 'token Bearer abcdefghijklmnopqrstuvwxyz and fwtest_abcdefghijklmnop', { note: 'password=hunter2hunter2' })
@@ -93,7 +93,7 @@ describe('log', { concurrency: 1 }, () => {
   })
 
   test('rotates server.log at the size cap and keeps three files', () => {
-    delete process.env.BOATHOUSE_LOG_LEVEL
+    delete process.env.TABS_LOG_LEVEL
     const rot = path.join(dir, 'rot')
     fs.mkdirSync(rot)
     initLog(rot, { maxBytes: 80 })
@@ -107,7 +107,7 @@ describe('log', { concurrency: 1 }, () => {
   })
 
   test(':memory: writes stderr only', () => {
-    delete process.env.BOATHOUSE_LOG_LEVEL
+    delete process.env.TABS_LOG_LEVEL
     initLog(':memory:')
     log.info('server', 'memory-only-line')
     assert.equal(fs.existsSync(path.resolve(':memory:')), false)

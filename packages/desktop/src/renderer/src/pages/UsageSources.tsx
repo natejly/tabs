@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, type UsageSourceKind, type UsageSourceView } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, type UsageSourceKind, type UsageSourceView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'

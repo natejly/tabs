@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PROJECT_COLORS, type CodeGroup } from '@boathouse/protocol'
+import { PROJECT_COLORS, type CodeGroup } from '@tabs/protocol'
 import { errText } from '../../../api'
 import { Banner, Button, Dialog, Field, Select } from '../../../ui'
 import { t } from '../../../../../shared/i18n'

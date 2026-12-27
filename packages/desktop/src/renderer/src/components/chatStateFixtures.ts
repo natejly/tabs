@@ -1,4 +1,4 @@
-import type { Agent, Entry, EntryBody, PlanItem } from '@boathouse/protocol'
+import type { Agent, Entry, EntryBody, PlanItem } from '@tabs/protocol'
 import { FIXTURE_BOT } from '../lib/artColors'
 import type { WorkItem } from '../lib/backgroundWork'
 

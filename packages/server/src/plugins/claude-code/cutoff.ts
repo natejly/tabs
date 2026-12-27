@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeTask } from '@boathouse/protocol'
+import type { CodeEvent, CodeTask } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { runningTasks } from './sdkmsgs.js'

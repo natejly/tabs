@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { png } from '../../uploads/fixtures/make-fixtures.js'
@@ -48,7 +48,7 @@ test('library allow-list: accept by extension and sniffed type, reject fakes, ar
 })
 
 test('library uploads: refused by type, never by size', async () => {
-  const { libraryUploadError } = await import('@boathouse/protocol')
+  const { libraryUploadError } = await import('@tabs/protocol')
   assert.equal(libraryUploadError('big.mp4'), undefined)
   assert.match(libraryUploadError('a.zip')!, /Archives/)
 })

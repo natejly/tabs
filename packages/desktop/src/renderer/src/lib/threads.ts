@@ -1,4 +1,4 @@
-import type { ThreadInfo } from '@boathouse/protocol'
+import type { ThreadInfo } from '@tabs/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 

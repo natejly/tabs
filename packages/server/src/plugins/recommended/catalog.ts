@@ -1,4 +1,4 @@
-import type { RecommendedHow } from '@boathouse/protocol'
+import type { RecommendedHow } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { cachedStatus, planConfig } from '../claude-plan/status.js'
 

@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { useEffect } from 'react'
 import { codeApi } from '../plugins/claude-code/api'
 import { isUnread } from '../plugins/claude-code/sessions/pills'

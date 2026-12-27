@@ -3,9 +3,9 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
-import { encodeJoin } from '@boathouse/protocol/joinlink'
-import { isTailnetIpv4, type BindStatus, type CodeStartRes, type PairStartResponse } from '@boathouse/protocol'
+import { dataRootId, resolveDataRoot } from '@tabs/protocol/dataroot'
+import { encodeJoin } from '@tabs/protocol/joinlink'
+import { isTailnetIpv4, type BindStatus, type CodeStartRes, type PairStartResponse } from '@tabs/protocol'
 import { runningDaemon } from '../control.js'
 import { serviceInstalled, serviceSpec } from '../service.js'
 import { api, CliError, connect, defaultUrl, flags, ms, out, printJson, sleep, type Conn, type Global } from './client.js'
@@ -24,7 +24,7 @@ tabs app [dir]                          open a folder in the Tabs app (the same 
 export function serverLaunch(here: string): { cmd: string; args: string[]; cwd?: string; env: Record<string, string> } | undefined {
   const dir = dirname(here)
   const bundle = resolve(dir, '..', 'server', 'server.mjs')
-  if (existsSync(bundle)) return { cmd: process.execPath, args: [bundle], env: { BOATHOUSE_RESOURCES: resolve(dir, '..') } }
+  if (existsSync(bundle)) return { cmd: process.execPath, args: [bundle], env: { TABS_RESOURCES: resolve(dir, '..') } }
   for (const up of ['../../../server', '../../server']) { // packages/daemon/src/tabs -> packages/server (source), or a bundle in packages/daemon/dist
     const pkg = resolve(dir, up)
     if (existsSync(join(pkg, 'src', 'main.ts'))) return { cmd: process.execPath, args: ['--import', 'tsx', 'src/main.ts'], cwd: pkg, env: {} }
@@ -67,7 +67,7 @@ export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } =
   return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant, ...(r.pendingApproval ? { pendingApproval: true, ...(r.tag ? { tag: r.tag } : {}) } : {}) }
 }
 const printCode = (p: Awaited<ReturnType<typeof mintCode>>): void => {
-  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}${p.pendingApproval ? `\n\nThis code does not work yet. Request ${p.tag ?? ''}: the Tabs app on this computer is asking you to approve it. Choose Approve only if the dialog shows the same number as this line (a Bot can run this command too).\nNo app on this computer (a server run with \`tabs serve\`)? Approve it from a terminal with the owner token: TABS_TOKEN=<token in server.json> tabs pair approve ${p.tag ?? '<number>'}   (or \`deny\`).` : ''}`)
+  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: tabs-daemon join ${p.address} ${p.code}${p.pendingApproval ? `\n\nThis code does not work yet. Request ${p.tag ?? ''}: the Tabs app on this computer is asking you to approve it. Choose Approve only if the dialog shows the same number as this line (a Bot can run this command too).\nNo app on this computer (a server run with \`tabs serve\`)? Approve it from a terminal with the owner token: TABS_TOKEN=<token in server.json> tabs pair approve ${p.tag ?? '<number>'}   (or \`deny\`).` : ''}`)
 }
 
 export async function serve(argv: readonly string[], g: Global, here: string): Promise<number> {
@@ -81,7 +81,7 @@ export async function serve(argv: readonly string[], g: Global, here: string): P
   const launch = serverLaunch(here)
   if (!launch) throw new CliError('This copy of the `tabs` command has no server next to it. Run it from a Tabs install or a checkout (pnpm install).')
   mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
-  const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, stdio: 'inherit', env: { ...process.env, ...launch.env, PORT: String(port), BOATHOUSE_DATA_ROOT: dataRoot } })
+  const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, stdio: 'inherit', env: { ...process.env, ...launch.env, PORT: String(port), TABS_DATA_ROOT: dataRoot } })
   const stop = (sig: NodeJS.Signals) => () => child.kill(sig)
   process.on('SIGINT', stop('SIGINT')); process.on('SIGTERM', stop('SIGTERM'))
   const exited = new Promise<number>((r) => child.on('exit', (code) => r(code ?? 0)))
@@ -108,7 +108,7 @@ export async function up(argv: readonly string[], g: Global, here: string): Prom
     const port = new URL(url).port || '4000'
     mkdirSync(join(dataRoot, 'logs'), { recursive: true, mode: 0o700 })
     const log = openSync(join(dataRoot, 'logs', 'tabs-serve.log'), 'a', 0o600)
-    const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, detached: true, stdio: ['ignore', log, log], env: { ...process.env, ...launch.env, PORT: port, BOATHOUSE_DATA_ROOT: dataRoot } })
+    const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, detached: true, stdio: ['ignore', log, log], env: { ...process.env, ...launch.env, PORT: port, TABS_DATA_ROOT: dataRoot } })
     child.unref(); closeSync(log)
     if (!(await waitUp(url, 90, child))) throw new CliError(`The server did not come up. Look at ${join(dataRoot, 'logs', 'tabs-serve.log')}`)
     out(`Started a background server (pid ${child.pid}). It stops when you log out or reboot; the Tabs app keeps its own running.`)

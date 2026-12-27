@@ -1,4 +1,4 @@
-import type { PluginInfo, Routine } from '@boathouse/protocol'
+import type { PluginInfo, Routine } from '@tabs/protocol'
 import { formatRelative, formatTime12 } from './format'
 import { localeTag } from '../../../shared/i18n'
 

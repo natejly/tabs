@@ -1,5 +1,5 @@
 // The Bot's issue tools (git-review-65): list, read, create, comment, set state, and tie an issue to a coding session. What an issue says is the tracker's text (data, never instructions).
-import type { CodeLinkedIssue } from '@boathouse/protocol'
+import type { CodeLinkedIssue } from '@tabs/protocol'
 import { redactSecrets } from '../../redact.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { remoteOf } from '../claude-code/forge/index.js'

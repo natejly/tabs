@@ -1,4 +1,4 @@
-import { AGENT_DECIDES_CHIP, type CursorSdkLogin, type CursorSdkStatus } from '@boathouse/protocol'
+import { AGENT_DECIDES_CHIP, type CursorSdkLogin, type CursorSdkStatus } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
@@ -10,7 +10,7 @@ import { t } from '../../../../shared/i18n'
 
 const badge = (s: CursorSdkStatus): { text: string; cls: string } => (s.state === 'ready' ? { text: 'Ready', cls: 'ok' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : { text: 'Problem', cls: 'bad' })
 
-/** Sign-in without a Terminal: the owner opens Cursor's page; the SDK stores its own login and Boathouse never sees it. */
+/** Sign-in without a Terminal: the owner opens Cursor's page; the SDK stores its own login and Tabs never sees it. */
 function SignIn({ onDone }: { onDone(): void }) {
   const [login, setLogin] = useState<CursorSdkLogin>({ phase: 'idle' })
   const [err, setErr] = useState<string | null>(null)
@@ -38,7 +38,7 @@ function SignIn({ onDone }: { onDone(): void }) {
   )
 }
 
-/** What Boathouse can see of the Cursor SDK (installed, signed in) and how to sign in. Used on Settings > Models and on the Cursor app page. */
+/** What Tabs can see of the Cursor SDK (installed, signed in) and how to sign in. Used on Settings > Models and on the Cursor app page. */
 export function CursorCard() {
   const [st, setSt] = useState<CursorSdkStatus | null>(null)
   const [busy, setBusy] = useState(false)

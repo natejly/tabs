@@ -8,7 +8,7 @@ import { applyBrowserShim } from './browsershim.js'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
 import type { SupChild } from './supervisor.js'
-import { SPAWN_GAP, SPAWN_RETAIN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { SPAWN_GAP, SPAWN_RETAIN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 
 type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
 type CtlFrame = Extract<RequestFrame, { type: 'spawn_ctl' }>
@@ -58,7 +58,7 @@ export interface Supervised { child: SupChild; base: number; adopt?: boolean }
 /** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
 export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void, guard?: SpawnGuard, sup?: Supervised): Spawned {
   const id = f.requestId
-  const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, BOATHOUSE_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
+  const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, TABS_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
   applyBrowserShim(env)
   const plain = (cmd: string, args: string[]): ChildProcess => spawn(cmd, args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })

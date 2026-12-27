@@ -1,4 +1,4 @@
-import type { ClaudeModelList, ClaudePlanStatus, PlanWindow } from '@boathouse/protocol'
+import type { ClaudeModelList, ClaudePlanStatus, PlanWindow } from '@tabs/protocol'
 import type { BarWindow } from '../../components/PlanBars'
 import type { Badge } from '../../lib/providerStates'
 import { dateClock } from '../../lib/timeFormat'

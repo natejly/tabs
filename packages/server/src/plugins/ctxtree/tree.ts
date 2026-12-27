@@ -1,4 +1,4 @@
-import type { Agent, ContextBlock, ContextSource } from '@boathouse/protocol'
+import type { Agent, ContextBlock, ContextSource } from '@tabs/protocol'
 import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { capsOf } from '../../providers/caps.js'

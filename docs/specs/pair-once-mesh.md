@@ -38,7 +38,7 @@ Unlinking a server (`DELETE /api/mesh/peers/:id`, or revoking its link row in De
 - `GET /api/mesh/self` accepts any `mesh`-scoped owner token, linked or not yet: the linker asks who we are before it says hello. The other peer routes need the peer record.
 - `POST /api/mesh/revoke {server: self}` only revokes rows whose `meshIssued` lists the caller, so a peer can't revoke rows it holds no token for.
 - Linking is `POST /api/mesh/peers` (owner, no scope); a code that is not owner+`mesh` is refused and its token released with `DELETE /api/devices/me` on the far side. Revoking a link row in Devices, or unlinking, also releases our token there.
-- Peer records, the revoke outbox (`mesh_peers`, `mesh_outbox`) and the server id (`device_settings` row `meshSelf`) live in the devices plugin; `startMesh` retries the outbox every 60 s and pings peers every 10 min (`BOATHOUSE_MESH_TICK_MS` overrides the tick for tests).
+- Peer records, the revoke outbox (`mesh_peers`, `mesh_outbox`) and the server id (`device_settings` row `meshSelf`) live in the devices plugin; `startMesh` retries the outbox every 60 s and pings peers every 10 min (`TABS_MESH_TICK_MS` overrides the tick for tests).
 
 ## Unchanged rules
 

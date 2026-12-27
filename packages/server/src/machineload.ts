@@ -1,4 +1,4 @@
-import type { HostLoad } from '@boathouse/protocol'
+import type { HostLoad } from '@tabs/protocol'
 
 /** The newest load each computer's daemon reported with a poll (host pressure, remote-devices-23). In memory: a restart just waits for the next poll. */
 const loads = new Map<string, { at: number; load: HostLoad }>()

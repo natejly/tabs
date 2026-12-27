@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openNewTab } from '../stage'
 
-process.env.BOATHOUSE_NO_FOCUS = '1'
+process.env.TABS_NO_FOCUS = '1'
 
 // ⌘I's New tab shows only the active Bot's things: Bot A's file, never Bot B's.
 test('New tab shows only the active Bot\'s files (empty and typed)', async ({ page, env, boot }) => {

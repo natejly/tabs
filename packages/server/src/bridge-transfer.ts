@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { CHUNKED_TRANSFER, MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES, type AuthorizedBy, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { CHUNKED_TRANSFER, MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES, type AuthorizedBy, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import { HELPER_RESTARTED, MachineOfflineError, OFFLINE_MESSAGE, type Bridge } from './bridge.js'
 import { uid } from './util.js'
 

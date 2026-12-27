@@ -1,4 +1,4 @@
-import type { CodeForge } from '@boathouse/protocol'
+import type { CodeForge } from '@tabs/protocol'
 import type { PrLookup, PrView } from '../gh.js'
 
 export type { PrLookup, PrView } from '../gh.js'
@@ -55,7 +55,7 @@ export interface Forge {
   stack?: { merge(ref: string, o: { method?: 'squash' | 'merge' | 'rebase' }, cwd?: string, remote?: Remote): Promise<string>; restack?(ref: string, cwd?: string, remote?: Remote): Promise<string> }
   /** The last change-request URL the worker wrote is its claim, which the server then checks. */
   claim: RegExp
-  /** Absent: Boathouse opens nothing here. */
+  /** Absent: Tabs opens nothing here. */
   create?: CreateShape
   /** The sentence the worker is given for opening it. */
   contract(base: string, branch: string): string

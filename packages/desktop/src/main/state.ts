@@ -1,5 +1,5 @@
 // Main-process view of the world, fed by the global SSE client. No electron imports.
-import type { AgentStatus, MateColor, MateShape } from '@boathouse/protocol'
+import type { AgentStatus, MateColor, MateShape } from '@tabs/protocol'
 import type { RunTrack } from './runs'
 
 export const lifecycle = { isQuitting: false }

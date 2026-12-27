@@ -162,7 +162,7 @@ export const keyOf = (calls: GateCall[]): string => JSON.stringify(calls.map((c)
 export type PermOption = { optionId: string; kind?: string; name?: string }
 /**
  * The agent's own option for an allow or a deny. Allow is only ever `allow_once`: `allow_always` makes the agent remember a rule and stop asking, which would turn one approval into a standing
- * one that skips our gate (Boathouse's "Always allow" lives in its own policy). No suitable option = undefined, and the caller answers `cancelled` (a denial).
+ * one that skips our gate (Tabs' "Always allow" lives in its own policy). No suitable option = undefined, and the caller answers `cancelled` (a denial).
  */
 export const pickOption = (options: PermOption[] | undefined, allow: boolean): PermOption | undefined => (options ?? []).find((o) => o.kind === (allow ? 'allow_once' : 'reject_once'))
 

@@ -1,4 +1,4 @@
-import type { BackendStatus, BackendView } from '@boathouse/protocol'
+import type { BackendStatus, BackendView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../api'
 import { askConfirm } from '../ui'

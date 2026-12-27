@@ -7,10 +7,10 @@ import type { Watchdog } from './watchdog.js'
  * Durable registry of the processes this daemon spawned, so a daemon that was SIGKILLed (its `exit` handler never ran)
  * can find and stop the children it left behind. Same style as journal.ts: append-only JSONL, fsynced per record.
  *   i = intent (BEFORE exec), p = pid + process identity (right after exec), x = tombstone (child gone or reaped).
- * Env marker: every spawn carries BOATHOUSE_SPAWN_ID=<requestId>, the only handle on a child exec'd between `i` and `p`.
+ * Env marker: every spawn carries TABS_SPAWN_ID=<requestId>, the only handle on a child exec'd between `i` and `p`.
  */
 export const SPAWNREG_FILE = 'spawn-registry.jsonl'
-export const SPAWN_MARKER = 'BOATHOUSE_SPAWN_ID'
+export const SPAWN_MARKER = 'TABS_SPAWN_ID'
 const KILL_GRACE_MS = 2000
 
 export interface SpawnRec { id: string; sid?: string; /** Supervised spawn: its supervisor's socket and the server (key) it belongs to. Never reaped: it is meant to outlive this daemon. */ sock?: string; srv?: string; boot: string; dpid?: number; at: number; pid?: number; pgid?: number; ident?: string }
@@ -105,7 +105,7 @@ export interface ReapDeps {
   kill?: (pid: number, sig: NodeJS.Signals | 0) => void
   sleep?: (ms: number) => Promise<void>
   graceMs?: number
-  /** pids of processes carrying `BOATHOUSE_SPAWN_ID=<id>`, same uid, with ppid; Linux only (macOS cannot read another process's environ). */
+  /** pids of processes carrying `TABS_SPAWN_ID=<id>`, same uid, with ppid; Linux only (macOS cannot read another process's environ). */
   scan?: (marker: string) => { pid: number; ppid: number; pgid: number }[]
   alive?: (pid: number) => boolean
   ownPid?: number
@@ -124,7 +124,7 @@ export function scanEnviron(marker: string, readDir: (p: string) => string[] = (
     if (!/^\d+$/.test(n)) continue
     try {
       const env = Buffer.concat([Buffer.from('\0'), read(`/proc/${n}/environ`)]) // unreadable (other uid) throws: skipped
-      if (!env.includes(Buffer.concat([Buffer.from('\0'), want]))) continue // whole entry: BOATHOUSE_SPAWN_ID=abc must not match ...=abcd
+      if (!env.includes(Buffer.concat([Buffer.from('\0'), want]))) continue // whole entry: TABS_SPAWN_ID=abc must not match ...=abcd
       const st = linuxStat(Number(n))
       if (st) out.push({ pid: Number(n), ...st })
     } catch { /* gone or not ours */ }
@@ -185,13 +185,13 @@ export async function reapOrphans(reg: SpawnRegistry, bootId: string, d: ReapDep
   return reaped
 }
 
-/** Registry + watchdog as one guard. Test knob BOATHOUSE_TEST_STALL_BEFORE_PID_MS widens the intent -> pid-record window so a test can SIGKILL the daemon inside it. */
+/** Registry + watchdog as one guard. Test knob TABS_TEST_STALL_BEFORE_PID_MS widens the intent -> pid-record window so a test can SIGKILL the daemon inside it. */
 export function createGuard(reg: SpawnRegistry, wd: Watchdog, d: { identity?: (pid: number) => string | null } = {}): SpawnGuard {
   const identity = d.identity ?? ((pid: number) => processIdentity(pid))
   return {
     intent: (id, sid) => reg.intent(id, sid),
     spawned(id, pid) {
-      const stall = Number(process.env.BOATHOUSE_TEST_STALL_BEFORE_PID_MS)
+      const stall = Number(process.env.TABS_TEST_STALL_BEFORE_PID_MS)
       if (stall > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, stall)
       const ident = identity(pid)
       try { reg.spawned(id, pid, pid, ident) } catch { /* the watchdog still guards it */ }

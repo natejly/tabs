@@ -1,7 +1,7 @@
 // The gate runs on the PREPARED input: raw input may only make a call stricter, never looser. A prepare that adds a field a surface/outboundIf/destructive reads must not skip the card.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { PluginManifest } from './plugins/types.js'
 import { toolSurface, type ToolDef } from './tools/types.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'

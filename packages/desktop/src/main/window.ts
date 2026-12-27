@@ -98,7 +98,7 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
 }
 
 /** The app windows' see-through frame on this computer; the renderer keeps .main solid. None under Reduce Transparency (the page then paints opaque). */
-export const wantBackdrop = () => backdropFor(process.platform, release(), { reduced: nativeTheme.prefersReducedTransparency, opaque: process.env.BOATHOUSE_OPAQUE_WINDOW === '1' })
+export const wantBackdrop = () => backdropFor(process.platform, release(), { reduced: nativeTheme.prefersReducedTransparency, opaque: process.env.TABS_OPAQUE_WINDOW === '1' })
 
 /** macOS sidebar vibrancy, for the small windows that use it as their whole material. */
 export const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !nativeTheme.prefersReducedTransparency
@@ -108,7 +108,7 @@ export function baseWindowOptions(): BrowserWindowConstructorOptions {
   const backdrop = wantBackdrop(), vibrant = backdrop === 'vibrancy'
   return {
     backgroundColor: backdrop ? '#00000000' : windowBg(),
-    ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
+    ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.TABS_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
     ...(backdrop === 'acrylic' && { backgroundMaterial: 'acrylic' as const }),
     ...(backdrop === 'clear' && { transparent: true }), // fixed when the window is made: a live change only repaints the page
     show: false,
@@ -162,7 +162,7 @@ export function createWindow(): BrowserWindow {
     ...(saved && { x: saved.x, y: saved.y }),
     minWidth: 760,
     minHeight: 480,
-    ...(process.env.BOATHOUSE_E2E === '1' && { enableLargerThanScreen: true }), // the specs' 1600x1000 on CI's small Mac screen: macOS otherwise cuts the height to the screen
+    ...(process.env.TABS_E2E === '1' && { enableLargerThanScreen: true }), // the specs' 1600x1000 on CI's small Mac screen: macOS otherwise cuts the height to the screen
     ...baseWindowOptions(),
   })
   if (saved?.maximized) win.maximize()
@@ -176,8 +176,8 @@ export function createWindow(): BrowserWindow {
   win.webContents.on('zoom-changed', () => { if (!win.webContents.isDestroyed()) win.webContents.setZoomLevel(0) })
   watchGlassAccent(win)
   win.once('ready-to-show', () => {
-    if (process.env.BOATHOUSE_NO_FOCUS) win.showInactive(); else win.show()
-    if (saved?.fullScreen && !process.env.BOATHOUSE_NO_FOCUS) win.setFullScreen(true) // the Space it was in when Tabs last quit
+    if (process.env.TABS_NO_FOCUS) win.showInactive(); else win.show()
+    if (saved?.fullScreen && !process.env.TABS_NO_FOCUS) win.setFullScreen(true) // the Space it was in when Tabs last quit
     publishChromeMetrics(win)
   })
   win.webContents.on('did-finish-load', () => publishChromeMetrics(win)) // a reload asks again

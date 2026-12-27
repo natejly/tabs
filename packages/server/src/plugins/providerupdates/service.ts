@@ -1,4 +1,4 @@
-import type { ProviderUpdateJob, ProviderUpdateRow } from '@boathouse/protocol'
+import type { ProviderUpdateJob, ProviderUpdateRow } from '@tabs/protocol'
 import { byId, updatePlan, type ProviderDef } from './catalog.js'
 import { advisory, cmp, parseVersion, updateRequired, type Manifest } from './compat.js'
 import type { Exec } from './run.js'

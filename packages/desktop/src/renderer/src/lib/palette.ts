@@ -1,4 +1,4 @@
-import type { SearchHit } from '@boathouse/protocol'
+import type { SearchHit } from '@tabs/protocol'
 import { panelItemOf } from './library'
 import type { PanelItem } from './panel'
 import { ADVANCED_PAGES, SETTINGS_PAGES, type SettingsPage } from './nav'

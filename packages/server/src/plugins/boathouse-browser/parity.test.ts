@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { afterEach, test } from 'node:test'
-import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { FILE_NOTE } from '../computer/pagemap.js'
 import { controlFor, ownerInput, take } from './control.js'

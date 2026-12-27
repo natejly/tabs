@@ -1,4 +1,4 @@
-// The server as it ships: the server, daemon and `tabs` bundles, their native modules and the files they read, in a layout BOATHOUSE_RESOURCES can point at.
+// The server as it ships: the server, daemon and `tabs` bundles, their native modules and the files they read, in a layout TABS_RESOURCES can point at.
 // Shared by package.mjs (inside the desktop app) and server-release.mjs (on its own, for a server without the app). For this machine's system and processor.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
@@ -53,7 +53,7 @@ export async function stageServer(stage, buildVersion = appVersion()) {
   else {
     // node-pty ships no Linux prebuild: take the pty.node that `pnpm install` compiled in the workspace (N-API, so the Node build loads in Electron).
     const built = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json'), '../build/Release/pty.node')
-    if (!existsSync(built)) throw new Error(`node-pty is not compiled (${built} missing). Run: pnpm --filter @boathouse/server rebuild node-pty`)
+    if (!existsSync(built)) throw new Error(`node-pty is not compiled (${built} missing). Run: pnpm --filter @tabs/server rebuild node-pty`)
     cpSync(built, `${stage}/server/node_modules/node-pty/build/Release/pty.node`, { recursive: true })
   }
   if (mac) for (const f of ['bin/cursorsandbox', 'bin/rg']) chmodSync(`${stage}/server/node_modules/@cursor/sdk-darwin-arm64/${f}`, 0o755) // npm may drop the exec bit, as for spawn-helper

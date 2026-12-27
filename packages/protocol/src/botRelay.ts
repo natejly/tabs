@@ -45,7 +45,7 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
 ])
 /**
  * What a Bot may do on a tab of the owner's own session while that tab is handed to it. A subset of RELAY_METHODS: the normal high-level browse actions
- * (read the page, click, type, scroll, navigate within the site). No cookie or storage method, no opening or closing tabs, none of the Boathouse.* calls,
+ * (read the page, click, type, scroll, navigate within the site). No cookie or storage method, no opening or closing tabs, none of the Tabs.* calls,
  * no file into a file input, no dialog answers and no viewport or colour-scheme change (those are the Bot's own tab only).
  */
 const BOT_TAB_ONLY: ReadonlySet<string> = new Set(['DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia'])

@@ -1,4 +1,4 @@
-import type { CodeMachine } from '@boathouse/protocol'
+import type { CodeMachine } from '@tabs/protocol'
 import { chooseMachine, envOptions, machineName, platformLabel } from '../../lib/codeMachines'
 import { Select } from '../../ui'
 import { Icon } from '../../components/icons'

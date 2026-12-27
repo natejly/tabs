@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 import { isQueuedEntry } from './queueOrder'
 

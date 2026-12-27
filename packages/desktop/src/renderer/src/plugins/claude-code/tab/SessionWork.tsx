@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 import { useMemo, type RefObject } from 'react'
 import { BackgroundWork } from '../../../components/BackgroundWork'
 import { emit } from '../../../lib/bus'

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { test } from 'node:test'
-import type { SendPromptResponse } from '@boathouse/protocol'
+import type { SendPromptResponse } from '@tabs/protocol'
 import { pidAlive } from '../jobs.js'
 import { assistant, Gate, init, installFake, newRec, setup, type Step } from '../plugins/claude-code/fakesdk.js'
 import { mem } from '../plugins/claude-code/memory.js'

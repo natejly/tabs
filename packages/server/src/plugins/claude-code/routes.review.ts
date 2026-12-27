@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { CodeReviewNarrative, CodeReviewRes } from '@boathouse/protocol'
+import type { CodeReviewNarrative, CodeReviewRes } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'

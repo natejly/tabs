@@ -1,8 +1,8 @@
 // tabs thread: start, send to, show, list and configure coding sessions on this computer's server. Same routes the app uses (owner token).
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { CodeQuestionCard, CodeSentMessage, CodeSession, CodeStartRes } from '@boathouse/protocol'
-import { CODE_ENGINES, CODE_MODES } from '@boathouse/protocol'
+import type { CodeQuestionCard, CodeSentMessage, CodeSession, CodeStartRes } from '@tabs/protocol'
+import { CODE_ENGINES, CODE_MODES } from '@tabs/protocol'
 import { api, CliError, flags, ms, out, printJson, sleep, stdinText, type Conn, type Global } from './client.js'
 
 export const THREAD_USAGE = `tabs thread <command>

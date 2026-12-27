@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { loadCheckpoint, nextStep, openSteps, saveCheckpoint, stepsFrom } from '../../checkpoint.js'
 import { createApp } from '../../http.js'
 import { createFakeClaude } from '../../providers/fake.js'
@@ -143,7 +143,7 @@ test('the scripted fake provider (what the e2e harness runs) drives a plan: skip
   const file = path.join(dir, 'script.json')
   const plan = (a: string, b: string, c: string, d: string) => ({ todos: [{ id: 's1', content: 'Find venues', status: a }, { id: 's2', content: 'Get quotes', status: b }, { id: 's3', content: 'Email the venue', status: c }, { id: 's4', content: 'Hold the date', status: d }] })
   fs.writeFileSync(file, JSON.stringify({ steer: { match: 'steer demo', tool: '', input: {}, steps: [{ tool: 'todo_write', input: plan('in_progress', 'pending', 'pending', 'pending') }, { tool: 'todo_write', holdMs: 600, input: plan('completed', 'in_progress', 'pending', 'pending') }, { tool: 'todo_write', input: plan('completed', 'completed', 'completed', 'completed') }] } }))
-  process.env.BOATHOUSE_FAKE_SCRIPT = file
+  process.env.TABS_FAKE_SCRIPT = file
   const m = makeCtx(createFakeClaude())
   const main = m.ctx.agents.ensureMain()
   const app = createApp(m.ctx, 'tok')
@@ -163,5 +163,5 @@ test('the scripted fake provider (what the e2e harness runs) drives a plan: skip
     await post('pause', { paused: false })
     await m.ctx.loop.idle(main.id)
     assert.equal(card().pause, undefined)
-  } finally { delete process.env.BOATHOUSE_FAKE_SCRIPT; m.cleanup(); fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { delete process.env.TABS_FAKE_SCRIPT; m.cleanup(); fs.rmSync(dir, { recursive: true, force: true }) }
 })

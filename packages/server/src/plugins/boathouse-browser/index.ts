@@ -29,7 +29,7 @@ import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferre
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
 
-const boathouseBrowser: PluginManifest = {
+const tabsBrowser: PluginManifest = {
   id: B.ID, name: 'Tabs browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own browser: tabs in this app that you can watch and take over, with their own cookies.",
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
@@ -201,4 +201,4 @@ const boathouseBrowser: PluginManifest = {
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
   },
 }
-export default boathouseBrowser
+export default tabsBrowser

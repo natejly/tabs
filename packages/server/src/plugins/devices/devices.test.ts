@@ -6,7 +6,7 @@ import { serve } from '@hono/node-server'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { net } from '../notify/push.js'
 import { WebSocket } from 'ws'
 import { termRegister } from '../claude-code/term.js'
@@ -633,7 +633,7 @@ test('pairing: remembered redemption replays only for the same body and only wit
 })
 
 test('devices: revoke ends live sessions now (SSE, websocket, /uc/watch), not at the next heartbeat', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '60000'
+  process.env.TABS_SSE_HEARTBEAT_MS = '60000'
   const s = await liveServer()
   try {
     const { deviceToken } = mintTestDevice(s.ctx, 'd-live', 'Phone', 'darwin')!
@@ -660,11 +660,11 @@ test('devices: revoke ends live sessions now (SSE, websocket, /uc/watch), not at
     // the machine credential is a separate revoke path
     s.ctx.bridge.revokeCredential('m-live')
     assert.equal(await within(watchEnded, 1500, 'uc watch'), true)
-  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.close() }
+  } finally { delete process.env.TABS_SSE_HEARTBEAT_MS; s.close() }
 })
 
 test('devices: a paired phone can revoke other devices, never the host', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '60000'
+  process.env.TABS_SSE_HEARTBEAT_MS = '60000'
   const s = await liveServer()
   try {
     const a = mintTestDevice(s.ctx, 'd-a', 'Phone A', 'ios')!.deviceToken
@@ -706,7 +706,7 @@ test('devices: a paired phone can revoke other devices, never the host', async (
     const audit = s.ctx.db.prepare("SELECT data FROM audit WHERE kind='device_revoked'").all() as { data: string }[]
     assert.ok(audit.some((r) => JSON.parse(r.data).deviceId === 'd-b' && JSON.parse(r.data).by === 'd-a'))
     assert.equal((await fetch(s.base + '/api/agents', { headers: s.dev(a) })).status, 200)
-  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.close() }
+  } finally { delete process.env.TABS_SSE_HEARTBEAT_MS; s.close() }
 })
 
 test('devices: revoking a phone rotates the ntfy topic; a computer does not', async () => {
@@ -765,7 +765,7 @@ test('devices: a refused re-pair keeps the code; an expired row can be re-paired
   } finally { s.close() }
 })
 
-test('devices: /me says whether the computer is online (boathouse-daemon join confirms with it); leaving drops it from the list', async () => {
+test('devices: /me says whether the computer is online (tabs-daemon join confirms with it); leaving drops it from the list', async () => {
   const s = await liveServer()
   try {
     const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ phone: true, url: 'http://100.64.0.9:4000', grant: 'owner' }) })).json()) as { code: string }

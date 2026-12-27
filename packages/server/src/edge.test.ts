@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_CONTEXT } from '@boathouse/protocol'
+import { DEFAULT_CONTEXT } from '@tabs/protocol'
 import { kvSet } from './db.js'
 import { createApp } from './http.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'

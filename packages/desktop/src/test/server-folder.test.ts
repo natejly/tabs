@@ -16,7 +16,7 @@ const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 40_
 
 const port = await freePort()
 const home = mkdtempSync(join(tmpdir(), 'desk-lock-home-'))
-Object.assign(process.env, { PORT: String(port), HOME: home, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '' }) // remote.ts reads PORT once, when it loads
+Object.assign(process.env, { PORT: String(port), HOME: home, TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', TABS_E2E: '' }) // remote.ts reads PORT once, when it loads
 delete process.env.TSX_TSCONFIG_PATH // this package's, which the server would inherit
 const app = { isPackaged: false, getAppPath: () => desktopDir, getPath: () => home, on() {} }
 mock.module('electron', { defaultExport: { app }, namedExports: { app } })
@@ -54,7 +54,7 @@ let desktop: Server | undefined
 const openApp = async (): Promise<Server> => (desktop = (await import(`../main/server?run=${++n}`)) as Server)
 const kids: ChildProcess[] = []
 function other(p: number): ChildProcess {
-  const c = spawn('node', ['--import', join(desktopDir, 'e2e/dieWithParent.mjs'), '--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(p), BOATHOUSE_DATA_ROOT: root } })
+  const c = spawn('node', ['--import', join(desktopDir, 'e2e/dieWithParent.mjs'), '--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(p), TABS_DATA_ROOT: root } })
   kids.push(c)
   return c
 }
@@ -64,7 +64,7 @@ const note = () => JSON.parse(readFileSync(join(root, 'server.lock.json'), 'utf8
 const started = () => Number(readFileSync(join(root, 'server.pid'), 'utf8'))
 const serverExits = () => (existsSync(join(root, 'logs/errors.jsonl')) ? readFileSync(join(root, 'logs/errors.jsonl'), 'utf8') : '').split('\n').filter((l) => l.includes('server exited'))
 
-beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'desk-lock-')); process.env.BOATHOUSE_DATA_ROOT = root })
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'desk-lock-')); process.env.TABS_DATA_ROOT = root })
 afterEach(async () => {
   desktop?.stopSpawnedServer()
   for (const c of kids.splice(0)) { c.kill('SIGKILL'); await gone(c) }

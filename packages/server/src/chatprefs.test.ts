@@ -1,7 +1,7 @@
 import { collectNotices } from './notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChatPrefsView } from '@boathouse/protocol'
+import type { ChatPrefsView } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 import type { PluginManifest } from './plugins/types.js'

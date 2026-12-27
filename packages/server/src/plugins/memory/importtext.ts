@@ -1,4 +1,4 @@
-import type { Agent, MemoryScope } from '@boathouse/protocol'
+import type { Agent, MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { ENTRY_BYTES, fitLine } from '../optmem/optmem.js'
 import { hiddenSource, IMPORT_SOURCE } from './facts.js'

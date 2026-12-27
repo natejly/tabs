@@ -34,12 +34,12 @@ import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
 import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { fetchToFile } from './saveStream'
-import { isWidgetUrl, THEMES } from '@boathouse/protocol'
+import { isWidgetUrl, THEMES } from '@tabs/protocol'
 import { privacyPaneUrl } from './privacy'
 import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
-import type { PermKind } from '@boathouse/protocol'
+import type { PermKind } from '@tabs/protocol'
 import { openExternalSafe, setAppTheme } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
@@ -73,7 +73,7 @@ export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const dir = mkdtempSync(path.join(tmpdir(), 'tabs-export-'))
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

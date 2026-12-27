@@ -1,5 +1,5 @@
 // PR code review (git-review-42, 43): the diff of a pull request that is not a Tabs session, its review threads, and submitting a review.
-import type { CodeDiffFile } from '@boathouse/protocol'
+import type { CodeDiffFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Q, run, THREADS_Q } from './ghrun.js'
 

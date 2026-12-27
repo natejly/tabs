@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { createBargeIn } from './bargein'
 import { chunkSentences } from './chunk'
 import { holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from './endpoint'
@@ -8,7 +8,7 @@ import { createTalkState, talkReduce } from './machine'
 import { createReplyAdapter } from './replies'
 import { createSpeechQueue } from './queue'
 import { createSegmenter } from './vad'
-import { SPOKEN_CODE } from '@boathouse/protocol'
+import { SPOKEN_CODE } from '@tabs/protocol'
 import { parseVoices, preferredSayVoice } from '../../../../main/sayVoice'
 
 test('a reply becomes sentences, and a code block becomes one short phrase', () => {

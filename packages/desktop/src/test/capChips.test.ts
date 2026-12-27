@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { ModelCapsInfo } from '@boathouse/protocol'
+import type { ModelCapsInfo } from '@tabs/protocol'
 import { buildOverride, capChips, effortSupported } from '../renderer/src/lib/capChips'
 
 const caps = (o: Partial<ModelCapsInfo> = {}): ModelCapsInfo => ({

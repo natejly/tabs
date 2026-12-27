@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotExchange, Entry } from '@boathouse/protocol'
+import type { BotExchange, Entry } from '@tabs/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
 import { mainThread } from '../botthreads/threads.js'

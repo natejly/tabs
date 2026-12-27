@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataFile, logsDir } from './paths'
-import { redact, rememberSecret } from '@boathouse/protocol/redact'
+import { redact, rememberSecret } from '@tabs/protocol/redact'
 import { readLocalToken } from './server'
 import { logTail, redactLog, splashText, startupFailureDetail, startupFailureText } from './windowLifecycleLogic'
 

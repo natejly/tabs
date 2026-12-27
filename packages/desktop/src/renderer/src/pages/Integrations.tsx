@@ -1,4 +1,4 @@
-import type { AppRow, IntegrationItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem } from '@tabs/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { ConnectIntegrationDialog } from '../components/apps/ConnectIntegrationDialog'

@@ -1,4 +1,4 @@
-import type { PointedElement, ViewingRef } from '@boathouse/protocol'
+import type { PointedElement, ViewingRef } from '@tabs/protocol'
 import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
