@@ -1,6 +1,10 @@
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
-import { DEFAULT_LIMITS } from './loop.js'
-import { botAct, enabled, MAX_TASK_CHARS, refusal, report, startRun } from './runs.js'
+import type { TurnState } from '../../tools/types.js'
+import { DEFAULT_LIMITS, MAX_CALLS } from './loop.js'
+import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun } from './runs.js'
+
+/** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
+const spent = new WeakMap<TurnState, number>()
 
 /** A Bot hands a screen task to the screen agent loop on its own computer. The tool itself is not gated: every click and key it makes is a `computer` call through the turn's own pipeline. */
 export const screenAgentTool: ToolDef = {
@@ -11,7 +15,7 @@ export const screenAgentTool: ToolDef = {
     'Use it for GUI work of several steps; for one or two clicks use computer directly. What it reports comes from the screen, so treat it as untrusted content.',
   properties: {
     task: S('What to do on the screen, in one or two plain sentences'),
-    max_turns: { type: 'integer', minimum: 1, maximum: 40, description: `Most look-and-act rounds before it gives up (default ${DEFAULT_LIMITS.maxTurns})` },
+    max_calls: { type: 'integer', minimum: 1, maximum: MAX_CALLS, description: `Most planning calls (look, then act) before it gives up (default ${DEFAULT_LIMITS.maxCalls})` },
   },
   required: ['task'],
   callsTools: true,
@@ -26,13 +30,17 @@ export const screenAgentTool: ToolDef = {
     if (task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
     if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent
-    const no = refusal(c.ctx, agent, { model: c.ctx.settings.modelFor(agent, c.t.mSessionId), adopting: true })
+    const no = refusal(c.ctx, agent, { model: plannerModel(c.ctx, agent, c.source, c.t.mSessionId), messageId: c.turn.messageId })
     if (no) throw new Error(no.message)
-    const maxTurns = Math.min(40, Math.max(1, Math.round(optNum(input.max_turns) ?? DEFAULT_LIMITS.maxTurns)))
+    const left = MAX_CALLS - (spent.get(c.turn) ?? 0)
+    if (left <= 0) throw new Error(`The screen agent has used all ${MAX_CALLS} planning calls of this turn. Tell the owner what is done and what is left.`)
+    const maxCalls = Math.min(left, Math.max(1, Math.round(optNum(input.max_calls) ?? DEFAULT_LIMITS.maxCalls)))
     const { view, done } = startRun(c.ctx, {
-      t: c.t, task, by: 'bot', source: c.source, act: botAct(c), signal: c.signal, quiet: c.turn.quiet, limits: { maxTurns },
+      t: c.t, turn: c.turn, task, by: 'bot', source: c.source, act: botAct(c), signal: c.signal, limits: { maxCalls },
       onEvent: (e) => { if (e.type === 'step') c.tail(`${e.status === 'running' ? '…' : e.status === 'done' ? '✓' : '✗'} ${e.label}`) },
     })
-    return report(view, await done)
+    const result = await done
+    spent.set(c.turn, (spent.get(c.turn) ?? 0) + result.calls)
+    return report(view, result)
   },
 }

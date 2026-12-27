@@ -1,6 +1,6 @@
 import type { PluginManifest } from '../types.js'
 import { commandTask, screenAgentRoutes } from './routes.js'
-import { enabled, expectRun, fallbackOf, refusal, statusWords, stopRuns, unexpect, WIDGET, type RunView } from './runs.js'
+import { dropRuns, enabled, expectRun, fallbackOf, refusal, statusWords, stopRuns, unexpect, usedWords, WIDGET, type RunView } from './runs.js'
 import { screenAgentTool } from './tool.js'
 import { screenAgentWidgets } from './widgets.js'
 
@@ -19,6 +19,8 @@ const screenagent: PluginManifest = {
   outbound: [],
   // What it reports is read off the screen (web pages): the turn is tainted like after a screenshot.
   untrusted: ['screenagent_run'],
+  // Every Bot has it once the owner turns the switch below on (and can be taken off it one by one); until then there is nothing to have.
+  everyBot: true,
   defaultEnabled: false,
   suggestable: false,
   listed: true,
@@ -28,7 +30,7 @@ const screenagent: PluginManifest = {
   childExcluded: true,
   // Off until the owner flips this (Settings > Labs): with it off there is no tool, no prompt text, and the API and /screenagent refuse.
   settings: { fields: [
-    { key: 'enabled', kind: 'toggle', label: 'Screen agent (unverified)', desc: "Type /screenagent and a task in a Bot's chat, or let a Bot call it, and a screen agent works on that Bot's computer from screenshots. Each click and key still goes through that Bot's approvals.", default: false },
+    { key: 'enabled', kind: 'toggle', label: 'Screen agent', desc: "Type /screenagent and a task in a Bot's chat. Every click and key still goes through that Bot's approvals.", default: false },
   ] },
   widgets: screenAgentWidgets,
   // iOS and other clients without a renderer draw this: the status, the last steps and Stop.
@@ -36,7 +38,7 @@ const screenagent: PluginManifest = {
     const v = data as RunView
     if (!v || typeof v.task !== 'string') return undefined
     return {
-      title: `Screen agent: ${v.task.slice(0, 80)}`, chip: statusWords(v.status), lines: [...(v.summary ? [v.summary] : []), ...(v.said && v.said !== v.summary ? [v.said] : [])],
+      title: `Screen agent: ${v.task.slice(0, 80)}`, chip: statusWords(v.status), lines: [...(v.calls > 0 ? [usedWords(v)] : []), ...(v.summary ? [v.summary] : []), ...(v.said && v.said !== v.summary ? [v.said] : [])],
       rows: (v.steps ?? []).slice(-8).map((s) => ({ id: String(s.id), title: s.label, ...(s.note ? { detail: s.note } : {}), done: s.status === 'done' })),
       actions: state === 'active' && v.status === 'running' ? [{ label: 'Stop', action: 'stop' }] : [],
     }
@@ -49,7 +51,8 @@ const screenagent: PluginManifest = {
    * and the Bot is told to start it; the run then lives in that turn, so approvals, Stop and the transcript are the turn's own.
    */
   turnRoute(ctx, { agent, req, initiator, busy }) {
-    if (initiator !== 'user' || !enabled(ctx)) return undefined
+    // Only the owner's own typing is a command: not a Bot's message, a plugin's text or a webhook's payload.
+    if (initiator !== 'user' || req.from || req.scripted || req.wrapAs || !enabled(ctx)) return undefined
     const task = commandTask(req.text)
     // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start.
     if (!task || busy) return undefined
@@ -63,7 +66,7 @@ const screenagent: PluginManifest = {
   onInterrupt: (ctx, t) => unexpect(ctx, { agentId: t.agentId }, 'stopped', 'Stopped before it started.'),
   halt: (ctx) => stopRuns(ctx),
   haltAgent: (ctx, id) => stopRuns(ctx, id),
-  onAgentDelete: (ctx, id) => void stopRuns(ctx, id),
+  onAgentDelete: (ctx, id) => dropRuns(ctx, id),
   // A card left "Working" by a restart has no run behind it.
   start: (ctx) => {
     for (const e of ctx.tx.activeWidgets('screenagent')) {

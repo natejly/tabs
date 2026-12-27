@@ -90,7 +90,6 @@ test('live: the owner\'s Claude plans one simple typed task on a real Bot comput
   const raw = createCliClient({ enabled: () => true, prewarmOn: () => false, bin: () => defaultBin(), onAuth: () => {} })
   const s = rig((req, h) => raw.stream(req, h))
   try {
-    if (process.env.BOATHOUSE_LIVE_SCREENAGENT_MODEL_ID) s.ctx.agents.update(s.bot.id, { model: process.env.BOATHOUSE_LIVE_SCREENAGENT_MODEL_ID })
     const task = 'Open example.com in the web browser.'
     await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: `/screenagent ${task}` })
     // Progress on the console, so a slow or stuck step is visible while it runs (step labels only: typed text is shortened in them).
@@ -101,7 +100,7 @@ test('live: the owner\'s Claude plans one simple typed task on a real Bot comput
     const tick = setInterval(() => {
       for (const p of s.ctx.approvals.pending()) if (p.agentId === s.bot.id && s.ctx.approvals.resolve(p.approvalId, 'allow-once')) approved.push(p.summary)
       const r = listRuns(s.ctx)[0]
-      const line = r ? `${r.status} turn ${r.turns}: ${r.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}` : 'no run yet'
+      const line = r ? `${r.status} call ${r.calls}: ${r.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}` : 'no run yet'
       if (line !== shown) { shown = line; console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${line}`) }
     }, 500)
     try { await waitFor(() => listRuns(s.ctx).some((r) => r.status !== 'starting' && r.status !== 'running'), 780_000) } finally { clearInterval(tick) }
@@ -109,7 +108,7 @@ test('live: the owner\'s Claude plans one simple typed task on a real Bot comput
     const run = listRuns(s.ctx)[0]!
     console.log(`approved for the owner: ${approved.join(' | ') || 'nothing'}`)
     console.log(`planner model: ${s.ctx.settings.modelFor(s.ctx.agents.get(s.bot.id)!)}`)
-    console.log(`live run: ${run.status} in ${run.turns} turns, ${run.actions} actions, ${Math.round(((run.endedAt ?? Date.now()) - run.startedAt) / 1000)} s; steps: ${run.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}`)
+    console.log(`live run: ${run.status} in ${run.calls} planning calls, ${run.actions} actions, ${Math.round(((run.endedAt ?? Date.now()) - run.startedAt) / 1000)} s; steps: ${run.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}`)
     const title = (await s.box.exec(s.bot.id, 'DISPLAY=:1 xdotool search --onlyvisible --name "Example Domain" getwindowname 2>/dev/null | head -1', { timeoutSec: 15 })).output
     assert.equal(run.status, 'done', JSON.stringify(run))
     assert.match(title, /Example Domain/)

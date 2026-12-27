@@ -1,7 +1,7 @@
 import type { WidgetType } from '../types.js'
 import { MAX_TASK_CHARS, stopRun, type RunStep, type RunView } from './runs.js'
 
-const STATUSES = new Set(['running', 'done', 'asked', 'stopped', 'denied', 'blocked', 'max_turns', 'timeout', 'stuck', 'error'])
+const STATUSES = new Set(['running', 'done', 'asked', 'stopped', 'denied', 'blocked', 'off', 'limit', 'timeout', 'stuck', 'error'])
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
@@ -14,7 +14,7 @@ function parse(v: unknown): RunView {
   return {
     id: d.id.slice(0, 80), agentId: d.agentId.slice(0, 80), bot: text(d.bot, 100), task: text(d.task, MAX_TASK_CHARS), by: d.by === 'bot' ? 'bot' : 'owner', status: d.status as RunView['status'],
     ...(typeof d.summary === 'string' ? { summary: d.summary.slice(0, 600) } : {}), ...(typeof d.said === 'string' ? { said: d.said.slice(0, 600) } : {}),
-    turns: num(d.turns), actions: num(d.actions), steps, startedAt: num(d.startedAt), ...(typeof d.endedAt === 'number' ? { endedAt: d.endedAt } : {}),
+    calls: num(d.calls), maxCalls: num(d.maxCalls), actions: num(d.actions), steps, startedAt: num(d.startedAt), ...(typeof d.endedAt === 'number' ? { endedAt: d.endedAt } : {}),
   }
 }
 
