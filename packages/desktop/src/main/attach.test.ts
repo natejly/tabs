@@ -135,10 +135,11 @@ test('after it has connected, a program that takes the place of the server never
   assert.equal(await desktop.localToken(), owner)
   assert.equal(desktop.serverToken(), owner)
 
+  await close() // the server ends, and a web project gets its port
   got = []
-  reply = html // the server ends, and a web project gets its port
-  program.closeAllConnections()
-  await new Promise((r) => setTimeout(r, 200)) // another process takes longer than this to start and listen
+  reply = html
+  await new Promise((r) => setTimeout(r, 50)) // another process takes longer than this to start and listen. One that has the port within a ms or so can get what the app had just sent
+  await listen(port)
   assert.throws(() => desktop.serverToken(), /Not connected/)
   await assert.rejects(desktop.localToken(), /own server is not running/)
   reportServerExit(2)
