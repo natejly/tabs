@@ -289,6 +289,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func blob(_ id: String, name: String? = nil) async throws -> Data {
         try await perform(request("GET", "/api/blobs/\(id)", query: ["name": name], timeout: 120))
     }
+    /// GET /api/files/:id/blob -> the bytes of a file only the Bot's folder holds (a row with a size but no `blobId` and no text).
+    public func folderFile(_ id: String) async throws -> Data {
+        try await perform(request("GET", "/api/files/\(id)/blob", timeout: 120))
+    }
 
     // MARK: tasks, routines, library, apps, usage (generic enough for the parity views)
 
