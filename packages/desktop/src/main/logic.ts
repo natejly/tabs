@@ -169,9 +169,16 @@ export function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
-/** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts`; packaged: an Electron utility (node service) helper running server.mjs. */
+/** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts` (its background service gives the whole path); packaged: an Electron utility (node service) helper running server.mjs. */
 export const isServerCommand = (cmd: string): boolean =>
-  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Tabs|Boathouse/.test(cmd))
+  /(^|\s|\/server\/)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Tabs|Boathouse/.test(cmd))
+
+/** Our server found the data folder in use: what to tell the owner once waiting for the one that has it will not help. It listens on another port, which this app never asks, or it has answered nothing for a minute. Null: keep waiting. */
+export function folderInUse(holder: { pid: number; port: number } | undefined, port: number, waitedMs: number): string | null {
+  const who = `Another Tabs server${holder ? ` (process ${holder.pid}, port ${holder.port})` : ''}`
+  if (holder && holder.port !== port) return `${who} is already using this data folder. Quit it, then open Tabs again.`
+  return waitedMs > 60_000 ? `${who} is using this data folder but does not answer. Quit it, then open Tabs again.` : null
+}
 
 /** Line-wise redacting Transform for child stdout/stderr -> log files. Partial lines wait for their newline; the rest flushes at end. */
 export function redactLines(): Transform {

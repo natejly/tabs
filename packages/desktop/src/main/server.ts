@@ -2,9 +2,10 @@ import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
+import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
+import { attachDecision, folderInUse, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -23,6 +24,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let spawned: { kill(): unknown; pid?: number } | null = null
 let stopping = false
 let failures = 0 // consecutive short-lived server runs
+let inUseSince = 0 // our servers find another one on this data folder since then (0: the last one did not)
 
 /** Sandboxed canvas thumbnail renderer + the canvas kit runtime, for whichever exist (dev: next to the package; packaged: Resources). */
 function renderEnv(): Record<string, string> {
@@ -33,12 +35,18 @@ function renderEnv(): Record<string, string> {
 }
 
 const pidFile = () => dataFile('server.pid')
-/** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale lock. */
-function ownsLock(pid: number): boolean {
+/** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale one. Not proof the other way: the number may now belong to a server of another data folder. */
+function isServer(pid: number): boolean {
   if (!pidAlive(pid)) return false
   try { return isServerCommand(execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 })) } catch { return false }
 }
-const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
+const startedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
+const localPort = (): number => Number(new URL(LOCAL_URL).port) || 80
+/** Is a server that will answer on our port alive for this data folder? The one this app started (server.pid, left when the app was killed), or whichever one holds the folder (`pnpm dev`, the background service). */
+function otherServer(): boolean {
+  const holder = lockHolder(dataRoot())
+  return isServer(startedPid()) || (holder?.port === localPort() && isServer(holder.pid))
+}
 
 /** True when a server answers /health and is ours; throws when the port is held by a Boathouse server on another data folder (a stray dev/test server would 401 every call). */
 async function healthy(): Promise<boolean> {
@@ -86,18 +94,34 @@ export async function ensureServer(): Promise<void> {
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
   const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
-  // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
-  const other = lockedPid()
-  let waitingOnOther = !!other && ownsLock(other)
-  if (!waitingOnOther) supervise(env)
+  // Another server has this data folder (maybe still booting): wait for it before starting one.
+  if (otherServer()) void waitForOther(env)
+  else supervise(env)
   // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
   while (!lifecycle.isQuitting) {
     if (await healthy()) return
-    if (waitingOnOther && !ownsLock(lockedPid())) (waitingOnOther = false, supervise(env)) // the other server died
     if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
+    const holder = inUseSince ? lockHolder(dataRoot()) : undefined
+    if (inUseSince && (!holder || holder.pid !== spawned?.pid)) {
+      const why = folderInUse(holder && pidAlive(holder.pid) ? holder : undefined, localPort(), existsSync(dataFile('upgrade-progress.json')) ? 0 : Date.now() - inUseSince) // it may be upgrading the database, which can take minutes
+      if (why) throw new Error(why)
+    }
     await sleep(400)
   }
   throw new Error('Quit while waiting for the server')
+}
+
+/** How long a process that looks like this folder's server may keep ours from being tried, while it answers nothing. */
+const OTHER_WAIT_MS = 10_000
+/**
+ * Another server has this data folder: stand by until it answers (the app uses it, as at launch) or is gone, then start ours.
+ * The pid can mislead for good (its number reused after a crash or a power cut), so ours is tried after OTHER_WAIT_MS anyway: the folder's own lock decides, and a second server exits before it touches anything.
+ */
+async function waitForOther(env: Record<string, string>): Promise<void> {
+  for (const since = Date.now(); !stopping && !lifecycle.isQuitting; await sleep(500)) {
+    if (await healthy().catch(() => false)) return
+    if (!otherServer() || Date.now() - since > OTHER_WAIT_MS) return supervise(env)
+  }
 }
 
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
@@ -108,10 +132,12 @@ function supervise(env: Record<string, string>): void {
   cap.unref()
   const onExit = (code: number | null, signal: string | null) => {
     clearInterval(cap)
-    reportServerExit(code, signal, stopping || lifecycle.isQuitting)
+    inUseSince = code === IN_USE_EXIT ? inUseSince || Date.now() : 0
+    if (!inUseSince) reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
-    try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
+    try { if (startedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
     if (stopping || lifecycle.isQuitting) return
+    if (inUseSince) return void waitForOther(env) // not a crash
     failures = Date.now() - started > 60_000 ? 1 : failures + 1
     setTimeout(() => { if (!stopping && !lifecycle.isQuitting && !spawned) supervise(env) }, sseBackoffMs(failures - 1))
   }
