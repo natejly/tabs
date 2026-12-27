@@ -4,7 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { diskFiles } from './disk.js'
+import { diskFiles, MAX_TEXT, unread } from './disk.js'
 import { baseName, cleanRel, dirName, readFileSafe, resolveIn } from './paths.js'
 import { card, find, refOf, taint } from './tools.js'
 import { storeDelivered } from './deliver.js'
@@ -175,6 +175,7 @@ export const tool: ToolDef = {
     taint(c, f.source)
     const rel = f.path ?? f.name, ext = /\.(md|markdown|html?)$/i.exec(rel)?.[1]?.toLowerCase()
     if (!ext || f.blobId || f.kind === 'other' || f.kind === 'image') throw new Error('export_pdf reads .md, .markdown, .html and .htm files')
+    if (unread(f)) throw new Error(`${rel} is too long to export (over ${MAX_TEXT / 1_048_576} MB of text)`)
     const out = cleanRel(typeof i.out === 'string' && i.out.trim() ? i.out.replace(/^@crew\//, '') : rel.replace(/\.[^./]+$/, '.pdf'))
     if (!/\.pdf$/i.test(out)) throw new Error('"out" must end in .pdf')
     const browser = findBrowser()
