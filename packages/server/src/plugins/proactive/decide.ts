@@ -14,16 +14,16 @@ export function worthReporting(text: string): boolean {
   return true
 }
 
-const BACK = /\b(?:i'll|i will)\s+(?:(?:also|then|still|just)\s+)?(?:check back|follow up|look again|ping you)\b/i
+const BACK = /\b(?:i'll|i will)\s+(?:check back|follow up|look again|ping you)\b/i
 const LANDS = /\b(?:i'll|i will)\b[^.!\n]{0,80}\b(?:once|when)\s+(.{3,60}?)\s+(?:lands|arrives|finishes|ships|merges)\b/i
 const INN = /\bin\s+(\d+)\s+(minute|hour|day)s?\b/i
-const REMIND = /\b(?:i'll|i will)\s+(?:(?:also|then|still|just)\s+)?(?:remind|text|message|nudge)\s+you\b/i
+const REMIND = /\b(?:i'll|i will)\s+(?:remind|text|message|nudge)\s+you\b/i
 const DAY = /\b(?:tonight|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i
 const CLOCK = /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat\s+\d{1,2}:\d{2}\b/i
 
 /** The time a promise names, on the owner's clock. A day with no time means 9 AM (7 PM for "tonight"). */
-function namedTime(said: string, now: number, tz: string): number | undefined {
-  const line = said.replace(/\b([ap])\.\s?m\b\.?/gi, '$1m'), inn = INN.exec(line)
+export function namedTime(line: string, now: number, tz: string): number | undefined {
+  const inn = INN.exec(line)
   if (inn) return now + Math.max(1, Number(inn[1])) * { minute: 60_000, hour: 3_600_000, day: 86_400_000 }[inn[2]!.toLowerCase() as 'minute' | 'hour' | 'day']
   if (CLOCK.test(line)) return remindAt(line, now, tz)
   const day = DAY.exec(line)?.[0].toLowerCase()
@@ -33,20 +33,8 @@ function namedTime(said: string, now: number, tz: string): number | undefined {
 /** Safe in a name: no markup. */
 export const plain = (s: string): string => s.replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
 
-export interface Promised {
-  what: string
-  at: number
-  line: string
-  /** The line names a time. Without one, `at` is an hour from now. */
-  timed: boolean
-  /** The time is "in 2 hours": it counts from when it was said. */
-  delay: boolean
-  /** It is for once something lands. */
-  waits: boolean
-}
-
 /** A promise to check back or act once something lands. */
-export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): Promised | null {
+export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: string; at: number; line: string } | null {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
   if (!line || line.length > 500 || line.includes('?')) return null
   const lands = LANDS.exec(line)
@@ -55,7 +43,7 @@ export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): Promised 
   let at = named ?? now + 60 * 60_000
   if (at < now + 60_000) at = now + 15 * 60_000
   const what = plain(lands?.[1] ?? (named ? line : 'what you are waiting on'))
-  return { what, at, line, timed: named !== undefined, delay: INN.test(line), waits: !!lands }
+  return { what, at, line }
 }
 
 // A schedule word, not a redo: "write it again" or "next time" ask for one more run, not a routine.

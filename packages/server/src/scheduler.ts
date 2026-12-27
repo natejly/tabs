@@ -154,13 +154,6 @@ export class Scheduler {
     this.fire(id, true)
   }
 
-  /** When its time comes next after `from`; undefined when it has none (it is over, or an event wakes it). Says nothing about a pause. */
-  nextAfter(r: Routine, from: number): number | undefined {
-    if (r.trigger.kind === 'once') return r.trigger.at > from ? r.trigger.at : undefined
-    if (r.trigger.kind !== 'cron') return undefined
-    return new Cron(r.trigger.cron, { timezone: r.timezone, paused: true }).nextRun(new Date(from))?.getTime()
-  }
-
   validate(cron: string, timezone: string): void {
     let runs: Date[]
     try {
