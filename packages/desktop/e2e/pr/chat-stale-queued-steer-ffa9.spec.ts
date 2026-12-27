@@ -1,6 +1,7 @@
 import { expect, test, SHOWN_CHAT } from '../fixtures'
 
-// A steer acknowledgement (steerack) is not the Bot's answer: it sits under the still-waiting steer, which keeps saying it waits. No row-wide time tooltip over the bubbles.
+// A steer acknowledgement (steerack) is not the Bot's answer: it sits under the still-waiting steer, which keeps saying it waits, and it makes no other reply look out of order. Send now on a message
+// nothing holds any more is quiet. No row-wide time tooltip over the bubbles.
 test.describe('stale queued steer', () => {
   test('a waiting steer keeps its ack under it, and a read steer is a normal bubble', async ({ page, env }) => {
     const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
@@ -12,7 +13,7 @@ test.describe('stale queued steer', () => {
       e(2, 'r1', { kind: 'assistant_text', text: 'Looking on Amazon now.', streaming: false }),
       e(3, 's1', { kind: 'user_message', text: 'look on ebay and lowball him', initiator: 'user', steering: true }),
       e(4, 'k1', { kind: 'assistant_text', text: 'Got it, finding the seller on eBay.', streaming: false, ack: true, replyTo: 's1' }),
-      e(5, 'r2', { kind: 'assistant_text', text: 'Still comparing Amazon listings.', streaming: false }),
+      e(5, 'r2', { kind: 'assistant_text', text: 'Still comparing Amazon listings.', streaming: false, replyTo: 'u1' }),
       e(6, 's2', { kind: 'user_message', text: 'already read steer', initiator: 'user', steering: false, deliveredSeq: 6 }),
     ]
     await page.addInitScript(({ id, entries }) => {
@@ -34,11 +35,22 @@ test.describe('stale queued steer', () => {
     const order = await chat.locator('[id^="entry-"]').evaluateAll((els) => els.map((x) => x.id.replace('entry-', '')))
     expect(order.indexOf('k1')).toBe(order.indexOf('s1') + 1)
     expect(order.indexOf('r2')).toBeLessThan(order.indexOf('s1'))
+    // the running turn's reply still answers the first message in order: the acknowledged steer has no answer yet, so no quote line
+    await expect(chat.locator('#entry-r2')).toBeVisible()
+    await expect(chat.locator('.quote-line')).toHaveCount(0)
     // a steer the model read is a plain bubble: no Queued, no Send now
     const read = chat.locator('#entry-s2')
     await expect(read.locator('.bubble.user.queued')).toHaveCount(0)
     await expect(read.getByRole('button', { name: 'Send now' })).toHaveCount(0)
     // no native tooltip on the message rows (it covered the bubble text)
     for (const row of await chat.locator('[data-nav-msg]').all()) await expect(row).not.toHaveAttribute('title', /.+/)
+    // Send now when no run holds the message any more: the server says so without an error, and the bubble leaves the waiting list with no alert
+    await page.route('**/api/queued/**', (r) => r.fulfill({ json: { ok: true, waiting: false } }))
+    await waiting.getByRole('button', { name: 'Send now' }).click()
+    await expect(waiting.locator('.bubble.user')).toHaveCount(1)
+    await expect(waiting.locator('.bubble.user.queued')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    await expect(waiting.locator('.bubble.user.queued')).toHaveCount(0) // not brought back, as a refused one would be
+    await expect(page.getByText('That message is no longer waiting')).toHaveCount(0)
   })
 })

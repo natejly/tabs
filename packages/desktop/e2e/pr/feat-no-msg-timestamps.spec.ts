@@ -13,13 +13,13 @@ const openBot = async (page: Page, name: string) => {
   await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer
 }
 
-/** No visible time anywhere; every nav message keeps it as a tooltip; Option+Up still jumps. */
+/** No visible time anywhere, and no row-wide tooltip with it either (the system draws that over the bubble's words; the time is in the hover action bar); Option+Up still jumps. */
 async function expectNoTimes(page: Page, scope: Locator) {
   await expect(scope.locator('.msg-time')).toHaveCount(0)
   await expect(scope.locator('.transcript time')).toHaveCount(0)
   const rows = scope.locator('[data-nav-msg]')
   expect(await rows.count()).toBeGreaterThanOrEqual(2)
-  for (const row of await rows.all()) await expect(row).not.toHaveAttribute('title', /.+/) // no row-wide native tooltip: it sat over the bubble text (the time is in the hover action bar)
+  for (const row of await rows.all()) await expect(row).not.toHaveAttribute('title', /.+/)
   // outside message bodies (the fake model echoes its prompt, which carries a clock)
   const chrome = await scope.locator('.transcript').evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.md').forEach((n) => n.remove()); return c.textContent ?? '' })
   expect(chrome).not.toMatch(CLOCK)
