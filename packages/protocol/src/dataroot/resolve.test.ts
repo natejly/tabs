@@ -97,6 +97,7 @@ test('resolveDataRoot: copies without a DB keep the legacy folder until the new 
   touch(home, '.grokbot-clone/backups', 'server-auto-2026-12-03T08-10-00-000Z.db')
   assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
   touch(home, '.boathouse', 'server.db')
+  setTime(home, '.boathouse/server.db', '2026-12-01T00:00:00Z') // moved with its date, which is older than the last copy
   assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
   assert.equal(dataRootWarning({}, home), null)
 })

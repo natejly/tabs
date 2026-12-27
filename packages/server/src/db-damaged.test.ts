@@ -148,12 +148,23 @@ test('a full disk is reported as a full disk; the damaged file stays where it wa
   opens(d, (db) => assert.equal(kvGet(db, 'owner'), 'me'))
 })
 
+test('the newest copy is told by its name: a data folder copied without its file dates still restores the right one', () => {
+  const d = folder({ copy: true })
+  const older = 'server-pre-v4-2026-08-01T08-10-00-000Z.db', newer = 'server-auto-2026-12-26T08-10-00-000Z.db'
+  const from = at(d, 'backups', fs.readdirSync(at(d, 'backups'))[0]!)
+  fs.copyFileSync(from, at(d, 'backups', older))
+  fs.renameSync(from, at(d, 'backups', newer))
+  fs.utimesSync(at(d, 'backups', newer), 1, 1) // the older copy was written last
+  damage(d)
+  opens(d, (db) => assert.deepEqual([lastRestore(db)!.backup, lastRestore(db)!.backupAt], [newer, Date.parse('2026-12-26T08:10:00Z')]))
+})
+
 test('a restore is on record until it is confirmed, and moves the update counter past what clients saw', () => {
   const d = folder({ copy: true })
-  const [copy] = fs.readdirSync(at(d, 'backups'))
+  const copy = 'server-auto-2026-01-02T03-04-05-000Z.db'
   const age = new Date('2026-01-02T03:04:05Z')
-  fs.utimesSync(at(d, 'backups', copy!), age, age)
-  fs.chmodSync(at(d, 'backups', copy!), 0o400) // a read-only copy must still give a database that can be written
+  fs.renameSync(at(d, 'backups', fs.readdirSync(at(d, 'backups'))[0]!), at(d, 'backups', copy))
+  fs.chmodSync(at(d, 'backups', copy), 0o400) // a read-only copy must still give a database that can be written
   damage(d)
   opens(d, (db) => assert.ok(Number(kvGet(db, 'updatedSeqMark')) >= 1_000_000))
   opens(d, (db) => {

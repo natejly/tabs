@@ -87,8 +87,7 @@ test('corrupt server.db: newer server-auto backup beats an older server-pre one'
   db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('k','new')").run()
   const auto = backupDb(db, root, 'auto')
   db.close()
-  const past = new Date(Date.now() - 86_400_000)
-  fs.utimesSync(pre, past, past) // 'pre' sorts after 'auto' by name; only mtime says which is fresher
+  fs.renameSync(pre, path.join(path.dirname(pre), 'server-pre-v9-2026-01-01T00-00-00-000Z.db')) // 'pre' sorts after 'auto' by name; only the time in it says which is fresher
   fs.writeFileSync(path.join(root, 'server.db'), Buffer.alloc(8192, 0xab))
   fs.rmSync(path.join(root, 'server.db-wal'), { force: true })
   fs.rmSync(path.join(root, 'server.db-shm'), { force: true })

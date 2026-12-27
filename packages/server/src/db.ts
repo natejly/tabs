@@ -77,7 +77,7 @@ function stageCopy(from: string, part: string, r: DbRestore): boolean {
  */
 function restoreFromBackup(dataRoot: string, cause?: unknown): void {
   const file = path.join(dataRoot, 'server.db'), part = `${file}.restoring`, aside = `${file}.corrupt-${stamp()}`
-  const copies = dbCopies(dataRoot).map((n) => path.join(dataRoot, 'backups', n)).map((f) => ({ f, n: path.basename(f), m: fs.statSync(f).mtimeMs })).sort((a, b) => b.m - a.m) // newest by mtime: names sort server-pre-* over server-auto-* regardless of age
+  const copies = dbCopies(dataRoot).map((n) => path.join(dataRoot, 'backups', n)).map((f) => ({ f, n: path.basename(f), m: madeAt(f) })).sort((a, b) => b.m - a.m) // newest by the time in the name, not the file's date: copying the data folder changes that. Plain name order would put every server-pre-* over every server-auto-*.
   // No file here: the last damaged one is why only if no database lived after it (a later copy or -wal). Otherwise that incident is over, and this is a new one.
   const old = damagedDbs(dataRoot).map((n) => path.join(dataRoot, n)).at(-1)
   const lived = Math.max(writtenAt(`${file}-wal`), ...copies.map(({ f }) => madeAt(f)))
