@@ -9,7 +9,7 @@ import { codeApi } from '../api'
 import { focusComposer } from './panelBack'
 import { agentsOf, usePanelEnv } from './panelEnv'
 import { surfaceRows } from './surfaces'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { t } from '../../../../../shared/i18n'
 import './panelLauncher.css'
 

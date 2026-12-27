@@ -92,7 +92,7 @@ export interface CustomProvider {
   /** Model ids the owner added by hand (used when the endpoint's /models list fails or omits one). */
   models?: string[]
 }
-/** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
+/** Owner corrections to what Tabs knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
 export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number; tools?: boolean; documents?: boolean; parallelTools?: boolean; /** Tool results that carry an image reach the model. */ imageResults?: boolean; structuredOutput?: boolean }
 export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
@@ -121,7 +121,7 @@ export interface AcpAgentView { id: string; preset?: string; /** Set for a vendo
 /** What Settings shows for a vendor profile: the sign-in methods it offers, the permission modes it supports and a plain note. */
 export interface AcpProfileView { signInMethods?: { id: string; label: string; hint: string; needsProject?: boolean }[]; modes: string[]; note: string; launchArgs?: boolean }
 export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string; unverified?: boolean; profile?: AcpProfileView }[] }
-/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
+/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Tabs never runs it. */
 export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
 export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
@@ -132,13 +132,13 @@ export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' |
 export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Grok CLI (`grok`). The same shape as the Cursor one: `ready` = installed and signed in with the owner's own login. */
 export type GrokStatus = CursorStatus
-/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
+/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Tabs never sees the token. */
 export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; code?: string; error?: string }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
 export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** Tool-call support, when the model list says. */ tools?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
-/** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+/** `GET /api/providers/caps?model=`: what Tabs believes about one model, after the owner's overrides. `from` says where each value came from. */
 export type CapSource = 'override' | 'provider' | 'built-in'
 export interface ModelCapsInfo {
   model: string
@@ -439,7 +439,7 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
-  /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
+  /** Install plugins that Tabs did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
   /** Durable workflows (Labs): TypeScript files in the workflows folder run as journaled runs. Off by default; runs pause while off. */
   workflowsEnabled: boolean
@@ -925,7 +925,7 @@ export interface Agent {
   roleFrom?: string
   /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
   badge?: BadgeId | 'none'
-  /** Bot avatar (never set on the main Bot, which uses the Boathouse mark). */
+  /** Bot avatar (never set on the main Bot, which uses the Tabs mark). */
   avatar?: AvatarSpec
   avatarBy?: 'auto' | 'owner'
   /** Fingerprint of the inputs an auto avatar was made from. */
@@ -1405,7 +1405,7 @@ export interface JoinBundle { link: string; expiresAt: number; included: Array<{
 /** Result of redeeming a join link here, one row per node. */
 /** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
 export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean; /** The owner's computers on the same Tailscale account pair without a code. Absent: a server without the switch. */ autoPair?: boolean }
-/** A one-time code for another computer's daemon (`boathouse-daemon join`); `command` is ready to paste. */
+/** A one-time code for another computer's daemon (`tabs-daemon join`); `command` is ready to paste. */
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
@@ -2510,7 +2510,7 @@ export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized'
 /** Instead of a file's bytes: its address on the app's own server (`/api/...`), which the desktop streams to disk at any size. */
 export interface FromServer { path: string }
 export interface DesktopApi {
-  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean; /** BOATHOUSE_LOWFX: '1' forces the low-effects mode on, '0' off; unset asks the graphics renderer. */ lowFx?: string }
+  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean; /** TABS_LOWFX: '1' forces the low-effects mode on, '0' off; unset asks the graphics renderer. */ lowFx?: string }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
@@ -2803,7 +2803,7 @@ export interface DesktopApi {
       enabled(): Promise<boolean>
       setEnabled(on: boolean): Promise<void>
       /** A sign-in field took focus (or lost it: field null) on a page with saved accounts; x, y (field bottom-left), w, h are in px from the page's top-left. Site and username only. */
-      /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture logins, in memory). */
+      /** Test seam: exists only when the app runs with TABS_E2E=1 (fixture logins, in memory). */
       e2eSeed?(logins: { origin: string; username: string; secret: string }[]): Promise<void>
       onFocus(cb: (e: { guestId: number; field: { x: number; y: number; w: number; h: number } | null; accounts: OwnerLoginInfo[] }) => void): () => void
     }
@@ -2826,7 +2826,7 @@ export interface DesktopApi {
     tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
-    /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
+    /** Test seam: exists only when the app runs with TABS_E2E=1 (fixture history and bookmarks, in memory). */
     e2eHistory?(d: { history?: (OwnerSite & { visits?: number })[]; bookmarks?: OwnerSite[] }): Promise<void>
     /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
     suggest(text: string): Promise<OwnerSuggest>
@@ -3503,7 +3503,7 @@ export interface CodeConfig {
   forgesOff?: CodeForge[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
-  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Tabs' Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
   /** Absolute path to the claude CLI; empty = auto-detect. */
@@ -3512,7 +3512,7 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
-  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
+  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Tabs sessions get none of them. Owner only. */
   codexGlobalSetup?: boolean
   /** Owner only (the config route, never a Bot tool): Claude Code sessions may run in bypassPermissions mode when asked. Off by default. */
   allowBypass?: boolean

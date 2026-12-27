@@ -1,6 +1,6 @@
-import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@tabs/protocol'
 import { ProviderLogo } from './ProviderLogo'
-import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
+import { TOOL_SEARCH_MODES } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

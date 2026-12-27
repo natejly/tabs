@@ -1,7 +1,7 @@
-import { msgOf } from '@boathouse/protocol'
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { emitNotice } from '../../notices.js'
-import { isSensitiveSite, parsePreviewUrl, registrableDomain, urlPort } from '@boathouse/protocol'
+import { isSensitiveSite, parsePreviewUrl, registrableDomain, urlPort } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { TurnState } from '../../tools/types.js'
@@ -184,10 +184,10 @@ async function prepareOwnerTab(ctx: Ctx, id: string, action: string, input: Reco
   return { ...input, _tab: t.targetId, _site: site, _allowed: false, _sensitive: 'takeover', _host: undefined, _granted: false, _url: url, _target: t.title }
 }
 
-/** Boathouse's own server (the relay is on it) and the loopback hosts of coding sessions' browser MCP: a preview must never be pointed at either. Desktop main refuses the same ports. */
+/** Tabs' own server (the relay is on it) and the loopback hosts of coding sessions' browser MCP: a preview must never be pointed at either. Desktop main refuses the same ports. */
 const internalPorts = (ctx: Ctx): number[] => [Number(ctx.cfg.port), ...mcpHostPorts()]
 const isInternalPort = (ctx: Ctx, port: number): boolean => internalPorts(ctx).includes(port)
-/** preview_open: only what parsePreviewUrl accepts (http or https on localhost, *.localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card (Skip waives it, no floor); approving or Skip grants that host:port for the run only. A tainted run asks every time. */
+/** preview_open: only what parsePreviewUrl accepts (http or https on localhost, *.localhost, 127.0.0.1, [::1]); never a public address and never Tabs' own port. The first open of a host:port in a run is a card (Skip waives it, no floor); approving or Skip grants that host:port for the run only. A tainted run asks every time. */
 async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const raw = typeof input.url === 'string' && input.url ? input.url : Number.isInteger(input.port) ? String(input.port) : ''
   if (!raw) throw new Error('Name the dev server: port (like 3000) or url (like http://localhost:3000).')

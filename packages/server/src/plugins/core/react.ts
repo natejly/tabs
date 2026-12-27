@@ -1,4 +1,4 @@
-import { REACTION_EMOJI, type ReactionEmoji } from '@boathouse/protocol'
+import { REACTION_EMOJI, type ReactionEmoji } from '@tabs/protocol'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 

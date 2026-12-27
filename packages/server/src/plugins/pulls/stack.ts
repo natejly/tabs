@@ -83,9 +83,9 @@ export async function cascadeRebase(git: Git, base: string, layers: { number: nu
 const exec = promisify(execFile)
 /** A throwaway clone-less repo: nothing in the owner's checkout is touched. gh is the credential helper, so no token is read here. */
 async function rebaseOnGitHub(repo: string, base: string, layers: { number: number; branch: string; sha: string }[], mergedHead?: string): Promise<number> {
-  const dir = await mkdtemp(join(tmpdir(), 'boathouse-stack-'))
+  const dir = await mkdtemp(join(tmpdir(), 'tabs-stack-'))
   const remote = `https://github.com/${repo}.git`
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_CONFIG_COUNT: '5', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential', GIT_CONFIG_KEY_2: 'user.name', GIT_CONFIG_VALUE_2: 'Boathouse', GIT_CONFIG_KEY_3: 'user.email', GIT_CONFIG_VALUE_3: 'noreply@boathouse.local', GIT_CONFIG_KEY_4: 'commit.gpgsign', GIT_CONFIG_VALUE_4: 'false' }
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_CONFIG_COUNT: '5', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential', GIT_CONFIG_KEY_2: 'user.name', GIT_CONFIG_VALUE_2: 'Tabs', GIT_CONFIG_KEY_3: 'user.email', GIT_CONFIG_VALUE_3: 'noreply@boathouse.local', GIT_CONFIG_KEY_4: 'commit.gpgsign', GIT_CONFIG_VALUE_4: 'false' }
   const git: Git = async (args, okNonZero) => {
     try { return { code: 0, out: String((await exec('git', args.map((a) => (a === '__REMOTE__' ? remote : a)), { cwd: dir, env, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 })).stdout) } }
     catch (e) { const x = e as { code?: number; stdout?: string; stderr?: string }; if (okNonZero) return { code: typeof x.code === 'number' ? x.code : 1, out: String(x.stdout ?? '') }; throw new Error(String(x.stderr ?? e).split('\n')[0]!.slice(0, 200)) }

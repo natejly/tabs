@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { evalExpr, makeEnv, MAX_DEPTH, parseBui, type Expr } from '@boathouse/protocol'
+import { evalExpr, makeEnv, MAX_DEPTH, parseBui, type Expr } from '@tabs/protocol'
 import { GenUi } from '../renderer/src/plugins/genui/GenUi'
 import { isFileId, isImageType, safeLink } from '../renderer/src/plugins/genui/logic'
 

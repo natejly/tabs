@@ -1,4 +1,4 @@
-import type { CodeMachine, CodePeer } from '@boathouse/protocol'
+import type { CodeMachine, CodePeer } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, uid } from '../../util.js'

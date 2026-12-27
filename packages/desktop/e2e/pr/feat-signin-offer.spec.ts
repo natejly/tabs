@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 
-// At a login page the owner's tab offers to fill a saved login, or to bring this one site's sign-in from a FIXTURE Chrome profile (BOATHOUSE_CHROME_ROOT, never the real one).
+// At a login page the owner's tab offers to fill a saved login, or to bring this one site's sign-in from a FIXTURE Chrome profile (TABS_CHROME_ROOT, never the real one).
 // The page is a local server with a login form; no real site, no real account.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-signin-offer'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'

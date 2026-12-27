@@ -1,6 +1,6 @@
 import zlib from 'node:zlib'
 import { z } from 'zod'
-import type { PackagePreview } from '@boathouse/protocol'
+import type { PackagePreview } from '@tabs/protocol'
 import { validateSkillMd } from '../../skills.js'
 import { CLAUDE_MCP, CLAUDE_PLUGIN, fromClaudePlugin, type Skipped } from './claudeplugin.js'
 import { checkSignature, contentHash, type SignatureState } from './signing.js'
@@ -35,7 +35,7 @@ export function pathProblem(p: string): string | null {
   if (seg.length > LIMITS.depth) return `"${shown}" is nested more than ${LIMITS.depth} folders deep.`
   return null
 }
-/** Hidden and tooling paths: hard errors for a Boathouse package, dropped from a Claude Code plugin. */
+/** Hidden and tooling paths: hard errors for a Tabs package, dropped from a Claude Code plugin. */
 export function hiddenProblem(p: string): string | null {
   return p.split('/').some((s) => s.startsWith('.') || s === 'node_modules') ? `"${JSON.stringify(p.replace(/[\0-\x1f]/g, '?')).slice(1, -1)}" is a hidden or tooling file, which packages cannot carry.` : null
 }
@@ -208,7 +208,7 @@ export function validate(input: Files): Validated {
   let files = input
   const extOk = (p: string) => ALLOWED_EXT.some((e) => p.toLowerCase().endsWith(e))
   const bad = (p: string, data: Buffer): string | null => (!extOk(p) ? `${p} is not allowed: packages carry text files only (${ALLOWED_EXT.join(', ')}).` : text(data) === null ? `${p} is not valid UTF-8 text.` : null)
-  // Anything a Boathouse package cannot carry is a problem; a Claude Code plugin just does not load it.
+  // Anything a Tabs package cannot carry is a problem; a Claude Code plugin just does not load it.
   if (claude) {
     files = new Map()
     for (const [p, data] of input) { const b = bad(p, data); if (b) skipped.push({ path: p, reason: b }); else files.set(p, data) }

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
 /**
- * The SDK stand-in when BOATHOUSE_FAKE_PROVIDER=1 (e2e runs): says hello, then stays open until stopped. Never spawns Claude.
+ * The SDK stand-in when TABS_FAKE_PROVIDER=1 (e2e runs): says hello, then stays open until stopped. Never spawns Claude.
  * Every later message pushed into the session (an owner send or steer) is echoed as "Fake session got: <text>" and is one turn that ends with a result (the brief's turn stays open,
  * so a session a Bot started keeps running; a steer first aborts it with a result of its own, as the CLI does). One that says "needs approval" also asks the session's real `canUseTool` for a Write outside the worktree (the policy always asks),
  * so the approval card and its answer take the production path, and its turn ends when that is answered.

@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 
 /** The Bot copy or file dialog on screen: opened from the Bot's right-click menu and from New Bot. */

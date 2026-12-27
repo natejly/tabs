@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import type { BotFile, Canvas } from '@boathouse/protocol'
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import type { BotFile, Canvas } from '@tabs/protocol'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import type { Ctx } from '../../ctx.js'
 import { cleanName } from '../../uploads/detect.js'
 import { kitSource, RENDER_CSP } from '../../uploads/sandboxRender.js'
@@ -17,7 +17,7 @@ import { hostIsLoopback } from '../../localHost.js'
 // (no network, no frames) plus `sandbox allow-scripts` (opaque origin), with WebRTC stubbed and every other host sent to a dead proxy.
 // One shared path for the owner's "Export as PDF" and the Bot's canvas_export_pdf.
 export const NO_BROWSER = 'No Chromium-based browser (Chrome, Chromium, Edge, Brave) was found on this computer, so the PDF cannot be made.'
-export const NO_KIT = 'The canvas runtime is not available to the server (BOATHOUSE_CANVAS_KIT), so the canvas cannot be exported from here. Open Tabs and try again.'
+export const NO_KIT = 'The canvas runtime is not available to the server (TABS_CANVAS_KIT), so the canvas cannot be exported from here. Open Tabs and try again.'
 const CSP = `${RENDER_CSP}; sandbox allow-scripts`
 const TIMEOUT = 60_000, READY_MS = 20_000
 const RTC_STUB = "<script>(()=>{const n=()=>{throw new DOMException('WebRTC is disabled','NotAllowedError')};for(const k of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel'])Object.defineProperty(window,k,{value:function(){n()},writable:false,configurable:false})})()</script>"
@@ -82,7 +82,7 @@ const READY = `new Promise((res)=>{const t=Date.now(),k=()=>window.__canvasReady
 
 /** Prints `page` (html) to PDF bytes: waits for the kit's ready flag (fonts, images, frames) before printing. */
 export async function printPage(browser: string, page: string, signal?: AbortSignal): Promise<Buffer> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-canvaspdf-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-canvaspdf-'))
   const server = http.createServer((req, res) => {
     if (!hostIsLoopback(req.headers.host, (server.address() as { port: number } | null)?.port ?? 0)) { res.writeHead(421).end(); return } // DNS rebinding
     if (req.url !== '/doc') { res.writeHead(404).end(); return }

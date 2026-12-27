@@ -1,4 +1,4 @@
-import type { SearchEngineId } from '@boathouse/protocol'
+import type { SearchEngineId } from '@tabs/protocol'
 // Remote search suggestions for the address bar: each engine's own suggest endpoint (the same ones its browser uses), and a reader for the answers. Electron-free: tests load it directly.
 
 const ENDPOINT: Partial<Record<SearchEngineId, string>> = {

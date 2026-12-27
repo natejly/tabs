@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { ChaosServer, waitUntil } from './harness.js'
 
 const LONG = Array.from({ length: 120 }, (_, i) => `w${i}`).join(' ') // ~3.6s of fake streaming

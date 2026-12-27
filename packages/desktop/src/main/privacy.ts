@@ -1,4 +1,4 @@
-import { IMSG_PANES, type ImsgPane } from '@boathouse/protocol'
+import { IMSG_PANES, type ImsgPane } from '@tabs/protocol'
 
 const BASE = 'x-apple.systempreferences:com.apple.preference.security?'
 const PANE_URLS: Record<ImsgPane, string> = {

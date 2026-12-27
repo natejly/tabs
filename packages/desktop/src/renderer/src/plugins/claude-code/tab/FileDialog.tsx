@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { Button, Dialog, Skeleton } from '../../../ui'
 import type { LeaveFile } from './Files'
 import './view.css'

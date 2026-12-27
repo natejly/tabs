@@ -1,4 +1,4 @@
-import type { AgentStatus, OwnerSite, SearchHit } from '@boathouse/protocol'
+import type { AgentStatus, OwnerSite, SearchHit } from '@tabs/protocol'
 import { fuzzyMatch } from './groupEntries'
 import { CALLS } from './bean'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'

@@ -1,4 +1,4 @@
-import type { CloudSession, CloudState } from '@boathouse/protocol'
+import type { CloudSession, CloudState } from '@tabs/protocol'
 import { req } from '../../api'
 import { LONG_TIMEOUT_MS } from '../../lib/net'
 

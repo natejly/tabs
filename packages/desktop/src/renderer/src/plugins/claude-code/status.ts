@@ -1,4 +1,4 @@
-import type { CodePhase, CodeSession } from '@boathouse/protocol'
+import type { CodePhase, CodeSession } from '@tabs/protocol'
 import { PHASE_VOCAB, type Tone } from './cardModel'
 import { phaseOf } from './tab/model'
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
+import { ACCENTS, THEMES, contrast, themeById } from '@tabs/protocol'
 import { appearanceVars, blend, contrastVars, glassVars, prepaint, scopedTheme, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 import { TABS_BLUE } from '../shared/glassAccent'
 
@@ -123,7 +123,7 @@ test('glassVars: on by default at 80, clamped, off emits nothing, and appearance
 
 test('panel animation: the default emits nothing, others set --panel-ms clamped', async () => {
   const { appearanceVars } = await import('../renderer/src/lib/appearance')
-  const { themeById } = await import('@boathouse/protocol')
+  const { themeById } = await import('@tabs/protocol')
   const def = themeById('dark')
   assert.equal(appearanceVars({ panelAnimation: 200 }, def)['--panel-ms'], undefined)
   assert.equal(appearanceVars({ panelAnimation: 0 }, def)['--panel-ms'], '0ms')

@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { snapshotContext } from './handoff.js'
 import { standing } from './rewind.js'

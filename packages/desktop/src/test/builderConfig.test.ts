@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-const KEYS = ['BOATHOUSE_LOCAL_SIGN', 'CSC_NAME', 'CSC_LINK', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']
+const KEYS = ['TABS_LOCAL_SIGN', 'CSC_NAME', 'CSC_LINK', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']
 let n = 0
 /** The mac block electron-builder would see under `env` (the config reads process.env at import time). */
 async function mac(env: Record<string, string>): Promise<{ hardenedRuntime: boolean; notarize: boolean; entitlements: string; entitlementsInherit: string }> {
@@ -13,18 +13,18 @@ async function mac(env: Record<string, string>): Promise<{ hardenedRuntime: bool
   try { return (await import(`${pathToFileURL(resolve(import.meta.dirname, '../../electron-builder.config.mjs')).href}?n=${n++}`)).default.mac }
   finally { for (const k of KEYS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]) }
 }
-const local = { BOATHOUSE_LOCAL_SIGN: '1', CSC_NAME: 'Grain Local Signing' }
+const local = { TABS_LOCAL_SIGN: '1', CSC_NAME: 'Grain Local Signing' }
 
 test('hardened runtime is off only for the self-signed local identity package.mjs picks', async () => {
   assert.equal((await mac(local)).hardenedRuntime, false)
   assert.equal((await mac({})).hardenedRuntime, true)
 })
 
-test('a stray BOATHOUSE_LOCAL_SIGN never drops it for a real identity or a notarized build', async () => {
+test('a stray TABS_LOCAL_SIGN never drops it for a real identity or a notarized build', async () => {
   for (const env of <Record<string, string>[]>[
-    { BOATHOUSE_LOCAL_SIGN: '1' },
-    { BOATHOUSE_LOCAL_SIGN: '0', CSC_NAME: 'Grain Local Signing' },
-    { BOATHOUSE_LOCAL_SIGN: '1', CSC_NAME: 'Developer ID Application: X (TEAM123)' },
+    { TABS_LOCAL_SIGN: '1' },
+    { TABS_LOCAL_SIGN: '0', CSC_NAME: 'Grain Local Signing' },
+    { TABS_LOCAL_SIGN: '1', CSC_NAME: 'Developer ID Application: X (TEAM123)' },
     { ...local, CSC_LINK: '/tmp/cert.p12' },
     { ...local, APPLE_API_KEY: 'k.p8', APPLE_API_KEY_ID: 'id', APPLE_API_ISSUER: 'iss' },
     { ...local, APPLE_ID: 'a', APPLE_APP_SPECIFIC_PASSWORD: 'p', APPLE_TEAM_ID: 't' },

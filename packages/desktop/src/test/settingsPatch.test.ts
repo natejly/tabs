@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import { mergeSettingsPatch, sameSettings } from '../renderer/src/lib/settingsPatch'
 
 test('mergeSettingsPatch: top-level keys replace, nested records merge one level, the input is untouched', () => {

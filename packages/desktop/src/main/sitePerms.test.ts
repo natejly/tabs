@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SitePermissions } from '@boathouse/protocol'
+import type { SitePermissions } from '@tabs/protocol'
 import { wantsText } from '../shared/sitePermLabels'
 import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, memoryPermStore, permOrigin, rememberAnswer, sameOrigin, screenShareMessage, setSitePerm } from './sitePerms'
 

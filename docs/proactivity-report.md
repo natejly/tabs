@@ -15,7 +15,7 @@ Hidden plugin `proactive` (`packages/server/src/plugins/proactive/`). `start` ru
 7. **Done watches.** A finished, failed, or cancelled job deletes its watch. A paused routine pauses the watch. `done` deletes it.
 8. **Evals.** `packages/server/src/eval/proactive.eval.test.ts` checks that a clear ask creates a watch or routine, a fuzzy ask only offers, a promise is one follow-up, filler is not a check-in, and an empty digest posts nothing.
 
-Context: the coding skill (`docs/skills/coding/SKILL.md`) and the guide (`docs/guide/BOATHOUSE.md`) name these behaviors. The product prompt names watches that delete themselves, no filler updates, a scheduled follow-up, and waiting for a yes. The longer phrasing was shortened so the full-plugin prompt stays under 15,000 tokens.
+Context: the coding skill (`docs/skills/coding/SKILL.md`) and the guide (`docs/guide/TABS.md`) name these behaviors. The product prompt names watches that delete themselves, no filler updates, a scheduled follow-up, and waiting for a yes. The longer phrasing was shortened so the full-plugin prompt stays under 15,000 tokens.
 
 ## Checks
 

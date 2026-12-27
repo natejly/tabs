@@ -20,14 +20,14 @@ async function newInstall(run: (o: { page: Page; app: ElectronApplication; setti
   const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-new-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
   const port = await freePort(), url = `http://localhost:${port}`
-  const env = { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
-  const server = spawnServer(serverDir, { ...env, BOATHOUSE_E2E_CLEANUP: root })
+  const env = { PORT: String(port), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
+  const server = spawnServer(serverDir, { ...env, TABS_E2E_CLEANUP: root })
   let app: ElectronApplication | undefined
   try {
     await expect.poll(() => fetch(`${url}/health`).then((r) => r.ok, () => false), { timeout: 45_000 }).toBe(true)
     const { token } = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')) as { token: string }
     const settings = async () => (await fetch(`${url}/api/settings`, { headers: { authorization: `Bearer ${token}` } })).json() as Promise<Record<string, unknown>>
-    app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...env, BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
+    app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...env, TABS_NO_DAEMON: '1', TABS_E2E: '1' } })
     let page: Page | undefined
     await expect.poll(() => (page = app!.windows().find((p) => p.url() && p.url() !== 'about:blank' && isMainUrl(p.url()))) !== undefined, { timeout: 30_000 }).toBe(true)
     await run({ page: page!, app, settings })

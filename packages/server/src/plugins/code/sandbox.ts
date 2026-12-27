@@ -1,4 +1,4 @@
-import { defaultCodeRunsOn, type Agent, type CodeRunsOn } from '@boathouse/protocol'
+import { defaultCodeRunsOn, type Agent, type CodeRunsOn } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { instanceName } from '../../instance.js'
 import { hostProblem, hostTarget } from './host.js'

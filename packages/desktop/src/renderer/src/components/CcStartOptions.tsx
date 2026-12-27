@@ -1,4 +1,4 @@
-import { CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, CODE_CC_MODES, CODE_SETTING_SOURCES, type CodeCaps, type CodeCcMode, type CodeCcOptions, type CodeSettingSource } from '@boathouse/protocol'
+import { CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, CODE_CC_MODES, CODE_SETTING_SOURCES, type CodeCaps, type CodeCcMode, type CodeCcOptions, type CodeSettingSource } from '@tabs/protocol'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { errText } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
@@ -82,7 +82,7 @@ const SOURCE_LABEL: Record<CodeSettingSource, string> = { user: 'User', project:
 // The server's own limits (claude-code/ccopts.ts), checked here so a mistake shows before the start is sent.
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const ENV_REFUSED = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION)/
-const ENV_RESERVED = /^(BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS$|ANTHROPIC_|PATH$|HOME$|NODE_OPTIONS$|LD_|DYLD_)/
+const ENV_RESERVED = /^(TABS_|BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS$|ANTHROPIC_|PATH$|HOME$|NODE_OPTIONS$|LD_|DYLD_)/
 const TOOL = /^[\w-]{1,64}$/
 const AGENT = /^[\w.-]{1,64}$/
 const STYLE = /^[\w .-]{1,60}$/

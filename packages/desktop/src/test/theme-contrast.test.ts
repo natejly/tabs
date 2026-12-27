@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BAD_FG, THEMES, contrast } from '@boathouse/protocol'
+import { BAD_FG, THEMES, contrast } from '@tabs/protocol'
 
 // Theme tokens are plain hex (themes.test.ts enforces that), so no color-mix/var resolving is needed.
 // Banner status colors are only an 8px dot (banner text is --text), so the *-soft backgrounds are not checked.

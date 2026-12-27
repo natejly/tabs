@@ -1,4 +1,4 @@
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { reviewRange, type VersionLite } from '../../lib/fileReview'

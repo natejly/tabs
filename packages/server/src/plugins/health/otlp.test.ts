@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
-import { DEFAULT_TELEMETRY } from '@boathouse/protocol'
+import { DEFAULT_TELEMETRY } from '@tabs/protocol'
 import { encode } from './otlpproto.js'
 import { checkEndpoint, logsPayload, metricsPayload, post, resolveEndpoints, tracesPayload } from './otlp.js'
 

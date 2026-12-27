@@ -1,4 +1,4 @@
-import type { RoutineTrigger } from '@boathouse/protocol'
+import type { RoutineTrigger } from '@tabs/protocol'
 import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from '../plugins/routines/present.js'
 import { triggerSchema } from '../plugins/routines/triggers.js'
 import { pointerOnlyPrompt, POINTER_PROMPT_ERROR } from '../feel.js'

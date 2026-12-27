@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { scopedThemeId } from '@boathouse/protocol'
+import { scopedThemeId } from '@tabs/protocol'
 import { useApp } from '../../context'
 import { scopedTheme } from '../../lib/appearance'
 import './codetab.css'

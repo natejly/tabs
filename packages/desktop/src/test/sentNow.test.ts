@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { chatOrder, isQueuedEntry } from '../renderer/src/lib/queueOrder'
 import { markSentNow, newestSeq, reconcileSentNow, sentNowJustPressed, unmarkSentNow, withSentNow } from '../renderer/src/lib/sentNow'
 

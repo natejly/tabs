@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow, IntegrationItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem } from '@tabs/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { IntegrationCard } from '../renderer/src/components/apps/IntegrationCard'

@@ -1,4 +1,4 @@
-import { ONBOARDING_STEPS, type OnboardingStep } from '@boathouse/protocol'
+import { ONBOARDING_STEPS, type OnboardingStep } from '@tabs/protocol'
 
 export interface Progress {
   done: boolean

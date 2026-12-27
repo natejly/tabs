@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { CLI_VIA, type Principal, type WorkflowRun, type WorkflowRunView } from '@boathouse/protocol'
+import { CLI_VIA, type Principal, type WorkflowRun, type WorkflowRunView } from '@tabs/protocol'
 import { Hono } from 'hono'
 import { cliMayCall } from '../../auth.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
@@ -15,8 +15,8 @@ const until = async (f: () => Promise<boolean>): Promise<void> => { for (let i =
 test('only the owner in the app starts a run, and one key is one run', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-start-'))
   fs.writeFileSync(path.join(dir, 'echo.js'), "export default { name: 'echo', async run(w, input) { return input } }\n")
-  const before = process.env.BOATHOUSE_WORKFLOWS
-  process.env.BOATHOUSE_WORKFLOWS = dir
+  const before = process.env.TABS_WORKFLOWS
+  process.env.TABS_WORKFLOWS = dir
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.settings.put({ workflowsEnabled: true }, 'owner')
   const stop = plugin.start!(ctx) as () => void
@@ -42,6 +42,6 @@ test('only the owner in the app starts a run, and one key is one run', async () 
     assert.equal((await post({ workflow: 'nope' })).status, 404)
   } finally {
     stop(); cleanup(); fs.rmSync(dir, { recursive: true, force: true })
-    if (before === undefined) delete process.env.BOATHOUSE_WORKFLOWS; else process.env.BOATHOUSE_WORKFLOWS = before
+    if (before === undefined) delete process.env.TABS_WORKFLOWS; else process.env.TABS_WORKFLOWS = before
   }
 })

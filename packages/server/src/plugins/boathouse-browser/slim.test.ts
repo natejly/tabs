@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import * as B from './session.js'
 import { browserTool } from './tool.js'
 
-void boathouseBrowser
+void tabsBrowser
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
 

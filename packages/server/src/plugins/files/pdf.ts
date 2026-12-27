@@ -17,14 +17,14 @@ const NO_BROWSER = 'No Chromium-based browser (Chrome, Chromium, Edge, Brave) wa
 const MAC_APPS = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser'].map((n) => `/Applications/${n}.app/Contents/MacOS/${n}`)
 const exe = (p: string) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
 const onPath = (names: string[], extraDirs: string[] = []) => [...(process.env.PATH ?? '').split(path.delimiter), ...extraDirs].flatMap((d) => (d ? names.map((n) => path.join(d, n)) : [])).find(exe)
-/** BOATHOUSE_CHROME wins; when it is set but not runnable there is no fallback (the owner chose, and tests rely on it). */
+/** TABS_CHROME wins; when it is set but not runnable there is no fallback (the owner chose, and tests rely on it). */
 export const findBrowser = (): string | undefined => {
-  const e = process.env.BOATHOUSE_CHROME
+  const e = process.env.TABS_CHROME
   if (e) return exe(e) ? e : undefined
   return MAC_APPS.find(exe) ?? onPath(['chrome', 'chromium', 'google-chrome'])
 }
 const findPlantuml = (): string | undefined => {
-  const e = process.env.BOATHOUSE_PLANTUML
+  const e = process.env.TABS_PLANTUML
   if (e) return exe(e) ? e : undefined
   return onPath(['plantuml'], ['/opt/homebrew/bin', '/usr/local/bin'])
 }
@@ -56,7 +56,7 @@ function run(bin: string, args: string[], o: { signal?: AbortSignal; ms: number;
 
 /** Print `html` to PDF bytes. */
 export async function htmlToPdf(browser: string, html: string, signal?: AbortSignal): Promise<Buffer> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pdf-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-pdf-'))
   const server = http.createServer((req, res) => {
     if (!hostIsLoopback(req.headers.host, (server.address() as { port: number } | null)?.port ?? 0)) { res.writeHead(421).end(); return } // DNS rebinding
     if (req.url !== '/doc') { res.writeHead(404).end(); return }

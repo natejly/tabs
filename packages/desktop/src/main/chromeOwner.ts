@@ -1,7 +1,7 @@
 import { app, safeStorage, session, webContents, type BrowserWindow, type WebContents } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { browserSource, registrableDomain, type BrowserSourceId, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
+import { browserSource, registrableDomain, type BrowserSourceId, type OwnerCounts, type OwnerWant } from '@tabs/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
 import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, historyList, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, topSites, forgetVisit, suggest, type OwnerLogin, type OwnerStore } from './chromeOwnerLogic'
@@ -81,7 +81,7 @@ async function removeCookies(s: OwnerStore): Promise<void> {
 }
 
 const e2eRoot = resolveChromeRoot()
-const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never asks the real Keychain
+const fakeKeychain = process.env.TABS_E2E === '1' // a fixture read never asks the real Keychain
 /** The browser a caller named (default Chrome); anything else is refused. */
 const sourceOf = (v: unknown): BrowserSourceId => { const s = v === undefined || v === null ? browserSource('chrome') : browserSource(v); if (!s) throw new Error('That browser cannot be imported from.'); return s.id }
 const readOpts = (source: BrowserSourceId) => { const root = sourceRoot(source, e2eRoot); return { source, ...(root ? { root } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password', secret: async () => ({ state: 'found' as const, secret: 'fixture-keychain-password' }) } : {}) } }
@@ -105,7 +105,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     attachAutofill(i.contents, afDeps)
   })
   onGuestHanded((id, on) => { if (on) void handedOver(webContents.fromId(id), afDeps) })
-  handle('chromeOwner:sources', () => (process.env.BOATHOUSE_E2E === '1' ? (e2eRoot && existsSync(e2eRoot) ? [{ id: 'chrome' as const, name: 'Chrome', engine: 'chromium' as const }] : []) : installedSources())) // e2e: only the fixture Chrome
+  handle('chromeOwner:sources', () => (process.env.TABS_E2E === '1' ? (e2eRoot && existsSync(e2eRoot) ? [{ id: 'chrome' as const, name: 'Chrome', engine: 'chromium' as const }] : []) : installedSources())) // e2e: only the fixture Chrome
   handle('chromeOwner:profiles', (source?: unknown) => { const id = sourceOf(source); return readProfiles(sourceRoot(id, e2eRoot) ?? rootOf(browserSource(id)!), id) })
   // Linux with no keyring: Electron seals with a fixed key, so what is kept is only lightly protected, and the owner is told before importing.
   handle('chromeOwner:weakStorage', () => process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')
@@ -171,7 +171,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:pwRemoveAll', async () => { const s = load(); s.logins = []; await save(s) })
   handle('chromeOwner:afEnabled', () => load().autofill !== false)
   handle('chromeOwner:afSetEnabled', async (on: unknown) => { const s = load(); s.autofill = on !== false; await save(s) })
-  if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eSeed', (l: unknown) => { ready = Promise.resolve(); sealOk = true; load().logins = (Array.isArray(l) ? l : []).map((x, i) => ({ id: `e2e-${i}`, origin: String(x.origin), username: String(x.username), password: String(x.secret) })) }) // test seam (BOATHOUSE_E2E only): fixture logins held in memory, so a test never touches Chrome, the Keychain or a sealed file
+  if (process.env.TABS_E2E === '1') handle('chromeOwner:e2eSeed', (l: unknown) => { ready = Promise.resolve(); sealOk = true; load().logins = (Array.isArray(l) ? l : []).map((x, i) => ({ id: `e2e-${i}`, origin: String(x.origin), username: String(x.username), password: String(x.secret) })) }) // test seam (TABS_E2E only): fixture logins held in memory, so a test never touches Chrome, the Keychain or a sealed file
   handle('chromeOwner:afList', (g: unknown) => { const wc = guest(g); return wc ? load().logins.filter((l) => loginMatches(l, wc.getURL())).map(loginInfo) : [] })
   handle('chromeOwner:afFill', async (g: unknown, id: unknown) => {
     if (isGuestHanded(g)) return { ok: false, error: HANDED_NO_FILL }
@@ -222,6 +222,6 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:top', (botId: unknown) => topSites(load(), 12, typeof botId === 'string' && botId ? botId : undefined))
   handle('chromeOwner:tabBot', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') tabBot.set(guestId as number, botId) })
   handle('chromeOwner:forget', async (u: unknown) => { const s = load(); if (!forgetVisit(s.history, String(u ?? ''))) return false; await save(s); return true })
-  if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eHistory', (d: unknown) => { ready = Promise.resolve(); sealOk = true; const c = cleanStore({ ...emptyStore(), ...(d as object) }); const s = load(); s.history = c.history; s.bookmarks = c.bookmarks }) // test seam (BOATHOUSE_E2E only): fixture history and bookmarks in memory, never a real profile
+  if (process.env.TABS_E2E === '1') handle('chromeOwner:e2eHistory', (d: unknown) => { ready = Promise.resolve(); sealOk = true; const c = cleanStore({ ...emptyStore(), ...(d as object) }); const s = load(); s.history = c.history; s.bookmarks = c.bookmarks }) // test seam (TABS_E2E only): fixture history and bookmarks in memory, never a real profile
   handle('chromeOwner:sites', (q: unknown) => searchSites(load(), String(q ?? '')))
 }

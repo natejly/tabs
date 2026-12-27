@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { dataRootId, resolveDataRoot } from '@tabs/protocol/dataroot'
 
 /** An error whose message is meant for the person at the terminal. `code` is the exit status. */
 export class CliError extends Error { constructor(msg: string, readonly code = 1) { super(msg) } }
@@ -15,7 +15,7 @@ export const out = (s = ''): void => { process.stdout.write(`${s}\n`) }
 export const err = (s: string): void => { process.stderr.write(`${s}\n`) }
 export const printJson = (v: unknown): void => out(JSON.stringify(v, null, 2))
 
-export const defaultUrl = (env: NodeJS.ProcessEnv = process.env): string => env.TABS_URL || env.BOATHOUSE_SERVER_URL || `http://127.0.0.1:${env.PORT || 4000}`
+export const defaultUrl = (env: NodeJS.ProcessEnv = process.env): string => env.TABS_URL || env.TABS_SERVER_URL || `http://127.0.0.1:${env.PORT || 4000}`
 const isLoopback = (url: string): boolean => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname) } catch { return false } }
 
 /** The `tabs` command's own token (cli.json), never the owner token in server.json: a Bot's shell can run this command, and its token cannot approve cards, change trust settings or mint a working pairing code. */
@@ -23,7 +23,7 @@ export function readToken(dataRoot: string): string {
   const f = join(dataRoot, 'cli.json')
   let t: unknown
   try { t = (JSON.parse(readFileSync(f, 'utf8')) as { token?: unknown }).token } catch { /* below */ }
-  if (typeof t !== 'string' || t.length < 32) throw new CliError(`No command token in ${f}. Start (or restart) Tabs, or run \`tabs serve\`, once on this computer, or set BOATHOUSE_DATA_ROOT to the folder it uses.`, 3)
+  if (typeof t !== 'string' || t.length < 32) throw new CliError(`No command token in ${f}. Start (or restart) Tabs, or run \`tabs serve\`, once on this computer, or set TABS_DATA_ROOT to the folder it uses.`, 3)
   return t
 }
 

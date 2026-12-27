@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { MenuLeaf } from '../ui'
 
 // plugins/<id>/botmenu.ts exports `botMenu`: rows for the menu on a Bot in the rail. No edit here to add a plugin's.

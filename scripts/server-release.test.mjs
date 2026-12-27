@@ -85,7 +85,7 @@ test('the pairing and daemon commands also run through a link to their folder, a
   const d = temp(t)
   await bundle({ pair: 'scripts/pair.ts', cli: 'packages/daemon/src/cli.ts' }, join(d, 'v1'))
   symlinkSync('v1', join(d, 'current'))
-  const start = (f, arg) => spawnSync(process.execPath, [join(d, 'current', f), arg], { cwd: d, env: { HOME: d, PATH: d, BOATHOUSE_DATA_ROOT: join(d, 'data') }, encoding: 'utf8' })
+  const start = (f, arg) => spawnSync(process.execPath, [join(d, 'current', f), arg], { cwd: d, env: { HOME: d, PATH: d, TABS_DATA_ROOT: join(d, 'data') }, encoding: 'utf8' })
   const pair = start('pair.mjs', '--nonsense'), cli = start('cli.mjs', 'nonsense')
   assert.match(pair.stderr, /Unknown option --nonsense/)
   assert.equal(pair.status, 2)
@@ -99,7 +99,7 @@ test('the Node in the release is the one the repo is tested with', () => assert.
 const PAIR = `
 import { spawn, execFileSync } from 'node:child_process'
 const [dir, home] = process.argv.slice(1), node = dir + '/node/bin/node'
-const env = { HOME: home, PATH: home + '/bin', PORT: '4310', BOATHOUSE_DATA_ROOT: home + '/data', BOATHOUSE_RESOURCES: dir, BOATHOUSE_FAKE_PROVIDER: '1' }
+const env = { HOME: home, PATH: home + '/bin', PORT: '4310', TABS_DATA_ROOT: home + '/data', TABS_RESOURCES: dir, TABS_FAKE_PROVIDER: '1' }
 const server = spawn(node, [dir + '/server/server.mjs'], { cwd: home, env, stdio: ['ignore', 2, 2] })
 let health
 for (let i = 0; i < 300 && !health; i++) { await new Promise((r) => setTimeout(r, 200)); health = await fetch('http://127.0.0.1:4310/health').then((r) => r.json(), () => undefined) }
@@ -138,14 +138,14 @@ test('a built release starts with nothing else installed, and so do its daemon a
 
   await withServer(dir, join(d, 'home'), m, (env) => {
     // The server's address for the daemon: without one it looks on port 4000, where this computer's own server may be.
-    const go = (...args) => spawnSync(join(current, 'node/bin/node'), args, { cwd: env.HOME, env: { ...env, PATH: '/usr/bin:/bin', BOATHOUSE_SERVER_URL: `http://127.0.0.1:${env.PORT}` }, encoding: 'utf8', timeout: 60_000 })
+    const go = (...args) => spawnSync(join(current, 'node/bin/node'), args, { cwd: env.HOME, env: { ...env, PATH: '/usr/bin:/bin', TABS_SERVER_URL: `http://127.0.0.1:${env.PORT}` }, encoding: 'utf8', timeout: 60_000 })
     const pair = go(join(current, 'host/pair.mjs'), '--owner', '--yes')
     assert.match(pair.stderr, /This server has no Tailscale address set/, 'it asked the server, and went no further without an address')
     assert.equal(pair.status, 1)
     const cli = join(current, 'daemon/cli.mjs'), said = (r) => r.stdout + r.stderr
     let started, stopped
     try { started = go(cli, 'start') } finally { stopped = go(cli, 'stop') }
-    const log = join(env.BOATHOUSE_DATA_ROOT, 'logs/daemon.log')
+    const log = join(env.TABS_DATA_ROOT, 'logs/daemon.log')
     assert.equal(started.status, 0, `${said(started)}\n${existsSync(log) ? readFileSync(log, 'utf8') : ''}`)
     assert.match(said(stopped), /Stopped the daemon/)
   })

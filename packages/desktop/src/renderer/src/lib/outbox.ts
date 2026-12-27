@@ -1,4 +1,4 @@
-import type { AttachmentRef, ImageInput, MentionChip } from '@boathouse/protocol'
+import type { AttachmentRef, ImageInput, MentionChip } from '@tabs/protocol'
 import type { PageContext } from './pageContext'
 
 /**

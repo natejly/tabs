@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { CUSTOM_THEME_LIMIT, THEME_FILE_MAX_BYTES, freeThemeId, parseJsonc, parseThemeImport, themeById, type CustomTheme } from '@boathouse/protocol'
+import { CUSTOM_THEME_LIMIT, THEME_FILE_MAX_BYTES, freeThemeId, parseJsonc, parseThemeImport, themeById, type CustomTheme } from '@tabs/protocol'
 
 // Community themes from Open VSX (open-vsx.org), the open registry of VS Code extensions. Read-only: a search, then the extension's manifest and theme files.
 // Only that one host is ever called, and every URL is built here from validated names, never taken from a response.

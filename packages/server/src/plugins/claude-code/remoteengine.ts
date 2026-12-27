@@ -15,7 +15,7 @@ import type { CodeEngine } from './engines.js'
 /** Longest the link may stay down before a started process is given up (it dies on the daemon's side with the link: there is nothing to re-attach to). */
 const LINK_GRACE_MS = 30_000
 /** Everything of the server's, or secret by name, never goes: the other computer has its own. */
-const NEVER = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|PWD|OLDPWD|XDG_.*|CODEX_HOME|CODEX_API_KEY|OPENAI_.*|CURSOR_.*|BOATHOUSE_.*|BH_.*)$/i
+const NEVER = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|PWD|OLDPWD|XDG_.*|CODEX_HOME|CODEX_API_KEY|OPENAI_.*|CURSOR_.*|TABS_.*|BOATHOUSE_.*|BH_.*)$/i
 const SECRETISH = /(KEY|TOKEN|SECRET)/i
 const NAME = /^[a-z][a-z-]{0,30}$/
 const SESSION_ID = /^[A-Za-z0-9_-]+$/

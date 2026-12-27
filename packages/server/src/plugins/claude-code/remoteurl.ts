@@ -1,4 +1,4 @@
-import { normalizePairUrl } from '@boathouse/protocol/joinlink'
+import { normalizePairUrl } from '@tabs/protocol/joinlink'
 import type { Ctx } from '../../ctx.js'
 
 export const PATH = '/api/claude-code/remote-mcp/'

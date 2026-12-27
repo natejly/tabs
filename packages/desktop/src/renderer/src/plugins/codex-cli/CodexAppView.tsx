@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'

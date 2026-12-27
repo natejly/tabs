@@ -1,5 +1,5 @@
-import { isLocalRun } from '@boathouse/protocol'
-import type { Machine } from '@boathouse/protocol'
+import { isLocalRun } from '@tabs/protocol'
+import type { Machine } from '@tabs/protocol'
 
 export type PlaceWhy = 'explicit' | 'preference' | 'auto' | 'local' | 'fallback'
 export type RunMode = 'auto' | 'cloud' | 'local'

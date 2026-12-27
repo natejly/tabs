@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { systemTimezone, THEME_IDS, type Settings } from '@boathouse/protocol'
+import { systemTimezone, THEME_IDS, type Settings } from '@tabs/protocol'
 import { kvGet, kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
 import { FakeClaude, makeCtx } from './testutil.js'

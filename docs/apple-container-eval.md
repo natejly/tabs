@@ -1,6 +1,6 @@
 # Apple `container` as a Bot computer
 
-Apple's [`container`](https://github.com/apple/container) runs each Linux container as its own lightweight VM on Apple silicon. Boathouse can use it as a second sandbox backend beside Docker. Docker stays the default. The live view still opens the screen by exec'ing `socat` onto the guest's loopback VNC port and the browser's DevTools socket, so Take control does not need a different stream.
+Apple's [`container`](https://github.com/apple/container) runs each Linux container as its own lightweight VM on Apple silicon. Tabs can use it as a second sandbox backend beside Docker. Docker stays the default. The live view still opens the screen by exec'ing `socat` onto the guest's loopback VNC port and the browser's DevTools socket, so Take control does not need a different stream.
 
 > Update, 2026-12-21: `container` 1.8.0 is now installed on this Mac through Homebrew, and the full Bot image, the screen and teardown were run live. Results and commands are in [integrations-handoff.md](integrations-handoff.md#apple-container-live-check--2026-12-21). The text below is the earlier evaluation, written before the CLI was installed. Where it says "not checked against a live CLI", the live run has since covered run, exec, inspect, list, stop, delete, volume list and volume delete. Two things it did not know: Homebrew does ship the CLI now, and `container build` needs Rosetta unless `[build] rosetta = false` is set in `~/.config/container/config.toml`.
 
@@ -45,7 +45,7 @@ The screen is not a published port in either backend.
 
 - VNC is `x11vnc` on `127.0.0.1:5900` inside the guest, with no password. The live view is one `exec`: `container exec -i <name> socat - TCP:127.0.0.1:5900`. That `127.0.0.1` is the VM's loopback, which is where x11vnc listens. The bytes are the same RFB stream Docker already pipes.
 - DevTools is a unix socket at `/home/chrome/run/cdp.sock`, mode 0700, owned by `chrome`. The pipe is `container exec -i -u chrome <name> socat - UNIX-CONNECT:/home/chrome/run/cdp.sock`. There is no TCP port for the Bot's shell to connect to.
-- Boathouse does not pass `-p` / `--publish`. Publishing 5900 onto the Mac would put the screen on a host port the server is supposed to be the only path to.
+- Tabs does not pass `-p` / `--publish`. Publishing 5900 onto the Mac would put the screen on a host port the server is supposed to be the only path to.
 
 `container run -p 127.0.0.1:host:container` can forward TCP to the guest if some later tool needs a host port. On macOS 26 each container also gets an address on the vmnet `default` network, so it can reach the internet (image pulls, apt, npm). Containers on different networks cannot see each other. None of that is required for the live view.
 
@@ -77,7 +77,7 @@ Source for the table: the opossum notes [Benchmarks](https://suruseas.github.io/
 
 Apple's [technical overview](https://github.com/apple/container/blob/main/docs/technical-overview.md) says boot is in the same range as a container inside a shared VM, and that a `--memory` cap is not the physical footprint: the Virtualization framework only partly balloons, and pages the guest frees are not given back to macOS until the container is restarted.
 
-Boathouse still passes `--memory 2G`, `--cpus 2`, and `--shm-size 512M` (Chromium needs the shm). Apple's own default, if those flags were left off, is 1 GiB and 4 CPUs. The cap on how many boxes run at once uses host RAM (`os.totalmem()`) because there is no shared-VM `MemTotal`, and it still stops at 6. That count is a ceiling. Each VM costs a few hundred megabytes before the Bot does anything, so a few desktops on a 16 GB Mac is the comfortable range; Docker's shared VM is cheaper once many boxes are up.
+Tabs still passes `--memory 2G`, `--cpus 2`, and `--shm-size 512M` (Chromium needs the shm). Apple's own default, if those flags were left off, is 1 GiB and 4 CPUs. The cap on how many boxes run at once uses host RAM (`os.totalmem()`) because there is no shared-VM `MemTotal`, and it still stops at 6. That count is a ceiling. Each VM costs a few hundred megabytes before the Bot does anything, so a few desktops on a 16 GB Mac is the comfortable range; Docker's shared VM is cheaper once many boxes are up.
 
 ## Limits
 

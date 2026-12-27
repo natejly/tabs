@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { openStagePanel, gotoUrl } from '../stage'
 
-// The Bot's browser as a real Boathouse tab (relay -> Electron webview in the Bot's own session). Local fixture pages only: never the internet,
+// The Bot's browser as a real Tabs tab (relay -> Electron webview in the Bot's own session). Local fixture pages only: never the internet,
 // never the owner's Chrome. Take over holds the Bot (its next action answers HELD), Take back releases it, and switching tabs never reloads a page.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/bot-browser-tabs'
 let srv: Server, port = 0

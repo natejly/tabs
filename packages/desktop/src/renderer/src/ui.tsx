@@ -1,4 +1,4 @@
-import type { AgentStatus, AvatarSpec } from '@boathouse/protocol'
+import type { AgentStatus, AvatarSpec } from '@tabs/protocol'
 import { BotCrewmate } from './components/crewmate/BotCrewmate'
 import { type CSSProperties, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './components/icons'
@@ -15,8 +15,8 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: idle blinks, thinking bobs, working drives, waiting holds with a ripple, talking pulses. */
-export function BoathouseMark({ size = 30, status = 'idle', motion, talking }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip'; talking?: boolean }) {
+/** The Tabs mark (outline pebble); currentColor. With a status it moves like the Pebble: idle blinks, thinking bobs, working drives, waiting holds with a ripple, talking pulses. */
+export function TabsMark({ size = 30, status = 'idle', motion, talking }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip'; talking?: boolean }) {
   const blink = useRef(blinkTiming())
   const el = useRef<HTMLSpanElement>(null)
   const anim = motion ? 'none' : avatarAnim(status, { talking, reduced: prefersReducedMotion() })
@@ -37,7 +37,7 @@ const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
 /** The mark gliding on water: slow bob, drifting wave lines, one lazy ripple. Empty states and the welcome tour. */
 export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
   <span className="mow" style={{ width: size * 1.7, height: size * 1.25 }} aria-hidden="true">
-    <span className="mow-bob"><BoathouseMark size={size} /></span>
+    <span className="mow-bob"><TabsMark size={size} /></span>
     <svg className="mow-water" viewBox="0 0 170 20" width={size * 1.7} height={(size * 1.7 * 20) / 170} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
       <path className="mow-wave" d={WAVE} />
       <ellipse className="mow-ripple" cx="85" cy="11" rx="46" ry="4" />

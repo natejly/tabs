@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import electron from 'electron' // default import: named exports don't exist outside Electron (unit tests)
 
 export interface CrashDeps {

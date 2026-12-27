@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 
 /** The apps the wizard offers: whatever reports a connect descriptor, plus accounts that are already connected (so the list shows their state). Never required. Coding agents have their own section above it. */
 export const connectableApps = (rows: readonly AppRow[]): AppRow[] =>

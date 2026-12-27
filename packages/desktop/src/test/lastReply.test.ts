@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { replyOf } from '../renderer/src/lib/lastReply'
 
 const at = (entryId: string, text: string): Entry => ({ entryId, body: { kind: 'assistant_text', text, streaming: false } } as unknown as Entry)

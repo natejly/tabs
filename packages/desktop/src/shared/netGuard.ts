@@ -67,7 +67,7 @@ export function privateDnsBlocked(host: string, addrs: { address: string }[], al
 }
 
 /** Test seam, same contract as the server's guardOpts: a fixture page lives on 127.0.0.1. Only the e2e app sets both. */
-export const loopbackOk = (): boolean => process.env.BOATHOUSE_BROWSER_TEST_LOOPBACK === '1' && !!process.env.BOATHOUSE_FAKE_PROVIDER
+export const loopbackOk = (): boolean => process.env.TABS_BROWSER_TEST_LOOPBACK === '1' && !!process.env.TABS_FAKE_PROVIDER
 
 /**
  * Whether a Bot-session request to `url` must be cancelled. http(s) only (plus the page's own about:/blob:/data: documents, which carry no network),

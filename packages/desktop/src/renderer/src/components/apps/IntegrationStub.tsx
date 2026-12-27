@@ -1,4 +1,4 @@
-import type { AppRow, IntegrationItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { actionOf, pillOf, reachWords, safeExternal, type CardAction, type CardState } from '../../lib/integrations'

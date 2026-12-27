@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { ApiError, ApiTimeoutError, fetchWithTimeout, guardUpload, limiter, uploadSettleMs, request, type ReqEnv } from '../renderer/src/lib/net'
 import { createStreamController, ES_CONNECTING, ES_OPEN, type ES, type StreamDeps } from '../renderer/src/lib/sseController'
 import { runEventStream } from '../renderer/src/plugins/claude-code/tab/liveEvents'

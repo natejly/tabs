@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
-import { LOCK_FILE, LOCK_NOTE, lockHolder, type LockHolder } from '@boathouse/protocol/datalock'
+import { LOCK_FILE, LOCK_NOTE, lockHolder, type LockHolder } from '@tabs/protocol/datalock'
 import { log } from './log.js'
 import { errMsg } from './util.js'
 
@@ -54,4 +54,4 @@ export async function lockDataRoot(dataRoot: string, port: number, waitMs = WAIT
 }
 
 export const inUseText = (dataRoot: string, by?: LockHolder): string =>
-  `Another Tabs server${by ? ` (process ${by.pid}${by.port ? `, port ${by.port}` : ''})` : ''} is already using ${dataRoot}, so this one did not start. Quit it (the Tabs app, its background service, or an earlier pnpm dev), or give this one its own PORT and BOATHOUSE_DATA_ROOT.`
+  `Another Tabs server${by ? ` (process ${by.pid}${by.port ? `, port ${by.port}` : ''})` : ''} is already using ${dataRoot}, so this one did not start. Quit it (the Tabs app, its background service, or an earlier pnpm dev), or give this one its own PORT and TABS_DATA_ROOT.`

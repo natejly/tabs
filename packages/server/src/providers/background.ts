@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, type Agent, type BackgroundModelInfo } from '@boathouse/protocol'
+import { REVIEWER_MODEL, type Agent, type BackgroundModelInfo } from '@tabs/protocol'
 import type { Ctx } from '../ctx.js'
 import { allProviders } from './keys.js'
 import { priceOf, tierModel } from './models.js'

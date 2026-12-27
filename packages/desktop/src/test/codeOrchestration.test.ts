@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeLineageItem, CodeSession } from '@boathouse/protocol'
+import type { CodeLineageItem, CodeSession } from '@tabs/protocol'
 import { cleanTitle, handChoices, splitLineage } from '../renderer/src/plugins/claude-code/tab/orchestration'
 import { byDate, nestHelpers } from '../renderer/src/plugins/claude-code/sessions/model'
 

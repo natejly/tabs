@@ -1,4 +1,4 @@
-import type { UsageLimitsResponse } from '@boathouse/protocol'
+import type { UsageLimitsResponse } from '@tabs/protocol'
 import { windowTitle } from './planBars'
 
 const NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', grok: 'Grok', http: 'Outside source' } as const

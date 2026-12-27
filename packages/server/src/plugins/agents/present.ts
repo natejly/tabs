@@ -1,5 +1,5 @@
-import type { Presentation } from '@boathouse/protocol'
-import type { Agent } from '@boathouse/protocol'
+import type { Presentation } from '@tabs/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { ToolDef } from '../../tools/types.js'
 

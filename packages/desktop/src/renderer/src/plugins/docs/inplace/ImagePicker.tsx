@@ -1,4 +1,4 @@
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../../../api'
 import { isImageName } from '../../../lib/embeds'

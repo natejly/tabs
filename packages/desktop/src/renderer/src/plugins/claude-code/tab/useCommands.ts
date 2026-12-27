@@ -1,4 +1,4 @@
-import type { EngineCommand } from '@boathouse/protocol'
+import type { EngineCommand } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { codeApi } from '../api'
 

@@ -1,4 +1,4 @@
-import { contrast } from '@boathouse/protocol'
+import { contrast } from '@tabs/protocol'
 
 /** NM-003/NM-004: what main reads from macOS and sends to the page. Pure helpers, so the test can fake `getColor` and the accent defaults. */
 

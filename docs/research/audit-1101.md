@@ -4,7 +4,7 @@ Branch `feat/audit-1101` from `origin/build` at `cf9690f9` (PR #412 merged). Rea
 
 Method:
 - Five parallel area reviews (code read end to end, targeted `node:test` runs, throwaway repro tests outside the repo), then every P0/P1 and most P2 claims re-verified by a second pass against the source and by re-running the repros on this branch. Repro tests live in `~/.claude/jobs/932019f9/tmp/` (not committed); each finding names its repro so a fix batch can port it into the repo as the regression test.
-- Isolated server boots on `PORT=4720` with its own `BOATHOUSE_DATA_ROOT`; a throwaway headless Chromium with a patched copy of the extension against a fake broker; no access to the owner's data, Chrome profile or accounts. `pnpm typecheck` passes on this branch.
+- Isolated server boots on `PORT=4720` with its own `TABS_DATA_ROOT`; a throwaway headless Chromium with a patched copy of the extension against a fake broker; no access to the owner's data, Chrome profile or accounts. `pnpm typecheck` passes on this branch.
 - Baseline targeted tests all pass: steer/stuck (32), memory/planDag/triggers/outcomes/undo/checkpoint/autorecall/crew/webhooks (83), toolinput/toolsearch/download/mcp/image/files/computer-tool/mac/code, daemon shell/paths/permission/hardening (23), chromectl/pair/ultrafast/decisions/web/fetchpolicy, extension node tests (54), promptbudget, palette, theme-contrast, design-tokens.
 
 Severity: P0 = hang or loss on a core path without restart, or a security hole; P1 = frequent user-visible breakage; P2 = occasional or edge; P3 = polish.
@@ -69,7 +69,7 @@ Paths are relative to the repo root; `S/` = `packages/server/src`, `R/` = `packa
 ### L8. Daily-budget / halted refusal in an owner turn shows "Something went wrong; try again"
 - Severity: P2
 - Refs: `S/claude.ts:288`, `S/claude.ts:297` (plain `Error`), `S/claude.ts:455-480` (`describeApiError` falls through), `S/loop.ts:981-983`
-- Evidence: repro `loops/budget.test.ts`: `describeApiError(new Error('Daily spend limit reached…'))` → `{"message":"Something went wrong; try again","code":"internal"}`; same for "Boathouse is stopped…".
+- Evidence: repro `loops/budget.test.ts`: `describeApiError(new Error('Daily spend limit reached…'))` → `{"message":"Something went wrong; try again","code":"internal"}`; same for "Tabs is stopped…".
 - Fix: typed `BudgetError`/`HaltedError` from `withGuards.before`; `describeApiError` returns the real text with code `budget`/`halted`.
 - Files: `S/claude.ts`, `S/claude.errors.test.ts`
 
@@ -139,7 +139,7 @@ Paths are relative to the repo root; `S/` = `packages/server/src`, `R/` = `packa
 
 ### U3. No "reconnecting / server unreachable" state anywhere after boot (desktop)
 - Severity: P2
-- Refs: `R/useEvents.ts:26,57` (backoff and watchdog, no exposed state), `R/context.tsx:353,435` (only the boot splash), `ios/BoathouseKit/Sources/BoathouseKit/ConnectionState.swift:3`, `X/sidepanel.js:179`
+- Refs: `R/useEvents.ts:26,57` (backoff and watchdog, no exposed state), `R/context.tsx:353,435` (only the boot splash), `ios/TabsKit/Sources/TabsKit/ConnectionState.swift:3`, `X/sidepanel.js:179`
 - Evidence: if the bundled server restarts or a remote server drops, avatars keep `working`/`waiting`, streaming freezes, and nothing explains why until a send fails. iOS and the extension both have a banner.
 - Fix: track `connected` in `useEvents`, expose via `useApp()`, show a warn Banner after ~3 s, dim status dots while offline.
 - Files: `R/useEvents.ts`, `R/context.tsx`, `R/App.tsx`
@@ -173,21 +173,21 @@ Paths are relative to the repo root; `S/` = `packages/server/src`, `R/` = `packa
 
 ### U8. iOS: new/empty chat is blank, and a failed transcript load is swallowed
 - Severity: P2
-- Refs: `ios/Boathouse/Views/Chat/ChatView.swift:44,66`, `ios/Boathouse/App/AppState.swift:443,461-462` (`catch {}`), desktop `R/components/Chat.tsx:376`
+- Refs: `ios/Tabs/Views/Chat/ChatView.swift:44,66`, `ios/Tabs/App/AppState.swift:443,461-462` (`catch {}`), desktop `R/components/Chat.tsx:376`
 - Evidence: no empty state in `Views/Chat`; any non-401 load failure is silent, so an uncached chat looks empty with no Retry.
 - Fix: empty state (avatar, "No messages yet", starters); per-chat `loadError` with Retry.
-- Files: `ios/Boathouse/Views/Chat/ChatView.swift`, `ios/Boathouse/App/AppState.swift`
+- Files: `ios/Tabs/Views/Chat/ChatView.swift`, `ios/Tabs/App/AppState.swift`
 
 ### U9. iOS Permissions page lacks the autonomy level and "Always ask me before" list; Approve on a row without a hash does nothing
 - Severity: P2 (feedback fix batched; autonomy picker is decision D8)
-- Refs: `ios/Boathouse/Views/Parity/SettingsPagesView.swift:96,169`, desktop `R/pages/Settings.tsx:570,593`, `docs/ios-parity.md:38`
+- Refs: `ios/Tabs/Views/Parity/SettingsPagesView.swift:96,169`, desktop `R/pages/Settings.tsx:570,593`, `docs/ios-parity.md:38`
 - Evidence: `AutonomySettingsView` has only Waiting, Standing, Trusted domains; `answer()` is `guard let h = r.actionHash else { return }` (silent). Parity doc marks #272 Done.
 - Fix: show an error/toast when `actionHash` is missing; mark the gap in `docs/ios-parity.md`. Decision: level picker on the phone.
-- Files: `ios/Boathouse/Views/Parity/SettingsPagesView.swift`, `docs/ios-parity.md`
+- Files: `ios/Tabs/Views/Parity/SettingsPagesView.swift`, `docs/ios-parity.md`
 
 ### U10. iOS has no Undo, Usage page or content search; `docs/ios-parity.md` is stale in both directions
 - Severity: P3
-- Refs: `docs/ios-parity.md:42`, `ios/Boathouse/Views/Sidebar/SidebarView.swift:30`, `ios/Boathouse/Views/Parity/Shared.swift:99`
+- Refs: `docs/ios-parity.md:42`, `ios/Tabs/Views/Sidebar/SidebarView.swift:30`, `ios/Tabs/Views/Parity/Shared.swift:99`
 - Fix: refresh the table against current build.
 
 ### U11. Chat error banner has no Dismiss; "Retry" reloads the transcript instead of retrying the failed action
@@ -216,7 +216,7 @@ Paths are relative to the repo root; `S/` = `packages/server/src`, `R/` = `packa
 
 ### U17. Naming and icon drift: "agent" in owner copy, sparkle icons
 - Severity: P3
-- Refs: `R/components/BotEditor.tsx:81`, `R/components/viewers/FileEditor.tsx:267`, `R/pages/Settings.tsx:62,271`, `R/components/code/ReposSettings.tsx:132`, `R/components/Switcher.tsx:21`, `ios/Boathouse/Views/Sidebar/SidebarView.swift:317`
+- Refs: `R/components/BotEditor.tsx:81`, `R/components/viewers/FileEditor.tsx:267`, `R/pages/Settings.tsx:62,271`, `R/components/code/ReposSettings.tsx:132`, `R/components/Switcher.tsx:21`, `ios/Tabs/Views/Sidebar/SidebarView.swift:317`
 
 ### U18. With no API key, the chat shows "Something went wrong; try again"; the real message is log-only and stale
 - Severity: P1 (found by the second pass on the isolated server)
@@ -522,7 +522,7 @@ Schema check appendix: 167 tool variants (135 base, 134 distinct names — the e
 - Fix: reject pending commands of the replaced socket with `not_connected`; ws ping every 20 s with a 10 s pong deadline; 10 s timeout in `ask()`; make FakeExt.close async.
 - Files: `S/plugins/chromectl/broker.ts`, `S/plugins/chromectl/fake-ext.ts`, `X/control.js`
 
-### B9. `navigate` with an explicit `tabId` can navigate any tab in Chrome, not just the Boathouse group
+### B9. `navigate` with an explicit `tabId` can navigate any tab in Chrome, not just the Tabs group
 - Severity: P2
 - Refs: `X/control.js:287-291,135-145`, `X/msg-guard.js:30`
 - Evidence: live `sc_misc.mjs`: `navigate {url, tabId:<ungrouped tab>}` succeeded. Needs a guessed/leaked id, hence P2; violates the stated group invariant.
@@ -559,7 +559,7 @@ Schema check appendix: 167 tool variants (135 base, 134 distinct names — the e
 ### B14. MV3 service-worker lifecycle: reconnect depends on the worker staying alive; session state lost on restart
 - Severity: P2 (state persistence and message batched; `alarms` permission is decision D16)
 - Refs: `X/control.js:8,60-61,430`, `X/manifest.json:7-14`
-- Evidence: live `sc_sw.mjs`: after `stopAllWorkers`, no reconnect for 40 s until a tab navigated; meanwhile the server says "Ask the owner to install the Boathouse extension".
+- Evidence: live `sc_sw.mjs`: after `stopAllWorkers`, no reconnect for 40 s until a tab navigated; meanwhile the server says "Ask the owner to install the Tabs extension".
 - Fix: persist `current` in `chrome.storage.session`; NOT_CONNECTED says "installed but not connected" when paired. Decision: `alarms` permission with a 30 s reconnect alarm.
 - Files: `X/control.js`, `S/plugins/chromectl/broker.ts`
 

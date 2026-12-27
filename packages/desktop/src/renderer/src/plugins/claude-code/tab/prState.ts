@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeSession } from '@tabs/protocol'
 
 /** The session's pull requests as the header, the session list and Details show them: the one Tabs opened or found (unless dismissed), then the linked ones. */
 export function prsOf(s: Pick<CodeSession, 'result' | 'linkedPrs' | 'dismissedPrs'>): CodeLinkedPr[] {

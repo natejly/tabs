@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent, Entry, EntryBody } from '@boathouse/protocol'
+import type { CodeEvent, Entry, EntryBody } from '@tabs/protocol'
 import { visibleEntry } from '../renderer/src/lib/visibility'
 import { groupEntries } from '../renderer/src/lib/groupEntries'
 import { buildTimeline, withoutWork } from '../renderer/src/plugins/claude-code/tab/timeline'

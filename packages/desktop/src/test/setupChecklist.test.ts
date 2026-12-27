@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SetupBoxStatus } from '@boathouse/protocol'
+import type { SetupBoxStatus } from '@tabs/protocol'
 import { rowDot, runtimeRow } from '../renderer/src/components/setupChecklistLib'
 
 const base = (o: Partial<SetupBoxStatus> = {}): SetupBoxStatus => ({

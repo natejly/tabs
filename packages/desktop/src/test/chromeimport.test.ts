@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChromeGrant, ChromeLogin, ChromeOrigin } from '@boathouse/protocol'
+import type { ChromeGrant, ChromeLogin, ChromeOrigin } from '@tabs/protocol'
 import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, listed, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, unlistedBots, WARNING } from '../renderer/src/plugins/chromeimport/lib'
 
 const NOW = 1_800_000_000_000

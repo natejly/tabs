@@ -1,4 +1,4 @@
-import type { BrowserAsk } from '@boathouse/protocol'
+import type { BrowserAsk } from '@tabs/protocol'
 import { req } from '../../api'
 import type { BrowserState } from '../../lib/browserTab'
 

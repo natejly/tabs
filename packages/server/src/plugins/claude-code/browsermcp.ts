@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { botSkips } from './startmode.js'
 import path from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { engineLabel, SURFACE_TITLES, type AuthorizedBy, type CodePage } from '@boathouse/protocol'
+import { engineLabel, SURFACE_TITLES, type AuthorizedBy, type CodePage } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { auditView, breaksOwnerRule, dangerHit, EXPIRED_REASON, skipFloor, skipSource } from '../../gateapi.js'
@@ -29,7 +29,7 @@ import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from '
 import { scrubByPlugins } from '../scrubhooks.js'
 
 /**
- * The Boathouse browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
+ * The Tabs browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
  * The handler never trusts the engine: whatever the engine's own permission flow decided (prompts.ask lets this one call through, so there is a single card), every call
  * here runs prepare, the same classification and the owner's approval gate before it runs. The session acts as its home Bot (`rec.agentId`, the Bot whose chat the cards land in).
  */
@@ -153,7 +153,7 @@ async function orchIn(ctx: Ctx, sid: string, name: string, args: Record<string, 
 
 const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> => ({ [SERVER]: { type: 'http', url: `http://127.0.0.1:${h.host.port}/mcp`, headers: { Authorization: `Bearer ${token}` } } })
 /** Claude Code expands this in MCP headers, so the SDK's `--mcp-config <json>` on the claude process's argv never holds the bearer. */
-const TOKEN_VAR = 'BOATHOUSE_MCP_TOKEN'
+const TOKEN_VAR = 'TABS_MCP_TOKEN'
 /** The SDK options for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
 /** The loopback host of a live session (port and bearer): the remote route proxies to it. */
 export const hostOf = (ctx: Ctx, id: string): McpHost | undefined => hosts(ctx).get(id)?.host

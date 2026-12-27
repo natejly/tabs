@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 
 /** Rewind: a `rewind` event voids the rows logged after the rewound-to turn ended (`after`) and before the event itself. They stay in the transcript, dimmed. */
 export type Void = [after: number, at: number]

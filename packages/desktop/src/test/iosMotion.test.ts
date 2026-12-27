@@ -4,10 +4,10 @@ import path from 'node:path'
 import test from 'node:test'
 
 // The iPhone app's motion follows the desktop's. Its numbers live in Theme.swift's `Motion`; the desktop's in motion.css and styles.css.
-const ios = path.join(import.meta.dirname, '../../../../ios/Boathouse')
+const ios = path.join(import.meta.dirname, '../../../../ios/Tabs')
 const css = ['motion.css', 'styles.css'].map((f) => readFileSync(path.join(import.meta.dirname, '../renderer/src', f), 'utf8')).join('\n')
 const theme = readFileSync(path.join(ios, 'App/Theme.swift'), 'utf8')
-const fix = 'update `Motion` in ios/Boathouse/App/Theme.swift to match the desktop'
+const fix = 'update `Motion` in ios/Tabs/App/Theme.swift to match the desktop'
 
 const swift = (name: string): number => {
   const m = theme.match(new RegExp(`static let [^\\n]*\\b${name}(?:: CGFloat)? = ([\\d.]+)`))

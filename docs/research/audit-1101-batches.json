@@ -28,7 +28,7 @@
       "click on a ref covered by an overlay returns an error naming the covering element; the underlying handler does not run.",
       "type into an input with value 'old' yields exactly the typed text; append:true yields 'old'+text.",
       "find on a page with 450 buttons returns 'btn 400'; read_page reports 'showing 300 of 450'.",
-      "navigate with a tabId outside the Boathouse group is refused.",
+      "navigate with a tabId outside the Tabs group is refused.",
       "read_page lists inputs inside open shadow roots and same-origin iframes; typing into a framed password field is classified password-sensitive.",
       "read_page prints value [hidden] for autocomplete cc-number, cc-csc, one-time-code and current-password inputs.",
       "callChrome returns isError when settings.halted, when chromectl is off, and when the chrome tool policy is block.",
@@ -254,9 +254,9 @@
       "packages/desktop/src/test/theme-contrast.test.ts",
       "packages/desktop/src/test/nav.test.ts",
       "packages/desktop/e2e/pr/ux-states.spec.ts",
-      "ios/Boathouse/Views/Chat/ChatView.swift",
-      "ios/Boathouse/App/AppState.swift",
-      "ios/Boathouse/Views/Parity/SettingsPagesView.swift",
+      "ios/Tabs/Views/Chat/ChatView.swift",
+      "ios/Tabs/App/AppState.swift",
+      "ios/Tabs/Views/Parity/SettingsPagesView.swift",
       "docs/ios-parity.md"
     ],
     "acceptance": [
@@ -271,7 +271,7 @@
       "theme-contrast.test.ts: bad-fg on bad for every theme.",
       "nav.test.ts: resolvePage/visible pages keep activity reachable in plain mode.",
       "e2e/pr/ux-states.spec.ts: View activity in plain mode, reconnect banner (stop and restart the e2e server), polled error clears, Approve double-click.",
-      "swift test --package-path ios/BoathouseKit for any logic moved into BoathouseKit; xcodebuild build for the views."
+      "swift test --package-path ios/TabsKit for any logic moved into TabsKit; xcodebuild build for the views."
     ]
   }
 ]

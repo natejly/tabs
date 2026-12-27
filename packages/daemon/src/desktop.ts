@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import type { DesktopHelperInfo, RequestFrame } from '@boathouse/protocol'
+import type { DesktopHelperInfo, RequestFrame } from '@tabs/protocol'
 import type { Cua, CuaResult } from './cua.js'
 
 export type DesktopFrame = Extract<RequestFrame, { type: 'desktop' }>
@@ -52,12 +52,12 @@ export function binaries(f: DesktopFrame): { error: string } | { bin: string; he
   return { bin, helper }
 }
 
-/** Helper when its bundle ships; dev without one (no swiftc) falls back to piece 1's direct exec, reported as such. A packaged daemon never falls back: that would put TCC back on Boathouse. */
+/** Helper when its bundle ships; dev without one (no swiftc) falls back to piece 1's direct exec, reported as such. A packaged daemon never falls back: that would put TCC back on Tabs. */
 export async function runFrame(f: DesktopFrame, argv: string[], cua: Cua, signal: AbortSignal): Promise<ResponseOf> {
   if (cua.available()) { const r = await cua.request(argv, signal); const helper = cua.info(); return helper ? { ...r, helper } : r }
-  if (process.env.BOATHOUSE_RESOURCES) return { ok: false, message: 'Boathouse Computer Use is missing from this app. Reinstall Tabs.' }
+  if (process.env.TABS_RESOURCES) return { ok: false, message: 'Boathouse Computer Use is missing from this app. Reinstall Tabs.' }
   const b = binaries(f)
-  if ('error' in b) return { ok: false, message: 'Boathouse Computer Use is not built and agent-desktop is not installed (dev: pnpm --filter @boathouse/desktop build).' }
+  if ('error' in b) return { ok: false, message: 'Boathouse Computer Use is not built and agent-desktop is not installed (dev: pnpm --filter @tabs/desktop build).' }
   return { ...(await runDesktop({ argv, ...b }, signal)), helper: { mode: 'direct' } }
 }
 type ResponseOf = (CuaResult | { ok: true; exitCode: number | null; stdout: string } | { ok: false; message: string }) & { helper?: DesktopHelperInfo }

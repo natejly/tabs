@@ -25,7 +25,7 @@ import { CANARY_WAIT_MS, cursorQuery, deps, failure, HINT, START_CARD, tripwire,
 import { classify, touchesOwnerData } from '../claude-code/policy.js'
 import { cursorStatus, resetStatus } from './status.js'
 import { toCursorMessage } from '../claude-code/attachmap.js'
-import { attachRefusal } from '@boathouse/protocol'
+import { attachRefusal } from '@tabs/protocol'
 
 const FAKE = path.join(import.meta.dirname, 'fakesdk.mjs')
 const BIGLINE = path.join(import.meta.dirname, 'evil', 'bigline.mjs')
@@ -100,7 +100,7 @@ test('hookCalls: shell, edits, deletes and unknown tools are gated; reads inside
 })
 
 test('cursorEnv: keys, tokens, agent sockets, loader hooks, cloud and password-manager credentials and the SDK endpoint overrides never reach the worker or its shell', () => {
-  const base: Record<string, string> = { PATH: '/bin', HOME: '/real/home', LANG: 'C', SSH_AUTH_SOCK: '/tmp/ssh.sock', NODE_OPTIONS: '--require /evil.js', CURSOR_BACKEND_URL: 'http://localhost:1', CURSOR_WEBSITE_URL: 'https://x', CURSOR_API_KEY: 'k', GIT_ASKPASS: '/askpass', GIT_SSH_COMMAND: 'ssh -i k', OP_SESSION_my: 'op', AWS_PROFILE: 'prod', AWS_REGION: 'us', AWS_SESSION_TOKEN: 't', AZURE_CLIENT_ID: 'c', GOOGLE_CLIENT_ID: 'id', GCLOUD_PROJECT: 'p', CLOUDSDK_CONFIG: '/g', KUBECONFIG: '/k', DOCKER_HOST: 'unix:///x', VAULT_ADDR: 'https://v', OPENAI_API_KEY: 'k', GH_TOKEN: 'g', BOATHOUSE_TOKEN: 'b', DYLD_INSERT_LIBRARIES: '/x', DATABASE_URL: 'postgres://u:p@h/db' }
+  const base: Record<string, string> = { PATH: '/bin', HOME: '/real/home', LANG: 'C', SSH_AUTH_SOCK: '/tmp/ssh.sock', NODE_OPTIONS: '--require /evil.js', CURSOR_BACKEND_URL: 'http://localhost:1', CURSOR_WEBSITE_URL: 'https://x', CURSOR_API_KEY: 'k', GIT_ASKPASS: '/askpass', GIT_SSH_COMMAND: 'ssh -i k', OP_SESSION_my: 'op', AWS_PROFILE: 'prod', AWS_REGION: 'us', AWS_SESSION_TOKEN: 't', AZURE_CLIENT_ID: 'c', GOOGLE_CLIENT_ID: 'id', GCLOUD_PROJECT: 'p', CLOUDSDK_CONFIG: '/g', KUBECONFIG: '/k', DOCKER_HOST: 'unix:///x', VAULT_ADDR: 'https://v', OPENAI_API_KEY: 'k', GH_TOKEN: 'g', TABS_TOKEN: 'b', DYLD_INSERT_LIBRARIES: '/x', DATABASE_URL: 'postgres://u:p@h/db' }
   const e = cursorEnv(base)
   const dropped = Object.keys(base).filter((k) => !(k in e)).sort()
   assert.deepEqual(dropped, Object.keys(base).filter((k) => !['PATH', 'HOME', 'LANG'].includes(k)).sort())

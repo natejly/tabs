@@ -1,6 +1,6 @@
 // Pure half of the Preview webview guard (main/preview.ts wires it to Electron): tests load this directly.
 import net from 'node:net'
-import { hostPortKey, urlPort } from '@boathouse/protocol'
+import { hostPortKey, urlPort } from '@tabs/protocol'
 import { v6Words } from '../shared/netGuard'
 import { isPreviewNav, isPreviewOrigin } from '../shared/previewUrl'
 
@@ -15,7 +15,7 @@ export const agentOfPartition = (partition?: string): string | undefined => /^ag
  * Measured with it on: 0 lookups for the three forms. It does NOT stop a WebRTC TURN/STUN host name being resolved (see docs/bot-tabs-handoff.md), which is why Codex still gets no previews.
  */
 export const BLINK_SETTINGS = 'dnsPrefetchingEnabled=false'
-/** Whether a request from a preview session is cancelled: the Boathouse server always, and for an agent partition anything outside the approved localhost ports. An owner Preview (`agent` undefined) is never filtered further. */
+/** Whether a request from a preview session is cancelled: the Tabs server always, and for an agent partition anything outside the approved localhost ports. An owner Preview (`agent` undefined) is never filtered further. */
 export const requestCancelled = (agent: string | undefined, url: string, appUrls: string[]): boolean => isAppRequest(url, appUrls) || isAppLoopbackPort(url, appUrls) || (!!agent && !agentPreviews.allows(agent, url))
 /** What a preview webContents does with a navigation: an agent's page only goes to approved ports and is never handed to the default browser; an owner's page leaves for the default browser when it is not loopback. */
 export const navVerdict = (agent: string | undefined, url: string): 'allow' | 'cancel' | 'external' => (agent ? (agentPreviews.allows(agent, url) ? 'allow' : 'cancel') : isPreviewNav(url) ? 'allow' : 'external')
@@ -33,7 +33,7 @@ export function guardAttach(prefs: Record<string, unknown>, params: { src?: stri
   return true
 }
 
-/** The Boathouse server's own origin: a preview page must not reach it (auth is a bearer token, but unauthenticated routes such as pairing exist). */
+/** The Tabs server's own origin: a preview page must not reach it (auth is a bearer token, but unauthenticated routes such as pairing exist). */
 export const isAppRequest = (url: string, appUrls: string[]): boolean => {
   try { const o = new URL(url).origin; return appUrls.some((a) => new URL(a).origin === o) } catch { return false }
 }
@@ -50,7 +50,7 @@ export const isLoopbackHost = (hostname: string): boolean => {
   return embedded === 127 || embedded === 0
 }
 
-/** Any loopback spelling of this computer (see isLoopbackHost) with the Boathouse server's own port, for owner Previews too: a Bot's text can name `http://[::1]:<port>/` and one click would load the server's unauthenticated routes in the owner's tab. Other hosts on that port are left alone. */
+/** Any loopback spelling of this computer (see isLoopbackHost) with the Tabs server's own port, for owner Previews too: a Bot's text can name `http://[::1]:<port>/` and one click would load the server's unauthenticated routes in the owner's tab. Other hosts on that port are left alone. */
 export const isAppLoopbackPort = (url: string, appUrls: string[]): boolean => {
   try {
     const u = new URL(url)
@@ -62,7 +62,7 @@ export const isAppLoopbackPort = (url: string, appUrls: string[]): boolean => {
 /** The app's own origins: the server (the relay is on its port) and, in dev, the renderer's dev server. */
 export const appOrigins = (server: string): string[] => [server, ...(process.env['ELECTRON_RENDERER_URL'] ? [process.env['ELECTRON_RENDERER_URL']] : [])]
 
-/** Any loopback spelling of the Boathouse server's own port: previews opened by a Bot never reach it, whatever the host is called (isAppRequest compares exact origins only). */
+/** Any loopback spelling of the Tabs server's own port: previews opened by a Bot never reach it, whatever the host is called (isAppRequest compares exact origins only). */
 export const isAppPort = (url: string, appUrls: string[]): boolean => {
   try { const p = urlPort(new URL(url)); return appUrls.some((a) => urlPort(new URL(a)) === p) } catch { return false }
 }
@@ -75,7 +75,7 @@ export const isAppPort = (url: string, appUrls: string[]): boolean => {
  */
 /** Set by main (preview.ts) from app.isPackaged: this file stays Electron-free. Packaged until told otherwise, so the e2e seam is off by default. */
 export const previewEnv = { packaged: true }
-export const deadProxy = (): string => (process.env['BOATHOUSE_E2E'] === '1' && !previewEnv.packaged && process.env['BOATHOUSE_PREVIEW_DEAD_PROXY']) || '127.0.0.1:9'
+export const deadProxy = (): string => (process.env['TABS_E2E'] === '1' && !previewEnv.packaged && process.env['TABS_PREVIEW_DEAD_PROXY']) || '127.0.0.1:9'
 /** A bypass rule without a port matches every port of that host, so a key the owner approved on the default port (`localhost`, no `:port`) goes in as `localhost:80`. */
 export const bypassKey = (key: string): string => (/:\d+$/.test(key) ? key : `${key}:80`)
 export const proxyConfig = (keys: string[]): { proxyRules: string; proxyBypassRules: string } => ({ proxyRules: `http://${deadProxy()}`, proxyBypassRules: ['<-loopback>', ...keys.map(bypassKey)].join(',') })

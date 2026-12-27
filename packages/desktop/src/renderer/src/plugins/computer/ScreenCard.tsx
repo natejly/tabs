@@ -1,4 +1,4 @@
-import type { Agent, DisplayResponse } from '@boathouse/protocol'
+import type { Agent, DisplayResponse } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

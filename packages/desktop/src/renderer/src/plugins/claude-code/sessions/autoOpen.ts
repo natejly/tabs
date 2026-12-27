@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** A session this fresh counts as "just started"; older ones (a reload, a long history) never pull a tab. */
 export const FRESH_MS = 20_000

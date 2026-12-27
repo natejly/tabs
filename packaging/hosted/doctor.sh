@@ -91,7 +91,7 @@ for u in $(printf '%s\n' tabs-server.service tabs-health.timer tabs-nightly.time
 done
 line=$(as tabs "$LIB/health.sh" --show)
 case $line in ok*) ok "the server answers and is itself: ${line#ok }" ;; *) bad "the server is not well: ${line#* }" 'sudo tabs-server logs' ;; esac
-test_it 'an empty data folder stops the server instead of starting over' "$AGAIN" grep -qx BOATHOUSE_REQUIRE_DATA=1 "$ETC/server.env"
+test_it 'an empty data folder stops the server instead of starting over' "$AGAIN" grep -qx TABS_REQUIRE_DATA=1 "$ETC/server.env"
 test_it 'someone is told when this server goes quiet' "$AGAIN, and give it a ping address" grep -q '^HEALTH_PING_URL=https' "$ETC/host.env"
 # What only the app knows, such as phone alerts and off-site backups: the hosted plugin puts { ok, text } lines in /health.
 app=$(curl -fsS -m 8 http://127.0.0.1:4000/health 2>/dev/null | python3 -I -c '

@@ -1,4 +1,4 @@
-import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
+import type { DesktopUpdateStatus, UpdateChannel } from '@tabs/protocol'
 import { t } from '../shared/i18n'
 
 /** electron-updater settings for a track. Nightly follows GitHub prereleases (the feed is latest-mac.yml on both tracks, see docs/shipping.md); setting a channel turns allowDowngrade on, so a nightly can move to a lower-numbered prerelease. Stable never sets a channel. */

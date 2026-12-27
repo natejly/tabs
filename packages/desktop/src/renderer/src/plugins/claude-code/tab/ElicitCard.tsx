@@ -1,4 +1,4 @@
-import type { CodeElicit, CodeElicitAnswer } from '@boathouse/protocol'
+import type { CodeElicit, CodeElicitAnswer } from '@tabs/protocol'
 import { useState } from 'react'
 import { errText } from '../../../api'
 import { Banner, Button, Checkbox, Field, Select } from '../../../ui'

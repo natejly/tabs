@@ -222,14 +222,14 @@ test('binary lookup: env override, then the bundled Resources/bin, then PATH', a
   const res = fs.mkdtempSync(path.join(os.tmpdir(), 'res-')), bin = path.join(res, 'bin')
   fs.mkdirSync(bin)
   for (const n of ['whisper-cli', 'whisper-server']) fs.writeFileSync(path.join(bin, n), '#!/bin/sh\n', { mode: 0o755 })
-  const p = process as { resourcesPath?: string }, prev = p.resourcesPath, envPrev = process.env.BOATHOUSE_WHISPER_CLI
+  const p = process as { resourcesPath?: string }, prev = p.resourcesPath, envPrev = process.env.TABS_WHISPER_CLI
   p.resourcesPath = res
   try {
     assert.equal(findBinary(), path.join(bin, 'whisper-cli'))
     assert.equal(findServer(), path.join(bin, 'whisper-server'))
-    process.env.BOATHOUSE_WHISPER_CLI = '/bin/sh'
+    process.env.TABS_WHISPER_CLI = '/bin/sh'
     assert.equal(findBinary(), '/bin/sh')
-  } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.BOATHOUSE_WHISPER_CLI; else process.env.BOATHOUSE_WHISPER_CLI = envPrev }
+  } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.TABS_WHISPER_CLI; else process.env.TABS_WHISPER_CLI = envPrev }
 })
 
 test('tdrz is pinned to the tinydiarize repo; a tampered model is refused, audited and set aside before whisper-cli sees it', async () => {

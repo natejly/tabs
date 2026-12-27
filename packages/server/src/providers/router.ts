@@ -1,4 +1,4 @@
-import type { AnyProviderId } from '@boathouse/protocol'
+import type { AnyProviderId } from '@tabs/protocol'
 import { ConfigError, type BetaMessage, type ClaudeClient } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { createFireworks } from './fireworks.js'

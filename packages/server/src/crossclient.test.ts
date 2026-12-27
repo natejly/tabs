@@ -24,7 +24,7 @@ async function sse(url: string, done: (buf: string) => boolean): Promise<{ buf: 
 }
 
 test('cross-client: a device-token prompt streams live to an owner subscriber, and the reverse; /events pings', async () => {
-  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '50'
+  process.env.TABS_SSE_HEARTBEAT_MS = '50'
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([[text('one')], [text('two')]]))
   const token = ensureToken(root)
   const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
@@ -56,7 +56,7 @@ test('cross-client: a device-token prompt streams live to an owner subscriber, a
     assert.match(b, /event: entry[\s\S]*from desktop/)
     assert.match(b, /event: entry[\s\S]*two/)
   } finally {
-    delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS
+    delete process.env.TABS_SSE_HEARTBEAT_MS
     server.close()
     ;(server as unknown as Server).closeAllConnections()
     cleanup()

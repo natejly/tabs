@@ -1,7 +1,7 @@
 // A routine/trigger payload in a crew thread is never shown to crewmates as "[Owner]", and the next owner-cause turn starts tainted.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { FakeBox, makeCtx, waitFor } from '../../testutil.js'
 import { roomIdle } from './driver.js'
 import { createCrew } from './store.js'

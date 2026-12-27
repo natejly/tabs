@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { botPartition } from '@boathouse/protocol'
+import { botPartition } from '@tabs/protocol'
 import { botRequestBlocked, isBlockedIp } from '../shared/netGuard'
 import { BotShim, fromCdpCookie, quadRect, toCdpCookie, type ActEvent, type BotWc, type PageLog, type ShimHost } from './botRelayShim'
 

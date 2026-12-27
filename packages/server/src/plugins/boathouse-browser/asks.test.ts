@@ -4,7 +4,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { askLine, asksOf } from './asks.js'
 import { blocks, holds, take } from './control.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import * as B from './session.js'
 import { browserTool } from './tool.js'
 import { viewState } from './view.js'
@@ -13,7 +13,7 @@ const cleanups: (() => void)[] = []
 after(() => cleanups.forEach((f) => f()))
 
 function setup() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser])
   cleanups.push(m.cleanup)
   const ctx = m.ctx
   const app = createApp(ctx, 'tok')
@@ -93,6 +93,6 @@ test('the Skip button on the notice card does the same', async () => {
   const t = setup()
   const run = t.handoff()
   await t.waiting()
-  await boathouseBrowser.inbox!.act!(t.ctx, t.card()!, { id: 'skip', label: 'Skip' })
+  await tabsBrowser.inbox!.act!(t.ctx, t.card()!, { id: 'skip', label: 'Skip' })
   assert.match(await run, /^The owner skipped this/)
 })

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { imageSize } from '../../image.js'
 import { HttpError } from '../../util.js'

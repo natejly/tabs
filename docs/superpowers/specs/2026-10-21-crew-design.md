@@ -9,7 +9,7 @@ Status: owner-approved direction, 2026-10-21. It builds on the `sections` branch
 - **One concept, called a Crew.** A crew is a group of Bots shown like an iOS app folder. It is **not an agent**: no persona, emoji or model of its own.
 - **No fixed turns.** Bots chip in when they have something to add, tag and call each other, and the conversation stops on its own at a natural point. It should feel like a swarm, not a round-robin.
 - **`@` mentions work in every chat.**
-- **Bots can message each other anywhere in Boathouse**, not only inside a crew.
+- **Bots can message each other anywhere in Tabs**, not only inside a crew.
 
 ## Model
 
@@ -61,7 +61,7 @@ These are new tools on the `agents` plugin. The existing crew list context block
   - **Target's chat:** an incoming message bubble labelled "from Planner" with Planner's avatar, styled differently from the owner's messages. The rail shows an unread dot for the target.
   - **`ask_bot`:** a collapsible card in the asking Bot's turn, "Asked Budget", showing the question, Budget's live activity line, then the answer. Expanding it shows Budget's tool calls the same way subagent cards do. The private side session can be opened read-only from the card.
   - **Crew threads:** Bot messages show as normal bubbles from each Bot, and `@tags` are highlighted chips.
-  - **Crew activity:** the crew view has an Activity tab listing every Bot-to-Bot message across Boathouse that involves its members (who, to whom, when, hop count, status), with filters by Bot. There's also a global version under Activity, which already exists as a page.
+  - **Crew activity:** the crew view has an Activity tab listing every Bot-to-Bot message across Tabs that involves its members (who, to whom, when, hop count, status), with filters by Bot. There's also a global version under Activity, which already exists as a page.
   - **Muting** a pair or pausing a Bot's outbound messages works from the card's ⋯ menu.
   - Everything is in the transcript and audit log, so nothing a Bot sends to another Bot is invisible.
 
@@ -86,7 +86,7 @@ Archiving keeps all of the Bot's data, hides it from the rail and ⌘K default r
 
 ## Concierge: the main Bot routes (owner 2026-10-21)
 
-The main Boathouse Bot is the front door.
+The main Tabs Bot is the front door.
 - On each owner message it answers itself, or routes to the best Bot or crew.
 - It decides from the role lines (Bot identity stream) and each Bot's capabilities.
 - It routes with `message_bot` (hand off, with the reply coming back into the main chat) or `ask_bot` (quick answer).

@@ -1,4 +1,4 @@
-import type { AgentStatus, BotExchange, Entry } from '@boathouse/protocol'
+import type { AgentStatus, BotExchange, Entry } from '@tabs/protocol'
 
 export type Muted = { from: string; to: string }
 type Named = { id: string; name: string }

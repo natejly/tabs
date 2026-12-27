@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { inputToCdp, type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
+import { inputToCdp, type BrowserClientMsg, type BrowserServerMsg } from '@tabs/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
 import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'

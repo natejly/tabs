@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SNOOZE_FOREVER } from '@boathouse/protocol'
+import { SNOOZE_FOREVER } from '@tabs/protocol'
 import { autoSettleDue, wake } from './lifestate.js'
 import { refuseArchived, reactivate } from './store.js'
 

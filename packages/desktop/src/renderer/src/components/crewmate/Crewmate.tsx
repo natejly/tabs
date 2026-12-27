@@ -1,5 +1,5 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
-import { MATE_COLORS, type MateColor } from '@boathouse/protocol'
+import { MATE_COLORS, type MateColor } from '@tabs/protocol'
 import { createSim, step, type Mood, type Shape } from './geometry'
 import { register, type Cfg } from './ticker'
 import { CREW_EX, CREW_INK } from '../../lib/artColors'

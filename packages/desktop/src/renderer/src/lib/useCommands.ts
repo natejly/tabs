@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { api, req } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from './bus'

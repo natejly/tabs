@@ -1,5 +1,5 @@
-import type { EntryBody } from '@boathouse/protocol'
-import { isWidgetUrl } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
+import { isWidgetUrl } from '@tabs/protocol'
 import { useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { heldView, sentView } from '../../lib/composer'

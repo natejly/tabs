@@ -1,4 +1,4 @@
-import type { CodeEngineId } from '@boathouse/protocol'
+import type { CodeEngineId } from '@tabs/protocol'
 /** Send variants: ⌘↵ / ⌘⌥↵ start in the background or send and open the next draft; shift-clicked models fan one prompt out to several sessions. */
 export interface VariantKey { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
 export type SendVariant = 'background' | 'next'
