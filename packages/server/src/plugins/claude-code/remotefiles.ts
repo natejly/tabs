@@ -25,17 +25,22 @@ const relOk = (rel: string): string => {
   return rel.replace(/^\.?\/+|\/+$/g, '')
 }
 
-/** One folder of a remote session's worktree, the Files view's shape. ponytail: no ignored-file marks and no sizes (`ls` only); a link is listed as a file. */
+/** One folder of a remote session's worktree, the Files view's shape. ponytail: no ignored-file marks and no sizes; a link that leads out of the worktree or to a secret folder is only refused when it is opened. */
 export async function remoteListDir(ctx: Ctx, s: Rec, rel: string): Promise<{ path: string; entries: FileEntry[]; truncated: boolean }> {
   const at = relOk(rel)
-  const r = await remoteExec(ctx, s.machineId!, `root=$(pwd -P); cd -- ${shq(at || '.')} || exit 6; p=$(pwd -P); case "$p/" in "$root"/*) ;; *) exit 5;; esac; ls -1Ap`, s.cwd)
+  const r = await remoteExec(ctx, s.machineId!, `root=$(pwd -P); cd -- ${shq(at || '.')} || exit 6; p=$(pwd -P); case "$p/" in "$root"/*) ;; *) exit 5;; esac; printf '%s\\n' "\${p#"$root"}/"; ls -1Ap && { find -L . -maxdepth 1 -type d 2>/dev/null || :; }`, s.cwd)
   if (r.exitCode === 5) throw new FileRefused(403, OUTSIDE)
   if (r.exitCode) throw new FileRefused(404, 'Not a folder')
-  const names = r.stdout.split('\n').filter((n) => n && n !== './' && n !== '../' && n !== '.git/')
+  // No name holds a slash, so the first character tells the lines apart: `/` where the folder really is, `./` the folders in it with links followed (`ls -p` marks no link), the rest the names.
+  const lines = r.stdout.split('\n')
+  const real = secretReason(lines.find((n) => n.startsWith('/')) ?? '')
+  if (real) throw new FileRefused(403, real) // a link to a secret folder inside it
+  const dirs = new Set(lines.filter((n) => n.startsWith('./')).map((n) => n.slice(2)))
+  const names = lines.filter((n) => n && n !== '.' && !/^\.{0,2}\//.test(n) && n !== '.git/')
   const entries: FileEntry[] = []
   for (const n of names) {
-    const dir = n.endsWith('/')
-    const name = dir ? n.slice(0, -1) : n
+    const name = n.replace(/\/$/, '')
+    const dir = name !== n || dirs.has(name)
     const path = at ? `${at}/${name}` : name
     const bad = secretReason(path)
     if (bad && dir) continue // a secret folder is not listed at all, as on this disk
