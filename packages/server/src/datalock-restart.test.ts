@@ -35,8 +35,10 @@ test('the dev watcher restarts it many times in a row', { timeout: 120_000 }, as
     await waitUntil(() => answers(port), 30_000, 'the first run')
     const seen = new Set([holder()])
     for (const [i, pause] of [0, 150, 400, 900, 1500, 2500, 100, 100, 3000, 700].entries()) { // while it stops, while it boots, and when it is up
+      const before = holder()
       fs.writeFileSync(trigger, String(i))
       await sleep(pause)
+      if (pause >= 1500) await waitUntil(() => !!holder() && holder() !== before, 30_000, 'the next run') // a slow computer needs longer than the pause
       seen.add(holder())
     }
     await sleep(1000)
