@@ -22,6 +22,8 @@ const CASES: Record<string, string> = {
   spanInSend: '<button aria-label="Send"><span id=x>go</span></button>',
   shadow: '<div id=host></div>',
   frame: '<iframe id=x srcdoc="<button>Hi</button>" width=120 height=40></iframe>',
+  editorFrame: '<iframe id=x srcdoc="<body contenteditable>text</body>" width=120 height=40></iframe>',
+  mailFrame: '<iframe id=x srcdoc="<body contenteditable>Hi Sam, here is how to sign in to the new portal.</body>" width=120 height=40></iframe>',
   next: '<button id=x>Next</button>',
   link: '<a id=x href="#top">Learn more</a>',
   signin: '<button id=x>Sign in</button>',
@@ -110,6 +112,16 @@ test('clickprobe: a real Chromium page answers with the right verdict at real sc
     assert.equal(await probeFocus(cdp, 'enter'), 'send')
     await focus('formBtn')
     assert.equal(await probeFocus(cdp, 'space'), 'send')
+    // In a frame: nothing there is seen, whatever the frame holds
+    const inFrame = (id: string, js: string) => evalIn(cdp, sid, `(() => { const f = document.querySelector('[data-case=${id}] #x'); f.focus(); f.contentDocument.${js}.focus() })()`)
+    for (const [id, js] of [['frame', "querySelector('button')"], ['editorFrame', 'body'], ['mailFrame', 'body']] as const) {
+      await inFrame(id, js)
+      assert.deepEqual([await probeFocus(cdp, 'enter'), await probeFocus(cdp, 'space')], ['send', 'send'], id)
+      // Every press judged: a space in an editor there is a space like any other. Enter is still asked about, and never refused for the words the editor holds.
+      assert.deepEqual([await probeFocus(cdp, 'enter', true), await probeFocus(cdp, 'space', true)], ['send', id === 'frame' ? 'send' : undefined], id)
+    }
+    await evalIn(cdp, sid, 'document.activeElement.blur()')
+    await focus('formBtn')
     await evalIn(cdp, sid, 'document.activeElement.blur()')
     assert.equal(await probeFocus(cdp, 'enter'), undefined)
 

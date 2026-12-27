@@ -60,6 +60,7 @@ Terms used below:
 | 39 | iOS hold-to-talk fallback | `ios/Boathouse/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
 | 40 | iOS read-aloud | `ios/Boathouse/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
 | 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:55` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
+| 42 | Screen agent: planning calls and the done check (off by default; 25 a run, 40 at most) | `plugins/screenagent/runs.ts` `planWith`, `verifyWith` | Bot's provider | Bot model (the Background model for an unattended run on an attended-only model); effort low; one screenshot per call | stream | per provider | yes |
 
 Quick-check **callers** (they all reach #20 through `triage`, `triageChoice` or `predicate`, an alias of `triage`) are listed in [Quick checks](#quick-checks-the-background-model). Dev-only scripts are listed in [Dev scripts and evals](#dev-scripts-and-evals).
 
@@ -130,7 +131,7 @@ Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 | local | local:default | local:default |
 | claude-cli | claude-opus-5-6 | claude-sonnet-5-5 |
 
-The Claude models a picker offers are not listed in code: `plugins/claude-plan/models.ts` asks the `claude` CLI (its `initialize` answer, no model call), keeps the last good list, and falls back to `CLAUDE_FALLBACK` in `providers/models.ts` only when the CLI has never answered. The newest version of each family comes first and the rest are marked `older`. Coding sessions run the newer of the installed `claude` and the one bundled with the SDK (`claude-code/cli.ts`), because a new model needs a CLI that knows it.
+The Claude models a picker offers are not listed in code: `plugins/claude-plan/models.ts` asks the `claude` CLI (its `initialize` answer, no model call), keeps the last good list, and adds the models of `CLAUDE_FALLBACK` in `providers/models.ts` that the list lacks, because a CLI also passes on a model id its menu does not name yet. It runs such a model with fallback limits (2.1.307 gives Opus 5.6 200k context and 32k output), so those rows are only for picking: while the CLI's own menu stops at an older Opus than the default, a Bot on the untouched default runs that one (`onboarding/models.ts`), and a chat on a picked model is compacted by the window the CLI reports, not by the 1M table (`client.ts`). A menu row that comes without a resolved id counts as the model its name spells ("Opus 5.6"). When the CLI answers on another model than the one asked for (it moves some retired ids itself), `client.ts` logs a warning with both names, at most once an hour per pair. The newest version of each family comes first and the rest are marked `older`. Coding sessions run the newer of the installed `claude` and the one bundled with the SDK (`claude-code/cli.ts`), because a new model needs a CLI that knows it.
 
 Custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
 
@@ -541,7 +542,7 @@ flowchart LR
 Plugin hooks, grouped (names from `plugins/types.ts`):
 
 - Surface: `tools`, `serverTools`, `routes`, `publicRoutes`, `upgrades` (websocket), `widgets`, `library`, `search`, `index`.
-- Prompt: `guide`, `context`, `notes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
+- Prompt: `guide`, `context`, `notes`, `wakeNotes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
 - Lifecycle: `migrate`, `start`, `booted`, `purge`, `connect`, `disconnect`, `onAgentCreate`, `onAgentDelete`.
 - Turn events: `turnDone`, `turnEnd`, `onSteer`, `onRequest`, `threads` (a plugin owns a conversation), `inbox`.
 - Storage: `collections` (JSON doc tables) and `schema` (raw `CREATE TABLE`). Boot-time only.
@@ -559,7 +560,7 @@ The data root is `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boath
 | Settings | row `settings` in the DB key-value table, as JSON | `settings.ts` via `PUT /api/settings` | server, desktop main, clients |
 | Credentials | table `credentials` (hashed device and machine tokens); owner token in `server.json` | `auth.ts`, `config.ts:46`, devices plugin | `auth.ts`, desktop main |
 | Migrations | `MIGRATIONS` in `db.ts`, append only; version bump in the same transaction | `migrate()` at `openDb` | startup |
-| DB backups | `backups/server-<tag>-<ts>.db` (`VACUUM INTO`): `pre-vN` before a migration, `auto` on a timer | `backupDb` in `db.ts` | owner restore |
+| DB backups | `backups/server-<tag>-<ts>.db` (`VACUUM INTO`): `pre-vN` before a migration, `pre-build-<old>-to-<new>` at the first start of a new build (checked), `auto` on a timer (checked first; one that fails is `.bad`) | `backupDb` in `db.ts` | owner restore |
 | Audit log | `audit.jsonl` (0600, append only) and table `audit` | `audit.ts` (`Audit.log`, secrets redacted) | Activity views, `/api` audit queries |
 | Memory | memory slot provider; memory lines are also indexed as `kind: 'memory'` in retrieval | `plugins/memory/` | `memory_recall`, prompt "Your memory" block |
 | Files / Library | `bots/<id>/files/`, crew folders `crews/<id>/files/`, `files.index.json` beside them (outside the Bot's box on purpose); attachments in `.attachments` | `plugins/files/` | Bot tools, Library, box mount at `/home/box/files` |

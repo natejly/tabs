@@ -102,7 +102,9 @@ export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed
 /** One rate-limit window of a subscription plan, as the picker's usage bars read it (any plan plugin fills it). `percent` is 0-100 used; `resetsAt` is epoch ms. */
 export interface PlanWindow { kind: string; label?: string; percent?: number; resetsAt?: number }
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
-export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[]; /** While the plan is in use. */ modelList?: ClaudeModelList }
+/** Where the Claude models a picker offers came from. */
+export interface ClaudeModelList { /** How many Claude Code itself names; 0 = it has not said. */ listed: number; /** How many the app adds, because Claude Code does not name them. */ builtIn: number; /** When Claude Code last answered (ms). */ at?: number; /** The last time it was asked it did not answer: this is the list from `at`. */ failed?: true }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
 export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
@@ -1092,6 +1094,10 @@ export interface Task {
   logBytes?: number
   /** When the log last grew. */
   logAt?: number
+  /** A stop was asked for and the Bot's computer has not confirmed it: the job may still be running, so `status` still says so. */
+  stoppingAt?: number
+  /** The last try to stop it got no confirmation. The server keeps trying. */
+  stopFailedAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
   /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
@@ -1578,8 +1584,8 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; /** The owner took it back from the queue (Edit or Remove) before the model read it: not shown, never sent. */ withdrawn?: boolean; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Written by a Bot or plugin and sent on the owner's behalf (a brief), not typed by the owner: a safety check must not read it as the owner's own words. */ scripted?: boolean; /** Sent into a running turn; true until the model picks it up, or until the owner presses Send now (the bubble is a normal one from then on). */ steering?: boolean ; /** Waiting behind a running turn (sent with Alt+Enter, or the turn ended before a steer landed); true until the Bot takes this very message up, then absent or false. */ queued?: boolean ; /** The transcript's newest seq when the queue released it (a turn took it up, or the owner pressed Send now): the message sits after that entry, whatever updates it later. */ deliveredSeq?: number ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; /** The owner pressed Stop while this reply was streaming: it ends here. */ stopped?: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
+  | { kind: 'user_message'; /** The owner took it back from the queue (Edit or Remove) before the model read it: not shown, never sent. */ withdrawn?: boolean; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Written by a Bot or plugin and sent on the owner's behalf (a brief), not typed by the owner: a safety check must not read it as the owner's own words. */ scripted?: boolean; /** Sent into a running turn; true until the model picks it up, or until the owner presses Send now (the bubble is a normal one from then on). */ steering?: boolean ; /** Waiting behind a running turn (sent with Alt+Enter, or the turn ended before a steer landed); true until the Bot takes this very message up, then absent or false. */ queued?: boolean ; /** The model met this waiting message (a turn took it up, or it landed in the running one). Kept on the entry, so it holds after the history is compacted or cut. */ read?: boolean ; /** The transcript's newest seq when the queue released it (a turn took it up, or the owner pressed Send now): the message sits after that entry, whatever updates it later. */ deliveredSeq?: number ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; /** The owner pressed Stop while this reply was streaming: it ends here. */ stopped?: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** A quick acknowledgement posted when the owner steers (steerack), before the model has read the message: not an answer to it. */ ack?: boolean; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   /** Crew thread: a Bot that was picked and passed, or one whose drafted reply only agreed and was held back (shown as a reaction). */
   | { kind: 'thinking'; summary: string; streaming: boolean; /** How long the block streamed, once finished ("Thought for 12s"). */ ms?: number }
   | {
@@ -3307,6 +3313,7 @@ export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
 export * from './codeImport.js'
+export * from './codeChecklist.js'
 export * from './library.js'
 export * from './missions.js'
 
@@ -3874,8 +3881,10 @@ export interface MeetingsDesktopApi {
     onFrame(cb: (f: SckFrame) => void): () => void
     onError(cb: (message: string) => void): () => void
   }
-  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
-  setRecording(on: boolean): Promise<void>
+  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. `true` comes before the microphone opens, `false` once every track is released; a paused meeting still holds the microphone. */
+  setRecording(state: boolean | 'paused'): Promise<void>
+  /** "Stop and close": end the meeting now. Main keeps the window open until setRecording(false). */
+  onStop(cb: () => void): () => void
   /** Main window: the assist overlay window and its global shortcuts. */
   overlay: {
     toggle(): Promise<void>

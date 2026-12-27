@@ -1,0 +1,31 @@
+# The setup of a hosted server (packaging/hosted) is for Ubuntu 24.04, and most of its tests need Linux: pr.yml runs on macOS, where they are skipped.
+name: Hosted server setup
+on:
+  pull_request:
+    paths:
+      - packaging/hosted/**
+      - scripts/hosted-setup.test.mjs
+      - .github/workflows/hosted-setup.yml
+concurrency:
+  group: hosted-setup-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # They load the real firewall in a network of their own, which Ubuntu lets only named programs make.
+      - name: Let the firewall tests make a network
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy nftables
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tests, and none of them skipped
+        shell: bash # with pipefail
+        run: |
+          node --test --test-reporter=tap scripts/hosted-setup.test.mjs | tee "$RUNNER_TEMP/tests.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/tests.tap"

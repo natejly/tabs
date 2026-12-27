@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
 
 /** The system's Reduce Motion, or the app's own off switch (Panel animations at 0, lib/appearance.ts). */
 export const reduceMotion = (): boolean =>
@@ -16,19 +15,6 @@ export function motionToken(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 }
 export const motionMs = (name: string, fallback: number): number => parseFloat(motionToken(name, `${fallback}ms`)) || fallback
-
-type VTDoc = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }
-
-/**
- * Apply a layout change. The View Transitions API springs tiles that share a
- * view-transition-name (appear, move, resize, close). Reduced motion, a
- * keyboard shortcut, or a browser without the API applies the change immediately.
- */
-export function withMotion(update: () => void): void {
-  const start = typeof document === 'undefined' ? undefined : (document as VTDoc).startViewTransition?.bind(document)
-  if (reduceMotion() || keyDriven() || !start) { update(); return }
-  start(() => { flushSync(update) })
-}
 
 /**
  * A closing dialog's dim and card fade away; its content is gone at once. The ghost is two empty boxes (no text, roles or classes), so it takes

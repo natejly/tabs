@@ -9,12 +9,12 @@ import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cu
 const root = path.resolve(import.meta.dirname, '..')
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8')
 
-test('the staging list names the worker and both SDK package dirs, and package.mjs and the signing list use it', () => {
+test('the staging list names the worker and both SDK package dirs, and stage-server.mjs and the signing list use it', () => {
   assert.ok(fs.existsSync(path.join(root, CURSOR_WORKER.from)), 'the worker source exists')
   assert.equal(CURSOR_WORKER.to, 'server/cursor-worker.mjs')
   assert.ok(fs.existsSync(path.join(root, CURSOR_HOOK.from)) && CURSOR_HOOK.to === 'server/cursor-hook.mjs', 'the approval hook is staged beside the worker')
   assert.deepEqual(CURSOR_PACKAGES, ['@cursor/sdk', '@cursor/sdk-darwin-arm64'])
-  const pkg = read('scripts/package.mjs')
+  const pkg = read('scripts/stage-server.mjs')
   assert.match(pkg, /CURSOR_PACKAGES\.map\(\(p\) => `\$\{p\}@\$\{cursorVersion\}`\)/) // installed into .stage/server/node_modules
   assert.match(pkg, /cpSync\(resolve\(root, CURSOR_WORKER\.from\), `\$\{stage\}\/\$\{CURSOR_WORKER\.to\}`\)/)
   assert.match(pkg, /cpSync\(resolve\(root, CURSOR_HOOK\.from\), `\$\{stage\}\/\$\{CURSOR_HOOK\.to\}`\)/)

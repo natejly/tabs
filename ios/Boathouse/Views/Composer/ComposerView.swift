@@ -17,6 +17,9 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showImporter = false
+    /// The full-screen editor is open on this same draft.
+    @State private var editing = false
+    @State private var fieldHeight: CGFloat = 0
     @FocusState private var focused: Bool
     /// /model choices from GET /api/providers, loaded the first time `/model` is typed.
     @State private var models: [Slash.Model]?
@@ -27,6 +30,8 @@ struct ComposerView: View {
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
     }
+    /// Sent now, a message steers the turn, and the server skips the card it is waiting on. Said wherever Send is: the full-screen editor covers the card.
+    private var skipWarning: String? { busy && pendingApproval ? "Replying will skip the pending card" : nil }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -43,7 +48,7 @@ struct ComposerView: View {
             }
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
-            if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
+            if let skipWarning { Text(skipWarning).font(.caption).foregroundStyle(Theme.text3) }
             inputBar
         }
         .padding(.vertical, 6)
@@ -99,15 +104,46 @@ struct ComposerView: View {
                 }
                 .padding(.leading, Metrics.inner)
                 .frame(maxWidth: .infinity, minHeight: Metrics.tap)
+                .overlay(alignment: .topTrailing) { if isLong { expandButton } }
                 .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
             }
         }
         .padding(.horizontal, Metrics.gutter)
+        .fullScreenCover(isPresented: editorShown) { editor }
+    }
+
+    private var isLong: Bool { LongDraft.isLong(height: fieldHeight, lineHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight) }
+
+    /// Above the mic and Send, where a box of four lines has room: the text keeps its width, so showing the button never reflows it.
+    private var expandButton: some View {
+        Button { editing = true } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text3).tapTarget()
+        }
+        .disabled(state.halted)
+        .accessibilityLabel("Edit full screen")
+        .accessibilityIdentifier("expandDraft")
+    }
+
+    /// Closed while the app is locked (a cover would sit over the lock screen), open again after.
+    private var editorShown: Binding<Bool> {
+        Binding(get: { editing && !state.locked }, set: { on in if !state.locked { editing = on } })
+    }
+
+    private var editor: some View {
+        DraftEditor(
+            text: $text,
+            title: state.name(of: agentId),
+            canSend: hasContent && !state.halted,
+            warning: skipWarning,
+            attachments: images.isEmpty && files.isEmpty ? nil : AnyView(chips),
+            done: { editing = false },
+            send: { editing = false; submit(busy ? .steer : .send) })
     }
 
     private var field: some View {
         TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
             .lineLimit(1...6).focused($focused).font(.body)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in fieldHeight = h }
             .padding(.horizontal, 4).padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(state.halted)
@@ -365,5 +401,41 @@ struct ComposerView: View {
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         files.append(PendingFile(name: url.lastPathComponent, mime: mime, url: dest))
+    }
+}
+
+/// The composer's draft on the whole screen. It edits the composer's own text and shows its own attachments, so there is nothing to save and nothing to lose: Done only closes it.
+private struct DraftEditor: View {
+    @Binding var text: String
+    let title: String
+    let canSend: Bool
+    let warning: String?
+    let attachments: AnyView?
+    let done: () -> Void
+    let send: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let warning { Text(warning).font(.caption).foregroundStyle(Theme.text3).padding(.horizontal, Metrics.gutter).padding(.vertical, Metrics.tight) }
+                TextEditor(text: $text)
+                    .font(.body).foregroundStyle(Theme.text).scrollContentBackground(.hidden)
+                    .focused($focused)
+                    .padding(.horizontal, Metrics.inner)
+                    .accessibilityLabel("Message")
+                    .accessibilityIdentifier("draftEditor")
+                if let attachments { attachments }
+            }
+            .background(Theme.bg)
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done", action: done) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send", action: send).disabled(!canSend).keyboardShortcut(.return, modifiers: .command)
+                }
+            }
+        }
+        .task { focused = true }
     }
 }

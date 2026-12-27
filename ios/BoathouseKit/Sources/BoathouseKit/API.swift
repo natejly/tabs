@@ -289,6 +289,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func blob(_ id: String, name: String? = nil) async throws -> Data {
         try await perform(request("GET", "/api/blobs/\(id)", query: ["name": name], timeout: 120))
     }
+    /// GET /api/files/:id/blob -> the bytes of a file only the Bot's folder holds (a row with a size but no `blobId` and no text).
+    public func folderFile(_ id: String) async throws -> Data {
+        try await perform(request("GET", "/api/files/\(id)/blob", timeout: 120))
+    }
 
     // MARK: tasks, routines, library, apps, usage (generic enough for the parity views)
 
@@ -297,6 +301,8 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func retryTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/retry") }
     public func routines(agentId: String? = nil) async throws -> [Routine] { try await call("GET", "/api/routines", query: ["agentId": agentId]) }
     public func runRoutine(_ id: String) async throws { let _: Empty = try await call("POST", "/api/routines/\(id)/run") }
+    /// The run log, newest first. `runRoutine` answers before anything has started; this says what became of it.
+    public func routineRuns(_ id: String) async throws -> [RoutineRun] { try await call("GET", "/api/routines/\(id)/runs") }
     public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
     public func library(kind: String? = nil, author: String? = nil, agentId: String? = nil, q: String? = nil, limit: Int = 100) async throws -> LibraryPage {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])

@@ -7,6 +7,7 @@ import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
+import type { MemoryImportPreview } from './plugins/memory/importText'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -213,6 +214,8 @@ export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string |
 export interface SlidesDoc { slides: { title: string; text: string[]; notes: string }[]; total: number; warnings: string[] }
 export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
+/** An attached recording's transcript (server: plugins/files/audio.ts). `none`: not started. `model`: the speech model a finished text was made with; with any state but `ready` that is an older transcript that is still there. `running` without `model`: `text` is the part that is done. */
+export interface AttachmentTranscript { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; model?: string; message?: string; atMs?: number; totalMs?: number }
 
 /** Sends whose request is still in flight: a Stop names them so the server can drop one it has not seen yet (it has no run id until then). */
 const sending = new Set<string>()
@@ -491,6 +494,7 @@ export const api = {
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number; skipped?: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
+  previewMemoryImport: (agentId: string, text: string, shared: boolean, from: number) => req<MemoryImportPreview>('POST', '/api/memories/import/preview', { agentId, text, shared, from }),
   recommended: () => req<RecommendedResponse>('GET', '/api/recommended'),
   dismissRecommended: (id: string) => req<RecommendedResponse>('POST', '/api/recommended/dismiss', { id }),
   restoreRecommended: () => req<RecommendedResponse>('POST', '/api/recommended/restore'),
@@ -547,6 +551,8 @@ export const api = {
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  /** `start`: transcribe it now, try again, or replace a finished transcript. */
+  audioTranscript: (base: string, start = false) => req<AttachmentTranscript>(start ? 'POST' : 'GET', `${base}/transcript`),
   /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
   inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}, password?: string) => (password === undefined ? req<T>('GET', `${base}/inspect${q(params)}`) : req<T>('POST', `${base}/inspect`, { ...params, password })),
   /** What password-protects the original (null = nothing). The password itself only ever goes in a POST body. */
@@ -623,6 +629,7 @@ export const api = {
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
   defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
   setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
+  refreshClaudeModels: () => req<ClaudePlanStatus>('POST', '/api/claude-plan/models/refresh'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; viaCodex?: boolean; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),

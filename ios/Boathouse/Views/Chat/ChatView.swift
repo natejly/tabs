@@ -270,7 +270,7 @@ struct ChatView: View {
     }
 
     /// The owner sent: re-pin and bring the newest into view from wherever they were, keyboard open or not.
-    /// Glides on --ease-out over --dur-spring (the message's own rise); jumps with Reduce Motion.
+    /// Glides on --ease-out over --dur-spring; jumps with Reduce Motion.
     private func jumpToNewest(_ proxy: ScrollViewProxy) {
         pinned = true; atBottom = true; revealed = true
         stopSettle()
@@ -619,14 +619,14 @@ struct StatusShimmer: View {
     }
 }
 
-/// Desktop .status-flip: the word swings up from 60 degrees behind its baseline and fades in, 120ms CSS ease-out, once per mount.
+/// Desktop .status-flip: the word swings up from 60 degrees behind its baseline and fades in, 100ms on --ease-out, once per mount.
 private struct StatusFlip: ViewModifier {
     @State private var flat = false
     func body(content: Content) -> some View {
         content
             .rotation3DEffect(.degrees(flat ? 0 : -60), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.5)
             .opacity(flat ? 1 : 0)
-            .onAppear { withAnimation(Motion.cssEaseOut(Motion.statusFlip)) { flat = true } }
+            .onAppear { withAnimation(Motion.easeOut(Motion.statusFlip)) { flat = true } }
     }
 }
 

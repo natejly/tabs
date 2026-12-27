@@ -5,6 +5,7 @@ import type { SendPromptResponse } from '@boathouse/protocol'
 import { pidAlive } from '../jobs.js'
 import { assistant, Gate, init, installFake, newRec, setup, type Step } from '../plugins/claude-code/fakesdk.js'
 import { mem } from '../plugins/claude-code/memory.js'
+import { MAX_RESTARTS } from '../plugins/claude-code/recover.js'
 import { env as runnerEnv, liveRec, recoverSessions, resume, startSession, stop, timing } from '../plugins/claude-code/runner.js'
 import { env as clock, events, sessions, type Rec } from '../plugins/claude-code/store.js'
 import { spawnNodePty } from '../plugins/claude-code/term.js'
@@ -51,7 +52,7 @@ test('interactive: SIGKILL of the claude process fails the session visibly, then
     const s = x.get(r.id)
     assert.equal(s.live, false)
     assert.match(s.error ?? '', /claude was killed/)
-    assert.ok(events(x.ctx, r.id, 0, 100).some((e) => e.kind === 'note' && /^Failed: claude was killed/.test((e as { text: string }).text)), 'visible failed note')
+    assert.match(s.notice?.text ?? '', /^Failed: claude was killed/, 'the session says so')
     assert.equal(liveRec(x.ctx, r.id), undefined, 'no live record left')
     await gone(pid)
     assert.match(x.reports.at(-1)!.what, /^failed: claude was killed/, 'the Bot is told')
@@ -68,11 +69,13 @@ test('interactive: SIGKILL of the claude process fails the session visibly, then
   })
 })
 
-test('headless SDK: the subprocess dying mid-stream fails the session; a clean end is reported too; Resume works', async () => {
+test('headless SDK: the subprocess dying mid-stream is restarted; one that keeps dying fails the session, and so does a stream that just ends; Resume works', async () => {
   const gate = new Gate()
+  const killed: Step = { throw: new Error('Claude Code process terminated by signal SIGKILL') }
   const scripts: Step[][] = [
-    [init(), assistant({ type: 'text', text: 'working on it' }), { wait: gate.promise }, { throw: new Error('Claude Code process terminated by signal SIGKILL') }],
-    [init(), { end: true }],
+    [init(), assistant({ type: 'text', text: 'working on it' }), { wait: gate.promise }, killed],
+    ...Array.from({ length: MAX_RESTARTS }, (): Step[] => [init(), killed]),
+    ...Array.from({ length: 1 + MAX_RESTARTS }, (): Step[] => [init(), { end: true }]),
     [init(), { wait: new Gate().promise }],
   ]
   await withCtx(scripts, {}, async (x) => {
@@ -83,7 +86,8 @@ test('headless SDK: the subprocess dying mid-stream fails the session; a clean e
     await waitFor(() => x.get(a.id).state === 'failed')
     assert.equal(x.get(a.id).live, false)
     assert.match(x.get(a.id).error ?? '', /SIGKILL/)
-    assert.ok(events(x.ctx, a.id, 0, 100).some((e) => e.kind === 'note' && /^Failed:/.test((e as { text: string }).text)))
+    assert.equal(x.ctx.audit.list({ kinds: ['claude_code_restart'], limit: 100 }).length, MAX_RESTARTS, 'tried again before giving up')
+    assert.match(x.get(a.id).notice?.text ?? '', /^Crashed 3 times in 5 minutes/, 'the session says so')
     assert.match(x.reports.at(-1)!.what, /^failed:/)
 
     const b = newRec(x.agentId, x.root)
@@ -98,7 +102,7 @@ test('headless SDK: the subprocess dying mid-stream fails the session; a clean e
   })
 })
 
-test('server restart while sessions run: recovery marks them idle/not live with a visible note', async () => {
+test('server restart while sessions run: recovery marks them idle/not live and logs why', async () => {
   await withCtx([], {}, async (x) => {
     // What the DB holds after the server is SIGKILLed mid-run.
     const run = newRec(x.agentId, x.root, { state: 'running', live: true, step: 'Running ls' })
@@ -109,7 +113,8 @@ test('server restart while sessions run: recovery marks them idle/not live with 
     for (const r of [run, wait]) {
       const s = x.get(r.id)
       assert.deepEqual([s.state, s.live, s.step], ['idle', false, undefined])
-      assert.ok(events(x.ctx, r.id, 0, 100).some((e) => e.kind === 'note' && /Server restarted; Resume continues it/.test((e as { text: string }).text)))
+      const logged = x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 100 }).map((a) => JSON.stringify(a)).filter((a) => a.includes(r.id))
+      assert.ok(logged.some((a) => a.includes('Server restarted; Resume continues it')), 'the log says what happened')
     }
     assert.equal(x.get(done.id).state, 'failed', 'finished sessions are untouched')
     assert.equal(events(x.ctx, done.id, 0, 100).length, 0)

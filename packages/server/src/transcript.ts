@@ -82,9 +82,10 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
-  /** Owner messages still marked waiting (`queued` behind a turn, `steering` into one): boot reconcile finds the ones no queue holds. */
-  waitingMessages(): Entry[] {
-    return this.db.prepare("SELECT data FROM entries WHERE kind='user_message' AND (json_extract(data,'$.body.queued')=1 OR json_extract(data,'$.body.steering')=1)").all().map(row)
+  /** Owner messages still marked waiting (`queued` behind a turn, `steering` into one): boot and run-end reconcile find the ones no queue holds. With `agentId`, one Bot's only (index scan). */
+  waitingMessages(agentId?: string): Entry[] {
+    const waiting = "kind='user_message' AND (json_extract(data,'$.body.queued')=1 OR json_extract(data,'$.body.steering')=1)"
+    return (agentId ? this.db.prepare(`SELECT data FROM entries WHERE agent_id=? AND ${waiting}`).all(agentId) : this.db.prepare(`SELECT data FROM entries WHERE ${waiting}`).all()).map(row)
   }
 
   /** Every entry of `kind` whose body.status is one of `statuses`, any age (boot reconcile; no paging window). */
@@ -145,6 +146,12 @@ export class Transcript {
     const r = this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND kind='user_message' ORDER BY seq DESC LIMIT 1").get(agentId)
     const b = r ? row(r).body : undefined
     return b?.kind === 'user_message' ? b.text : ''
+  }
+
+  /** The owner's newest own message in one chat: not a Bot's, and not text written for them (`scripted`). */
+  lastOwner(agentId: string, sessionId: string): Entry | undefined {
+    const r = this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind='user_message' AND json_extract(data,'$.body.initiator')='user' AND json_extract(data,'$.body.from') IS NULL AND json_extract(data,'$.body.scripted') IS NOT 1 ORDER BY seq DESC LIMIT 1").get(agentId, sessionId)
+    return r ? row(r) : undefined
   }
 
   /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */

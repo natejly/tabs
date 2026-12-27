@@ -43,7 +43,7 @@ export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting. Never mark an item completed while tests fail, the work is partial, or an error is unresolved: keep it in_progress and add an item for the blocker.`,
+      `Replace the whole task list (at most ${PLAN_PARALLEL_CAP} in_progress at once). Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting. Never mark an item completed while tests fail, the work is partial, or an error is unresolved: keep it in_progress and add an item for the blocker.`,
     properties: {
       todos: {
         type: 'array',
@@ -51,12 +51,12 @@ export const planTools: ToolDef[] = [
         items: {
           type: 'object',
           properties: {
-            id: S('Stable id. Defaults to s1, s2, ... Referenced by dependsOn.'),
+            id: S('Stable id (default s1, s2, ...)'),
             content: S('What to do, one short line'),
             status: { type: 'string', enum: STATUSES },
-            dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids that must be completed first. Omit on every item to run in order.' },
-            reason: S('Why this item failed, when you mark it failed'),
-            result: S('What a finished step produced, when you have it'),
+            dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids that must finish first; omit on every item to run in order' },
+            reason: S('Why it failed'),
+            result: S('What a finished step produced'),
           },
           required: ['content', 'status'],
           additionalProperties: false,

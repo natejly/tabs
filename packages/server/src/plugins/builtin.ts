@@ -78,6 +78,7 @@ import botcomputer from './botcomputer/index.js'
 import watches from './watches/index.js'
 import devicepanel from './devicepanel/index.js'
 import showtab from './showtab/index.js'
+import screenagent from './screenagent/index.js'
 import pulls from './pulls/index.js'
 import issues from './issues/index.js'
 import homewidgets from './homewidgets/index.js'
@@ -93,7 +94,7 @@ import { createLocalComplete } from './local/complete.js'
 setProviderCompleter('local', (o) => createLocalComplete({ ...o, key: (m) => o.key(m) || 'local' })) // wiring, so inline completion works whether or not the local plugin is on
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, mainvoice, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, cursorEngine, briefings, capture, boathouseBrowser, backup, librarybackup, cloudsync, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, integrations, python, botthreads, chatprefs, missions, workflows, usage, tabscli, themes, providerupdates, botcomputer, watches, devicepanel, pulls, issues, homewidgets, liveactivity, sshenv, sourcecontrol, inlineComplete, showtab]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, mainvoice, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, cursorEngine, briefings, capture, boathouseBrowser, backup, librarybackup, cloudsync, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, integrations, python, botthreads, chatprefs, missions, workflows, usage, tabscli, themes, providerupdates, botcomputer, watches, devicepanel, pulls, issues, homewidgets, liveactivity, sshenv, sourcecontrol, inlineComplete, showtab, screenagent]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
