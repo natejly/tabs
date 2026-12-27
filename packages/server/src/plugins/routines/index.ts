@@ -18,10 +18,10 @@ import { closeStaleRuns, listRuns } from './runs.js'
 import { routineUsed } from './used.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
-const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
-Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch. The prompt must be a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
-A triggered run is silent unless you call routine_report, only on a change, decision, or blocker. Speak directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked"). For a watch, pass done:true when what you waited for has happened. Write the report so your next run can pick up from it.
-Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens it with outcome_update.`
+const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, that text is just sent.
+Routines: routine_create makes a recurring, one-shot, webhook or app-event routine; until:true makes it a watch (routine_list, routine_update and routine_delete manage them). The prompt is a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
+A triggered run is silent unless you call routine_report, only on a change, decision, or blocker.
+Outcomes: outcome_set makes you own a standing result: a routine that runs a check, fixes what is in scope and tightens the check.`
 
 const codeSchema = z.object({
   repoId: z.string().min(1).max(200), engine: z.enum(CODE_ENGINES).optional(), model: z.string().regex(/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/).optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),

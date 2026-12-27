@@ -94,7 +94,7 @@ test('(a) send now during a stuck model step: only that step is interrupted at o
     await waitFor(() => r.of('stdin').length === 1)
     await sleep(100)
     assert.equal((await r.send('m2', 'make it blue', false, { now: true })).mode, 'steered')
-    assert.equal(r.steering('m2'), true)
+    assert.ok(!r.steering('m2'), 'send now is a normal bubble from the press, not a waiting one')
     await r.ctx.loop.idle(r.main.id)
     const ctl = r.of('control')
     assert.equal(ctl.length, 1)
@@ -106,7 +106,7 @@ test('(a) send now during a stuck model step: only that step is interrupted at o
     assert.equal(stdin.length, 2)
     assert.match(JSON.stringify(stdin[1]!.content), /make it blue/)
     assert.doesNotMatch(JSON.stringify(stdin[1]!.content), /paint it/, 'a live session is not replayed')
-    assert.equal(r.steering('m2'), false)
+    assert.ok(!r.steering('m2'))
     assert.equal(r.userTexts().filter((x) => x === 'make it blue').length, 1)
     assert.equal(r.ctx.loop.hasActiveRun(r.main.id), false, 'no turn left behind')
   } finally { r.cleanup() }

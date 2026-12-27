@@ -160,6 +160,7 @@ export function createWindow(): BrowserWindow {
     ...(saved && { x: saved.x, y: saved.y }),
     minWidth: 760,
     minHeight: 480,
+    ...(process.env.BOATHOUSE_E2E === '1' && { enableLargerThanScreen: true }), // the specs' 1600x1000 on CI's small Mac screen: macOS otherwise cuts the height to the screen
     ...baseWindowOptions(),
   })
   if (saved?.maximized) win.maximize()
