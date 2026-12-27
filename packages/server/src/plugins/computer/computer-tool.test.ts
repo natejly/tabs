@@ -372,7 +372,8 @@ test('feedback: done is refused without on-screen evidence and accepted with it'
   assert.match(await tool.run({ action: 'done', evidence: 'Order placed' }, s.c) as string, /^Confirmed/)
 })
 
-test('a page with a file field: every look says where files go in, and those words are no evidence for done', async () => {
+/** A box whose focused window is Chromium on a page with a file field and nothing else. */
+function filePage(over: Partial<Sandbox> = {}) {
   const f = fake()
   const answers: Record<string, unknown> = {
     'Target.getTargets': { targetInfos: [{ targetId: 'p', type: 'page', title: 'Apply', url: 'https://jobs.example/' }] }, 'Target.attachToTarget': { sessionId: 's' },
@@ -386,13 +387,29 @@ test('a page with a file field: every look says where files go in, and those wor
       let on = (_b: Buffer): void => {}
       return { send: (b: Buffer) => { const m = JSON.parse(b.toString().slice(0, -1)) as { id: number; method: string }; queueMicrotask(() => on(Buffer.from(`${JSON.stringify({ id: m.id, result: answers[m.method] ?? {} })}\0`))) }, onData: (cb: (b: Buffer) => void) => { on = cb }, onClose: () => {}, close: () => {} }
     },
+    ...over,
   })
-  const s = setup(f.sb)
+  return f
+}
+
+test('a page with a file field: every look says where files go in, and those words are no evidence for done', async () => {
+  const s = setup(filePage().sb)
   assert.ok((await tool.run({ action: 'screenshot' }, s.c) as string).endsWith(FILE_NOTE))
   assert.ok((await tool.run({ action: 'left_click', coordinate: [5, 5] }, s.c) as string).endsWith(FILE_NOTE))
   assert.match(await tool.run({ action: 'done', evidence: 'upload action' }, s.c) as string, /^Not done/)
   assert.match(await tool.run({ action: 'done', evidence: 'Apply' }, s.c) as string, /^Confirmed/)
   for (const t of [FILE_NOTE, tool.description]) assert.match(t, /boathouse_browser and (use )?its upload action/)
+  assert.match(tool.description, /Save as and Save as PDF do not work there, so use the page's own download/)
+})
+
+test('a page with a file field and nothing to number: the browser window is still listed, as on any page without a map', async () => {
+  const windows = [{ id: '0/0', app: 'Chromium', title: 'Apply - Chromium', active: true, a11y: true, rect: [0, 0, 1280, 756], nodes: [{ id: '0/0.1', role: 'push button', name: 'Reload', value: '', states: ['focusable'], rect: [80, 50, 20, 20], actions: ['press'] }] }]
+  const s = setup(filePage({ execArgv: async (_i, _argv, o) => ({ exitCode: 0, output: JSON.stringify({ v: 1, truncated: false, windows: o?.as === 'screen' ? windows : [] }) }) }).sb)
+  try {
+    const out = await tool.run({ action: 'screenshot' }, s.c) as string
+    assert.ok(out.includes(FILE_NOTE))
+    assert.match(out, /Window "Apply - Chromium" \(focused\):\n\[1\] push button "Reload"/)
+  } finally { s.cleanup() }
 })
 
 test('feedback: repeating an action that changes nothing is flagged as a stall, then capped', async () => {

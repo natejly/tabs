@@ -465,8 +465,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /**
    * The Bot drives the box browser's GUI, so keep it from opening the cookie DB or the profile as a page (file://, view-source:, DevTools). A root-owned
    * managed policy (Debian's path) that the chrome user cannot edit; rewritten on every start, a failure fails the provision. CDP over the pipe is unaffected.
-   * No file dialogs either: files reach a page through boathouse_browser's upload (library files only, with its own card). Downloads and DOM.setFileInputFiles need no
-   * dialog, and a Chromium that is already running rereads the policy by itself (both checked on Chrome 159).
+   * No file dialogs either, to open or to save: the Bot is told to attach files with boathouse_browser's upload (library files only, with its own card). The setting covers dialogs and
+   * nothing else. A page's own downloads and DOM.setFileInputFiles need no dialog, and a Chromium that is already running rereads the policy by itself (both checked on Chrome 159).
    */
   const POLICY_FILE = '/etc/chromium/policies/managed/boathouse.json'
   const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'], AllowFileSelectionDialogs: false }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
