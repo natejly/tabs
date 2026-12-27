@@ -22,6 +22,7 @@ const PAGE = `<!doctype html><style>body{margin:0;padding:12px;font:13px system-
 
 test('a coding session previews a page, then shows it with the pictures from its folder inside', async ({ page, env }) => {
   test.setTimeout(240_000)
+  test.info().annotations.push({ type: 'allow-console-error', description: 'canvas://s-[a-f0-9]{32}/\\.env' }) // the refused picture stays a path, and the frame's policy blocks it
   const api = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
