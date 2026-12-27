@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { sweep } from './attach.js'
+import { sweep, sweepOnce } from './attach.js'
 import { diskFiles, unread } from './disk.js'
 import type { OwnerRef } from './paths.js'
 import { baseName, cleanRel } from './paths.js'
@@ -119,7 +119,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const r = ref(q(c))
     const p = guard(() => cleanRel(c.req.query('path') ?? ''))
     const inside = store.meta(r.id).filter((f) => !!f.ownerKind === r.shared && (f.path ?? f.name).toLowerCase().startsWith(`${p.toLowerCase()}/`))
-    const ids = inside.filter((f) => deleteFile(ctx, f.id)).map((f) => f.id)
+    const ids = sweepOnce(ctx, () => inside.filter((f) => deleteFile(ctx, f.id)).map((f) => f.id))
     guard(() => store.pruneFolder(r, p))
     return c.json({ removed: ids.length, ids })
   })

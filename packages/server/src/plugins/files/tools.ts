@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import type { Agent, BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -5,8 +6,9 @@ import { forgetItem } from '../core/ctxindex.js'
 import { activeCrew, crews, crewsOf } from '../crew/store.js'
 import { readRange, RANGE_PROPS, READ_LESS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { blobPath } from '../../uploads/blobs.js'
 import { byExt, CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
-import { uid } from '../../util.js'
+import { HttpError, uid } from '../../util.js'
 import { searchHow } from '../../slots.js'
 import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
@@ -17,8 +19,13 @@ import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versio
 
 export { MAX_TEXT }
 const V = versioned<BotFile>({
-  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', extra: ['blobId', 'size', 'mediaType', 'pages', 'sheets'], onRemove: (ctx) => void sweep(ctx), beforeRestore: (ctx, id) => void commitDraft(ctx, id),
-  derive: (f) => (f.blobId && f.kind === 'other' ? { kind: byExt(f.name)?.fileKind ?? 'other' } : {}), // a saved original coming back over a file that was too big to store
+  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', extra: ['blobId', 'size', 'mediaType', 'pages', 'sheets'], onRemove: (ctx) => void sweep(ctx),
+  beforeRestore: (ctx, id, version) => {
+    const old = version === undefined ? undefined : versions(ctx).get(`${id}:${version}`) as { blobId?: string } | undefined, at = old?.blobId && blobPath(ctx.cfg.dataRoot, old.blobId)
+    if (old?.blobId && !(at && fs.existsSync(at))) throw new HttpError(410, 'The original of that version is no longer stored, so it cannot be restored') // before the file that is there now makes way for it
+    commitDraft(ctx, id)
+  },
+  derive: (f, from) => (f.blobId && (from?.kind || f.kind === 'other') ? { kind: from?.kind ?? byExt(f.name)?.fileKind ?? 'other' } : {}), // a saved original coming back, perhaps over a file that was too big to store
   // Files live in folders on disk (disk.ts), not in the Coll tables; those tables are what the migration reads.
   stores: { items: (ctx) => diskFiles(ctx) as unknown as CollLike<BotFile>, versions: (ctx) => diskFiles(ctx).versions as unknown as CollLike<object> },
 })

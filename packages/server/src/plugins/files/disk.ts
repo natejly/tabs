@@ -39,6 +39,8 @@ interface Entry {
   h?: string; mt?: number
   /** Blob-backed only: the disk copy changed and is being re-extracted; the old blob keeps serving until the new one replaces it. */
   stale?: true
+  /** Blob ids its versions hold. Kept here as `.history` may be away or closed when the blob sweep asks; undefined = not read from there yet. */
+  held?: string[]
 }
 interface TrashRec { entry: Entry; deletedAt: number }
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
@@ -117,9 +119,10 @@ class Owner {
 
 type Row = BotFileVersion & { [k: string]: unknown }
 /** What a version of a blob-backed file (docx, xlsx, pptx...) keeps besides its text: which original it was. */
-export interface VersionBlob { blobId: string; size?: number; mediaType?: string; pages?: number; sheets?: string[] }
+export interface VersionBlob { blobId: string; size?: number; mediaType?: string; pages?: number; sheets?: string[]; /** Set when it had no viewer whatever its name says (a web page called report.pdf); else the name tells the kind. */ kind?: 'other' }
 const blobPart = (r: Record<string, unknown>): VersionBlob | undefined => typeof r.blobId === 'string' && r.blobId
-  ? { blobId: r.blobId, ...(typeof r.size === 'number' ? { size: r.size } : {}), ...(typeof r.mediaType === 'string' ? { mediaType: r.mediaType } : {}), ...(typeof r.pages === 'number' ? { pages: r.pages } : {}), ...(Array.isArray(r.sheets) ? { sheets: r.sheets as string[] } : {}) } : undefined
+  ? { blobId: r.blobId, ...(typeof r.size === 'number' ? { size: r.size } : {}), ...(typeof r.mediaType === 'string' ? { mediaType: r.mediaType } : {}), ...(typeof r.pages === 'number' ? { pages: r.pages } : {}), ...(Array.isArray(r.sheets) ? { sheets: r.sheets as string[] } : {}), ...(r.kind === 'other' ? { kind: 'other' as const } : {}) } : undefined
+const blobsIn = (meta: object): string[] => [...new Set(Object.values(meta as Record<string, { x?: { blobId?: unknown } } | null>).map((v) => v?.x?.blobId).filter((b): b is string => typeof b === 'string' && !!b))]
 
 export class FileStore {
   private owners = new Map<string, Owner>()
@@ -189,7 +192,7 @@ export class FileStore {
     } catch { return '' }
   }
   private row(o: Owner, e: Entry, withText = true): BotFile {
-    const { h: _h, mt: _mt, stale: _s, ...m } = e
+    const { h: _h, mt: _mt, stale: _s, held: _o, ...m } = e
     return strip({ ...m, agentId: o.ref.id, name: baseName(e.path), ...(o.ref.shared ? { ownerKind: 'crew' as const } : {}), text: withText ? this.text(o, e) : '' }) as BotFile
   }
   get(id: string): BotFile | undefined { this.load(); const o = this.byId.get(id); const e = o?.entries.get(id); return o && e ? this.row(o, e) : undefined }
@@ -279,6 +282,7 @@ export class FileStore {
     const disk = !f.blobId && f.kind !== 'other'
     let rel = want
     let e: Entry
+    let held = prev ? prev.held : [] // a new file has no versions yet
     if (disk) {
       const body = Buffer.from(f.text)
       const r = resolveIn(o.files, want, true)
@@ -309,7 +313,7 @@ export class FileStore {
       e = { ...this.base(f, rel), ...(f.size !== undefined ? { size: f.size } : prev?.size !== undefined ? { size: prev.size } : {}), ...(prev?.h ? { h: prev.h, mt: prev.mt } : {}) }
       if (f.blobId && prev) {
         const old = { ...prev, path: rel }, text = !prev.blobId && prev.kind !== 'other'
-        if (text || !prev.blobId && !seen && !this.copyIs(o, rel, f.blobId)) { this.setAside(o, old, f.source, { versions: text, copy: !!seen }); delete e.h; delete e.mt }
+        if (text || !prev.blobId && !seen && !this.copyIs(o, rel, f.blobId)) { this.setAside(o, old, f.source, { versions: text, copy: !!seen }); if (text) held = undefined; delete e.h; delete e.mt }
         else if (prev.blobId && !seen) {
           // A new version brings content (an upload, a restore), even when it is the original this row already had. The same version is only a move or a mark: newer content in the folder is still to be read.
           if (f.version !== prev.version || f.blobId !== prev.blobId) this.syncCopy(o, e, f.blobId, old)
@@ -320,7 +324,7 @@ export class FileStore {
       else if (f.blobId && !prev) this.claimName(o, e, f.blobId, f.source)
     }
     if (prev) o.drop(f.id)
-    o.add(strip(e))
+    o.add(strip({ ...e, held }))
     this.byId.set(f.id, o)
     o.save()
     return this.row(o, o.entries.get(f.id)!)
@@ -369,7 +373,7 @@ export class FileStore {
     const last = abs || !how.versions ? undefined : readFileSafe(path.join(hist, String(e.version)), MAX_TEXT) // the file is gone: its last version is what is left of it
     if (!abs && !last) return
     const id = crypto.randomUUID(), t = path.join(o.trashDir, id), st = abs ? fs.lstatSync(abs) : undefined
-    o.trashRecs.set(id, { entry: { ...e, id, ...(abs && st ? { source: this.sourceNow(o, e, abs, by), size: st.size, mt: st.mtimeMs, h: this.hash(abs, st, o.files).h } : {}) }, deletedAt: Date.now() })
+    o.trashRecs.set(id, { entry: { ...e, id, held: how.versions ? e.held : [], ...(abs && st ? { source: this.sourceNow(o, e, abs, by), size: st.size, mt: st.mtimeMs, h: this.hash(abs, st, o.files).h } : {}) }, deletedAt: Date.now() })
     o.save()
     fs.mkdirSync(t, { recursive: true, mode: 0o755 })
     const data = path.join(t, 'data')
@@ -408,9 +412,9 @@ export class FileStore {
   private moveHist(o: Owner, from: string, to: string): void {
     const h = o.hist(from)
     if (!fs.existsSync(h) || from === to) return
-    const dest = o.hist(to)
+    const dest = o.hist(to), there = fs.lstatSync(dest, { throwIfNoEntry: false })
     fs.mkdirSync(path.dirname(dest), { recursive: true })
-    if (foldKey(from) !== foldKey(to)) fs.rmSync(dest, { recursive: true, force: true })
+    if (there && there.ino !== fs.lstatSync(h).ino) fs.rmSync(dest, { recursive: true, force: true }) // left by an earlier file of that name (it is the same folder when only the case changes and the disk ignores case)
     fs.renameSync(h, dest)
     rmEmptyDirs(path.join(o.files, '.history'), path.dirname(h))
   }
@@ -458,10 +462,10 @@ export class FileStore {
     const tmp = path.join(path.dirname(r.abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
     copyFileSafe(abs, tmp, o.files)
     fs.renameSync(tmp, r.abs)
-    const st = fs.lstatSync(r.abs), now = Date.now(), { h, text } = this.hash(r.abs, st, o.files), { blobId, pages: _p, sheets: _s, stale: _t, ...rest } = e
+    const st = fs.lstatSync(r.abs), now = Date.now(), { h, text } = this.hash(r.abs, st, o.files), { blobId, pages: _p, sheets: _s, stale: _t, held: _o, ...rest } = e
     const next: Entry = strip({
       ...rest, ...(blobId ? { kind: kindOnDisk(r.rel, text) } : {}), id: crypto.randomUUID(), path: r.rel, version: 1, createdAt: now, updatedAt: now,
-      author: 'owner' as const, source: this.sourceNow(o, e, abs), delivered: undefined, autoSaved: undefined, size: st.size, mt: st.mtimeMs, h,
+      author: 'owner' as const, source: this.sourceNow(o, e, abs), delivered: undefined, autoSaved: undefined, size: st.size, mt: st.mtimeMs, h, held: [],
     })
     o.add(next); this.byId.set(next.id, o)
     if (blobId && text !== undefined) this.snap(o, next, { version: 1, text, name: baseName(r.rel), author: 'owner', createdAt: now })
@@ -501,7 +505,14 @@ export class FileStore {
     meta[v.version] = { at: v.createdAt, author: v.author, name: v.name, ...(v.label ? { label: v.label } : {}), ...(v.x ? { x: v.x } : {}) }
     const keep = Object.keys(meta).map(Number).sort((a, b) => a - b)
     for (const n of keep.slice(0, -KEEP_VERSIONS)) { delete meta[n]; fs.rmSync(path.join(dir, String(n)), { force: true }) }
+    this.note(o, e, meta)
     atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), o.files)
+  }
+  /** The originals the versions hold now. One that is new to the index is saved there before the history has it: stopped in between, the index still never knows less than the history. */
+  private note(o: Owner, e: Entry, meta: object): void {
+    const was = e.held
+    e.held = blobsIn(meta)
+    if (e.held.some((b) => !was?.includes(b))) o.save()
   }
   private histRows(o: Owner, e: Entry, withText: boolean): Row[] {
     const dir = o.hist(e.path)
@@ -528,7 +539,7 @@ export class FileStore {
         const o = this.byId.get(fileId), e = o?.entries.get(fileId)
         return o && e ? this.histRows(o, e, false) : []
       },
-      put: (r: BotFileVersion & Record<string, unknown>): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e && (r.text || !unread(this.row(o, e)))) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label, x: blobPart(r) }); return r },
+      put: (r: BotFileVersion & Record<string, unknown>): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e && (r.text || !unread(this.row(o, e)))) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label, x: blobPart(r.version === e.version ? { ...r, kind: e.kind } : r) }); return r },
       del: (rid: string): boolean => {
         const s = split(rid)
         if (!s) return false
@@ -536,11 +547,12 @@ export class FileStore {
         const meta = readJson<Record<string, unknown>>(path.join(dir, 'meta.json')) ?? {}
         if (!(s[2] in meta)) return false
         delete meta[s[2]]
+        this.note(s[0], s[1], meta)
         fs.rmSync(path.join(dir, String(s[2])), { force: true })
         atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), s[0].files)
         return true
       },
-      delByAgent: (fileId: string): void => { const s = split(`${fileId}:0`); if (s) fs.rmSync(s[0].hist(s[1].path), { recursive: true, force: true }) },
+      delByAgent: (fileId: string): void => { const s = split(`${fileId}:0`); if (s) { fs.rmSync(s[0].hist(s[1].path), { recursive: true, force: true }); s[1].held = [] } },
     }
   }
 
@@ -599,7 +611,7 @@ export class FileStore {
     const r = readJson<TrashRec>(path.join(o.trashDir, tid, 'entry.json'))
     if (!r?.entry || typeof r.entry.path !== 'string' || typeof r.entry.version !== 'number') return undefined
     // Nothing in it is trusted: a fresh id, no blob, and a source so that reading it taints.
-    const { blobId: _b, mediaType: _m, h: _h, mt: _t, ...rest } = r.entry
+    const { blobId: _b, mediaType: _m, h: _h, mt: _t, held: _o, ...rest } = r.entry
     return { entry: { ...rest, id: crypto.randomUUID(), kind: textKindOf(baseName(rest.path)) ?? 'txt', source: 'unknown-source', author: undefined }, deletedAt: Number(r.deletedAt) || Date.now() }
   }
   trash(ref: OwnerRef): TrashItem[] {
@@ -656,26 +668,47 @@ export class FileStore {
     for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
     return n
   }
-  /** Blob ids that older versions of files hold, live and trashed (the blob sweep must keep them: they are what Restore brings back). */
-  versionBlobs(): string[] {
-    this.load()
+  /**
+   * Blob ids that older versions of files hold, live and trashed (the blob sweep must keep them: they are what Restore brings back).
+   * Also those of rows without a blob: a stored file can be replaced by one too big to store, and a long table by a short one that is plain text.
+   * Undefined when a history that was never read cannot be read now either: then nobody can tell what is still needed.
+   */
+  versionBlobs(): string[] | undefined {
     const out: string[] = []
-    const read = (dir: string) => {
-      const meta = readJson<Record<string, { x?: VersionBlob }>>(path.join(dir, 'meta.json'))
-      for (const v of Object.values(meta ?? {})) if (v?.x?.blobId) out.push(v.x.blobId)
-    }
     for (const o of this.all()) {
-      // Also rows without a blob: a stored file can be replaced by one too big to store, and a long table by a short one that is plain text.
-      for (const e of o.entries.values()) read(o.hist(e.path))
-      for (const tid of o.trashRecs.keys()) read(path.join(o.trashDir, tid, 'history'))
+      let learned = false
+      const add = (e: Entry, dir: () => string): boolean => {
+        if (!e.held) { const held = this.heldIn(o, dir); if (!held) return false; e.held = held; learned = true }
+        for (const b of e.held) out.push(b)
+        return true
+      }
+      const all = [...o.entries.values()].every((e) => add(e, () => o.hist(e.path))) && [...o.trashRecs].every(([tid, r]) => add(r.entry, () => path.join(o.trashDir, tid, 'history')))
+      if (learned) try { o.save() } catch { /* read again after the next start */ }
+      if (all) continue
+      if (!this.unsure) log.warn('files', `[files] no stored original is removed for now: the versions of the files of ${o.ref.id} cannot be read`)
+      this.unsure = true
+      return undefined
     }
+    this.unsure = false
     return out
   }
-  /** The original of a row that is about to lose it becomes a version, unless one holds it already (an upload has none): the blob sweep would take it otherwise. */
+  /** The last look at the versions did not see all of them (said once in the log). */
+  private unsure = false
+  /** The originals the versions in a history folder hold. Undefined when that cannot be told (the files folder is away, something in it is closed to us, or the list is damaged): never the same as none. */
+  private heldIn(o: Owner, dir: () => string): string[] | undefined {
+    try {
+      const f = path.join(dir(), 'meta.json')
+      fs.lstatSync(f)
+      const meta = readJson<object>(f)
+      return meta && typeof meta === 'object' ? blobsIn(meta) : undefined
+    } catch (e) {
+      return ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '') && fs.existsSync(o.files) ? [] : undefined
+    }
+  }
+  /** The original of a row that is about to lose it becomes a version (an upload has none): the blob sweep would take it otherwise. Not when it is the newest one there already: that is what comes back. */
   private keepOriginal(o: Owner, e: Entry): void {
     const f = e.blobId && blobPath(this.root, e.blobId), st = f ? fs.statSync(f, { throwIfNoEntry: false }) : undefined
-    const meta = readJson<Record<string, { x?: VersionBlob } | null>>(path.join(o.hist(e.path), 'meta.json')) ?? {}
-    if (!st || Object.values(meta).some((v) => v?.x?.blobId === e.blobId)) return
+    if (!st || this.savedOriginal(o, e.path)?.blobId === e.blobId) return
     this.snap(o, e, { version: e.version, text: this.text(o, e).slice(0, MAX_TEXT), name: baseName(e.path), author: e.author === 'bot' ? 'agent' : 'owner', createdAt: e.updatedAt, label: 'original', x: blobPart({ ...e, size: st.size }) })
   }
   /** The newest original the versions of a file hold that is still stored. The box can write `.history`: nothing read from it is taken to be well-formed. */
@@ -734,7 +767,7 @@ export class FileStore {
         if (now - d.st.mtimeMs < SETTLE_MS && k !== done) { waiting = true; continue } // still being written: look again once it is quiet
         const { h } = this.hash(d.abs, d.st, o.files)
         if (this.copyIs(o, d.rel, e.blobId)) { e.mt = d.st.mtimeMs; e.size = d.st.size; e.h = h; delete e.stale; touched = true; continue } // touched, not changed
-        if (d.st.size > READ_MAX) { this.keepOriginal(o, e); e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
+        if (d.st.size > READ_MAX) { this.keepOriginal(o, e); this.respell(o, e, d.rel); e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
         else e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
         e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
         if (by.source) e.source = by.source
@@ -748,7 +781,7 @@ export class FileStore {
         continue
       }
       seen.add(foldKey(e.path))
-      if (d.rel !== e.path) { o.drop(e.id); e.path = d.rel; o.add(e) } // renamed by case only
+      if (this.respell(o, e, d.rel)) touched = true
       if (d.st.mtimeMs === e.mt && d.st.size === e.size) continue
       const { h, text } = this.hash(d.abs, d.st, o.files)
       e.mt = d.st.mtimeMs; e.size = d.st.size
@@ -776,23 +809,23 @@ export class FileStore {
       const name = baseName(d.rel)
       const e: Entry = {
         id: crypto.randomUUID(), path: d.rel, kind: kindOnDisk(d.rel, text), version: 1, createdAt: now, updatedAt: now,
-        author: by.author ?? 'owner', ...(by.source ? { source: by.source } : {}), size: d.st.size, h, mt: d.st.mtimeMs,
+        author: by.author ?? 'owner', ...(by.source ? { source: by.source } : {}), size: d.st.size, h, mt: d.st.mtimeMs, held: [],
       }
       o.add(e); this.byId.set(e.id, o)
       if (text !== undefined) this.snap(o, e, { version: 1, text, name, author: by.author === 'bot' ? 'agent' : 'owner', createdAt: now })
       out.push({ type: 'created', id: e.id, path: e.path })
     }
     for (const g of gone) { // deleted outside: the last snapshot goes to the trash so it can be restored
-      const kept = g.kind === 'other' ? this.savedOriginal(o, g.path) : undefined
-      if (kept) { // it had taken the place of a stored file too big to be stored itself: back to that one, which like any stored file does not go with its copy in the folder
+      const latest = path.join(o.hist(g.path), String(g.version))
+      const snapshot = g.kind === 'other' ? undefined : readFileSafe(latest, MAX_TEXT)
+      const kept = snapshot ? undefined : this.savedOriginal(o, g.path)
+      if (kept) { // it was too big to be stored itself (or, a table, too long to be kept as text) and had taken the place of a stored file: back to that one, which like any stored file does not go with its copy in the folder
         delete g.h; delete g.mt
-        Object.assign(g, kept, { kind: byExt(baseName(g.path))?.fileKind ?? 'other', version: g.version + 1, updatedAt: now, ...(by.source ? { source: by.source } : {}) })
+        Object.assign(g, kept, { kind: kept.kind ?? byExt(baseName(g.path))?.fileKind ?? 'other', version: g.version + 1, updatedAt: now, ...(by.source ? { source: by.source } : {}) })
         out.push({ type: 'edited', id: g.id, path: g.path })
         continue
       }
-      const latest = path.join(o.hist(g.path), String(g.version))
       const t = path.join(o.trashDir, g.id)
-      const snapshot = g.kind === 'other' ? undefined : readFileSafe(latest, MAX_TEXT)
       if (snapshot) {
         fs.rmSync(t, { recursive: true, force: true })
         fs.mkdirSync(t, { recursive: true })
@@ -810,6 +843,13 @@ export class FileStore {
     } else if (fresh.length || gone.length || touched) o.save()
     if (waiting && !o.settle) { o.settle = setTimeout(() => { o.settle = undefined; try { this.reconcile(o.ref, by) } catch { /* the next watch pass retries */ } }, SETTLE_MS + 100); o.settle.unref() }
     return out
+  }
+  /** The folder spells its name differently now (only case or accents): so does the index, and its versions go along. */
+  private respell(o: Owner, e: Entry, rel: string): boolean {
+    if (rel === e.path) return false
+    this.moveHist(o, e.path, rel)
+    o.drop(e.id); e.path = rel; o.add(e)
+    return true
   }
   /** Hash of a file; for text also its content (undefined text = binary or over the text cap). */
   private hash(abs: string, st: fs.Stats, root: string): { h: string; text?: string } {
