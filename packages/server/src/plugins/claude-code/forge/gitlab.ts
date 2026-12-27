@@ -1,5 +1,5 @@
 import { cliEnvFor } from '../../sourcecontrol/tokens.js'
-import { apiRule, cliFor, type Pat, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
+import { apiRule, cliFor, type Pat, createLine, errText, firstLine, host, isMissing, notInstalled, ref, REF, sub2 } from './cli.js'
 import { GITLAB_API, glabReview } from './gitlabapi.js'
 import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
 
@@ -57,7 +57,7 @@ const iidOf = async (ref0: string, cwd?: string, remote?: { host: string }): Pro
 export const gitlab: Forge = {
   kind: 'gitlab', label: 'GitLab', cli: 'glab', noun: 'merge request',
   async problem(remote) {
-    try { await glab(['--version']) } catch (e) { return isMissing(e) ? 'glab is not installed. Install it with: brew install glab' : 'glab could not be run' }
+    try { await glab(['--version']) } catch (e) { return isMissing(e) ? notInstalled('glab') : 'glab could not be run' }
     const h = remote?.host
     try { await glab(h ? ['auth', 'status', '--hostname', h] : ['auth', 'status']) } catch { return `glab is not signed in${h ? ` to ${h}` : ''}. Sign in with: glab auth login${h ? ` --hostname ${h}` : ''}` }
   },

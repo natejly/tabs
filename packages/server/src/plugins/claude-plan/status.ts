@@ -6,6 +6,7 @@ import { kvGet, kvSet } from '../../db.js'
 import { forgetModels } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
 import { cliEnv } from './client.js'
+import { forgetPlanModels } from './models.js'
 import { offline } from '../../offline.js'
 import { engineChanged } from '../claude-code/clistate.js'
 
@@ -100,8 +101,8 @@ const merged = (): ClaudePlanWindow[] => overlay(usage?.w ?? [], usage?.at ?? 0,
 const liveWindows = (): ClaudePlanWindow[] => merged()
   .filter((w) => !w.resetsAt || w.resetsAt > Date.now()) // a window past its reset has started over: its old number is wrong
 /** Forget the cached answer (a sign-in just ended) so the next check asks the CLI again. */
-export function invalidateStatus(): void { raw = undefined; authBad = false; engineChanged() }
-export function resetStatus(): void { windows.clear(); windowAt.clear(); usage = undefined; usageRefreshing = undefined; raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
+export function invalidateStatus(): void { raw = undefined; authBad = false; forgetPlanModels(); engineChanged() }
+export function resetStatus(): void { forgetPlanModels(); windows.clear(); windowAt.clear(); usage = undefined; usageRefreshing = undefined; raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
 
 const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w .-]{1,32}$/.test(v) ? v : undefined) // a plain label, never anything that could carry a token or address
 const run = (bin: string, args: string[]): Promise<{ code: number | null | string; out: string }> =>

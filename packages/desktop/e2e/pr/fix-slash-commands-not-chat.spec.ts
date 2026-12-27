@@ -5,6 +5,12 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER). The fake answers a slash command that is the whole message with "Fake command ran: /name" and anything else with "Fake session got: <text>",
 // so the transcript tells a command from chat. Idle: a command runs as a command. Turn running: it is queued as a command row, never filed into the turn, and runs when the turn ends. A path is chat.
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-slash-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
@@ -31,7 +37,7 @@ test('coding tab: a slash command runs as a command (idle), queues as a command 
   const state = async () => (await call(env, 'GET', `/api/claude-code/sessions/${id}`)).state
 
   // The brief's turn stays open in the fake: a steer ends it. Then the session is idle.
-  await msg.fill('hello there'); await msg.press('ControlOrMeta+Enter')
+  await msg.fill('hello there'); await sendNow(msg)
   await expect(log).toContainText('Fake session got: hello there', { timeout: 15_000 })
   await expect.poll(state, { timeout: 15_000 }).toBe('idle')
 

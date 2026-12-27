@@ -151,14 +151,20 @@ test('embed model: downloaded to the models dir with progress before the server 
   const realFetch = globalThis.fetch
   globalThis.fetch = (async () => new Response('nope', { status: 503 })) as typeof fetch
   setModelsDir(dir)
+  const bin = path.join(dir, 'llama-server'), ran = path.join(dir, 'ran')
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$@" >> '${ran}'\n`, { mode: 0o755 })
   try {
+    setLlamaPath(null)
+    await assert.rejects(embedServer.ensure(), (e: Error) => e.message === noLlamaHint()) // no binary: the install line, and no 300 MB fetch
+    setLlamaPath(bin)
     assert.equal(embedServer.state(), 'off')
     await assert.rejects(embedServer.ensure(), /Downloading the search model failed/)
     assert.equal(embedServer.state(), 'failed') // not retried for a minute
     assert.match(embedServer.error ?? '', /503/)
     assert.equal(embedDownload(), undefined)
     assert.ok(!fs.existsSync(path.join(dir, MODEL_FILE.name)) && !fs.existsSync(path.join(dir, `${MODEL_FILE.name}.part`)))
-  } finally { globalThis.fetch = realFetch; setModelsDir(undefined); if (prev !== undefined) process.env.BOATHOUSE_LLAMA_MODEL = prev; embedServer.error = undefined }
+    assert.ok(!fs.existsSync(ran), 'the server is not started without its model')
+  } finally { globalThis.fetch = realFetch; setLlamaPath(undefined); setModelsDir(undefined); fs.rmSync(dir, { recursive: true, force: true }); if (prev !== undefined) process.env.BOATHOUSE_LLAMA_MODEL = prev; embedServer.error = undefined }
 })
 
 test('embed model: the managed GGUF is hash-checked before start; the BOATHOUSE_LLAMA_MODEL override is not', async () => {

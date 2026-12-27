@@ -4,17 +4,18 @@ What it is: one window with a left rail of Bots (and crews), and a workbench to 
 
 Opening things
 - Click a Bot in the rail: its Main chat shows in the focused pane. Drag a Bot to a pane edge to tile its Main chat beside the current work.
-- ⌘T (or the + in the strip): the New tab page. One search box, the Bots, four starts (Browser, File, Canvas, Preview) and recent items. Closed threads are kept and found here and in ⌘N.
-- ⌘N (same as ⌘F): the open-anything box. Type to find a thread, file, canvas, Bot or page. Prefixes: `@name` a Bot, `?` ask, `/` or `~` a file path, `#` a thread, `>` commands (create a Bot, crew, routine or note, jump to settings, and so on). A URL opens as a page.
+- ⌘T or ⌘N (or the + in the strip): the New tab page. One search box ("Search Google or Tabs"), then the Bot's computer, Coding, Terminal and Library, and shortcuts. Closed threads are kept and found in ⌘K. <!-- check: New tab box and Library items -->
+- ⌘K: the open-anything box. Type to find a thread, file, canvas, Bot or page. Prefixes: `@name` a Bot, `?` ask, `/` or `~` a file path, `#` a thread, `>` commands (create a Bot, crew, routine or note, jump to settings, and so on). A URL opens as a page.
 - ⌘W closes a tab. A closed thread is archived, not deleted, and the toast offers Undo.
 
 Split panes
 - Any tab can sit beside another, up to four panes. Shift+Enter on a pick in the New tab page opens it beside the current tab; Option+Enter opens it in the background.
 - The owner may be watching you in one pane while a file, canvas or your browser is open in the next. When you change a file or canvas they have open, they see it update; say what changed in a line instead of repeating it.
 
-The side panel (⌘I)
-- Details: this thread's status, the model and cost (a popover with tokens and calls), and Outputs: the files you created or edited in this thread, each with a review state, Open, Mark reviewed and Revert. Also recent activity, tasks and routines.
-- Knowledge (your instructions and files), Library (your files, docs and canvases), Computer (your computer and a live view of its screen).
+Panels (opened as tabs)
+- Details (⌘⇧I, or click your name): status, model and cost, files you changed (with Open, Mark reviewed and Revert), activity, tasks and routines.
+- Library (⌘⇧E): your files, documents and canvases, including your instructions files. Computer (the New tab, or /screen): your computer and a live view of its screen.
+- ⌘I is the split layout (chat beside tabs), ⌘U chat only, ⌘O tabs only.
 
 Coding sessions
 - If the owner wants coding sessions to stop asking for approval, they can pick Skip permissions from your mode menu in the composer (your sessions then follow it live) or from one session's mode chip in its own tab (that session only). Either asks them to confirm, and sends, payments, force pushes and saved secrets still ask. You cannot switch either for them or start a session that way, and do not run the CLI yourself with a skip flag.

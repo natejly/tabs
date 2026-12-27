@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type LaunchEngine, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../api'
@@ -11,8 +11,8 @@ import { profilesApi } from './api'
 import { t } from '../../../../shared/i18n'
 
 const NOTE: Record<ProfileEngine, string> = {
-  'claude-code': 'Each extra account signs in on its own. Sign in opens Claude\'s own login.',
-  codex: 'Each extra account signs in on its own. Sign in shows a one-time code to enter on OpenAI\'s page.',
+  'claude-code': 'Sign in opens Claude\'s own login.',
+  codex: 'Sign in shows a one-time code for OpenAI\'s page.',
 }
 // Dev mode keeps the folder and env-var detail.
 const NOTE_DEV: Record<ProfileEngine, string> = {
@@ -138,9 +138,19 @@ function Group({ engine, list, reload }: { engine: ProfileEngine; list: EnginePr
   )
 }
 
-/** Settings > Models: several accounts per coding engine. Owner only: anyone else sees nothing. */
+/** Environment variables and CLI path for an engine without accounts, closed until asked for. */
+function LaunchFold({ engine }: { engine: LaunchEngine }) {
+  const [seen, setSeen] = useState(false)
+  return (
+    <details data-setting={`models.launch.${engine}`} onToggle={(e) => { if (e.currentTarget.open) setSeen(true) }}>
+      <summary>{CODE_ENGINE_LABELS[engine]} {t('environment')}</summary>
+      {seen && <div role="group" aria-label={`${CODE_ENGINE_LABELS[engine]} environment`}><LaunchEditor engine={engine} profile="default" /></div>}
+    </details>
+  )
+}
+
+/** Several accounts per coding engine. Owner only: anyone else sees nothing. */
 export function ProfilesCard() {
-  const { devMode } = useApp()
   const [all, setAll] = useState<ProfilesRes | null>(null)
   const [hidden, setHidden] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -149,16 +159,10 @@ export function ProfilesCard() {
   if (hidden) return null
   return (
     <div className="card stack gap-3" role="group" aria-label={t('Engine accounts')} data-setting="models.engine-accounts">
-      <strong>{devMode ? t('Engine accounts') : t('Coding accounts')}</strong>
-      <p className="hint">{t('Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.')}</p>
+      <p className="hint">{t('Keep separate work and personal sign-ins. Tabs never reads them.')}</p>
       {!all && !note && <Skeleton lines={2} />}
       {all && PROFILE_ENGINES.map((e) => <Group key={e} engine={e} list={all[e]} reload={reload} />)}
-      {all && LAUNCH_ENGINES.filter((e) => !isProfileEngine(e)).map((e) => (
-        <section key={e} className="stack gap-3" style={{ borderTop: '1px solid var(--border, rgba(128,128,128,.28))', paddingTop: 14 }} role="group" aria-label={`${CODE_ENGINE_LABELS[e]} environment`} data-setting={`models.launch.${e}`}>
-          <h4>{CODE_ENGINE_LABELS[e]}</h4>
-          <LaunchEditor engine={e} profile="default" />
-        </section>
-      ))}
+      {all && LAUNCH_ENGINES.filter((e) => !isProfileEngine(e)).map((e) => <LaunchFold key={e} engine={e} />)}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
   )

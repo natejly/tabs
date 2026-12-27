@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { AppRow } from '@boathouse/protocol'
 import { ConnectCard } from '../renderer/src/plugins/core/widgets'
 import { connectableApps } from '../renderer/src/components/onboarding/appsList'
-import { nextStep, STEPS, stepText } from '../renderer/src/components/onboarding/steps'
 import { decisionWidget } from '../renderer/src/lib/visibility'
 import type { WidgetProps } from '../renderer/src/widgets/kit'
 
@@ -34,13 +33,6 @@ test('connect card: connected state has no button, and neither does a settled ca
 
 test('connect card: is a decision card, so the simple chat shows it', () => {
   assert.equal(decisionWidget('core.connect'), true)
-})
-
-test('onboarding step order: welcome, model, browser, apps, bot; apps is the one before "Meet your first Bot"', () => {
-  assert.deepEqual([...STEPS], ['welcome', 'model', 'browser', 'apps', 'bot'])
-  assert.equal(nextStep('browser'), 'apps')
-  assert.equal(nextStep('apps'), 'bot')
-  assert.equal(stepText('apps'), 'Step 4 of 5')
 })
 
 test('connect your apps lists what reports a connect descriptor and connected accounts, never core or always-on rows', () => {

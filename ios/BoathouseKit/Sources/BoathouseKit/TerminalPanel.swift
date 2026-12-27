@@ -7,13 +7,14 @@ import WebKit
 public struct TerminalsPanel: View {
     let agentId: String
     let source: TerminalSource
+    let limited: Bool
     let close: () -> Void
     @State private var list: [CodingTerminal] = []
     @State private var loaded = false
     @State private var err: String?
 
-    public init(agentId: String, source: TerminalSource, close: @escaping () -> Void) {
-        self.agentId = agentId; self.source = source; self.close = close
+    public init(agentId: String, source: TerminalSource, limited: Bool = false, close: @escaping () -> Void) {
+        self.agentId = agentId; self.source = source; self.limited = limited; self.close = close
     }
 
     public var body: some View {
@@ -39,7 +40,7 @@ public struct TerminalsPanel: View {
             .navigationTitle("Terminals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) } }
-            .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: source) }
+            .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: source, limited: limited) }
         }
         .task {
             while !Task.isCancelled {
@@ -63,7 +64,10 @@ public struct TerminalScreen: View {
     @State private var model = TerminalModel()
     @State private var err: String?
 
-    public init(terminal: CodingTerminal, source: TerminalSource) { self.terminal = terminal; self.source = source }
+    /// The server lists every terminal as watch only for a phone with limited access: say that, not that the session has no terminal.
+    let limited: Bool
+
+    public init(terminal: CodingTerminal, source: TerminalSource, limited: Bool = false) { self.terminal = terminal; self.source = source; self.limited = limited }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -72,7 +76,7 @@ public struct TerminalScreen: View {
                 .background(Color(red: 0.055, green: 0.059, blue: 0.067))
             if let err { Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(.vertical, 4) }
             if !terminal.canType {
-                Text(terminal.live ? "Watch only: this session has no interactive terminal." : "This session has ended.")
+                Text(!terminal.live ? "This session has ended." : limited ? .init("Watch only. " + OwnerOnly.limited("type in terminals")) : "Watch only: this session has no interactive terminal.")
                     .font(.footnote).foregroundStyle(.secondary).padding(8)
             }
         }

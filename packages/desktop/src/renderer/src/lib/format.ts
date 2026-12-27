@@ -1,6 +1,5 @@
 import { clock, dayText } from './timeFormat'
-import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
-import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
+import type { Agent, LedgerFeature, Proactivity, UsageRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
 
 /** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */
@@ -68,36 +67,8 @@ export function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`
 }
 
-export interface BudgetBar { pct: number; level: 'ok' | 'warn' | 'bad'; label: string }
-/** Progress info for spend vs cap. warn >= 75 %, bad >= 100 %. A cap <= 0 means "no cap". */
-export function budgetBar(spent: number, cap: number): BudgetBar {
-  const s = Number.isFinite(spent) && spent > 0 ? spent : 0
-  if (!(cap > 0)) return { pct: 0, level: 'ok', label: `${formatUsd(s)} (no cap)` }
-  const ratio = s / cap
-  return {
-    pct: Math.min(100, Math.max(0, Math.round(ratio * 100))),
-    level: ratio >= 1 ? 'bad' : ratio >= 0.75 ? 'warn' : 'ok',
-    label: `${formatUsd(s)} of ${formatUsd(cap)}`,
-  }
-}
-
-export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
-export const FEATURE_LABELS: Record<BudgetFeature, string> = {
+export const FEATURE_LABELS: Record<LedgerFeature, string> = {
   chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
-}
-/** Budget-view rows: every provider and feature with a limit or spend today. */
-export function budgetRows(today: UsageResponse['today'], budget: Budget): { kind: 'provider' | 'feature'; id: string; name: string; spent: number; cap: number }[] {
-  const out: ReturnType<typeof budgetRows> = []
-  for (const id of PROVIDER_IDS) {
-    if (id === 'claude-cli') continue // a plan has no per-provider dollar cap
-    const spent = today.perProvider?.[id] ?? 0, cap = budget.perProvider?.[id] ?? 0
-    if (cap > 0 || spent > 0) out.push({ kind: 'provider', id, name: PROVIDER_LABELS[id], spent, cap })
-  }
-  for (const id of BUDGET_FEATURES) {
-    const spent = today.perFeature?.[id] ?? 0, cap = budget.perFeature?.[id] ?? 0
-    if (cap > 0 || spent > 0) out.push({ kind: 'feature', id, name: FEATURE_LABELS[id], spent, cap })
-  }
-  return out
 }
 
 /** 842 -> "842", 12345 -> "12.3k", 1_200_000 -> "1.2M". */

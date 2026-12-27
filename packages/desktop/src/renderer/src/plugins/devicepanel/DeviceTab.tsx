@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Icon } from '../../components/icons'
 import { rawFetch, rawOk, req, errText } from '../../api'
 import { useApp } from '../../context'
 import type { TabViewProps } from '../../lib/tabKinds'
@@ -96,7 +97,7 @@ export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClos
   const at = (e: React.MouseEvent<HTMLImageElement>) => { const r = e.currentTarget.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) } }
   if (!sims) return null
   const srcSel = sources.length > 1 && <Select value={source} onChange={(v) => { setSource(v); setId('') }} options={sources.map((s) => ({ value: s.id, label: s.name }))} label={t('Device source')} />
-  if (!sims.length) return <div className="stage-panel">{srcSel}<EmptyState title={t('No iOS Simulators found')} desc={t('Turn on Use devices in Settings > Devices, install Xcode and create a simulator, then reopen this panel.')} /></div>
+  if (!sims.length) return <div className="stage-panel">{srcSel}<EmptyState title={t('No iOS Simulators found')} desc={t('Turn on Use devices in Settings > Serving, install Xcode and create a simulator, then reopen this panel.')} /></div>
   const opts: SelectOption[] = sims.map((s) => ({ value: s.udid, label: `${s.name} (${s.os})${s.booted ? '' : ' - closed'}` }))
   return (
     <div className={`dv${floatMode ? ' floating' : ''}`} data-testid="device-panel">
@@ -134,11 +135,9 @@ function DeviceTab({ tab }: TabViewProps) { return <div className="dv-host" data
 export function DeviceLauncher({ agentId }: { agentId?: string }) {
   if (!agentId) return null
   return (
-    <section className="pane-section" aria-label={t('Simulator')} data-testid="bot-devices">
-      <h3 className="pane-title">{t('Simulator')}</h3>
-      <p className="hint">{t('Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Devices. The Bot’s device tools need Agents can use devices and ask before they tap or type.')}</p>
-      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'device', ref: 'sim', botId: agentId, title: t('Simulator') }, { beside: true })}>{t('Open device panel')}</Button>
-    </section>
+    <Button variant="ghost" className="pane-row" data-testid="bot-devices" aria-label={t('Open device panel')} title={t('Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Serving. The Bot’s device tools need Agents can use devices and ask before they tap or type.')} onClick={() => openItem({ kind: 'device', ref: 'sim', botId: agentId, title: t('Simulator') }, { beside: true })}>
+      <Icon name="phone" size={16} /><span className="grow">{t('Simulator')}</span><Icon name="chevron" size={14} />
+    </Button>
   )
 }
 

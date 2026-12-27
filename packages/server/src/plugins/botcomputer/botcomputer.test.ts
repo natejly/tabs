@@ -15,7 +15,7 @@ import { actionItem, CARD_MAX, decideAction, limitHit, addMs, queueAction } from
 import { botRoot, diskUsage, ensureHome, homeOf, resolveIn, scrubbedEnv, wipeHome } from './home.js'
 import { classify, type Autonomy } from './policy.js'
 import { cloneArgv, isCloneArgv, procsOf, run, running, stopAll, resetSandboxProbe } from './procs.js'
-import { actionsOf, logOf, saveSettings, settingsOf } from './state.js'
+import { actionsOf, dropDollarLimit, logOf, saveSettings, settingsOf } from './state.js'
 import { buildDigest, postDigest } from './digest.js'
 import botcomputer from './index.js'
 import { botComputerTools } from './tools.js'
@@ -201,7 +201,7 @@ test('cwd cannot escape the home through ..or a symlink', () => {
   } finally { s.cleanup() }
 })
 
-test('budgets: minutes and dollars pause the Bot, stop its processes, notify once, and lift tomorrow', async () => {
+test('budgets: used up minutes pause the Bot, stop its processes, notify once, and lift tomorrow', async () => {
   const s = setup()
   try {
     saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), dailyMinutes: 1 })
@@ -216,12 +216,24 @@ test('budgets: minutes and dollars pause the Bot, stop its processes, notify onc
     limitHit(s.ctx, s.bot.id)
     assert.equal(s.ctx.inbox.list().filter((i) => i.id.startsWith('botcomputer:paused')).length, 1, 'once')
     assert.ok(logOf(s.ctx).list(s.bot.id).some((r) => r.kind === 'budget' && r.notable))
-    // dollars
-    const s2 = setup()
-    saveSettings(s2.ctx, { ...settingsOf(s2.ctx, s2.bot.id), dailyUsd: 0.01 })
-    s2.ctx.usage.record({ agentId: s2.bot.id, model: 'claude-sonnet-4-5', tokens: { input: 5_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'api_key' })
-    assert.match(limitHit(s2.ctx, s2.bot.id)!, /paused/)
-    s2.cleanup()
+    // money never does
+    s.ctx.usage.record({ agentId: s.bot.id, model: 'claude-sonnet-4-5', tokens: { input: 500_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'api_key' })
+    s.ctx.usage.now = () => Date.now() + 86_400_000 * 1.5
+    assert.equal(limitHit(s.ctx, s.bot.id), undefined)
+  } finally { s.cleanup() }
+})
+
+test('a computer an old dollar limit had paused goes on after the update; one out of minutes stays paused', () => {
+  const s = setup()
+  try {
+    const other = s.ctx.agents.create({ name: 'Ada', kind: 'bot' } as never).id, day = s.ctx.usage.today()
+    saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), dailyUsd: 0.01, paused: { reason: 'usd', day } } as never)
+    saveSettings(s.ctx, { ...settingsOf(s.ctx, other), dailyUsd: 5, paused: { reason: 'minutes', day } } as never)
+    s.ctx.usage.pause(s.bot.id); s.ctx.usage.pause(other)
+    dropDollarLimit(s.ctx)
+    const st = settingsOf(s.ctx, s.bot.id)
+    assert.deepEqual(['dailyUsd' in st, st.paused, s.ctx.usage.isPaused(s.bot.id), limitHit(s.ctx, s.bot.id)], [false, undefined, false, undefined])
+    assert.deepEqual(['dailyUsd' in settingsOf(s.ctx, other), settingsOf(s.ctx, other).paused?.reason, s.ctx.usage.isPaused(other)], [false, 'minutes', true])
   } finally { s.cleanup() }
 })
 
@@ -272,6 +284,8 @@ test('the Bot has no tool that changes its own autonomy, budget or settings; rou
     assert.equal((await put(`Bearer ${token}`)).status, 200)
     assert.equal(settingsOf(s.ctx, s.bot.id).autonomy, 'full')
     assert.ok(s.ctx.audit && true)
+    const st = ((await (await fetch(`${base}/api/botcomputer/${s.bot.id}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { status: { spentUsd?: unknown } }).status
+    assert.equal(typeof st.spentUsd, 'number', 'an app from before the dollar limit was removed breaks without it')
     for (const p of ['stop-all', 'wipe', 'digest']) assert.equal((await fetch(`${base}/api/botcomputer/${s.bot.id}/${p}`, { method: 'POST', headers: { authorization: `Bearer ${dev.deviceToken}`, 'content-type': 'application/json' }, body: '{"confirm":"wipe"}' })).status, 403, p)
     assert.equal((await fetch(`${base}/api/botcomputer/${s.bot.id}/wipe`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' })).status, 400, 'wipe needs the confirmation word')
   } finally { server.close(); s.cleanup() }

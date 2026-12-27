@@ -34,10 +34,13 @@ test('markup in a subject renders as literal text', () => {
   assert.ok(!h.includes('<b>x') && !h.includes('<img') && !h.includes('<script'))
 })
 
-test('warning shows; Details field sits in a closed disclosure; Command and Change are blocks', () => {
-  const h = html(mk({ title: 'T', warning: 'Came from the web', fields: [{ label: 'Command', value: 'ls\nrm x' }, { label: 'Change', value: '+new\n-old' }, { label: 'Details', value: 'deep info' }] }), false, { detailsOpen: true })
-  assert.ok(h.includes('pres-warning') && h.includes('Came from the web'))
-  assert.ok(/<details class="pres-details"><summary>Details<\/summary>.*deep info/.test(h))
+test('warning shows on the closed card, once; Details field is plain inside the one disclosure; Command and Change are blocks', () => {
+  const p = { title: 'T', warning: 'Came from the web', fields: [{ label: 'Command', value: 'ls\nrm x' }, { label: 'Change', value: '+new\n-old' }, { label: 'Details', value: 'deep info' }] }
+  const closed = html(mk(p))
+  assert.ok(closed.includes('Came from the web') && !closed.includes('deep info'), 'read before Approve, without opening anything')
+  const h = html(mk(p), false, { detailsOpen: true })
+  assert.equal(h.split('Came from the web').length, 2, 'not repeated in Details')
+  assert.ok(h.includes('deep info') && !h.includes('<details class="pres-details">'), 'no Details inside Details')
   assert.ok(h.includes('pres-line add') && h.includes('pres-line del'))
   assert.ok(h.includes('pres-block'))
 })

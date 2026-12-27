@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { MAX_PROFILES } from '../../../../shared/webProfiles'
 import { notifyError, useApp } from '../../context'
 import { useWebProfiles } from '../../lib/webProfiles'
+import { Sec } from '../../pages/common'
 import { askConfirm, Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
@@ -39,9 +40,9 @@ export function ProfilesBlock() {
     </div>
   )
   return (
-    <div className="bset-block" data-setting="general.browser-profiles">
-      <h3>{t('Profiles')}</h3>
-      <p className="hint">{t('Each profile has its own logins and cookies, so you can be signed in to two accounts at once. A tab keeps the profile it opened in. Right-click the + in the tab strip to open a tab in one. Bots and Hand to a Bot only use the Default profile.')}</p>
+    <Sec title={t('Profiles')}>
+    <div className="bset bset-block" data-setting="general.browser-profiles">
+      <p className="hint">{t('Separate logins and cookies. Bots only use Default.')}</p>
       {row('default', 'Default', false)}
       {p.list.map((x) => row(x.id, x.name, true))}
       <div className="bset-row"><div><strong>{t('Private')}</strong><span className="hint">{t('Nothing is kept: it is gone when Tabs quits. ⌘⌥⇧N opens a private window.')}</span></div></div>
@@ -50,5 +51,6 @@ export function ProfilesBlock() {
         <Button type="button" size="sm" disabled={!name.trim() || p.list.length >= MAX_PROFILES} onClick={add}>{t('Add profile')}</Button>
       </div>
     </div>
+    </Sec>
   )
 }

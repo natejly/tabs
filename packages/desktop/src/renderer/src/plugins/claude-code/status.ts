@@ -8,10 +8,10 @@ import { phaseOf } from './tab/model'
  */
 export type StatusKind = 'running' | 'idle' | 'needs-you' | 'waiting' | 'failed' | 'ready' | 'stopped' | 'done'
 export interface Status { kind: StatusKind; label: string; tone: Tone; phase: CodePhase; /** "17:25" for a usage-limit wait, "Sat Dec 20 17:25" when it ends on another day. */ until?: string }
-export type StatusSrc = Pick<CodeSession, 'phase' | 'state' | 'live' | 'files' | 'step' | 'error' | 'waiting' | 'notice'>
+export type StatusSrc = Pick<CodeSession, 'phase' | 'state' | 'live' | 'files' | 'step' | 'error' | 'waiting' | 'notice'> & Pick<Partial<CodeSession>, 'limitWait'>
 
 /** The "Resumes at HH:MM" the server writes as the step of a usage-limit wait. */
-export const limitUntil = (s: Pick<StatusSrc, 'state' | 'waiting' | 'step' | 'live'>): string | undefined => (s.live && s.state === 'waiting' && !s.waiting ? /^Resumes at ((?:[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} )?\d{1,2}:\d{2})/.exec(s.step ?? '')?.[1] : undefined)
+export const limitUntil = (s: Pick<StatusSrc, 'state' | 'waiting' | 'step' | 'live' | 'limitWait'>): string | undefined => ((s.live || s.limitWait) && s.state === 'waiting' && !s.waiting ? /^Resumes at ((?:[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} )?\d{1,2}:\d{2})/.exec(s.step ?? '')?.[1] : undefined)
 
 export function statusOf(s: StatusSrc): Status {
   const phase = phaseOf(s)

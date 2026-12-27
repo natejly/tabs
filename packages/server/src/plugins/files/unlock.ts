@@ -8,7 +8,7 @@ export class PasswordError extends Error {
   constructor(public incorrect: boolean) { super(incorrect ? 'Incorrect password. Try again.' : 'This file requires a password.') }
 }
 
-// ---- Office (OOXML in an OLE container) and OpenDocument decryption, on Node's crypto. ----
+// ---- Office (OOXML in an OLE container) and OpenDocument decryption, on Node's crypto. See THIRD_PARTY_NOTICES.md. ----
 
 export type Protection = 'pdf' | 'zip' | 'office' | 'odf'
 const MAX_SPINS = 1_000_000

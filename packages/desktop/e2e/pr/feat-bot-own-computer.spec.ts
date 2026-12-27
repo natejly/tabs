@@ -33,7 +33,7 @@ test('bot computer: folder, autonomy, queued push to main, wipe confirmation', a
   const comp = details.getByTestId('bot-computer')
   await expect(comp).toBeVisible()
   await expect(comp.getByTestId('bc-path')).toContainText(`/bots/${bot.id}/home`)
-  await expect(comp.getByTestId('bot-waiting').getByText('Run: git push origin main')).toBeVisible()
+  await expect(details.getByTestId('bot-waiting').getByText('Run: git push origin main')).toBeVisible()
   await expect(comp.getByTestId('bot-activity').getByText(/Fixed the failing parser test/)).toBeVisible()
   await comp.scrollIntoViewIfNeeded()
   await shot('computer')
@@ -53,8 +53,8 @@ test('bot computer: folder, autonomy, queued push to main, wipe confirmation', a
   await expect(dlg).toBeHidden()
 
   // Approve runs it (the push fails: no repository), and the card leaves the waiting list.
-  await comp.getByTestId('bot-waiting').getByRole('button', { name: 'Approve' }).click()
-  await expect(comp.getByTestId('bot-waiting').getByText('Nothing is waiting.')).toBeVisible()
+  await details.getByTestId('bot-waiting').getByRole('button', { name: 'Approve' }).click()
+  await expect(details.getByTestId('bot-waiting')).toHaveCount(0) // nothing left to decide: the section goes
   await expect(comp.getByTestId('bot-activity').getByText(/You approved/)).toBeVisible()
   await shot('after-approve')
 })

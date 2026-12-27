@@ -21,8 +21,10 @@ macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin
 | `tabs status` | Server, who can reach it, running work, daemon. |
 | `tabs pair [--owner]` | One-time code and join link for another computer. Needs approval in the app; `tabs pair approve\|deny <number>` does it from a terminal (owner token). |
 | `tabs thread start <dir> [prompt\|-]` | `--worktree`, `--title`, `--engine`, `--model`, `--effort`, `--mode`, `--option k=v`, `--bot`, `--machine`, `--wait`. |
-| `tabs thread send <id> <msg\|-> [--wait]` | A waiting question is answered instead of queuing a turn. Exit 0 ok, 1 failed or stopped, 2 waiting for you. |
-| `tabs thread show / list / configure / stop` | |
+| `tabs thread send <id> <msg\|-> [--wait] [--fresh]` | `--fresh` starts a new agent conversation in the same session. A waiting question is answered instead of queuing a turn. Exit 0 ok, 1 failed or stopped, 2 waiting for you. |
+| `tabs thread show / list / configure / stop` | `show --json` also lists each sent message and who sent it. |
+| `tabs thread settle / unsettle <id>` | Move a session to Settled, or back. |
+| `tabs mcp url` | The MCP address for an agent in your own terminal. |
 | `tabs project list / add / rename / remove` | |
 | `tabs usage limits / tokens / cost [--since --until]` | One JSON object; reads the ledger, never asks a provider. |
 | `tabs doctor [--fix]` | Local and server checks. `--fix` compacts the database (refuses while sessions run unless `--force`). The same action is Settings > About > Database space > Reclaim. |
@@ -32,6 +34,6 @@ macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin
 | `tabs browser open <url> [--bot \| --thread]` | Opens the page in a Bot's browser. |
 | `tabs triage [--engine claude\|codex] [--print]` | Starts Claude Code or Codex with a playbook that uses the commands above. |
 
-Not here: `tabs workflow ...` (waits on the workflow runtime, package P82) and a login service for the server itself (the run-survival service is its own package).
+`tabs workflow ...` lists, shows and signals workflow runs (`tabs workflow --help`); starting one is the app's alone (Settings > Labs > Workflows > Definitions > Run). Not here: a login service for the server itself (the run-survival service is its own package).
 
 Server side: the `tabscli` plugin (`/api/tabscli/*`, owner only) adds what the existing routes lack: host info, database space and reclaim, trace summary, daily usage, the environment theme and feedback notes.

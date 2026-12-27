@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 import { openBotEditor, openBotSettings, openSettingsPage, openUsage } from '../settingsNav'
 
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
-const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const tab = (page: Page, name: string) => page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
@@ -28,15 +28,15 @@ test('six plain tabs, Dev adds its group of three, and every old page id still o
   await setDev(page, true)
   await openSettings(page)
   expect(await names()).toEqual([...PLAIN, ...DEV])
-  // Dev mode adds detail: Server & logs holds the loop log and Raw health with its 24 h counters (no link hop any more).
+  // Dev mode adds detail: Server & logs holds the 24 h counters and the recent errors (no link hop any more).
   await tab(page, 'Server & logs')
-  await expect(page.getByRole('region', { name: 'Raw health' })).toBeVisible()
-  await expect(page.getByText('Crashes (24 h)')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Health, last 24 hours' })).toBeVisible()
+  await expect(page.getByText('Crashes', { exact: true })).toBeVisible()
   // Old deep links resolve through the aliases.
   const nav = (target: string) => env.app.evaluate(({ BrowserWindow }, t) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', t)
   }, target)
-  for (const [old, now] of [['health', 'Server & logs'], ['models', 'Models'], ['usage', 'Models'], ['voice', 'Shortcuts'], ['activity', 'Safety']]) {
+  for (const [old, now] of [['health', 'Server & logs'], ['models', 'Models'], ['usage', 'Usage'], ['voice', 'Shortcuts'], ['activity', 'Safety']]) {
     await nav(`settings:${old}`)
     await expect(page.locator('.set-nav').getByRole('tab', { name: now, exact: true }), old).toHaveAttribute('aria-selected', 'true')
   }
@@ -49,7 +49,7 @@ test('six plain tabs, Dev adds its group of three, and every old page id still o
 test('General holds get started, look and feel, the menu bar and the browser; timezone and Dev mode are on Advanced; resume, phone alerts and check-ins live elsewhere', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'General')
-  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // Get started sits at the top of General (#961)
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // Get started sits at the bottom of General
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible() // Appearance is the Look and feel card here
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible() // Timezone, Unfinished work and Dev mode are on General
   await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
@@ -66,27 +66,27 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
   await expect(page.getByRole('button', { name: 'Run setup again' })).toHaveCount(0)
 })
 
-test('Connections holds one Phone alerts card; check-ins are on the Bot; the meeting cards and Run now are Dev mode', async ({ page }) => {
+test('Connections holds one Phone alerts card; check-ins are on General; the meeting cards and Run now are Dev mode', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Connections')
+  await tab(page, 'General')
   const card = page.getByRole('region', { name: 'Phone alerts', exact: true })
-  await expect(card.getByRole('switch', { name: 'Notifications' })).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Send alerts' })).toBeVisible()
+  await card.getByText('Set up your phone').click()
   await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Check my mail and calendar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await openBotSettings(page, 'routines')
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // folded into the morning briefing
-  await expect(page.getByRole('switch', { name: 'Check-ins' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Engines & Macs') // the briefings card is in the Meetings app detail
+  await tab(page, 'Engines & plugins') // the briefings card is in the Meetings app detail
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Send a card before meetings' })).toBeVisible() // the card has its rows, not just a heading
   await expect(page.getByRole('combobox', { name: 'Lead time' })).toHaveCount(0) // meeting rows show once the card is on
-  await openBotSettings(page, 'routines')
+  await tab(page, 'General')
   await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
-  await page.keyboard.press('Escape')
   await setDev(page, false)
 })
 
@@ -113,21 +113,21 @@ test('Shortcuts holds the quick entry shortcut; no voice rows anywhere', async (
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
 })
 
-test('Models: providers, then models, then spending; per-Bot model is on the Bot editor; power rows are on Advanced', async ({ page, env }) => {
+test('Models: connect, then the defaults, then local models; per-Bot model is on the Bot editor', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Models')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
-  expect(['Models', 'Connect', 'Spending'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
+  expect(['Connect', 'Defaults', 'Local models'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toHaveCount(0) // per-Bot models are on the Bot
   const pick = await page.getByRole('combobox', { name: 'Main model', exact: true }).boundingBox()
-  const card = await page.getByRole('region', { name: 'Models', exact: true }).boundingBox()
+  const card = await page.getByRole('region', { name: 'Defaults', exact: true }).boundingBox()
   expect(pick!.x + pick!.width, 'Main model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
   await expect(page.getByLabel('Models on this Mac')).toHaveCount(0) // stays Dev
-  for (const n of ['Backup model', 'Thinking effort']) await expect(page.getByLabel(n, { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Thinking effort', { exact: true })).toBeVisible()
   await tab(page, 'Advanced')
-  await expect(page.getByLabel('Thinking effort')).toBeVisible()
-  await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & Macs
+  await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & plugins
   // A Bot with its own model shows it in its editor; choosing "Use default" there clears it.
   await tab(page, 'Models')
   const mainOpts = () => page.getByRole('combobox', { name: 'Main model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean))
@@ -146,10 +146,10 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; model?: string }[]).find((x) => x.id === bot.id)?.model ?? '').toBe('')
 })
 
-test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links to Connections; settings:advanced/server opens Server & logs', async ({ page, env }) => {
+test('Setup checklist (Dev mode, Engines & plugins): Phone access reports and links to Serving; settings:advanced/server opens Server & logs', async ({ page, env }) => {
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Engines & Macs')
+  await tab(page, 'Engines & plugins')
   const setup = page.getByRole('region', { name: 'Setup', exact: true })
   await expect(setup.getByText('Bot computers', { exact: true })).toBeVisible()
   // Phone access Off / not installed / not connected is gray, not a red failure.
@@ -161,17 +161,17 @@ test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links
     await expect(phone.locator('.dot')).toHaveClass(/idle/)
     await expect(phone.locator('.dot.bad')).toHaveCount(0)
     await phone.getByRole('button', { name: 'Set up' }).click()
-    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('region', { name: 'Pair a phone', exact: true })).toBeVisible()
+    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Serving', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('region', { name: 'Paired devices', exact: true }).getByRole('button', { name: 'Add a phone' })).toBeVisible()
   }
   // Nothing set up is not a fault: the image row waits gray, never red.
-  await tab(page, 'Engines & Macs')
+  await tab(page, 'Engines & plugins')
   await expect(setup.locator('.field', { hasText: 'Bot computer setup' }).locator('.dot.bad')).toHaveCount(0)
   await env.app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:advanced/server')
   })
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Server & logs', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByText('Errors by surface')).toBeVisible() // the server list is Backends on Advanced now
+  await expect(page.getByRole('heading', { name: 'Recent errors' })).toBeVisible() // the server list is Backends on Advanced now
   await setDev(page, false)
 })
 
@@ -205,8 +205,7 @@ test('Safety: Stop all, What Bots can do, Your data; Commands on this computer a
   await page.locator('.rail').waitFor()
   // Turning it off happens in the Bot editor.
   await openBotEditor(page, env.throwaway, 'General')
-  await page.getByTestId('bot-settings').getByText('More', { exact: true }).click()
-  await page.getByTestId('bot-settings').getByLabel('Permission level').selectOption('ask') // Ask first clears skipPermissions
+  await page.getByTestId('bot-settings').getByLabel('Permission mode').selectOption('ask') // Ask first clears skipPermissions
   await page.keyboard.press('Escape')
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the select saves through the API a beat later' }).toBe(false)
 })

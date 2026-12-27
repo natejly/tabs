@@ -7,6 +7,7 @@ import { gitRoutes } from './routes.git.js'
 import { multiRepoRoutes } from './routes.multirepo.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { clearRoutes } from './clearctx.js'
+import { threadCliRoutes } from './threadcli.js'
 import { rewindRoutes } from './rewind.js'
 import { handoffRoutes } from './routes.handoff.js'
 import { sideRoutes } from './routes.side.js'
@@ -34,6 +35,7 @@ import { prRoutes } from './routes.prs.js'
 import { issueLinkRoutes } from './routes.issues.js'
 import { layoutRoutes } from './wtlayout.js'
 import { projectDefaultsRoutes } from './routes.projectdefaults.js'
+import { permissionDefaultRoutes } from './routes.permdefault.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -46,6 +48,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   prRoutes(app, ctx)
   issueLinkRoutes(app, ctx)
   projectDefaultsRoutes(app, ctx)
+  permissionDefaultRoutes(app, ctx)
   layoutRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
@@ -59,6 +62,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   checkpointRoutes(app, ctx)
   rewindRoutes(app, ctx)
   clearRoutes(app, ctx)
+  threadCliRoutes(app, ctx)
   handoffRoutes(app, ctx)
   sideRoutes(app, ctx)
   planRoutes(app, ctx)

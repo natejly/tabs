@@ -14,6 +14,8 @@ export interface Watch {
   lastChangeAt?: number
   /** Where the last poll left off (refs, hash, offset...). Opaque to everything but the poller. */
   state?: unknown
+  /** A wake whose run has not succeeded: where the baseline moves once it does (or the owner dismisses it). */
+  pending?: { key: string; ref: string; routineId: string; state: unknown; seen: string[] }
   /** Keys of events already delivered (bounded). */
   seen: string[]
   failures: number

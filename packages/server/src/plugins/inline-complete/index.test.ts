@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SILENT_BUDGET_SOURCES } from '../../claude.js'
 import { kvGet, kvSet } from '../../db.js'
 import { BUILTIN } from '../builtin.js'
 import { checkDeclarations } from '../registry.js'
@@ -20,7 +19,7 @@ test('manifest: always on, hidden, off by default, no tools, no outbound', () =>
   assert.equal(m.halt!({} as never), 0)
   assert.deepEqual(m.settings!.devOnly, [])
   const keys = m.settings!.fields.map((f) => f.key)
-  assert.deepEqual(keys, ['editors', 'composers', 'terminals', 'model', 'speed', 'lines', 'acceptKey', 'dailyUsd', 'neverIn', 'announce'])
+  assert.deepEqual(keys, ['editors', 'composers', 'terminals', 'model', 'speed', 'lines', 'acceptKey', 'neverIn', 'announce'])
   for (const k of keys) assert.doesNotMatch(k, /skip|approv/i) // safety-key names are rejected at boot
 })
 
@@ -40,7 +39,6 @@ test('a fresh data folder boots and every setting reads its default', () => {
     assert.equal(get('speed'), 'balanced')
     assert.equal(get('lines'), 'two')
     assert.equal(get('acceptKey'), 'tab')
-    assert.equal(get('dailyUsd'), 1)
     assert.match(String(get('neverIn')), /\.env\*/)
     assert.equal(get('announce'), true)
   } finally { r.cleanup() }
@@ -53,7 +51,7 @@ test('a data folder from before the plugin (settings.plugins with other entries 
     const s = raw ? JSON.parse(raw) : {}
     delete s.plugins?.[ID]
     kvSet(r.ctx.db, 'settings', JSON.stringify({ ...s, plugins: { ...(s.plugins ?? {}), other: { x: 1 } } }))
-    assert.equal(r.ctx.settings.pluginSetting(ID, 'dailyUsd'), 1)
+    assert.equal(r.ctx.settings.pluginSetting(ID, 'lines'), 'two')
     assert.equal(r.ctx.settings.pluginSetting(ID, 'editors'), true)
   } finally { r.cleanup() }
 })
@@ -70,16 +68,13 @@ test('adding the plugin leaves a customised Bot plugin list unchanged', () => {
   } finally { r.cleanup() }
 })
 
-test('start adds the silent budget source and its stopper removes it', () => {
-  const ctx = {} as never
-  assert.equal(SILENT_BUDGET_SOURCES.has(ID), false)
-  const stop = inlineComplete.start!(ctx)
-  assert.equal(SILENT_BUDGET_SOURCES.has(ID), true)
-  stop()
-  assert.equal(SILENT_BUDGET_SOURCES.has(ID), false)
-  const a = inlineComplete.start!(ctx), b = inlineComplete.start!(ctx) // a second start keeps it until the first stopper runs
-  b() // b saw it already present and leaves it
-  assert.equal(SILENT_BUDGET_SOURCES.has(ID), true)
-  a()
-  assert.equal(SILENT_BUDGET_SOURCES.has(ID), false)
+test('a stored dailyUsd from before is not shown or kept, and the settings beside it survive', () => {
+  const r = rig()
+  try {
+    const s = JSON.parse(kvGet(r.ctx.db, 'settings') ?? '{}')
+    kvSet(r.ctx.db, 'settings', JSON.stringify({ ...s, plugins: { ...s.plugins, [ID]: { dailyUsd: 0.01, lines: 'one' } } }))
+    assert.deepEqual(r.ctx.settings.get().plugins![ID], { lines: 'one' })
+    r.set({ dailyUsd: 3, speed: 'fast' })
+    assert.deepEqual(r.ctx.settings.get().plugins![ID], { lines: 'one', speed: 'fast' })
+  } finally { r.cleanup() }
 })

@@ -8,6 +8,7 @@ import { addRepo } from './repos.js'
 import { create, dropJobFiles, stopConfirmed } from './runner.js'
 import { dropAll } from './attach.js'
 import { events, sessions, type Rec } from './store.js'
+import { keepStarting } from './unsent.js'
 
 /**
  * Moving a session to the server on the computer it runs on. Ownership rule: a session is owned by the server on the computer it RUNS on. A session this server drives on another
@@ -22,7 +23,7 @@ import { events, sessions, type Rec } from './store.js'
  */
 
 /** The fields of a record that mean the same on the new server (everything about where and how it ran is rebuilt there). */
-const KEEP = ['title', 'prompt', 'model', 'effort', 'createdAt', 'startedAt', 'endedAt', 'costUsd', 'turns', 'tokens', 'files', 'lastText', 'startMode', 'pinnedAt', 'tags', 'goal', 'lastGoal', 'goalSent'] as const
+export const KEEP = ['title', 'prompt', 'model', 'effort', 'createdAt', 'startedAt', 'endedAt', 'costUsd', 'turns', 'tokens', 'files', 'lastText', 'startMode', 'ownerMode', 'pinnedAt', 'tags', 'goal', 'lastGoal', 'goalSent'] as const
 
 export interface Handover { id: string; path: string; sdkSessionId: string; rec: Partial<Record<(typeof KEEP)[number], unknown>>; events: CodeEvent[]; wasRunning: boolean }
 
@@ -30,7 +31,7 @@ export interface Handover { id: string; path: string; sdkSessionId: string; rec:
 export async function moveTarget(ctx: Ctx, s: Rec, by: string): Promise<PeerRow> {
   if (!s.machineId || isServerMachine(ctx, s.machineId)) throw new HttpError(409, 'This session runs on this computer, so this computer owns it.')
   const p = peerForMachine(ctx, s.machineId) ?? (await linkMachine(ctx, s.machineId, by))
-  if (!p) throw new HttpError(409, `${machineLabel(ctx, s.machineId)} has no Tabs server this one can link to, so the session stays here. Link it in Settings > Models > Coding agents.`)
+  if (!p) throw new HttpError(409, `${machineLabel(ctx, s.machineId)} has no Tabs server this one can link to, so the session stays here. Link it in Settings > Serving.`)
   return p
 }
 
@@ -58,6 +59,7 @@ export async function moveSession(ctx: Ctx, id: string, by: string): Promise<{ p
   sessions(ctx).del(id)
   dropAll(ctx, id)
   dropJobFiles(ctx, id)
+  keepStarting(ctx, id, undefined)
   ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
   ctx.audit.log('claude_code_session_moved', id, { to: peer.id, name: peer.name, events: body.events.length, wasRunning, by })
   if (wasRunning) { const g = await relayJson(ctx, peer, 'POST', `/api/claude-code/sessions/${id}/resume`, {}); if (!g.ok) ctx.audit.log('claude_code_move_resume_failed', id, { reason: g.message }) } // 4
@@ -66,8 +68,16 @@ export async function moveSession(ctx: Ctx, id: string, by: string): Promise<{ p
 
 /** The receiving half (`POST /api/claude-code/accept-session`, owner or a code-scoped link): step 2. The session arrives idle; this server's own `claude --resume` starts only when told. */
 export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string }> {
-  if (sessions(ctx).get(h.id)) throw new HttpError(409, 'This server already has that session')
   if (!h.sdkSessionId || !h.path || !Array.isArray(h.events)) throw new HttpError(400, 'Not a session handover')
+  const had = sessions(ctx).get(h.id)
+  if (had) {
+    // The sender never heard that it arrived (it slept, or changed network) and is moving it again. Taken again only if nothing was done with it here: its transcript is still part of what arrives.
+    const sent = new Map(h.events.map((e) => [e.seq, JSON.stringify(e)]))
+    const untouched = had.sdkSessionId === h.sdkSessionId && had.state === 'idle' && !had.live && events(ctx, h.id, 0, h.events.length + 1).every((e) => sent.get(e.seq) === JSON.stringify(e))
+    if (!untouched) throw new HttpError(409, 'This server already has that session')
+    writeEvents(ctx, h.id, h.events)
+    return { id: h.id }
+  }
   const { repo } = await addRepo(ctx, h.path)
   const made = await create(ctx, { agentId: ctx.agents.ensureMain().id, source: 'user', origin: 'user', repoId: repo.id, prompt: '', title: String(h.rec.title ?? 'Moved session'), bots: [], worktree: 'none' }, h.id)
   if ('needsConfirmation' in (made as object)) throw new HttpError(409, 'This server asked for confirmation (low memory). Try again.')
@@ -76,8 +86,13 @@ export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string
   rec.sdkSessionId = h.sdkSessionId // set after create: `create` with a resume id would start `claude` at once, and nothing may run here until the old server has let go
   rec.state = 'idle'; rec.live = false
   sessions(ctx).put(rec)
-  ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(rec.id) // whatever create wrote: the moved transcript replaces it, seq and time unchanged
-  const ins = ctx.db.prepare('INSERT OR REPLACE INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)')
-  for (const e of h.events) ins.run(rec.id, e.seq, JSON.stringify(e))
+  writeEvents(ctx, rec.id, h.events)
   return { id: rec.id }
+}
+
+/** The moved transcript replaces whatever is there, seq and time unchanged. */
+function writeEvents(ctx: Ctx, id: string, evs: CodeEvent[]): void {
+  ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
+  const ins = ctx.db.prepare('INSERT OR REPLACE INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)')
+  for (const e of evs) ins.run(id, e.seq, JSON.stringify(e))
 }

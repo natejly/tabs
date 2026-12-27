@@ -1,4 +1,4 @@
-// Scratch sessions (row 12): a fresh git folder with no project and no remote, owner-only routes, the policy treating the folder as the worktree, no push or PR, Turn into project, cleanup and the cap.
+// Scratch sessions (parity row 12): a fresh git folder with no project and no remote, owner-only routes, the policy treating the folder as the worktree, no push or PR, Turn into project, cleanup and the cap.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

@@ -7,8 +7,8 @@ import { ConnectMcpDialog } from './ConnectMcpDialog'
 import { signIn } from './signIn'
 import { Button } from '../../ui'
 
-/** The one Connect action for an app that needs it (`row.connect`): sign in, MCP dialog, inline API key, or go to where it is set up. `onOpenApp` is what an 'app' target does (absent on the app's own page: nothing to show). */
-export function ConnectButton({ row, onChanged, onOpenApp, autoStart }: { row: AppRow; onChanged(): void; onOpenApp?(): void; autoStart?: boolean }) {
+/** The one Connect action for an app that needs it (`row.connect`): sign in, MCP dialog, inline API key, or go to where it is set up. `onOpenApp` is what an 'app' target does (absent on the app's own page: nothing to show). `quiet`: one of many in a list, so only a lapsed sign-in is the main button. */
+export function ConnectButton({ row, onChanged, onOpenApp, autoStart, quiet }: { row: AppRow; onChanged(): void; onOpenApp?(): void; autoStart?: boolean; quiet?: boolean }) {
   const { navigate } = useApp()
   const c = row.connect
   const [busy, setBusy] = useState(false)
@@ -29,7 +29,7 @@ export function ConnectButton({ row, onChanged, onOpenApp, autoStart }: { row: A
   const stop = (e: { stopPropagation(): void }) => e.stopPropagation()
   return (
     <span className="row gap wrap connect-btn" onClick={stop}>
-      <Button type="button" disabled={busy} loading={busy} onClick={go} variant="primary" size="sm">{label}</Button>
+      <Button type="button" disabled={busy} loading={busy} onClick={go} variant={quiet && !row.account ? 'secondary' : 'primary'} size="sm">{label}</Button>
       {err && <span className="hint" role="alert">{err}</span>}
       {dialog && <ConnectMcpDialog row={row} onClose={() => setDialog(false)} onDone={() => { setDialog(false); onChanged() }} />}
     </span>

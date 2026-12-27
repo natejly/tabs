@@ -40,7 +40,19 @@ final class DelegationTests: XCTestCase {
 
     func testOwnerOnlyMessage() {
         XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the home device can do that")))
+        XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the owner can do that")))
         XCTAssertNil(OwnerOnly.message(APIError.server(status: 500, message: "x")))
+        XCTAssertTrue(OwnerOnly.command.contains("--phone")) // the server refuses to pair a phone with a code minted without it
+        XCTAssertTrue(OwnerOnly.limited("rename it").contains(OwnerOnly.command))
+        // every toast goes through errorText, which hides long texts: ours must come out whole
+        for what in ["do that", "change this setting", "start a fresh conversation"] {
+            XCTAssertEqual(Visibility.errorText(OwnerOnly.limited(what)), OwnerOnly.limited(what))
+        }
+        XCTAssertEqual(Visibility.errorText(String(repeating: "x", count: 161)), "Something went wrong.")
+        // a refusal that says what to do is shown as it is, not as "pair again"
+        for said in ["Turn on \"Let a paired phone review code\" in Claude Code settings to read diffs and files here", "Everything is halted"] {
+            XCTAssertEqual(OwnerOnly.text(APIError.server(status: 403, message: said)), said)
+        }
     }
 
     func testSessionAndMissionRows() throws {
@@ -162,5 +174,55 @@ final class ModelPickTests: XCTestCase {
         XCTAssertEqual(ModelPick.name("", groups: []), "Default model")
         let d = try JSONDecoder().decode(ModelPick.Prefs.self, from: Data(#"{"botModel":"m","botEffort":"low","usable":false,"future":1}"#.utf8))
         XCTAssertEqual(d.botModel, "m"); XCTAssertEqual(d.usable, false)
+    }
+}
+
+final class SessionOrderTests: XCTestCase {
+    private func rows(_ json: String) throws -> [CodeSessionRow] { try JSONDecoder().decode([CodeSessionRow].self, from: Data(json.utf8)) }
+    private func row(_ id: String, _ state: String, _ at: Int, _ more: String = "") -> String {
+        #"{"id":"\#(id)","agentId":"a","title":"\#(id)","state":"\#(state)","live":false,"createdAt":\#(at)\#(more)}"#
+    }
+
+    func testOldWaitingSessionStaysOnTopPastThirty() throws {
+        var all = (1...40).map { row("new\($0)", "idle", 1000 + $0) }
+        all.append(row("old", "waiting", 1))
+        let s = SessionOrder.sections(try rows("[\(all.joined(separator: ","))]"), nowMs: 5000)
+        XCTAssertEqual(s.first?.group, .needsYou)
+        XCTAssertEqual(s.first?.rows.map(\.id), ["old"])
+        XCTAssertEqual(s.reduce(0) { $0 + $1.rows.count }, 41) // nothing is cut
+    }
+
+    func testGroupsAndOrder() throws {
+        let list = [
+            row("rest1", "stopped", 10),
+            row("rest2", "stopped", 5, #","endedAt":90"#),
+            row("done", "idle", 1, #","unreadAt":50"#),
+            row("run", "running", 2),
+            row("ask", "stopped", 3, #","phase":"needs_you""#),
+            row("away", "waiting", 4, #","phase":"running""#),
+            row("pin", "idle", 6, #","pinnedAt":7"#),
+            row("sleepy", "idle", 8, #","snoozedUntil":9000"#),
+            row("woken", "idle", 9, #","snoozedUntil":10"#),
+            row("gone", "stopped", 9, #","settledAt":20,"unreadAt":30"#),
+        ]
+        let s = SessionOrder.sections(try rows("[\(list.joined(separator: ","))]"), nowMs: 100)
+        XCTAssertEqual(s.map(\.group), [.needsYou, .working, .finished, .pinned, .earlier, .snoozed, .settled])
+        XCTAssertEqual(s.map { $0.rows.map(\.id) }, [["ask"], ["away", "run"], ["done"], ["pin"], ["rest2", "rest1", "woken"], ["sleepy"], ["gone"]])
+    }
+
+    func testSearchAndLabels() throws {
+        let r = try rows("[\(row("Fix login", "waiting", 1, #","phase":"running""#)),\(row("Docs", "idle", 2, #","branch":"tabs/readme""#))]")
+        XCTAssertEqual(SessionOrder.sections(r, query: "README", nowMs: 0).flatMap(\.rows).map(\.id), ["Docs"])
+        XCTAssertEqual(r[0].stateLabel, "Waiting") // its computer is away: nothing to answer
+    }
+
+    func testSnoozePresets() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let friday = Date(timeIntervalSince1970: 1_766_779_200) // 2025-12-26 20:00 UTC
+        XCTAssertNil(SnoozePreset.tonight.until(now: friday, calendar: cal))
+        XCTAssertEqual(SnoozePreset.hour.until(now: friday, calendar: cal), 1_766_782_800_000)
+        XCTAssertEqual(SnoozePreset.tomorrow.until(now: friday, calendar: cal), 1_766_826_000_000) // Sat 09:00
+        XCTAssertEqual(SnoozePreset.monday.until(now: friday, calendar: cal), 1_766_998_800_000) // Mon 29th 09:00
     }
 }

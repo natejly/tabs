@@ -31,7 +31,7 @@ function derive(s: Rec, tr: Pick<CodeTaskRepo, 'cwd' | 'branch' | 'base' | 'ship
   return { ...rest, cwd: tr.cwd, branch: tr.branch, madeWt: tr.cwd, ship: tr.ship ?? { mode: 'branch', ...(tr.base ? { base: tr.base } : {}) }, ...(tr.result ? { result: tr.result } : { result: undefined }) } as Rec
 }
 
-/** Submodules of a checkout that have changes of their own: they are repositories for Git actions (modified submodules appear as their own repository). */
+/** Submodules of a checkout that have changes of their own: they are repositories for Git actions (a modified submodule appears as its own repository). */
 async function modifiedSubmodules(root: string): Promise<{ name: string; cwd: string; branch: string }[]> {
   let text = ''
   try { text = fs.readFileSync(path.join(root, '.gitmodules'), 'utf8') } catch { return [] }

@@ -23,6 +23,7 @@ export function assemble(engine: CodeEngineId | undefined, items: readonly Loade
   for (const { meta, bytes } of items) {
     const b = blockOf(meta, bytes)
     if (b) blocks.push(b)
+    else if (meta.kind === 'file') { const at = items.find((i) => i.meta === meta)!.at; if (!at) throw new HttpError(400, `"${meta.name}" can't go to this session: a file goes by path.`); tail += `\n\n<attachment name="${nm(meta.name)}" path="${nm(at)}" bytes="${meta.size}"/>` }
     else tail += `\n\n<attachment name="${nm(meta.name)}">\n${esc(bytes.toString('utf8'), 'attachment')}\n</attachment>`
   }
   for (const f of files) tail += `\n\n<file path="${nm(f.path)}"${f.cut ? ' truncated="true"' : ''}>\n${esc(f.text, 'file')}\n</file>`

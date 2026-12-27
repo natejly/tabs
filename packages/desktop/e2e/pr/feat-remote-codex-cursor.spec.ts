@@ -35,7 +35,7 @@ test('coding start box: another computer offers Claude Code, Codex and Cursor fr
   test.setTimeout(120_000)
   await page.evaluate(() => { localStorage.removeItem('boathouse.newtab.coding') })
   await stubEngines(page)
-  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }, { id: 'beta', label: 'mac-app', path: '/Users/nate/mac-app', base: 'origin/main', machineId: 'mac' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' } }))
+  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }, { id: 'beta', label: 'mac-app', path: '/Users/nate/mac-app', base: 'origin/main', machineId: 'mac' }], idleCloseMin: 30, auth: 'cli' } }))
   await stubApi(page, /^\/api\/claude-code\/machines$/, () => ({ json: MACHINES }))
   await stubApi(page, /^\/api\/claude-code\/machine$/, () => ({ json: { ok: true } }))
   await page.reload(); await page.locator('.rail').waitFor()
@@ -57,7 +57,7 @@ test('coding start box: another computer offers Claude Code, Codex and Cursor fr
   await ncs.getByTestId('env-picker').getByRole('combobox', { name: 'Run on' }).click()
   await page.getByRole('option', { name: /Nate MacBook Pro · Mac · online/ }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __engineAsks: (string | null)[] }).__engineAsks)).toContain('mac')
-  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toContainText('Nate MacBook Pro')
+  await expect(ncs.getByTestId('env-picker').getByRole('combobox', { name: 'Run on' })).toContainText('Nate MacBook Pro')
   await trigger.click()
   for (const name of ['Claude Code', 'Codex', 'Cursor']) await expect(rail.getByRole('button', { name, exact: true })).toBeVisible()
   await expect(rail.getByRole('button', { name: /set up in Settings/ })).toHaveCount(0) // all three are ready there

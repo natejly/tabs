@@ -25,7 +25,7 @@ Where Codex is registered or handled and Cursor deliberately does NOT follow (ch
 - `claude-code/modelswitch.ts` (mid-session model switch is Claude Code and Codex only; Cursor gets the existing "use Continue on" refusal).
 - `claude-code/profiles.ts`, `profileauth.ts`, `protocol/engineProfiles.ts` (engine accounts: Claude Code and Codex only).
 - `claude-code/import.ts`, `nativesessions.ts`, `protocol/codeImport.ts` (importing native sessions).
-- `claude-code/browsermcp.ts` (the browser MCP host is served to Claude Code and Codex only; Cursor gets no MCP servers).
+- `claude-code/browsermcp.ts` (the session tool host goes to Claude Code, Codex and ACP; Cursor gets no MCP servers, see "Tabs' own tools" below).
 - `claude-code/prompts.ts` line "rec.engine === 'codex' ... read-only command" (Codex asks for every command; Cursor never asks).
 - `claude-code/runner.ts` (`s.engine === 'codex'` steer/echo special cases; Cursor takes the generic path: a message while a turn runs waits in the prompt queue).
 - `usage.ts`, `plugins/usage/range.ts` already accept ledger source `cursor` (historical); the engine records usage under it when the CLI reports tokens.
@@ -118,3 +118,13 @@ Still unverified, or only covered by the fake binary:
 - `is_error` / `subtype: "error"` result lines, usage-limit and sign-in failures from a real run. `fixtures/stream.synthetic.jsonl` (a shell `error` result) and `fixtures/stream.error.synthetic.jsonl` (an error result) are SYNTHETIC, built from the documented format.
 - Whether `--mode ask` stops tool use at the tool level or only through the model (the model declined to try).
 - Which shell commands the owner's Cursor allowlist lets through in the default mode.
+
+## Tabs' own tools (browser, delegate, send a file): off
+
+`hostTools` is unset, so a Cursor session gets no tool host.
+
+- **No way to add one server for one run.** `cursor-agent` takes MCP servers from `~/.cursor/mcp.json` and `<folder>/.cursor/mcp.json`; no flag we know of adds one. Cursor chat (`cli-chat/clis.ts`) writes that file, plus an allow rule in `.cursor/cli.json`, into an empty temp folder. A coding session's folder is the owner's repo: the file would put the bearer token in the repo (and Tabs commits this engine's work), and sit beside the repo's own servers.
+- **The owner's and the repo's servers would load with it**, and `--approve-mcps`, which chat passes, approves all of them, not just ours.
+- **No pre-run hook.** After a page read the session is tainted and its shell must ask; print mode cannot ask. The tripwire only notices after a command has started.
+
+Not rechecked against a newer CLI: Cursor's CLI docs could not be read when this was written (2026-12-25).

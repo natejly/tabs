@@ -5,7 +5,7 @@ import type { Row } from './model'
 export function findRows(rows: readonly Row[], q: string): number[] {
   const n = q.toLowerCase()
   if (!n.trim()) return []
-  const text = (r: Row): string => (r.kind === 'text' || r.kind === 'owner' || r.kind === 'typed' || r.kind === 'imported' || r.kind === 'bot' || r.kind === 'plan' || r.kind === 'note' || r.kind === 'divider' ? r.text : r.kind === 'workflow' ? `Workflow started ${r.name} ${r.description}` : r.kind === 'task' ? `${r.text}\n${r.detail ?? ''}` : '')
+  const text = (r: Row): string => (r.kind === 'text' || r.kind === 'owner' || r.kind === 'typed' || r.kind === 'imported' || r.kind === 'bot' || r.kind === 'plan' || r.kind === 'note' || r.kind === 'divider' ? r.text : r.kind === 'workflow' ? `Workflow started ${r.name} ${r.description}` : r.kind === 'task' ? `${r.text}\n${r.detail ?? ''}` : r.kind === 'media' ? [r.caption ?? '', ...r.items.flatMap((m) => [m.name, m.text ?? ''])].join('\n') : '')
   return rows.filter((r) => text(r).toLowerCase().includes(n)).map((r) => r.seq)
 }
 

@@ -40,6 +40,11 @@ private final class FakeSender: OutboxSender, @unchecked Sendable {
 }
 
 final class OutboxTests: XCTestCase {
+    func testAnUploadCarriesTheNameTheOwnerPicked() {
+        XCTAssertEqual(OutboxFile(name: "0-my_note.txt", mime: "text/plain", original: "my note.txt").shown, "my note.txt")
+        XCTAssertEqual(OutboxFile(name: "12-3-report.pdf", mime: "application/pdf").shown, "3-report.pdf") // saved before `original`
+    }
+
     func testReplayInOrderUploadsFirstAndQueues() async throws {
         let dir = tmp()
         let ob = Outbox(directory: dir)
@@ -50,9 +55,9 @@ final class OutboxTests: XCTestCase {
         let s = FakeSender()
         let sent = await ob.replay(using: s)
         XCTAssertEqual(sent, ["m1", "m2"])
-        XCTAssertEqual(s.log, ["send:one", "upload:2-doc.pdf".replacingOccurrences(of: "2-", with: "0-"), "send:two"])
+        XCTAssertEqual(s.log, ["send:one", "upload:doc.pdf", "send:two"])
         XCTAssertTrue(s.sent.allSatisfy { $0.queue == true })
-        XCTAssertEqual(s.sent[1].attachments, ["att-0-doc.pdf"])
+        XCTAssertEqual(s.sent[1].attachments, ["att-doc.pdf"])
         XCTAssertEqual(s.sent.map(\.messageId), ["m1", "m2"])
         let left = await ob.items()
         XCTAssertEqual(left, [])

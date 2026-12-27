@@ -33,7 +33,6 @@ export interface CcForm {
   /** None checked = Claude Code's default sources. */
   settingSources: CodeSettingSource[]
   maxTurns: string
-  budget: string
   autocompact: '' | 'auto'
   sandbox: boolean
   bare: boolean
@@ -53,7 +52,7 @@ type Toggle = 'sandbox' | 'bare' | 'restricted' | 'safeMode' | 'disableSlashComm
 
 export const EMPTY_CC: CcForm = {
   mode: 'default', thinking: '', fallbackModel: '', agent: '', outputStyle: '', tools: [], deny: '', sysMode: 'append', sysText: '', addDirs: '', pluginDirs: '', env: '', mcpConfig: '', settings: '',
-  settingSources: [], maxTurns: '', budget: '', autocompact: '',
+  settingSources: [], maxTurns: '', autocompact: '',
   sandbox: false, bare: false, restricted: false, safeMode: false, disableSlashCommands: false, brief: false, promptSuggestions: false, forwardSubagentText: false, debug: false, strictMcp: false, continueLatest: false,
 }
 
@@ -75,7 +74,7 @@ const TOGGLES: { key: Toggle; label: string; note?: string }[] = [
   { key: 'strictMcp', get label() { return t('Only listed MCP servers') }, note: 'from the MCP config file' },
   { key: 'continueLatest', get label() { return t('Continue the most recent conversation') }, note: 'runs in the current checkout' },
 ]
-const MODES: SelectOption[] = CODE_CC_MODES.map((m) => ({ value: m, label: CODE_CC_MODE_LABELS[m] }))
+const MODES: SelectOption[] = CODE_CC_MODES.filter((m) => m !== 'acceptEdits').map((m) => ({ value: m, label: CODE_CC_MODE_LABELS[m] }))
 const SYS_MODES: SelectOption[] = [{ value: 'append', get label() { return t('Append') } }, { value: 'replace', get label() { return t('Replace') } }]
 const AUTOCOMPACT: SelectOption[] = [{ value: '', get label() { return t('Default') } }, { value: 'auto', get label() { return t('Auto') } }]
 const SOURCE_LABEL: Record<CodeSettingSource, string> = { user: 'User', project: 'Project', local: 'Local' }
@@ -128,9 +127,8 @@ export function toCcOptions(f: CcForm): CodeCcOptions | undefined {
   if (f.mcpConfig.trim()) o.mcpConfig = f.mcpConfig.trim()
   if (f.settings.trim()) o.settings = f.settings.trim()
   if (f.settingSources.length) o.settingSources = CODE_SETTING_SOURCES.filter((s) => f.settingSources.includes(s))
-  const turns = num(f.maxTurns), usd = num(f.budget)
+  const turns = num(f.maxTurns)
   if (turns !== undefined) o.maxTurns = turns
-  if (usd !== undefined) o.maxBudgetUsd = usd
   if (f.autocompact === 'auto') o.autocompact = 'auto'
   for (const t of TOGGLES) if (f[t.key]) o[t.key] = true
   return Object.keys(o).length ? o : undefined
@@ -162,9 +160,8 @@ export function checkCc(f: CcForm): CcErrors {
   put('pluginDirs', pathsErr(f.pluginDirs))
   put('env', envErr(f.env))
   for (const k of ['mcpConfig', 'settings'] as const) if (f[k].trim()) put(k, pathErr(f[k].trim()))
-  const turns = num(f.maxTurns), usd = num(f.budget)
+  const turns = num(f.maxTurns)
   if (turns !== undefined && !(Number.isInteger(turns) && turns >= 1 && turns <= 1000)) put('maxTurns', 'A whole number from 1 to 1000')
-  if (usd !== undefined && !(Number.isFinite(usd) && usd > 0 && usd <= 1000)) put('budget', 'More than 0 and at most 1000. Leave it blank for the global setting')
   return e
 }
 
@@ -288,7 +285,6 @@ export function CcStartOptions({ id, value: f, onChange, caps, capsErr, errors }
           <span className="cco-note">{t('None checked: Claude Code\'s default.')}</span>
         </div>
         <Text label={t('Max turns')} type="number" min={1} max={1000} step={1} value={f.maxTurns} onChange={set('maxTurns')} error={errors.maxTurns} placeholder={t('No limit')} />
-        <Text label={t('Budget (USD)')} type="number" min={0} max={1000} step="any" value={f.budget} onChange={set('budget')} error={errors.budget} placeholder={t('Global setting')} />
 
         <div className="cco-wide cco-checks">
           {TOGGLES.map((t) => <Checkbox key={t.key} checked={f[t.key]} onChange={(on) => set(t.key)(on)} label={t.note ? <>{t.label} <span className="cco-note">· {t.note}</span></> : t.label} />)}

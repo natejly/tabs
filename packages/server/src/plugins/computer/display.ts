@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { makeAuthenticate, trackSession } from '../../auth.js'
+import { denyNonApp, makeAuthenticate, trackSession } from '../../auth.js'
 import { actAs, bindActor } from '../../actor.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -18,6 +18,7 @@ import { boxBrowserFor as browserFor } from './browser.js'
 import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
 import { effectiveSandbox } from './runtime.js'
+import { startComputer } from './gate.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
@@ -82,14 +83,16 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     const id = botOr404(ctx, c.req.param('id')).id
     return c.json(await describe(ctx, id))
   })
+  // The "Start computer" button on the screen card: an owner action, so it goes through the gate.
   app.post('/api/agents/:id/display/wake', async (c) => {
+    const no = denyNonApp(c); if (no) return no
     const id = botOr404(ctx, c.req.param('id')).id
     const now = Date.now()
     if (now - (lastWake.get(id) ?? 0) < WAKE_GAP_MS) throw new HttpError(429, 'Wait a few seconds before waking it again')
     lastWake.set(id, now)
     const d = sandboxFor(ctx, id).display
     if (!d) throw new HttpError(409, 'This computer has no screen')
-    try { await d.ensure(id) } catch (e) { lastWake.delete(id); throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
+    try { await startComputer(ctx, id, 'button'); await d.ensure(id) } catch (e) { lastWake.delete(id); throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
     void browserFor(ctx, id).ensure(id).catch(() => {}) // a woken screen is an empty desktop until Chromium runs
     return c.json(await describe(ctx, id))
   })
