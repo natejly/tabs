@@ -13,7 +13,7 @@ import type { Target, TurnState } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
 import { sizeOf } from '../ambition/size.js'
 import { rememberLine } from './decide.js'
-import { cleanTurnState } from './gate.js'
+import { cleanTurnState, readsOnly } from './gate.js'
 
 const MAX_BYTES = 280
 const MAX_FACTS = 8
@@ -100,6 +100,7 @@ function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
     } else {
       const t = open.get(e.sessionId)
       if (!t) continue
+      if (b.kind === 'assistant_text' && e.authorAgentId && e.authorAgentId !== agentId) continue // a Bot brought into this chat: not this Bot's reply, and maybe one that must not write here
       if (b.kind === 'assistant_text') { if (b.streaming) t.running = true; if (b.plain) t.clean = false; t.reply += `${t.reply ? '\n' : ''}${b.text}` }
       else if (b.kind === 'tool_call' && (b.tainted || b.endedAt === undefined)) t.clean = false
     }
@@ -173,7 +174,7 @@ export function capturePending(ctx: Ctx, agent: Agent, o: { live?: { messageId?:
       const live = o.live && (o.live.messageId ? t.id === o.live.messageId : t === turns.at(-1)) ? o.live : undefined
       const reply = t.reply || live?.reply || ''
       if (!live && (t.running || !reply) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
-      const clean = live ? live.clean : t.clean
+      const clean = (live ? live.clean : t.clean) && !readsOnly(ctx, agent.id) // its reply, not only the owner's words, is what the facts are read from
       if (clean && t.owner && reply && worthExtracting(t.owner)) {
         if (calls.left <= 0) { log.info('plugin', `[plugin memory] capture for ${agent.id}: call budget spent, rest waits`); break }
         calls.left--

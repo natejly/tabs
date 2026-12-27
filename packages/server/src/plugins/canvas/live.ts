@@ -54,6 +54,9 @@ export function clearRefresh(ctx: Ctx, canvasId: string): void {
   changed(ctx, canvasId)
 }
 
+/** A canvas (one in the Trash too) is kept updated by this routine. */
+export const refreshes = (ctx: Ctx, routineId: string): boolean => links(ctx).list().some((l) => l.routineId === routineId)
+
 /** The routine was deleted elsewhere (Routines page, Bot delete): its link goes. */
 export function routineRemoved(ctx: Ctx, routineId: string): void {
   for (const l of links(ctx).list()) if (l.routineId === routineId) { links(ctx).del(l.id); changed(ctx, l.id) }

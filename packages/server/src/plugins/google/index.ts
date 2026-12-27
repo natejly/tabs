@@ -96,6 +96,7 @@ const google: PluginManifest = {
     cursors(ctx).list().forEach((c) => cursors(ctx).del(c.id))
   },
   onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id)),
+  onAgentCopy: (ctx, from, to) => { const p = prefs(ctx).get(from.id); if (p) prefs(ctx).put({ ...p, id: to.id, agentId: to.id }) }, // no row = every account
   start: (ctx) => startOutbox(ctx),
 }
 export default google
