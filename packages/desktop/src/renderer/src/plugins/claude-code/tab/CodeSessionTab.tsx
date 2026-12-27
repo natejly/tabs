@@ -38,7 +38,8 @@ import { sentPrompts } from './recall'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
-import { requestOpenFile } from './openFile'
+import { dropLinked, openLinked, requestOpenFile } from './openFile'
+import { FileDialog } from './FileDialog'
 import { confirmAndRun } from './runAction'
 import { viewApi } from './viewApi'
 import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
@@ -203,6 +204,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const resumeAct = useRef(() => {})
   const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
   const [finderFromPalette, setFinderFromPalette] = useState(false)
+  const [linked, setLinked] = useState<{ path: string; line?: number } | null>(null) // the file a link in a reply opened over the chat
+  useEffect(() => (front ? () => dropLinked(id) : undefined), [front, id]) // a kept tab stays mounted: a click still being looked up must not open anything over the tab chosen since
   useEffect(() => on('code:finder', (d) => { // the palette's Go to file / Search in files: only the session in front takes it
     const st = stageGet(), cur = st.items.find((i) => i.id === st.current)
     if (st.current !== tab.id && !(cur?.kind === 'codeview' && codeviewSession(cur.ref) === id)) return
@@ -444,10 +447,14 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const filesView = secondaryViews.find((v) => v.id === 'files')
+  const inPanel = (rel: string, line?: number) => { dropLinked(id); setLinked(null); requestOpenFile(id, rel, line); if (filesView) openView(s, filesView.id, filesView.label) }
   const linkEnv: FileLinkEnv | undefined = s.cwd ? {
     cwd: s.cwd,
     local: filesHere,
-    openFile: (rel, line) => { requestOpenFile(id, rel, line); if (filesView) openView(s, filesView.id, filesView.label) },
+    openFile: (rel, line, o) => {
+      if (o?.panel) return inPanel(rel, line)
+      void openLinked(id, rel, line, { show: () => { o?.from?.focus({ preventScroll: true }); setLinked({ path: rel, line }) }, hide: () => setLinked(null), panel: () => inPanel(rel, line) }) // the link takes the focus first: closing the dialog gives it back there
+    },
     openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
     openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,
   } : undefined
@@ -459,6 +466,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     {railShown && railAgent && <aside className="ct-threads stage-panel" aria-label={t('Thread list')}><SessionsPanel agent={railAgent} rail={{ current: id, open: (x) => replaceItem(tab.id, itemFor({ type: 'code', id: x.id, title: x.title }, tab.botId)), fresh: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: t('Coding') }) }} /></aside>}
     <div className="ct-frame" {...themed}>
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
+      {linked && <FileDialog key={`${linked.path}:${linked.line ?? ''}`} session={s} path={linked.path} line={linked.line} front={front} onPanel={() => inPanel(linked.path, linked.line)} onClose={() => { dropLinked(id); setLinked(null) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         {railRoom && <Button size="sm" variant="ghost" icon="panelLeft" aria-label={t('Thread list')} aria-pressed={railOn} tip={t('Thread list')} data-testid="ct-rail-toggle" onClick={() => setRail(!railOn)} />}
