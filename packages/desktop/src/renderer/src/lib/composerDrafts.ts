@@ -1,6 +1,6 @@
 // Per-chat unsent composer text: in memory, mirrored to localStorage so it survives a reload.
 // ponytail: text only; attachments upload on add and are not restored.
-import { serverScoped as scoped } from './workspace' // not window-scoped: a pop-out window shares its chat's draft
+import { onThisServer, serverScoped as scoped } from './workspace' // not window-scoped: a pop-out window shares its chat's draft
 import { pushStash } from './composerStash'
 
 /** A draft not edited for this long is deleted the next time the "Unsent drafts" list shows. */
@@ -29,18 +29,17 @@ const save = () => {
   try { localStorage.setItem(AT_KEY, JSON.stringify(Object.fromEntries(at))); localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mem))) } catch { /* quota or no storage */ } // stamps first: another window reloads on KEY
 }
 
-/** Deletes this server's stale drafts and returns them, so the caller can offer them back. Blank ones go unreported. */
+/** Deletes this server's stale drafts and returns them, so the caller can offer them back. Blank ones go unreported, and one in an open box stays. */
 export function expireDrafts(now = Date.now()): { id: string; text: string }[] {
   loaded = true; read()
   const base = scoped('')
   const gone: { id: string; text: string }[] = []
   for (const [k, text] of [...mem]) {
-    if (!k.startsWith(base) || now - (at.get(k) ?? now) < DRAFT_TTL) continue
+    if (!onThisServer(k) || boxes.has(k.slice(base.length)) || now - (at.get(k) ?? now) < DRAFT_TTL) continue
     mem.delete(k); at.delete(k)
     if (text.trim()) gone.push({ id: k.slice(base.length), text })
   }
   save() // also keeps the first stamp of an old draft
-  for (const { id, text } of gone) boxes.forEach((f) => f(id, text, '')) // a box left open that long lets go too
   if (gone.length) subs.forEach((f) => f())
   return gone
 }
@@ -63,14 +62,29 @@ export function setDraft(id: string, text: string): void {
   subs.forEach((f) => f())
 }
 
-const boxes = new Set<(id: string, from: string, to: string) => void>()
+const boxes = new Map<string, Set<(from: string, to: string) => void>>() // the open message boxes, by chat
+/** Showing a draft counts as using it: it gets a fresh week. */
+const touch = (id: string) => {
+  loaded = true; read()
+  const k = scoped(id)
+  if (!mem.has(k)) return
+  at.set(k, Date.now())
+  save()
+}
 /** A change made from outside the message box (words sent, discarded, brought back): the store and an open box follow, unless either holds other words by now. */
 export function replaceDraft(id: string, from: string, to: string): void {
   if (getDraft(id) === from) setDraft(id, to)
   else if (to) pushStash({ text: to }) // newer words are in the box: the ones brought back wait in the stash
-  boxes.forEach((f) => f(id, from, to))
+  boxes.get(id)?.forEach((f) => f(from, to))
 }
-export const onDraftReplaced = (fn: (id: string, from: string, to: string) => void): (() => void) => { boxes.add(fn); return () => { boxes.delete(fn) } }
+/** An open message box for chat `id`. While it is open its draft never expires, here or (by the daily touch) from another window. */
+export function onDraftReplaced(id: string, fn: (from: string, to: string) => void): () => void {
+  const set = boxes.get(id) ?? new Set()
+  boxes.set(id, set.add(fn))
+  touch(id)
+  const daily = setInterval(() => touch(id), 86_400_000) // a pop-out can stay open past the week
+  return () => { clearInterval(daily); set.delete(fn); if (!set.size) boxes.delete(id) }
+}
 
 const subs = new Set<() => void>()
 /** Runs `fn` after every draft change; returns the unsubscribe. */

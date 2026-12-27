@@ -51,15 +51,30 @@ test('a draft not edited for a week is deleted and handed back, not stashed; a f
   setDraft('old', 'old words'); setDraft('new', 'new words'); setDraft('blank', '  ')
   age('old', DRAFT_TTL + 1000); age('blank', DRAFT_TTL + 1000)
   assert.equal(getDraft('old'), 'old words', 'reading alone deletes nothing: the list does, with an Undo')
-  const heard: string[] = []
-  const off = onDraftReplaced((id, from, to) => heard.push(`${id}:${from}>${to}`))
   assert.deepEqual(expireDrafts(), [{ id: 'old', text: 'old words' }])
-  off()
-  assert.deepEqual(heard, ['old:old words>'])
   resetDraftsCache()
   assert.equal(getDraft('old'), ''); assert.equal(getDraft('blank'), '')
   assert.equal(getDraft('new'), 'new words')
   assert.deepEqual(listStash(), [])
+})
+
+test('a draft in an open message box is not deleted, and opening one gives it a fresh week', async (t) => {
+  const { expireDrafts, onDraftReplaced, DRAFT_TTL } = await stale()
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() })
+  setDraft('open', 'on screen')
+  age('open', DRAFT_TTL + 1000)
+  const heard: string[] = []
+  const off = onDraftReplaced('open', (from, to) => heard.push(`${from}>${to}`))
+  assert.deepEqual(expireDrafts(), [])
+  // another window has no box for it: the stamp is what keeps it there, however long this one stays open
+  const stamp = () => (JSON.parse(store.get('boathouse.drafts.at')!) as Record<string, number>).open!
+  assert.equal(stamp(), Date.now())
+  t.mock.timers.tick(DRAFT_TTL * 2)
+  assert.ok(Date.now() - stamp() < 86_400_000 + 1)
+  assert.deepEqual(expireDrafts(Date.now() + DRAFT_TTL * 2), [])
+  assert.deepEqual(heard, [])
+  off()
+  assert.deepEqual(expireDrafts(Date.now() + DRAFT_TTL * 2), [{ id: 'open', text: 'on screen' }])
 })
 
 test('saving the same words again is not an edit', async () => {
@@ -90,7 +105,7 @@ test('dropDraft forgets a deleted chat’s words, and leaves the others', async 
 test('replaceDraft changes only the words it was told about, and never drops the ones it brings back', async () => {
   const { replaceDraft, onDraftReplaced, listStash } = await stale()
   const heard: string[] = []
-  const off = onDraftReplaced((id, from, to) => heard.push(`${id}:${from}>${to}`))
+  const off = onDraftReplaced('a', (from, to) => heard.push(`${from}>${to}`))
   setDraft('a', 'sent words')
   replaceDraft('a', 'sent words', '')
   assert.equal(getDraft('a'), '')

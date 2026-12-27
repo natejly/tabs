@@ -1,7 +1,7 @@
 import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
 import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeWithdrawn, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { emit, on, requestCodeComposer } from '../../../lib/bus'
@@ -124,7 +124,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
-  useEffect(() => onDraftReplaced((id, from, to) => { if (id === draftKey) setText((t) => (t === from ? to : t)) }), [draftKey])
+  useLayoutEffect(() => onDraftReplaced(draftKey, (from, to) => setText((t) => (t === from ? to : t))), [draftKey]) // layout: registered before a list mounting with it expires drafts
   // Words the session accepted are no longer a draft. Stored directly: the box may have left the page while the send was in flight, and then setText does nothing.
   const sent = () => { replaceDraft(draftKey, text, ''); setText('') }
   const restoreFiles = useRef<(refs: CodeAttachmentRef[]) => void>(() => {})
