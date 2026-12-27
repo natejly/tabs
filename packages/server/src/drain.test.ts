@@ -17,7 +17,7 @@ import { Cast } from './plugins/crew/testcast.js'
 import { startJobs } from './plugins/jobs.js'
 import { holdOf } from './plugins/routines/hold.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, holdFirstCall, text, waitFor } from './testutil.js'
+import { FakeClaude, holdFirstCall, text, toolUse, waitFor } from './testutil.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const made: string[] = []
@@ -87,7 +87,36 @@ test('a running turn finishes; what is sent meanwhile waits, says so, and runs o
   } finally { s.end() }
 })
 
-test('a message to the running turn still reaches it, and an owner message does not cut a turn that is not the owner\'s', async () => {
+test('done means idle twice in a row: work with a short gap in it is waited for', async () => {
+  const s = site(new FakeClaude([]))
+  try {
+    const ctx = await s.up()
+    const busy = [true, false, true, false, false]
+    ctx.loop.working = () => busy.shift() ?? false
+    assert.equal(await drain(ctx, 60_000), true)
+    assert.deepEqual(busy, [])
+  } finally { s.end() }
+})
+
+test('a message to the running turn still reaches it: the turn reads it and nothing is left for the next start', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'no_such_tool', {})], [text('read both')]])
+  const gate = holdFirstCall(claude)
+  const s = site(claude)
+  try {
+    const ctx = await s.up()
+    const main = ctx.agents.ensureMain().id
+    await send(ctx, 'a', 'FIRST WORDS')
+    await waitFor(gate.started)
+    const done = drain(ctx, 60_000)
+    assert.deepEqual(await send(ctx, 'b', 'SECOND WORDS'), { dispatched: true, mode: 'steered' })
+    gate.release()
+    assert.equal(await done, true)
+    assert.deepEqual([claude.calls.length, said(claude, 'SECOND WORDS')], [2, 1])
+    assert.deepEqual([!!bubble(ctx, 'b').steering, !!bubble(ctx, 'b').queued, kvGet(ctx.db, `queue:${main}`)], [false, false, '[]'])
+  } finally { gate.release(); s.end() }
+})
+
+test('an owner message does not cut a turn that is not the owner\'s: the turn ends once, and the message waits', async () => {
   const claude = new FakeClaude([[text('one')], [text('two')], [text('three')]])
   const gate = holdFirstCall(claude)
   const s = site(claude)
@@ -102,6 +131,8 @@ test('a message to the running turn still reaches it, and an owner message does 
     assert.deepEqual([said(claude, 'WORKER RESULT'), claude.calls.length], [1, 1])
     assert.ok(ctx.tx.page(ctx.agents.ensureMain().id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'one'), 'the worker\'s result was answered')
     assert.equal(bubble(ctx, 'o').queued, true)
+    assert.equal(ctx.audit.list().filter((e) => e.kind === 'preempted').length, 0)
+    assert.deepEqual((JSON.parse(kvGet(ctx.db, `queue:${ctx.agents.ensureMain().id}`)!) as { messageId: string }[]).map((q) => q.messageId), ['o'], 'the worker\'s turn is not put back to run again')
   } finally { s.end() }
 })
 

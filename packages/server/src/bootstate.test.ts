@@ -108,6 +108,27 @@ test('on hold: migrations run and no turn, routine, plugin start or model call d
   } finally { close(ctx) }
 })
 
+test('the regular look at background jobs rests on hold and goes on when it ends', async () => {
+  const holdFile = path.join(folder(), 'hold')
+  fs.writeFileSync(holdFile, '')
+  const ctx = createCtx({ claude: new FakeClaude([]), cfg: { ...loadConfig({}, folder()), holdFile }, plugins: [], slotDefaults: { retrieval: 'keyword' } as never })
+  try {
+    let looks = 0
+    ctx.tasks.tick = async () => { looks++ }
+    ctx.tasks.sweepMs = 20
+    ctx.tasks.startSweep()
+    await waitFor(() => looks > 0)
+    const done = recover(ctx)
+    await waitFor(() => ctx.boot.phase === 'hold')
+    looks = 0
+    await sleep(150)
+    assert.equal(looks, 0)
+    fs.rmSync(holdFile)
+    await done
+    await waitFor(() => looks > 1, 3000)
+  } finally { close(ctx) }
+})
+
 test('a hold file that appears while the data is brought up to date still counts; a server told to stop on hold never starts', async () => {
   const seen: string[] = []
   const holdFile = path.join(folder(), 'hold')

@@ -41,6 +41,8 @@ export class Tasks {
   /** Stops a Bot's computer has not answered yet. */
   private stops = new Map<string, Promise<void>>()
   private timer?: NodeJS.Timeout
+  /** Tests shrink it. */
+  sweepMs = 15_000
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
     this.startSweep()
@@ -49,7 +51,7 @@ export class Tasks {
   /** The sweep over running jobs, from the start or again after `stop`. */
   startSweep(): void {
     clearInterval(this.timer)
-    this.timer = setInterval(() => { void this.tick().catch(() => {}) }, 15_000)
+    this.timer = setInterval(() => { void this.tick().catch(() => {}) }, this.sweepMs)
     this.timer.unref()
   }
   stop(): void { clearInterval(this.timer) }
