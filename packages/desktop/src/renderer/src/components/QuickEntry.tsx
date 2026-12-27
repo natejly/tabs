@@ -6,6 +6,7 @@ import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { scoped } from '../lib/workspace'
 import { Avatar } from '../ui'
+import { isMac } from './ShortcutList'
 import { t } from '../../../shared/i18n'
 
 const LAST = 'quick-last-bot'
@@ -68,7 +69,7 @@ export function QuickEntry() {
     } catch (e) { setNote(errText(e)) }
   }
   const key = (e: React.KeyboardEvent) => {
-    const k = quickKey({ key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing })
+    const k = quickKey({ key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey || (!isMac() && e.ctrlKey), isComposing: e.nativeEvent.isComposing })
     if (k === 'none' || k === 'newline') return
     e.preventDefault()
     if (k === 'send') void send(false)
@@ -80,14 +81,14 @@ export function QuickEntry() {
     <div className="quick" ref={frame}>
       <div className="quick-card">
         <div className="quick-row">
-          <label className="quick-bot" title={t('Bot (⌘↑ / ⌘↓)')}>
+          <span className="quick-bot" title={isMac() ? t('Bot (⌘↑ / ⌘↓)') : t('Bot (Ctrl+↑ / Ctrl+↓)')}> {/* no <label>: the select over it carries the name, and the form label rules stack a label's parts */}
             {bot && <span aria-hidden style={{ display: 'inline-grid' }}><Avatar agent={bot} size={18} /></span>}
             <span className="quick-bot-name">{bot?.name ?? t('Bot')}</span>
             <svg aria-hidden width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <select aria-label={t('Bot')} value={botId ?? ''} onChange={(e) => { pick(e.target.value); area.current?.focus() }} disabled={!agents?.length}>
               {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
-          </label>
+          </span>
           <textarea ref={area} rows={1} aria-label={t('Message')} autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : t('Ask anything')}
             disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
           <span className="quick-keys" aria-hidden><kbd className="kbd">↵</kbd><kbd className="kbd">esc</kbd></span>

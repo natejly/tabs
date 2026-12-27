@@ -6,6 +6,8 @@ import { type PeerRow, startOnPeer } from './peers.js'
 import { saveConfig, config } from './store.js'
 
 const realFetch = globalThis.fetch
+const isProof = (u: unknown): boolean => String(u).includes('/device-proof') // a server from before the proof answers 404
+const noProof = (): Response => new Response('Not Found', { status: 404 })
 afterEach(() => { globalThis.fetch = realFetch })
 
 function setup() {
@@ -15,7 +17,7 @@ function setup() {
   const rp = (id: string, path: string, machineId?: string) => ({ id, label: id, path, base: 'origin/main', ...(machineId ? { machineId } : {}) })
   saveConfig(ctx, { ...cfg, repos: [rp('onbeta', '/srv/proj', 'sliger'), rp('onpeerrow', '/srv/other', 'peer:p1'), rp('onmac', '/Users/n/x', 'mac'), rp('here', '/home/n/here')] })
   const sent: any[] = []
-  globalThis.fetch = (async (_u: unknown, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ id: 's1' }), { status: 200 }) }) as typeof fetch
+  globalThis.fetch = (async (u: unknown, init?: RequestInit) => { if (isProof(u)) return noProof(); sent.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ id: 's1' }), { status: 200 }) }) as typeof fetch
   return { ctx, row, sent }
 }
 
@@ -46,6 +48,7 @@ test('a folder picked on a linked computer with no daemon here is recorded for i
   const { ctx, row, sent } = setup()
   ctx.store<PeerRow>('claude_code_peers').put({ ...row, machine: undefined, bound: undefined })
   globalThis.fetch = (async (u: unknown, init?: RequestInit) => {
+    if (isProof(u)) return noProof()
     if (String(u).includes('/browse')) return new Response(JSON.stringify({ path: '/home/x/proj', home: '/home/x', dirs: [], repo: true }), { status: 200 })
     sent.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ id: 's2' }), { status: 200 })
   }) as typeof fetch

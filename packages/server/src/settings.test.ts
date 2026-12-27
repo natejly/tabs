@@ -99,21 +99,13 @@ test('Midnight is a saveable theme and a bogus one is rejected', () => {
   } finally { cleanup() }
 })
 
-test('budget patch: partial merge, records replaced whole, bad input rejected', () => {
+test('budget holds only the phone alerts switch; old limits are dropped, bad input is still rejected', () => {
   const { ctx, cleanup } = mk()
   try {
-    ctx.settings.put({ budget: { perProvider: { openai: 3 }, perFeature: { chat: 2 } } }, 'owner')
-    ctx.settings.put({ budget: { dailyUsdTotal: 7 } }, 'owner')
-    let b = ctx.settings.get().budget
-    assert.equal(b.dailyUsdTotal, 7)
-    assert.deepEqual(b.perProvider, { openai: 3 })
-    ctx.settings.put({ budget: { perProvider: { anthropic: 1 } } }, 'owner')
-    b = ctx.settings.get().budget
-    assert.deepEqual(b.perProvider, { anthropic: 1 }) // nested record replaced, not merged
-    assert.deepEqual(b.perFeature, { chat: 2 })
-    for (const bad of [{ dailyUsdTotal: -1 }, { bogus: 1 }, { perProvider: { nope: 1 } }, { perFeature: { chat: -2 } }])
-      assert.throws(() => ctx.settings.put({ budget: bad }, 'owner'), /./)
-    assert.equal(ctx.settings.get().budget.dailyUsdTotal, 7)
+    ctx.settings.put({ budget: { ntfy: false, perProvider: { openai: 3 }, perFeature: { chat: 2 } } } as never, 'owner')
+    ctx.settings.put({ budget: { dailyUsdTotal: 7 } } as never, 'owner')
+    assert.deepEqual(ctx.settings.get().budget, { ntfy: false })
+    for (const bad of [{ bogus: 1 }, { ntfy: 'yes' }]) assert.throws(() => ctx.settings.put({ budget: bad } as never, 'owner'), /./)
   } finally { cleanup() }
 })
 
@@ -204,17 +196,41 @@ test('settings migration: stored Bot tool calls are hidden once; turning them on
   } finally { cleanup() }
 })
 
-test('codeTheme: empty follows the app; a built-in or custom id is kept; anything else is refused on write and dropped on read', () => {
+test('failures-only tool calls are stored per surface and stay unset until chosen', () => {
+  const { ctx, cleanup } = mk()
+  assert.equal(ctx.settings.get().botToolFailuresOnly, undefined)
+  ctx.settings.put({ botToolFailuresOnly: true, codeToolFailuresOnly: false }, 'owner')
+  assert.equal(ctx.settings.get().botToolFailuresOnly, true)
+  assert.equal(ctx.settings.get().codeToolFailuresOnly, false)
+  cleanup()
+})
+
+test('codeTheme: empty (follows the app) unless picked; a pair, a built-in or a custom id is kept; anything else is refused on write and dropped on read', () => {
   const { ctx, cleanup } = mk()
   try {
     assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.put({ codeTheme: 'pair:grove' }, 'owner').codeTheme, 'pair:grove')
     assert.equal(ctx.settings.put({ codeTheme: 'nord' }, 'owner').codeTheme, 'nord')
     assert.equal(ctx.settings.put({ theme: 'light' }, 'owner').codeTheme, 'nord') // another save keeps it
     assert.equal(ctx.settings.put({ codeTheme: 'custom-mine' }, 'owner').codeTheme, 'custom-mine')
-    for (const bad of ['system', 'no-such-theme']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
+    for (const bad of ['system', 'no-such-theme', 'pair:nord', 'pair:no-such']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
     kvSet(ctx.db, 'settings', JSON.stringify({ codeTheme: 'no-such-theme' }))
     assert.equal(ctx.settings.get().codeTheme, '')
     assert.equal(ctx.settings.put({ codeTheme: '' }, 'owner').codeTheme, '')
+  } finally { cleanup() }
+})
+
+test('renamed themes: ids saved or sent under their old names read as the new ones, so nobody\'s theme changes', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    kvSet(ctx.db, 'settings', JSON.stringify({ theme: 't3-chat-dark', themeLight: 't3-code', themeDark: 't3-code-dark', codeTheme: 'pair:t3-chat' }))
+    const s = new SettingsStore(ctx.db).get()
+    assert.deepEqual([s.theme, s.themeLight, s.themeDark, s.codeTheme], ['orchid-dark', 'onyx', 'onyx-dark', 'pair:orchid'])
+    const p = ctx.settings.put({ theme: 't3-code-dark', themeLight: 't3-chat', themeDark: 't3-chat-dark', codeTheme: 't3-code' }, 'owner') // an older client's whole-object save
+    assert.deepEqual([p.theme, p.themeLight, p.themeDark, p.codeTheme], ['onyx-dark', 'orchid', 'orchid-dark', 'onyx'])
+    kvSet(ctx.db, 'settings', JSON.stringify({ theme: 'system', codeTheme: 'pair:t3-code' }))
+    const q = ctx.settings.get()
+    assert.deepEqual([q.theme, q.codeTheme], ['system', 'pair:onyx'])
   } finally { cleanup() }
 })
 

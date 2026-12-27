@@ -6,40 +6,52 @@ import { chatGptAdminRequest, isChatGptWorkspaceLimit, CODE_ENGINE_ATTACH, CODE_
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
-import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
-import { scopedTheme } from '../../../lib/appearance'
+import { useCodeTheme } from '../useCodeTheme'
+import { ProjectMark } from '../sessions/Folders'
+import { SessionsPanel } from '../sessions/SessionsPanel'
+import { startConfig } from '../../../lib/startCoding'
+import { useCell } from '../../../lib/swrCell'
+import { RAIL_MIN, setRail, useRail } from '../sessions/rail'
+import { HostLabel, useWidth } from './ComposerContext'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
-import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
+import { itemFor, openItem, replaceItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../../ui'
 import { useCodeConfig, usePanelOpen, usePoll } from '../../coding/hooks'
 import { codexApi } from '../../codex-cli/api'
 import { codeStreaming, shownPartial } from './streamBlocks'
+import { LiveOutput } from './liveOutputCtx'
+import { AsideCard } from './AsideCard'
 import { codeApi } from '../api'
-import { codeError } from '../errors'
+import { codeError, setupAgentFor } from '../errors'
 import { limitUntil, statusOf } from '../status'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
-import { keepEvents, keptEvents } from './viewKeep'
+import { forgetKept, keepEvents, keptEvents } from './viewKeep'
+import { forgetSession, tabSessionCache } from './readCache'
+import { useSameValue } from '../../../lib/useSameValue'
 import { CodeComposer } from './Composer'
+import { sentPrompts } from './recall'
 import { Pages } from './Pages'
-import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
 import { requestOpenFile } from './openFile'
+import { confirmAndRun } from './runAction'
+import { viewApi } from './viewApi'
 import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
 import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
 import { requestDiffNav } from './diffNav'
-import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
-import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
-import { PlanCard } from './PlanCard'
+import { codeKey, codeKeyLabel, keyReaches, stepSession, type CodeKey } from './keys'
+import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
+import { HelperAsks } from './HelperAsks'
+import { InlineApproval, LivePlan } from './InlineAsk'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
-import { PanelPlus } from './PanelPlus'
+import { noteAgents } from './panelEnv'
 import { canPr } from './surfaces'
 import { openSubagentTab } from './subagentRef'
 import { ProactiveAgents } from '../sessions/ProactiveAgents'
@@ -60,7 +72,6 @@ import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './do
 import { useTermRunning } from './useTermRunning'
 import './tab.css'
 import './view.css'
-import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
 import { t } from '../../../../../shared/i18n'
 import { t as tr } from '../../../../../shared/i18n'
@@ -72,24 +83,6 @@ const DETAILS_MIN = 712
 const PAGE = 500
 const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status
 
-/** The session's pending approval as the shared approval card: the gate's own entry (full command, truncation marker), same approvalId as the chat card, so the first answer wins. */
-function InlineApproval({ s }: { s: CodeSession }) {
-  const w = s.waiting!
-  const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
-  if (!data || data.approvalId !== w.approvalId) return <p className="hint">{t('Loading the request…')}</p>
-  if (s.peer) registerPeerApproval(w.approvalId, s.peer.id) // another server owns this session: the answer goes there
-  const { open: _here, context: _title, ...card } = approvalView(data) // the card lives in its own session: no "Open session" link back to it, no repeat of its title
-  return <ApprovalCard key={w.approvalId} approval={card} agentId={s.agentId} fullPreview />
-}
-
-/** The plan the session waits on, answered here (Accept, Edit, Reject): the full text comes from the plan event, else from the gate's own card. */
-function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
-  const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
-  const t = text ?? data?.command ?? data?.detail
-  if (t === undefined) return <p className="hint">{tr('Loading the plan…')}</p>
-  return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
-}
-
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
 export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view: string, label: string): void => {
   // An owner-started session is hosted by the main Bot (its approvals land there) but its tab can sit on another Bot's stage; the view opens beside the tab, on that same stage.
@@ -98,7 +91,7 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 }
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
-/** "Copy request for admin" on a ChatGPT workspace cap: its fixed request, with the plan Codex reports filled in. */
+/** "Copy request for admin" on a ChatGPT workspace cap: a fixed request, with the plan Codex reports filled in. */
 async function copyAdminRequest(s: CodeSession, toast: (m: string) => void): Promise<void> {
   const plan = await codexApi.status().then((st) => st.plan, () => undefined)
   try { await navigator.clipboard.writeText(chatGptAdminRequest({ ...(plan ? { plan } : {}), at: s.endedAt ?? Date.now() })); toast(t('Request copied. Send it to your workspace admin.')) } catch { toast(t('Could not copy the request.')) }
@@ -117,9 +110,15 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [details, setDetails] = useState(detailsOpen)
   useEffect(() => on('code:details', () => { if (stageGet().current === tab.id) { setDetailsOpen(true); setDetails(true) } }), [tab.id]) // ⌘K > Show forwarded ports
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
-  const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
+  const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); forgetSession(id); forgetKept(id); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id, { store: tabSessionCache })
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  const themed = useCodeTheme()
+  const config = useCell(startConfig)
+  const railOn = useRail()
+  const railRoom = (useWidth(shell) ?? 0) >= RAIL_MIN, railShown = railRoom && railOn
+  const railAgent = agents.find((a) => a.id === tab.botId) ?? agents.find((a) => a.isMain)
   const front = shownIds(useStage()).includes(tab.id)
   useEffect(() => { // a visible session renews its background-work lease (45 s), so Battery saver still fetches for what is on screen
     if (!front) return
@@ -129,6 +128,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     return () => clearInterval(t)
   }, [front, id])
   const s = run.data
+  const shownSession = useSameValue(s) // the transcript redraws every row when this object changes: a re-read that changed nothing (every poll, every switch back) is not a change
   const filesHere = useFilesHere(s?.machineId)
   const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined
   useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
@@ -150,7 +150,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const set = () => {
       const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
       frame.style.setProperty('--ct-head-h', `${head.offsetHeight}px`)
-      frame.style.setProperty('--ct-foot-h', `${comp ? comp.offsetHeight + 24 : 0}px`)
+      frame.style.setProperty('--ct-foot-h', `${comp ? Math.max(0, Math.round(frame.getBoundingClientRect().bottom - comp.getBoundingClientRect().top + 12)) : 0}px`) // a terminal docked under the box counts too
       const n = frame.clientWidth < DETAILS_MIN
       setNarrow(n)
       if (n && !wasNarrow.current) setDetails(false) // crossing into narrow closes it once (the saved preference is untouched)
@@ -162,6 +162,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     ro.observe(head); ro.observe(frame)
     const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
     if (comp) ro.observe(comp)
+    const lane = root.current?.querySelector('.ct-scroll-wrap') // it gives way when the terminal opens, which moves the box without resizing it
+    if (lane) ro.observe(lane)
     return () => ro.disconnect()
   }, [!!s])
   useEffect(() => { // the overlay is dismissible: Escape closes it
@@ -196,6 +198,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [moving, setMoving] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  const keyRulesRef = useRef(appSettings.keybindings ?? [])
+  keyRulesRef.current = appSettings.keybindings ?? []
+  const keyHint = (label: string, k: CodeKey) => { const c = codeKeyLabel(k, keyRulesRef.current, mac); return c ? `${label} ${c}` : label }
+  const sendQueuedAct = useRef(() => {})
+  const resumeAct = useRef(() => {})
   const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
   const [finderFromPalette, setFinderFromPalette] = useState(false)
   useEffect(() => on('code:finder', (d) => { // the palette's Go to file / Search in files: only the session in front takes it
@@ -216,7 +223,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
       const sibling = cur?.kind === 'codeview' && codeviewSession(cur.ref) === id // this session's Diff or Files view is the front tab: its chords are still this session's
-      const k = codeKey(e, mac)
+      const k = codeKey(e, mac, keyRulesRef.current)
       if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return null
       return k
     }
@@ -236,6 +243,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     window.addEventListener('keydown', onAsk, true)
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', onAsk, true) }
   }, [tab.id, mac, id])
+  useEffect(() => on('code:run-action', (d) => { // a project action's own key (script.<id>.run): the front session takes it
+    const e = d as { actionId: string; done: boolean }
+    if (stageGet().current !== tab.id || modalOpen()) return
+    e.done = true
+    void viewApi.actions(id).then((x) => { const a = x.actions.find((y) => y.id === e.actionId); if (a) void confirmAndRun({ id, agentId: tab.botId }, a, toast); else toast(t('This project has no action with that key')) }).catch(() => {})
+  }), [tab.id, tab.botId, id, toast])
   const escAct = useRef<() => void>(() => {})
   useEffect(() => { // Esc interrupts the running turn from anywhere in this tab (Claude Code's Esc), not only from the message box. Everything that owns Esc keeps it: open layers, any field or terminal, an edit in progress, the pending request. Registered after the Details handler, so the overlay closes first.
     const onEsc = (e: KeyboardEvent) => {
@@ -330,11 +343,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       onSnapshot: () => { force.current = true; setTick((n) => n + 1) },
       onUp: (v) => { if (idNow.current === mine) { setUp(v); if (!v) setPartial(null) } },
       onPartial: (t) => { if (idNow.current === mine) setPartial(t) },
+      onOutput: (call, text) => { if (idNow.current === mine) setLiveOut((o) => ({ ...o, [call]: text })) },
     })
   }, [id, hasS, gone, front, visible, streamOk, take])
   useEffect(() => { if (s?.queued !== undefined) setQueued(s.queued) }, [s]) // the server's count is the truth after every read (a reload, a second window); the local bump only covers the gap between reads
+  const [liveOut, setLiveOut] = useState<Record<string, string>>({}) // running commands' output, by call id; a finished row shows its stored result instead
   const turnOn = !!s?.live && (s.state === 'running' || s.state === 'waiting')
-  useEffect(() => { if (!turnOn) setPartial(null) }, [turnOn]) // a turn that ended leaves no streamed text behind
+  useEffect(() => { if (!turnOn) { setPartial(null); setLiveOut({}) } }, [turnOn]) // a turn that ended leaves no streamed text behind
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
@@ -352,12 +367,16 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (tab.title === 'Coding session' || (prev !== undefined && prev !== title && tab.title !== title)) stageDispatch({ t: 'patch', id: tab.id, patch: { title } })
   }, [title, id, tab.id, tab.title])
 
+  useEffect(() => on('code-send-queued', () => sendQueuedAct.current()), [])
+  useEffect(() => on('code-resume', (d) => { if ((d as { sessionId?: string })?.sessionId === id) resumeAct.current() }), [id])
   useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
+  const project = config.value?.repos.find((r) => r.id === s.repoId)
   const todos = todosOf(events)
   const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
   const agentsUp = upRows.length
+  noteAgents(id, upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))) // the empty panel's launcher lists them too
   const reported = reportedModels(events)
   const upModels = upRows.map((r) => { const m = subagentModel({ reported: reported.get(r.id), input: (r.input as { model?: unknown } | undefined)?.model, inherited: s.model }); return `${r.summary.replace(/^Subagent /, '')}${m ? ` · ${m.label}${m.source === 'inherited' ? ' (inherited)' : ''}` : ''}` })
   const phase = phaseOf(s)
@@ -370,9 +389,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   // Sends never hold the shared `busy` flag (it disabled the composer between rapid messages) and go out one at a time in the order typed.
   // Take a waiting message back: the server withdraws it (or says it was already sent), and its words go into the composer.
   const queuedAct = (seq: number, action: 'edit' | 'remove') => {
-    tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
+    tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text, hold: r.hold, attachments: r.attachments }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
   }
-  const lastQueuedSeq = (() => { if (!s?.live) return undefined; const rows = buildRows(events, { engine: s.engine }); for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'owner' && r.queued && !r.undelivered) return r.seq } return undefined })() // Up arrow in an empty box edits this one
+  const lastQueuedSeq = (() => { if (!s?.live && !s?.queuePaused) return undefined; const rows = buildRows(events, { engine: s.engine, paused: s.queuePaused }); for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'owner' && r.queued && !r.undelivered) return r.seq } return undefined })() // Up arrow in an empty box edits this one
   const send = (text: string, steer: boolean, extras?: CodeSendExtras, cid: string = crypto.randomUUID()) => { // `cid` rides every try of this message, so a Retry after a slow accept is not a second send (server sendonce.ts)
     const key = ++outKey.current
     const files = !!extras?.attachments?.length // attachments stay in the composer until accepted, so a refusal shows there, not here
@@ -394,7 +413,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const goal: CodeGoal | undefined = optGoal === undefined ? s.goal : optGoal.text === null ? undefined : { text: optGoal.text, native: CODE_ENGINE_ATTACH[s.engine ?? 'claude-code'].goal === 'native', setAt: Date.now(), by: 'owner', status: 'pending' }
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
   const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
-  const stopTurn = () => { // stops the current turn only: queued messages go out next, the session stays. The route answers when the process confirms, or after 10 s.
+  const stopTurn = () => { // stops the current turn only: queued messages wait (paused), the session stays. The route answers when the process confirms, or after 10 s.
     if (stopping) return
     setStopping(true); setErr(null)
     codeApi.interrupt(id).catch((e) => setErr(errText(e))).finally(() => { setStopping(false); void run.reload(); emit('code:update', { sessionId: id }) })
@@ -409,7 +428,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
+  resumeAct.current = () => retry()
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
+  sendQueuedAct.current = () => { if (queued > 0 && stageGet().current === tab.id) void sendNow() }
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) 
   escAct.current = () => { if (s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) stopTurn() } // an unresponsive turn is the Force stop button's, not Esc's
   keyAct.current = (k) => {
@@ -435,15 +456,23 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
     openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,
   } : undefined
-  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal' || (v.id === 'pr' && canPr(s))) // a session in the live terminal shows that terminal too // a plain folder has no diff to show
+  const views = secondaryViews.filter((v) => ((v.id === 'diff' || v.id === 'guide') && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal' || (v.id === 'pr' && canPr(s))) // a session in the live terminal shows that terminal too // a plain folder has no diff to show
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <RunCtx.Provider value={runIn}>
-    <div className="ct-frame" {...scopedTheme(appSettings.codeTheme, appSettings)}>
+    <div className="ct-shell" ref={shell}>
+    {railShown && railAgent && <aside className="ct-threads stage-panel" aria-label={t('Thread list')}><SessionsPanel agent={railAgent} rail={{ current: id, open: (x) => replaceItem(tab.id, itemFor({ type: 'code', id: x.id, title: x.title }, tab.botId)), fresh: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: t('Coding') }) }} /></aside>}
+    <div className="ct-frame" {...themed}>
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
-        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></div>
+        {railRoom && <Button size="sm" variant="ghost" icon="panelLeft" aria-label={t('Thread list')} aria-pressed={railOn} tip={t('Thread list')} data-testid="ct-rail-toggle" onClick={() => setRail(!railOn)} />}
+        <div className="ct-crumb">
+          {!s.scratch && s.repoId && <><ProjectMark repo={project} label={project?.label ?? s.repoId} /><span className="ct-crumb-proj truncate">{project?.label ?? s.repoId}</span><span className="ct-crumb-sep" aria-hidden="true">/</span></>}
+          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
+          {!railShown && <SessionSwitcher tab={tab} />}
+        </div>
+        <div className="ct-actions"><HostLabel s={s} /><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={keyHint('Terminal', 'dock')} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></div>
       </header>
       <FolderGone s={s} />
       <SideChatHost s={s} front={front} />
@@ -454,9 +483,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <FileLinkCtx.Provider value={linkEnv}><Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={shownPartial(partial, streaming)} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} /></FileLinkCtx.Provider>
+      <LiveOutput.Provider value={liveOut}><FileLinkCtx.Provider value={linkEnv}><Transcript onQueued={s.live || s.queuePaused ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={shownPartial(partial, streaming)} botName={botName} session={shownSession!} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} /></FileLinkCtx.Provider></LiveOutput.Provider>
       {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>{t('Not sent: {why}', { why: m.failed })} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>{t('Retry')}</Button></> : t('Sending…')}</span></div>)}
-      {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : t('Turn on Dev mode in Settings for the raw error')}>{codeError(s.error, devMode)}</span>{isChatGptWorkspaceLimit(s.error) && <Button size="sm" variant="ghost" data-testid="ct-admin-request" onClick={() => void copyAdminRequest(s, toast)}>{t('Copy request for admin')}</Button>}</Banner></div>}
+      {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : t('Turn on Dev mode in Settings for the raw error')}>{codeError(s.error, devMode)}</span>{setupAgentFor(s) && <Button size="sm" variant="ghost" data-testid="ct-setup-agent" onClick={() => emit('open-onboarding', { agent: setupAgentFor(s) })}>{t('Set up')}</Button>}{isChatGptWorkspaceLimit(s.error) && <Button size="sm" variant="ghost" data-testid="ct-admin-request" onClick={() => void copyAdminRequest(s, toast)}>{t('Copy request for admin')}</Button>}</Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">
           {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
@@ -465,35 +494,36 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>{t('Answer in chat')}</Button>}
         </div>
       )}
+      {!s.delegatedBy && <HelperAsks s={s} />}
+      {s.asides?.map((a) => <div key={a.id} className="ct-ask"><AsideCard sessionId={s.id} ask={a} onDone={afterAnswer} /></div>)}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
       <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
       <Todos todos={todos} />
+      {s.queuePaused && queued > 0 && <p className="ct-status" role="status" data-testid="ct-paused"><span className="truncate">{t('Paused')}</span><Button size="sm" variant="ghost" disabled={busy} onClick={() => void sendNow()}>{t('Resume')}</Button></p>}
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">{t('Usage limit reached. It resumes at {until}.', { until: stat.until })}</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>{t('Resume now')}</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">{t('This session was continued on {v0}; it can\'t take messages. Use the link in Session details to open the one that carries on.', { v0: s.continuedOn.machine?.label ?? CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code'] })}</p>
-        : <CodeComposer editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
-      <DockTerm sessionId={id} cwd={s.cwd} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
+        : <CodeComposer history={() => sentPrompts(buildRows(events, { engine: s.engine, paused: s.queuePaused }))} editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+      <DockTerm session={s} open={dock} onClose={() => setDock(false)} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
-    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }}>
-        <div className="ct-row">
-          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
-          <SessionSwitcher tab={tab} />
-          {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
-          {s.vcs !== 'none' && <PrChip s={s} />}
+    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} views={<>
+        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : v.id === 'guide' ? 'file' : 'branch'} aria-label={v.label} tip={v.id === 'diff' || v.id === 'files' || v.id === 'terminal' ? keyHint(v.label, v.id) : v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
         </div>
+        {s.pages && <div className="ct-row"><Pages pages={s.pages} agentId={s.agentId} /></div>}
+      </>}>
+        <div className="ct-row"><span className="dp-state truncate" data-testid="dp-state">{stat.label}</span></div>
         <div className="ct-row">
-          {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
+          {envs.machines.length > 1 && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
         </div>
-        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : 'branch'} aria-label={v.label} tip={v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
-        </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
       </DetailsPanel>}
+    </div>
     </div>
     </RunCtx.Provider>
   )

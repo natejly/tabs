@@ -119,7 +119,7 @@ test('download: progress, done, open in browser, show in folder, persisted list'
   await row.getByRole('button', { name: /^More for/ }).click()
   await page.getByRole('menuitem', { name: 'Open with default app' }).click()
   await row.getByRole('button', { name: /^More for/ }).click()
-  await page.getByRole('menuitem', { name: 'Show in Finder' }).click()
+  await page.getByRole('menuitem', { name: /^Show in (Finder|folder)$/ }).click()
   await expect.poll(() => env.app.evaluate(() => ((globalThis as any).__shell as string[]).length)).toBeGreaterThanOrEqual(2)
   const shellLog = await env.app.evaluate(() => (globalThis as any).__shell as string[])
   expect(shellLog.some((l) => l.startsWith('open ') && l.endsWith('/report.txt'))).toBe(true)

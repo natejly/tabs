@@ -21,12 +21,14 @@ test('token pins (chars / 4)', () => {
   assert.ok(UI_GUIDE.length <= 650, `guide is ${UI_GUIDE.length} chars`)
 })
 
-test('UI_GUIDE tells the model to load ui_render, not only ui_components', () => {
-  assert.match(UI_GUIDE, /tool_search for ui_render ui_components/)
+test('UI_GUIDE says when to draw, and names no search step', () => {
+  assert.match(UI_GUIDE, /plain text is the default/)
+  assert.match(UI_GUIDE, /ui_render[\s\S]*ui_components/)
+  assert.doesNotMatch(UI_GUIDE, /tool_search/)
 })
 
 test('worked examples parse with zero warnings', () => {
-  assert.equal(EXAMPLES.length, 2)
+  assert.equal(EXAMPLES.length, 4)
   for (const e of EXAMPLES) {
     assert.ok(doc.includes(e.src))
     const r = parseBui(e.src, { complete: true })
@@ -54,4 +56,9 @@ test('parser validates against the registry by default', () => {
   assert.deepEqual(codes('root = Chart("scatter", [], [])'), ['bad-enum', 'missing-prop'])
   assert.deepEqual(codes('root = Slider("a", $x, 1)'), ['missing-prop'])
   assert.deepEqual(codes('root = Image("blob1", "alt")'), [])
+})
+
+test('Stat, Chart and Table take their new last arguments, and old specs still parse', () => {
+  for (const s of ['root = Stat("a", 5, "USD")', 'root = Stat("a", 5, "USD", null, 4, "up")', 'root = Chart("bar", ["a"], [])', 'root = Chart("bar", ["a"], [], "Bank export, as of May")', 'root = Table([], [], "Ledger")']) assert.deepEqual(parseBui(s, { complete: true }).warnings, [], s)
+  assert.match(doc, /set source on Chart and Table/)
 })

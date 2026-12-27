@@ -1,6 +1,7 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import { DEFAULT_MODEL, type ProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { allProviders, firstUsableModel } from '../../providers/keys.js'
+import { newestOfFamily } from '../../providers/models.js'
 import { readFlag } from '../chatgpt/session.js'
 import { planConfig } from '../claude-plan/status.js'
 
@@ -25,5 +26,13 @@ export const hasModelRoute = (ctx: Ctx): boolean => {
   return (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled || routes(ctx).some((p) => p.connected)
 }
 
-/** The read-time model for an untouched default: the first connected route's model while the Claude plan is off, else undefined (Claude stays). */
-export const routeModel = (ctx: Ctx): string | undefined => (planConfig(ctx).enabled ? undefined : firstUsableModel(routes(ctx)))
+/** An older Claude Code does not list the default model: the newest Opus it does list, else undefined (the default stays). */
+const olderClaude = (ctx: Ctx): string | undefined => {
+  const ids = routes(ctx).find((p) => p.id === 'claude-cli' && p.connected)?.models.map((m) => m.id) ?? []
+  if (!ids.length || ids.includes(DEFAULT_MODEL)) return undefined
+  const bare = ids.map((id) => id.slice('claude-cli:'.length))
+  const opus = bare.find((id) => id.startsWith('claude-opus-') && newestOfFamily(id, bare))
+  return opus && `claude-cli:${opus}`
+}
+/** The read-time model for the default: the first connected route's model while the Claude plan is off, the newest Opus an older Claude Code knows while it is on, else undefined (the default stays). */
+export const routeModel = (ctx: Ctx): string | undefined => (planConfig(ctx).enabled ? olderClaude(ctx) : firstUsableModel(routes(ctx)))

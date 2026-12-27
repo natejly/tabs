@@ -1,3 +1,5 @@
+import { msg } from '../../../shared/i18n'
+
 export type HealthLevel = 'silent' | 'soft' | 'loud'
 export interface HealthError { ts: string; source: string; scope: string; level: HealthLevel; surface: string; msg: string; botId?: string }
 export interface HealthSummary {
@@ -18,6 +20,8 @@ export interface HealthSummary {
 }
 
 const RANK: Record<HealthLevel, number> = { loud: 2, soft: 1, silent: 0 }
+/** What became of an error, in words. */
+export const LEVEL_LABEL: Record<HealthLevel, string> = { loud: msg('Shown to you'), soft: msg('Logged'), silent: msg('Hidden') }
 /** Badge class per level (existing .badge variants). */
 export const levelBadge = (l: HealthLevel): string => (l === 'loud' ? 'bad' : l === 'soft' ? 'warn' : '')
 

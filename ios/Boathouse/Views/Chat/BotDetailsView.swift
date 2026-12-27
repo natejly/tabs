@@ -7,76 +7,124 @@ extension AppState {
     }
 }
 
-/// Tap the Bot pill: avatar, status, context usage, and quick rows for model, permissions and Bot settings (plus standing approvals).
+/// Tap the Bot's name: who it is, its computer and Library, its routines, then context, model, permissions and Bot settings (plus standing approvals).
 struct BotDetailsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let agentId: String
     let controls: BotControls
     @State private var rules: [ChatRule] = []
+    @State private var routines: [Routine] = []
     @State private var ctx: ContextResponse?
     @State private var showModel = false
     @State private var showPerms = false
+    @ScaledMetric private var ring: CGFloat = 34
 
     private var agent: Agent? { state.agent(agentId) }
+    private var working: Bool { agent?.status == .working || agent?.status == .thinking }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 12) {
-                        BotCrewmate(agent: agent, size: 44)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(state.name(of: agentId)).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
-                            Text((agent?.status ?? .idle).call).font(.subheadline).foregroundStyle(Theme.text3)
-                        }
-                        Spacer(minLength: 0)
-                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                }
-                Section {
-                    NavigationLink { ContextView(agentId: agentId) } label: { contextRow }
-                }
-                Section {
-                    Button { showModel = true } label: { SubtitleRow(title: "Model", icon: "cpu", subtitle: controls.modelLine(agent)) }
-                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy), danger: PermissionSteps.mode(agent, global: state.autonomy) == "skip") }
-                    Button { dismiss(); state.open(.botEditor(agentId)) } label: { SubtitleRow(title: "Bot settings", icon: "gearshape") }
-                }
-                if !rules.isEmpty {
-                    Section {
-                        ForEach(rules) { r in
-                            HStack {
-                                Text(r.label).foregroundStyle(Theme.text)
-                                Spacer()
-                                Button("Revoke", role: .destructive) { Task { try? await state.api?.revokeChatRule(agentId: agentId, id: r.id); await refetch() } }.font(.footnote)
-                            }
-                        }
-                    } header: { Text("Auto-approving") } footer: { Text("Standing approvals for this chat.") }
-                }
+                identity
+                places
+                routineSection
+                settings
+                approvals
             }
+            .listStyle(.insetGrouped)
             .glassSheet()
             .navigationBarTitleDisplayMode(.inline)
-            .environment(\.defaultMinListRowHeight, 44)
+            .environment(\.defaultMinListRowHeight, Metrics.tap)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showModel, onDismiss: { Task { await controls.load(state, agentId: agentId) } }) { ModelPickerSheet(agentId: agentId, controls: controls) }
             .sheet(isPresented: $showPerms) { PermissionsSheet(agentId: agentId) }
-            .task { await refetch(); await loadContext() }
+            .task { await refetch(); await loadRoutines(); await loadContext() }
         }
         .presentationDetents([.medium, .large])
     }
 
-    @ViewBuilder private var contextRow: some View {
+    private var identity: some View {
+        Section {
+            VStack(spacing: Metrics.gap) {
+                BotCrewmate(agent: agent, size: Metrics.heroAvatar)
+                Text(state.name(of: agentId)).font(.title2.bold()).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                Text((agent?.status ?? .idle).call).font(.subheadline).foregroundStyle(Theme.text3)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private var places: some View {
+        Section {
+            Button { openComputer() } label: { SubtitleRow(title: "Computer", icon: "display", subtitle: working ? "Active" : nil) }
+            Button { openLibrary() } label: { SubtitleRow(title: "Library", icon: "books.vertical") }
+        }
+    }
+
+    @ViewBuilder private var routineSection: some View {
+        if !routines.isEmpty {
+            Section("Routines") {
+                ForEach(routines) { r in RoutineCard(routine: r, changed: { await loadRoutines() }) }
+            }
+        }
+    }
+
+    private var settings: some View {
+        Section {
+            NavigationLink { ContextView(agentId: agentId) } label: { contextRow }
+            Button { showModel = true } label: { SubtitleRow(title: "Model", icon: "cpu", subtitle: controls.modelLine(agent)) }
+            Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy), danger: PermissionSteps.mode(agent, global: state.autonomy) == "skip") }
+            Button { dismiss(); state.open(.botEditor(agentId)) } label: { SubtitleRow(title: "Bot settings", icon: "gearshape") }
+        }
+    }
+
+    @ViewBuilder private var approvals: some View {
+        if !rules.isEmpty {
+            Section {
+                ForEach(rules) { r in
+                    HStack {
+                        Text(r.label).foregroundStyle(Theme.text)
+                        Spacer()
+                        Button(role: .destructive) { Task { try? await state.api?.revokeChatRule(agentId: agentId, id: r.id); await refetch() } } label: { Text("Revoke").tapTarget() }
+                            .font(.footnote).buttonStyle(.borderless)
+                    }
+                }
+            } header: { Text("Auto-approving") } footer: { Text("Standing approvals for this chat.") }
+        }
+    }
+
+    /// The computer is presented from the root: this sheet has to be gone first.
+    private func openComputer() {
+        let app = state, id = agentId
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.screen = ScreenRoute(id: id) }
+    }
+
+    /// The Library opens on this Bot's chip, as from the chat's menu.
+    private func openLibrary() {
+        UserDefaults.standard.set(agentId, forKey: "library.agentId")
+        dismiss()
+        state.open(.library)
+    }
+
+    private var contextRow: some View {
         let pct = ctx.map { ContextUsage.percent(used: $0.used, window: $0.window) } ?? 0
-        HStack(spacing: 14) {
+        return HStack(spacing: Metrics.inner) {
             ZStack {
                 Circle().stroke(Theme.border, lineWidth: 5)
                 Circle().trim(from: 0, to: CGFloat(pct) / 100).stroke(pct > 85 ? Theme.warn : Theme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
-            }.frame(width: 34, height: 34)
+            }.frame(width: ring, height: ring).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ctx.map { ContextUsage.line(used: $0.used, window: $0.window) } ?? "Context").foregroundStyle(Theme.text)
                 if let c = ctx { Text("\(c.used.formatted()) of \(c.window.formatted()) tokens").font(.caption).foregroundStyle(Theme.text3) }
             }
         }
     }
+
+    private func loadRoutines() async { routines = (try? await state.api?.routines(agentId: agentId)) ?? routines }
 
     private func loadContext() async {
         #if DEBUG
@@ -155,7 +203,7 @@ struct PastThreadView: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 8)
         }
-        .background(Theme.page)
+        .background(Theme.bg)
         .navigationTitle(thread.shownTitle).navigationBarTitleDisplayMode(.inline)
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
         .task { await load() }

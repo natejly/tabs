@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import { liveRec } from './runner.js'
 import { sessions, type Rec } from './store.js'
 
-/** The owner's tag list for a session (thread.tag.set): free text, 64 characters each. Mutates the live record when there is one, so the runner's next save keeps it. */
+/** The owner's tag list for a session: free text, 64 characters each. Mutates the live record when there is one, so the runner's next save keeps it. */
 export function setTags(ctx: Ctx, id: string, input: unknown): Rec {
   const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
   if (!s) throw new HttpError(404, 'No such session')

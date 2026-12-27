@@ -1,9 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
-import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
+import { featureOf, resolveTimezone } from '@boathouse/protocol'
+import type { BillingSource, PayReason, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { FALLBACK_PRICE, isCliChat, priceOf, providerOf } from './providers/models.js'
+import { isCliChat, priceOf, providerOf } from './providers/models.js'
 
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
 
@@ -15,9 +14,9 @@ export interface Tokens {
   serverTools: number
 }
 
-/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". `capped` charges them FALLBACK_PRICE: used only by cap accounting (spentToday), never the recorded cost. */
-export function estimateUsd(model: string, t: Tokens, capped = false): number {
-  const base = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
+/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". */
+export function estimateUsd(model: string, t: Tokens): number {
+  const base = priceOf(model)
   // ponytail: `t` is one call everywhere except Claude Code's per-result totals, which can cross `over` as a sum and price high; pass per-call tokens there if that ever matters
   const p = base?.long && t.input + t.cacheRead + t.cacheWrite > base.long.over ? { ...base, ...base.long } : base
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
@@ -50,9 +49,7 @@ export const dayOf = (ms: number, timeZone: string): string => {
 export const payerOf = (billing: BillingSource, model: string, source: string): string =>
   source === 'claude-code' ? 'claude_code' : source === 'codex' || source === 'cursor' || source === 'grok' ? source : billing === 'subscription' ? (providerOf(model) === 'claude-cli' ? 'claude_plan' : isCliChat(providerOf(model)) ? providerOf(model) : 'chatgpt_plan') : billing === 'local' ? 'local' : `${providerOf(model)}_key`
 
-const usd = (n: number) => `$${n.toFixed(2)}`
-
-/** H1: per-call usage ledger (SQLite) and daily cap checks. Day = settings.timezone. */
+/** Per-call usage ledger (SQLite). It only counts: nothing here stops a call. Day = settings.timezone. */
 export class Usage {
   /** Injectable clock for tests. */
   now: () => number = Date.now
@@ -82,9 +79,6 @@ export class Usage {
     }
   }
 
-  /** Called after every record (budget alerts). A throwing hook never breaks recording. */
-  onRecord?: (agentId: string | undefined) => void
-
   private prunedOn = ''
   /** Drops per-call history older than settings.usageConfig.retentionDays (0 = keep). Runs on the first record of each day; the daily totals table is kept. */
   prune(): void {
@@ -113,9 +107,6 @@ export class Usage {
     this.db
       .prepare('INSERT INTO usage_calls(at,day,agent_id,session_id,source,model,provider,billing,reason,input,output,cache_read,cache_write,usd,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(this.now(), this.today(), o.agentId ?? '', o.sessionId ?? '', o.source ?? 'user', o.model, providerOf(o.model), billing, billing === 'api_key' ? o.reason ?? '' : '', t.input, t.output, t.cacheRead, t.cacheWrite, cost, (o.tier ?? '').slice(0, 20))
-    try {
-      this.onRecord?.(o.agentId)
-    } catch {}
     return cost
   }
 
@@ -125,66 +116,19 @@ export class Usage {
     return { usd: r.usd, calls: r.calls }
   }
 
-  /** Spend so far today: total, per Bot, per provider, per feature. */
+  /** Spend so far today: total and per Bot. */
   spentToday(): UsageResponse['today'] {
-    const hardStop = this.settings().budget.hardStop
-    const rows = (this.db.prepare('SELECT agent_id, source, model, billing, SUM(usd) AS usd, SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cr, SUM(cache_write) AS cw, SUM(server_tools) AS st FROM usage WHERE day=? GROUP BY agent_id, source, model, billing').all(this.today()) as { agent_id: string; source: string; model: string; billing: string; usd: number; input: number; output: number; cr: number; cw: number; st: number }[]).map((r) =>
-      hardStop && r.billing === 'api_key' && !isPriced(r.model) ? { ...r, usd: estimateUsd(r.model, { input: r.input, output: r.output, cacheRead: r.cr, cacheWrite: r.cw, serverTools: r.st }, true) } : r) // A10: unpriced paid models count at FALLBACK_PRICE against caps
+    const rows = this.db.prepare('SELECT agent_id, SUM(usd) AS usd FROM usage WHERE day=? GROUP BY agent_id').all(this.today()) as { agent_id: string; usd: number }[]
     const perBot: Record<string, number> = {}
-    const perProvider: Record<string, number> = {}
-    const perFeature: Partial<Record<BudgetFeature, number>> = {}
     let total = 0
     for (const r of rows) {
       total += r.usd
-      if (r.agent_id) perBot[r.agent_id] = (perBot[r.agent_id] ?? 0) + r.usd
-      const p = providerOf(r.model)
-      perProvider[p] = (perProvider[p] ?? 0) + r.usd
-      const f = featureOf(r.source)
-      perFeature[f] = (perFeature[f] ?? 0) + r.usd
+      if (r.agent_id) perBot[r.agent_id] = r.usd
     }
-    return { total, perBot, perProvider, perFeature }
+    return { total, perBot }
   }
 
-  /** The first reached limit (total, Bot, provider, feature), else undefined. Always undefined when hardStop is off. */
-  check(agentId?: string, o: { source?: string; model?: string } = {}): { message: string; scope: 'total' | 'bot' | 'provider' | 'feature'; key: string } | undefined {
-    const { budget } = this.settings()
-    if (!budget.hardStop) return undefined
-    const s = this.spentToday()
-    if (budget.dailyUsdTotal > 0 && s.total >= budget.dailyUsdTotal) return { message: refusal(s.total, budget.dailyUsdTotal), scope: 'total', key: 'total' }
-    if (agentId && budget.dailyUsdPerBot > 0 && (s.perBot[agentId] ?? 0) >= budget.dailyUsdPerBot) return { message: refusal(s.perBot[agentId], budget.dailyUsdPerBot), scope: 'bot', key: `bot:${agentId}` }
-    const provider = o.model ? providerOf(o.model) : undefined
-    const pcap = provider && (budget.perProvider as Record<string, number | undefined>)[provider]
-    if (provider && pcap && (s.perProvider[provider] ?? 0) >= pcap) return { message: refusal(s.perProvider[provider]!, pcap, `${provider} `), scope: 'provider', key: `provider:${provider}` }
-    const feature = o.source ? featureOf(o.source) : undefined
-    const fcap = feature && budget.perFeature[feature]
-    if (feature && fcap && (s.perFeature[feature] ?? 0) >= fcap) return { message: refusal(s.perFeature[feature]!, fcap, `${feature} `), scope: 'feature', key: `feature:${feature}` }
-    return undefined
-  }
-
-  /** Newly crossed 50/80/100 % thresholds of every active limit today (highest per limit), each reported once per day. */
-  alerts(): { key: string; pct: number; spent: number; cap: number }[] {
-    const { budget } = this.settings()
-    const s = this.spentToday()
-    const limits: [string, number, number][] = [['total', s.total, budget.dailyUsdTotal]]
-    for (const [id, v] of Object.entries(s.perBot)) limits.push([`bot:${id}`, v, budget.dailyUsdPerBot])
-    for (const [p, cap] of Object.entries(budget.perProvider)) limits.push([`provider:${p}`, s.perProvider[p] ?? 0, cap])
-    for (const [f, cap] of Object.entries(budget.perFeature)) limits.push([`feature:${f}`, s.perFeature[f as BudgetFeature] ?? 0, cap])
-    const day = this.today()
-    const all: Record<string, 1> = JSON.parse(kvGet(this.db, 'budgetAlerts') ?? '{}')
-    const seen: Record<string, 1> = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(`${day}|`)))
-    const out: { key: string; pct: number; spent: number; cap: number }[] = []
-    for (const [key, spent, cap] of limits) {
-      if (!(cap > 0)) continue
-      const pct = [...BUDGET_ALERT_PCTS].reverse().find((p) => spent >= (cap * p) / 100)
-      if (!pct || seen[`${day}|${key}|${cap}|${pct}`]) continue
-      for (const p of BUDGET_ALERT_PCTS) if (p <= pct) seen[`${day}|${key}|${cap}|${p}`] = 1 // lower steps are covered by the higher one
-      out.push({ key, pct, spent, cap })
-    }
-    if (out.length || Object.keys(seen).length !== Object.keys(all).length) kvSet(this.db, 'budgetAlerts', JSON.stringify(seen))
-    return out
-  }
-
-  report(days = 7): UsageResponse {
+  report(days = 7): UsageResponse & { budget: { dailyUsdPerBot: 0; dailyUsdTotal: 0 } } {
     const first = dayOf(this.now() - (Math.max(days, 1) - 1) * 86_400_000, resolveTimezone(this.settings().timezone))
     const rows = this.db.prepare('SELECT * FROM usage WHERE day>=? ORDER BY day DESC, agent_id, source').all(first) as Record<string, any>[]
     return {
@@ -197,7 +141,7 @@ export class Usage {
         }),
       ),
       today: this.spentToday(),
-      budget: this.settings().budget,
+      budget: { dailyUsdPerBot: 0, dailyUsdTotal: 0 }, // phones already in use cannot read this reply without it; 0 = no limit
       breakdown: this.breakdown(first),
     }
   }
@@ -230,44 +174,23 @@ export class Usage {
     return v ? JSON.parse(v) : undefined
   }
 
-  // ---- budget pause flag: "this Bot hit its cap on <day>"; heartbeat/routine code reads isPaused ----
+  // ---- "this Bot rests for <day>" (its computer ran out of minutes); heartbeat, routine and watch code reads isPaused ----
   private flags(): Record<string, string> {
     return JSON.parse(kvGet(this.db, 'budgetPaused') ?? '{}')
   }
-  /** Mark a Bot (or '' for the global cap) as budget-paused for today. `daily` = a daily USD cap did it, so isPaused re-checks the cap (a raised cap or Stop-at-limit off lifts it at once). */
-  pause(agentId: string, o: { daily?: boolean } = {}): void {
-    const f = this.flags(), today = this.today()
-    const [day, kind] = (f[agentId] ?? '').split('|')
-    // Flag per key: `<day>` plain, `<day>|daily` a daily cap, `<day>|both` both. One cause never replaces the other (either order).
-    const had = day === today ? (kind === 'both' ? 'both' : kind === 'daily' ? 'daily' : 'plain') : undefined
-    const now = o.daily ? 'daily' : 'plain'
-    const next = had && had !== now ? 'both' : now
-    f[agentId] = next === 'plain' ? today : `${today}|${next}`
-    kvSet(this.db, 'budgetPaused', JSON.stringify(f))
+  pause(agentId: string): void {
+    kvSet(this.db, 'budgetPaused', JSON.stringify({ ...this.flags(), [agentId]: this.today() }))
   }
-  /** True while paused for today's cap (clears itself when the day rolls over, or when a daily cap that caused it is no longer reached). */
+  /** Clears itself when the day rolls over. `<day>|daily` is a pause an old spending limit left behind: it no longer counts. */
   isPaused(agentId: string): boolean {
-    const f = this.flags()
-    const today = this.today()
-    let paused = false
-    for (const key of agentId ? [agentId, ''] : ['']) {
-      const v = f[key]
-      if (v === undefined || v.split('|')[0] !== today) continue
-      const kind = v.split('|')[1]
-      if ((kind === 'daily' || kind === 'both') && !this.check(key || undefined)) { // check() only reads the ledger: it never pauses
-        // Lifting the daily cap clears only what that cap caused: a plain pause for today stays.
-        if (kind === 'daily') delete f[key]; else f[key] = today
-        kvSet(this.db, 'budgetPaused', JSON.stringify(f))
-        if (kind === 'daily') continue
-      }
-      paused = true
-    }
-    return paused
+    const [day, kind] = (this.flags()[agentId] ?? '').split('|')
+    return day === this.today() && kind !== 'daily'
+  }
+  unpause(agentId: string): void {
+    const { [agentId]: _, ...rest } = this.flags()
+    kvSet(this.db, 'budgetPaused', JSON.stringify(rest))
   }
   clearPauses(): void {
     kvSet(this.db, 'budgetPaused', '{}')
   }
 }
-
-const refusal = (spent: number, cap: number, what = '') =>
-  `Daily ${what}spend limit reached (${usd(spent)} of ${usd(cap)}). Raise it in ${SETTINGS_PATHS.spending} or wait until tomorrow.`

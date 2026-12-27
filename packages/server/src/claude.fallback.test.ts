@@ -29,9 +29,8 @@ function rig(o: { broken: Record<string, () => unknown>; streamFirst?: boolean; 
     review: async () => ({}) as any,
   }
   const c = withGuards(inner, {
-    usage: { check: () => undefined, record: (x: any) => recorded.push({ model: x.model, tokens: x.tokens }), pause() {} } as any,
+    usage: { record: (x: any) => recorded.push({ model: x.model, tokens: x.tokens }), pause() {} } as any,
     settings: () => ({ halted: false, fallbackModel: o.fallback ?? 'anthropic:claude-sonnet-5-5', ...o.settings }) as any,
-    onBudgetRefusal() {}, audit() {},
     onFallback: (i) => notices.push({ from: i.from, to: i.to }),
   })
   return { c, calls, recorded, notices }

@@ -47,7 +47,7 @@ struct SubtitleRow: View {
             Text(title).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
             if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(danger ? Theme.bad : Theme.text3).lineLimit(1) }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text3).accessibilityHidden(true)
         }.contentShape(Rectangle())
     }
 }
@@ -72,7 +72,8 @@ struct PermissionsSheet: View {
                     ForEach(PermissionSteps.steps, id: \.id) { l in
                         Button { set(l.id) } label: { row(l.label, l.desc, Self.icon(l.id), selected: step == l.id) }
                     }
-                }
+                } footer: { if state.limited { LimitedNote(what: "change what a Bot may do without asking") } }
+                .disabled(state.limited)
                 Section {
                     Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) {
                         VStack(alignment: .leading, spacing: 2) { Label("Plan first", systemImage: "list.clipboard"); Text(PermissionSteps.planDesc).font(.caption).foregroundStyle(Theme.text3) }
@@ -80,7 +81,7 @@ struct PermissionsSheet: View {
                 }
                 Section {
                     Button(role: .destructive) { set("skip") } label: { row(PermissionSteps.skipLabel, PermissionSteps.skipDesc, "exclamationmark.triangle", selected: step == "skip", danger: true) }
-                }
+                }.disabled(state.limited)
             }
             .glassSheet()
             .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
@@ -144,6 +145,7 @@ struct ModelPickerSheet: View {
                 } else if groups.isEmpty {
                     Section { Text("No models are available yet. Sign in to a plan or add a key in Settings > Models on the desktop app.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
+                if state.limited { Section { LimitedNote(what: "change this chat's model or effort") } }
                 Section {
                     row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }
                 } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }
@@ -162,7 +164,7 @@ struct ModelPickerSheet: View {
             .glassSheet()
             .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .disabled(busy)
+            .disabled(busy || state.limited)
         }
         .presentationDetents([.medium, .large])
     }

@@ -1,5 +1,4 @@
-// How the timeline groups, folds and labels its rows (notices: THIRD_PARTY_NOTICES.md);
-// this is Boathouse's own implementation over its CodeEvent log.
+// Groups, folds and labels the work in a coding session: Boathouse's own implementation over its CodeEvent log. See THIRD_PARTY_NOTICES.md.
 import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
 import { queuedLast } from '../../../lib/queueOrder'
 import { boundaries, buildRows, drawable, type Row, type ToolRow } from './model'
@@ -36,6 +35,8 @@ export interface Work {
   exit?: number
   /** A thought's text. */
   text?: string
+  /** A subagent's own message (not thinking): WorkRow shows it open, as markdown. */
+  reply?: boolean
   /** Subagent card: what it was asked to do, and the calls made inside it. */
   detail?: string
   children?: Work[]
@@ -57,7 +58,7 @@ export interface Work {
 }
 
 export interface Approval { title: string; command?: string }
-/** One file's net edits over a turn (Claude Code's Changes card, the turn diff summary). */
+/** One file's net edits over a turn (Claude Code's Changes card). */
 export interface FileChange { file: string; add: number; del: number; edits: number; diff: DiffLine[] }
 export interface Changes { files: FileChange[]; add: number; del: number }
 export type Item =
@@ -70,7 +71,7 @@ export type Item =
   | { kind: 'changes'; seq: number; c: Changes }
   | { kind: 'approval'; seq: number; a: Approval }
 
-export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
+export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string; paused?: boolean }
 
 // ---------- small helpers ----------
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -334,7 +335,7 @@ function groupEntries(entries: Entry[]): Item[] {
 }
 
 export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
-  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine }), o.waitingPlan))
+  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine, paused: o.paused }), o.waitingPlan))
   const at = new Map(events.map((e) => [e.seq, e.at]))
   const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
   const cards = new Map<string, Work>()
@@ -352,7 +353,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
       if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)
     } else if (r.kind === 'thought') {
-      const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.agent ? { agent: r.agent } : {}) }
+      const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.reply ? { reply: true } : {}), ...(r.agent ? { agent: r.agent } : {}) }
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
       if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)

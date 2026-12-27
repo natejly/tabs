@@ -6,6 +6,7 @@ import { dropPending, refreshPending, usePendingApprovals } from '../../lib/botA
 import { showError } from '../../lib/toast'
 import { Button, Dialog, useNow } from '../../ui'
 import { waitingItems } from './waiting'
+import { addBotNeeds } from './needs'
 import { t } from '../../../../shared/i18n'
 import './waiting.css'
 
@@ -36,7 +37,8 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
             <li key={i.id} className="waiting-row">
               <div className="waiting-txt">
                 <span className="item-title truncate">{i.botName}</span>
-                <span className="hint waiting-what">{i.what}</span>
+                <span className={`hint waiting-what${i.inline ? '' : ' cut'}`}>{i.what}</span>
+                {i.detail && <span className={`mono waiting-detail${i.inline ? '' : ' cut'}`}>{i.detail}</span>}
                 <span className="hint tnum">{i.age}</span>
               </div>
               <div className="waiting-actions">
@@ -58,7 +60,10 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
 function WaitingHost() {
   const [open, setOpen] = useState(false)
   const pending = usePendingApprovals()
-  const { agents, select } = useApp()
+  const { agents, select, unread, openHref } = useApp()
+  const needs = useRef({ agents, unread, select, openHref })
+  needs.current = { agents, unread, select, openHref }
+  useEffect(() => addBotNeeds(() => needs.current), [])
   const now = useNow(30_000)
   useEffect(() => on('open-waiting', () => setOpen(true)), [])
   if (!open) return null

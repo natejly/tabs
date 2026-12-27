@@ -1,5 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
+import type { CodeEvent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -16,13 +17,25 @@ import { addEvent, codeBus, config, env as clock, repoOf, sessions, type Rec } f
 
 /** Forget the conversation (both engines resume through `sdkSessionId`, so dropping it is what makes the next spawn start fresh). Used by /clear and by a rewind to before the first message. */
 export function forgetConversation(s: Rec): void {
-  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
+  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.nextCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
   delete s.codexTurns; delete s.codexDrop; delete s.cursorRuns; delete s.cursorKeep
   s.cleared = true // the interactive CLI would otherwise `--continue` the folder's last conversation
 }
 export const engineOf = (s: Rec): string => s.engine ?? 'claude-code'
 /** The SDK options that cut the resumed conversation after the rewound-to turn. */
 export const resumeAtOptions = (s: Pick<Rec, 'resumeAt'>): { resumeSessionAt?: string } => (s.resumeAt ? { resumeSessionAt: s.resumeAt } : {})
+
+/** Claude Code no longer holds the message a rewind pinned (it summarised the chat since), so every start at it fails. */
+export const PIN_LOST = /No message found with message\.uuid/i
+/** The events the last rewind left standing: what the conversation was at the point it went back to. */
+export function keptHistory(all: CodeEvent[]): CodeEvent[] {
+  let kept: CodeEvent[] = []
+  for (const e of all.slice(0, all.map((x) => x.kind).lastIndexOf('rewind') + 1)) kept = e.kind === 'rewind' ? kept.filter((k) => k.seq <= e.after) : [...kept, e]
+  return kept
+}
+
+/** The events that still stand now: everything but what the rewinds dropped. */
+export const standing = (all: CodeEvent[]): CodeEvent[] => all.reduce<CodeEvent[]>((out, e) => (e.kind === 'rewind' ? out.filter((x) => x.seq <= e.after) : [...out, e]), [])
 
 /** Why the conversation cannot be rolled back for `turn`, if so. Turn 0 is the start: the next message begins a fresh conversation (Claude Code and Codex both). */
 export function conversationProblem(ctx: Ctx, s: Rec, turn: number): string | undefined {

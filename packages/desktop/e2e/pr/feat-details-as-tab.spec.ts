@@ -115,9 +115,9 @@ test('New tab: Library as preview tiles with Show library; Computer; no pins', a
   await stageOn(page)
   await openNewTab(page)
   const nt = page.getByTestId('newtab')
-  const tiles = nt.getByTestId('ntp-preview')
+  const tiles = nt.getByTestId('ntp-library-item')
   await expect(tiles.first()).toBeVisible({ timeout: 15_000 })
-  expect(await tiles.count()).toBeLessThanOrEqual(8)
+  expect(await tiles.count()).toBeLessThanOrEqual(6)
   await expect(tiles.first().locator('.file-thumb')).toHaveCount(1) // a preview, or the type icon
   await page.screenshot({ path: `${SHOTS}/after-${tag}-newtab.png` })
   // arrows and Enter work on tiles; typing filters
@@ -147,25 +147,26 @@ test('Start coding session: the tab becomes the composer, then the thread; the s
   await shot('coding-before-start')
   const tabs = rail(page).locator('.bs-tab')
   const before = await tabs.count()
+  const front = page.locator('.stage-item:not(.kept)') // a swapped-out session stays mounted, hidden
   await ncs.getByRole('textbox', { name: 'Coding request' }).fill('First task')
   await ncs.getByRole('textbox', { name: 'Coding request' }).press('Enter')
-  await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('First task') // the same tab is now the thread
+  await expect(front.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('First task') // the same tab is now the thread
   expect(await tabs.count()).toBe(before)
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toHaveCount(0)
   await shot('coding-after-start')
   // New session: back to the composer in this tab; start a second one
-  await page.getByTestId('ct-switcher').click()
+  await front.getByTestId('ct-switcher').click()
   await shot('coding-switcher')
   await page.getByRole('menuitem', { name: 'New session' }).click()
   await expect(ncs).toBeVisible()
   expect(await tabs.count()).toBe(before)
   await ncs.getByRole('textbox', { name: 'Coding request' }).fill('Second task')
   await ncs.getByRole('textbox', { name: 'Coding request' }).press('Enter')
-  await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('Second task')
+  await expect(front.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('Second task')
   // switch back to the first
-  await page.getByTestId('ct-switcher').click()
+  await front.getByTestId('ct-switcher').click()
   await page.getByRole('menuitemcheckbox', { name: /First task/ }).or(page.getByRole('menuitem', { name: /First task/ })).first().click()
-  await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('First task')
+  await expect(front.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toContainText('First task')
   expect(await tabs.count()).toBe(before)
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })

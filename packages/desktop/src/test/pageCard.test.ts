@@ -49,3 +49,9 @@ test('pageActed: with the feed tab unknown, only the Bot\'s newest page counts, 
   assert.equal(pageActed({ key: 'amazon', wc: undefined }, 't4', newest), false)
   assert.equal(pageActed({ key: 'amazon', wc: 3 }, 't3', newest), true) // a known feed tab always wins
 })
+
+test('pageState: a waiting handoff reads Needs you (or You\'re driving once taken) on its own page, whatever the Bot last did', () => {
+  assert.equal(pageState({ ...base, asked: true, working: true }), 'needs')
+  assert.equal(pageState({ ...base, asked: true, acted: false }), 'needs')
+  assert.equal(pageState({ ...base, asked: true, held: true, acted: false }), 'yours')
+})

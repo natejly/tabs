@@ -34,7 +34,7 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
     const s = own(c.req.param('id'))
     const facts = await reviewFacts(ctx, s)
     const w = written.get(s.id)
-    return c.json({ facts, ...(w && w.key === keyOf(facts) ? { narrative: w.narrative } : {}) } satisfies CodeReviewRes)
+    return c.json({ facts, ...(w ? (w.key === keyOf(facts) ? { narrative: w.narrative } : { stale: w.narrative }) : {}) } satisfies CodeReviewRes)
   })
   // The owner's press of "Write guide": the only place a model is called. Input is the measured facts plus a capped, scrubbed diff; the agent's own words go in as labelled claims.
   app.post(`${B}/guide`, async (c) => {

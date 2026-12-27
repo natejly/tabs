@@ -7,7 +7,7 @@ import { parseCanvasUrl, parseFileUrl, parseSnippetUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
-import { darwinFrame, overlayColors, overlayFrame, vibrancyMaterial } from './frame'
+import { backdropFor, darwinFrame, overlayColors, overlayFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './shortcuts'
 import { watchGlassAccent } from './accent'
 import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
@@ -95,20 +95,25 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash: hash.replace(/^#/, '') } : undefined)
 }
 
-/** macOS sidebar vibrancy behind a transparent page; the renderer keeps .main solid. Off elsewhere and under Reduce Transparency (the page then paints opaque). */
+/** The app windows' see-through frame on this computer; the renderer keeps .main solid. None under Reduce Transparency (the page then paints opaque). */
+export const wantBackdrop = () => backdropFor(process.platform, release(), { reduced: nativeTheme.prefersReducedTransparency, opaque: process.env.BOATHOUSE_OPAQUE_WINDOW === '1' })
+
+/** macOS sidebar vibrancy, for the small windows that use it as their whole material. */
 export const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !nativeTheme.prefersReducedTransparency
 
 /** The chrome every app window shares (main, chat/session/tab pop-outs): material, background, traffic lights, icon, preload. Sizes and bounds are the caller's. */
 export function baseWindowOptions(): BrowserWindowConstructorOptions {
-  const vibrant = wantVibrancy()
+  const backdrop = wantBackdrop(), vibrant = backdrop === 'vibrancy'
   return {
-    backgroundColor: vibrant ? '#00000000' : windowBg(),
+    backgroundColor: backdrop ? '#00000000' : windowBg(),
     ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
+    ...(backdrop === 'acrylic' && { backgroundMaterial: 'acrylic' as const }),
+    ...(backdrop === 'clear' && { transparent: true }), // fixed when the window is made: a live change only repaints the page
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...darwinFrame(process.platform, release()),
     ...overlayFrame(process.platform, nativeTheme.shouldUseDarkColors),
-    webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
+    webPreferences: { ...webPreferences(), ...(backdrop && { additionalArguments: ['--boathouse-vibrancy'] }) },
   }
 }
 
@@ -122,15 +127,28 @@ export const viewerWindowOptions = (): BrowserWindowConstructorOptions => ({ bac
 export function followLook(win: BrowserWindow, material = true): void {
   const sync = () => {
     if (win.isDestroyed()) return
-    const vibrant = material && wantVibrancy()
-    if (material) win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
-    win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
+    const backdrop = material ? wantBackdrop() : null
+    if (material) {
+      const vibrant = backdrop === 'vibrancy'
+      win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
+      if (process.platform === 'win32') win.setBackgroundMaterial(backdrop === 'acrylic' ? 'acrylic' : 'none')
+    }
+    win.setBackgroundColor(backdrop ? '#00000000' : windowBg())
     if (process.platform !== 'darwin' && material) win.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors))
-    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:a11y', { vibrancy: vibrant, highContrast: nativeTheme.shouldUseHighContrastColors })
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:a11y', { vibrancy: !!backdrop, highContrast: nativeTheme.shouldUseHighContrastColors, square: win.isMaximized() || win.isFullScreen() })
   }
   nativeTheme.on('updated', sync)
+  if (process.platform === 'linux') for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) win.on(e as 'maximize', sync) // a transparent window draws its own corners
   win.on('focus', sync) // backstop: prefersReducedTransparency is not one of nativeTheme's 'updated' triggers
-  win.webContents.on('ipc-message', (_e, ch) => { if (ch === 'desktop:a11yChanged') sync() }) // the page's own media-query change events
+  win.webContents.on('ipc-message', (_e, ch, what: unknown) => {
+    if (ch === 'desktop:a11yChanged') sync() // the page's own media-query change events
+    // A see-through Linux window gets no system buttons, so the page draws them (components/WindowControls.tsx).
+    else if (ch === 'desktop:windowControl' && material) {
+      if (what === 'minimize') win.minimize()
+      else if (what === 'maximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize() }
+      else if (what === 'close') win.close()
+    }
+  })
   win.on('closed', () => nativeTheme.off('updated', sync))
 }
 

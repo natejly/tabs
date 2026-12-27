@@ -92,7 +92,7 @@ test('Routines: a one-off can have its time edited, and Edit from the detail put
   await expect(detail.getByRole('button', { name: 'Run now' })).toBeFocused()
   await shot(page, 'r4-routine-detail', theme)
   await detail.getByRole('button', { name: 'Edit', exact: true }).click()
-  await expect(page.getByLabel('Routine name')).toBeFocused()
+  await expect(page.locator('.routine-item').getByLabel('Name', { exact: true })).toBeFocused()
   const when = page.getByLabel('Date and time')
   const next = new Date(at + 2 * 3_600_000)
   const local = new Date(next.getTime() - next.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)

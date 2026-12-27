@@ -122,7 +122,8 @@ try {
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
-    rmSync(tmp, { recursive: true, force: true })
+    // The app's helper processes can still be writing (a graphics shader cache). A leftover temp folder is no reason to stop an install.
+    try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch (e) { console.warn(`could not remove ${tmp}: ${e.message}`) }
   }
   console.log('smoke test passed')
   if (noInstall) ok = true
@@ -144,6 +145,8 @@ try {
   const asar = 'resources/app.asar'
   sha(`${lp.dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
   console.log('app.asar sha256 verified')
+  // Where this copy came from: the app's update check asks this checkout's remote (main/updaterLinux.ts).
+  writeFileSync(`${lp.dest}/source.json`, JSON.stringify({ root, commit: sha1 }))
   for (const px of ICON_SIZES) { mkdirSync(dirname(lp.icon(px)), { recursive: true }); cpSync(resolve(wt, `packages/desktop/build/icon-sizes/icon-${px}.png`), lp.icon(px)) }
   mkdirSync(dirname(lp.desktop), { recursive: true })
   writeFileSync(lp.desktop, desktopEntry(lp.exe), { mode: 0o644 })

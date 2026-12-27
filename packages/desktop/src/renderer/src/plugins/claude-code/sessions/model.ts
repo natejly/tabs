@@ -9,6 +9,10 @@ export const stateOf = (s: StatusSrc): ListState => { const k = statusOf(s).kind
 export const stateLabel = (s: StatusSrc): string => { const k = stateOf(s); return k === 'waiting' ? statusOf(s).label : LIST_STATE[k] }
 const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, waiting: 2, idle: 2, ready: 2, failed: 3, done: 4 }
 
+/** A watched pull request with checks still running: the session counts as working, though no turn runs. */
+export const watching = (s: Pick<CodeSession, 'linkedPrs'>): boolean => !!s.linkedPrs?.some((p) => p.watch && p.checks === 'pending' && p.state !== 'merged' && p.state !== 'closed')
+const rank = (s: CodeSession): number => (watching(s) ? Math.min(RANK[stateOf(s)], 1) : RANK[stateOf(s)])
+
 /** Where a pinned session sits: the owner's drag order when it has one, else newest pin first (a negative time sorts ahead of every small order number). */
 export const pinKey = (s: Pick<CodeSession, 'pinnedAt' | 'pinOrder'>): number => (s.pinnedAt ? (s.pinOrder ?? -s.pinnedAt) : 0)
 
@@ -35,7 +39,7 @@ export function recent(list: readonly CodeSession[], repoLabel: (id: string) => 
   const keep = (s: CodeSession) => !needle || [s.title, s.branch ?? '', s.engine ?? 'claude-code', repoLabel(s.repoId)].some((x) => x.toLowerCase().includes(needle))
   const shown = list.filter(keep)
   const order = (a: CodeSession, b: CodeSession) =>
-    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || pinKey(a) - pinKey(b) || (by === 'manual' ? manualKey(a) - manualKey(b) : Number(RANK[stateOf(a)] > 1) - Number(RANK[stateOf(b)] > 1) || at(b, by) - at(a, by))
+    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || pinKey(a) - pinKey(b) || (by === 'manual' ? manualKey(a) - manualKey(b) : Number(rank(a) > 1) - Number(rank(b) > 1) || at(b, by) - at(a, by))
   const asleep = (s: CodeSession) => !s.settledAt && isSnoozed(s, now) // hidden until it wakes; it keeps working
   return { rows: shown.filter((s) => !s.settledAt && !asleep(s)).sort(order), settled: shown.filter((s) => s.settledAt).sort((a, b) => (by === 'created' ? b.createdAt - a.createdAt : b.settledAt! - a.settledAt!)), snoozed: shown.filter(asleep).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!) }
 }
@@ -56,7 +60,7 @@ export function dateBucket(ts: number, now: number): DateBucket {
 export function byDate(all: readonly CodeSession[], now: number, by: SortBy = 'updated'): { label: DateBucket | null; rows: CodeSession[] }[] {
   const { top: rows, kids } = nestHelpers(all)
   if (by === 'manual') return rows.length ? [{ label: null, rows: rows.flatMap((s) => [s, ...(kids.get(s.id) ?? [])]) }] : [] // custom order: the list as dragged, no date headers
-  const lead = rows.filter((s) => s.pinnedAt || RANK[stateOf(s)] <= 1)
+  const lead = rows.filter((s) => s.pinnedAt || rank(s) <= 1)
   const rest = rows.filter((s) => !lead.includes(s)).sort((a, b) => at(b, by) - at(a, by))
   const out: { label: DateBucket | null; rows: CodeSession[] }[] = lead.length ? [{ label: null, rows: lead }] : []
   for (const s of rest) {

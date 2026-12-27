@@ -210,7 +210,7 @@ test('Take over: with no current tab, acts and reads naming no tab are refused o
   assert.equal(calls.slice(before).some((x) => /^(Input|Page\.navigate|Accessibility)/.test(x.method)), false, 'nothing reached the page')
 })
 
-test('web search hint: the browser tool says how to search and web_fetch says not to', () => {
-  assert.match(browserTool.description, /google\.com\/search\?q=.*get_text.*web_fetch/s)
-  assert.match(webFetchTool.description, /google\.com\/search/)
+test('web search hint: search and plain reading go to web_search and web_fetch, a search page in the browser is the last resort', () => {
+  assert.match(browserTool.description, /Not for searching.*web_search and web_fetch.*Only without web_search.*google\.com\/search\?q=.*get_text/s)
+  assert.match(webFetchTool.description, /Not for search-engine result pages: use web_search/)
 })
