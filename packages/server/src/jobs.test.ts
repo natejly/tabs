@@ -417,7 +417,8 @@ test('the stop script takes only the recorded pid of a job log, never a name', (
   for (const pid of [0, 1, -5, 1.5, NaN]) assert.throws(() => boxStopScript(pid, log), /bad pid/)
   assert.throws(() => boxStopScript(4321, '/tmp/other.log'), /bad log/)
   assert.throws(() => boxStopScript(4321, '/tmp/bh-0123456789abcdef.log; id'), /bad log/)
-  assert.deepEqual([boxStopped('GONE\n'), boxStopped('profile noise\nGONE\n'), boxStopped('LEFT\n'), boxStopped(''), boxStopped(`ran: ${boxStopScript(4321, log)}\n`)], [true, true, false, false, false])
+  const due = '\n[notice: this computer will be rebuilt the next time nothing is running in it]'
+  assert.deepEqual([boxStopped('GONE\n'), boxStopped('profile noise\nGONE\n'), boxStopped(`GONE\n${due}`), boxStopped('LEFT\n'), boxStopped(`LEFT\n${due}`), boxStopped(''), boxStopped(`ran: ${boxStopScript(4321, log)}\n`)], [true, true, true, false, false, false, false])
 })
 
 /** A box whose commands run on this host, wrapped the way `docker exec` wraps them. The scripts read /proc, so these tests need Linux (a box always is). */
@@ -457,12 +458,14 @@ async function launch(command: string, n: number): Promise<{ pid: number; log: s
 }
 const drop = (log: string) => { for (const f of [log, `${log}.exit`]) fs.rmSync(f, { force: true }) }
 
-test('stopping a background command ends all of it: the command under `timeout`, a child in a session of its own, one that ignores TERM, and one whose shell is gone', { ...linux, timeout: 60_000 }, async () => {
+test('stopping a background command ends all of it: the command under `timeout`, a child in a session of its own, one that ignores TERM, one whose shell is gone, and a daemon that left its parent, session and environment behind', { ...linux, timeout: 60_000 }, async () => {
   const plain = await launch('echo up; sleep 61.5; echo done', 4) // shell, timeout, shell, sleep
   const nested = await launch("setsid sh -c 'echo up; exec sleep 62.5' & sleep 63.5; echo done", 5)
   const deaf = await launch("trap '' TERM; echo up; while :; do sleep 0.2; done", 3)
   const orphan = await launch('echo up; sleep 66.5; echo done', 4)
-  const jobs = [plain, nested, deaf, orphan]
+  const daemon = await launch('(setsid env -i sleep 67.5 & echo daemon $!); echo up; sleep 68.5; echo done', 4)
+  daemon.pids.push(Number(/^daemon (\d+)$/m.exec(readTail(daemon.log))![1])) // whatever its parent is, this is the job's
+  const jobs = [plain, nested, deaf, orphan, daemon]
   try {
     process.kill(orphan.pid, 'SIGTERM') // all a stop used to do: the shell goes, the command stays
     await waitFor(() => alive([orphan.pid]).length === 0)

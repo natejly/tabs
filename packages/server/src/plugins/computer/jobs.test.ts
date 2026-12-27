@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeBox, FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
-import type { ExecOpts } from '../../slots.js'
+import type { ExecOpts, Sandbox } from '../../slots.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
+import { createDockerBox, type DockerFn } from './docker.js'
 import { jobTools } from './jobs.js'
 import { boxTools } from './tools.js'
 
 const [status, stop] = jobTools
 
-function setup(box?: FakeBox) {
+function setup(box?: Sandbox) {
   const m = makeCtx(new FakeClaude([]), box)
   const main = m.ctx.agents.ensureMain()
   const guest = m.ctx.agents.create({ name: 'Guest' })
@@ -104,5 +105,29 @@ test('job_stop does not say stopped when the computer did not confirm it', async
     assert.match(await status!.run({ id }, s.as()), /stop not confirmed, may still be running/)
     assert.equal(await stop!.run({ id }, s.as()), `Stopped job ${id}.`)
     assert.equal(s.ctx.tasks.get(id)!.status, 'cancelled')
+  } finally { s.cleanup() }
+})
+
+test('a computer waiting to be rebuilt ends every answer with a notice: a background command still gets its pid, its log holds only what it printed, and its stop is confirmed', async () => {
+  const docker: DockerFn = async (args) => {
+    const say = (s: string) => ({ stdout: s, stderr: '', combined: s, code: 0 })
+    if (args[0] === 'inspect') return say(args[2] === '{{.State.Running}}' ? 'true' : '/home/box ') // up, and made before ~/files was mounted
+    if (args[0] === 'top') return say('ARGS\nsleep infinity\nnpm run dev\n')
+    const command = args.at(-1)!
+    return say(/^S=4242\n/.test(command) ? 'GONE\n' : /^if kill -0 4242 /.test(command) ? 'ALIVE\nBYTES:6\nCODE:\nTAIL\nready\n' : /echo \$!$/.test(command) ? '4242\n' : '')
+  }
+  const box = createDockerBox('img', { docker, mounts: () => [{ host: '/data/files', dest: '/home/box/files' }] }), s = setup(box)
+  try {
+    assert.match((await box.exec(s.main.id, ':')).output, /notice: this computer will be rebuilt/)
+    for (const stopIt of [(id: string) => stop!.run({ id }, s.as()), async (id: string) => { assert.equal(s.ctx.loop.interruptAll(), 1); await s.ctx.tasks.stopped(id) }]) {
+      await boxTools.find((t) => t.name === 'box_shell')!.run({ command: 'npm run dev', background: true }, s.as())
+      const id = s.ctx.tasks.list().find((t) => t.status === 'running')!.id
+      await waitFor(() => !!s.ctx.tasks.get(id)!.pid || s.ctx.tasks.get(id)!.status !== 'running')
+      assert.deepEqual([s.ctx.tasks.get(id)!.status, s.ctx.tasks.get(id)!.pid], ['running', 4242])
+      await s.ctx.tasks.tick()
+      assert.equal(s.ctx.tasks.tail(id), 'ready\n')
+      await stopIt(id)
+      assert.equal(s.ctx.tasks.get(id)!.status, 'cancelled')
+    }
   } finally { s.cleanup() }
 })

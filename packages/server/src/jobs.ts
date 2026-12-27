@@ -23,17 +23,26 @@ export function pidAlive(pid: number, kill: (pid: number, sig: number) => boolea
 
 export const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
+/**
+ * Makes the job's shell a "child subreaper" (prctl 36), then runs its arguments: a process the command detaches (a daemon with a session of its own) becomes
+ * that shell's child instead of pid 1's, so a stop can still find it. Perl, because every Debian image has it; where it does not run, such a process outlives a stop.
+ */
+const ADOPT = `adopt=(); perl -e 1 2>/dev/null && adopt=(env PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; my $n = {x86_64 => 157, aarch64 => 167}->{+shift}; syscall $n, 36, 1 if $n; exec @ARGV' "$(uname -m)")`
+
 /** Detach a box command, log it, and print the wrapper pid. The pid is what we reattach to. */
 export function backgroundLaunch(id: string, command: string, timeoutSec = 3600): { cmd: string; log: string } {
   if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error('bad job id')
   const sec = Math.max(1, Math.min(86_400, Math.floor(timeoutSec)))
   const log = `/tmp/bh-${id}.log`
   const script = `timeout -k 5 ${sec} bash -lc ${shQuote(command)}\necho $? > ${shQuote(`${log}.exit`)}\n`
-  return { log, cmd: `setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
+  return { log, cmd: `${ADOPT}; "\${adopt[@]}" setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
 }
 
+/** What a script printed. A computer waiting to be rebuilt adds a notice of its own after every command's output. */
+const answer = (output: string): string => output.replace(/\n\[notice: this computer [^\n]*\]\s*$/, '')
+
 export function parsePid(output: string): number | undefined {
-  const line = output.trim().split('\n').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
+  const line = answer(output).trim().split('\n').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
   if (!/^[1-9]\d*$/.test(line)) return undefined
   const n = Number(line)
   return n > 1 && n < 2 ** 31 ? n : undefined
@@ -60,12 +69,13 @@ export function parseBoxProbe(output: string): { alive: boolean; bytes: number; 
   const bytes = Number(output.match(/^BYTES:(\d+)/m)?.[1] ?? 0)
   const codeRaw = output.match(/^CODE:(.*)$/m)?.[1]?.trim() ?? ''
   const i = output.indexOf('\nTAIL\n')
-  return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
+  return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? answer(output.slice(i + 6)) : '' }
 }
 
 /**
  * End everything a background job started, from the pid `backgroundLaunch` printed. `timeout` moves into its own process group, so a signal to that pid alone
- * leaves the command running: this takes the pid's session plus its descendants (a dev server may open a session of its own), and never searches by name.
+ * leaves the command running: this takes the pid's session plus its descendants (a dev server may open a session of its own; ADOPT keeps a daemon a descendant), and
+ * never searches by name. Work the command handed to a server that was already running (tmux, for example) is not the job's, and stays.
  * TERM, up to 5 s, then KILL. Reads /proc instead of calling pkill, so the image needs no procps. The last line is GONE, or LEFT when something is still alive.
  */
 export function boxStopScript(pid: number, log: string): string {
@@ -93,7 +103,7 @@ SECONDS=0; while [ $SECONDS -lt 3 ]; do kill -KILL "\${LIVE[@]}" 2>/dev/null; sl
 echo LEFT`
 }
 
-export const boxStopped = (output: string): boolean => output.trim().split('\n').at(-1)?.trim() === 'GONE'
+export const boxStopped = (output: string): boolean => answer(output).trim().split('\n').at(-1)?.trim() === 'GONE'
 
 export function readTail(file: string | undefined, max = 4000): string {
   if (!file) return ''
