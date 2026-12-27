@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 // agents, routines, tasks, machines, approvals: JSON docs via Coll.
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
-const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+export const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
 const hasBytes = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).size > 0
 const diskFull = (e: unknown) => ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((e as { code?: string })?.code ?? '')
 
@@ -257,7 +257,7 @@ function newestFirst(dir: string, names: string[]): { f: string; n: string; m: n
 
 const CHECK = new URL('./dbcheck.worker.ts', import.meta.url).href
 /** What is wrong with a database file, '' when nothing is. Reads all of it on a worker thread, so a large one does not freeze requests. Throws when it could not be checked. */
-async function damageIn(file: string): Promise<string> {
+export async function damageIn(file: string): Promise<string> {
   const left = ['-wal', '-shm'].map((x) => file + x).filter((f) => !fs.existsSync(f)) // opening a WAL database read-only leaves these behind
   try { return await soloWorker<string>(CHECK, { file }, ON_DEMAND_TIMEOUT_MS) } finally { for (const f of left) fs.rmSync(f, { force: true }) }
 }

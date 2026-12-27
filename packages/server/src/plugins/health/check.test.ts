@@ -472,6 +472,33 @@ test('the daily database copy: one finding while it fails, with the newest good 
   } finally { s.ctx.db.backup = backup; s.cleanup() }
 })
 
+test('files left out of the backups: one finding however many targets and files, told again only for a new reason, gone after a full run', () => {
+  const s = quiet()
+  try {
+    const runs = s.ctx.store<{ id: string }>('backup_config')
+    const at = Date.now(), file = (n: number, why: string) => ({ path: `files/${n}`, why })
+    const last = (...left: object[]) => runs.put({ id: 'runs', at, targets: Object.fromEntries(['local', 'external'].map((t) => [t, { at, status: 'ok', ...(left.length ? { skipped: left.length, left } : {}) }])) } as never)
+    const found = () => collectHealth(s.ctx, bins).map((f) => [f.id, f.title, f.summary])
+    const text = (what: string) => [['backup-left-out', 'Backups leave some files out', `The last one has no copy of ${what}. Fix: see which in Settings > Safety > Backups, and copy them yourself.`]]
+    last(file(1, 'large'))
+    assert.deepEqual(found(), [], 'backups are off')
+    runs.put({ id: 'main', enabled: true, mode: 'keychain', intervalHours: 24, keep: 14, targets: { local: { path: '/none' } } } as never)
+    assert.deepEqual(found(), text('files over 2 GB'))
+    s.pass()
+    const first = s.row()!
+    last(file(1, 'large'), file(2, 'large'))
+    s.pass()
+    assert.deepEqual([s.row()!.revision, s.row()!.summary], [first.revision, first.summary], 'one more large file is not news')
+    last(file(1, 'large'), file(2, 'read'))
+    assert.deepEqual(found(), text('files over 2 GB or files it could not read'))
+    s.pass()
+    assert.notEqual(s.row()!.revision, first.revision)
+    last()
+    s.pass()
+    assert.deepEqual([found(), s.row()], [[], undefined])
+  } finally { s.cleanup() }
+})
+
 test('the morning card is a checklist: plain sentences, a Connect Google button, no "Mac daemon"', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   setPlanConfig(ctx, { enabled: true }) // a model route: the Claude plan

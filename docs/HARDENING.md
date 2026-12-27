@@ -114,11 +114,14 @@ a control. Every limit below is enforced in code, outside the model.
 ## D — Daemon hardening
 
 - **D1 Hard deny list** (cannot be overridden by settings, approvals or auto-review):
-  - Paths (read/ls/upload, resolved after symlinks): the data root `~/.boathouse` (so the agent can't
-    change its own permission), `~/.boathouse` (or `~/.grokbot-clone` if that folder still holds data), `~/.grokbot` (another app), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`,
-    `~/Library/Keychains`, browser profile stores (`~/Library/Application Support/Google/Chrome`,
-    `.../BraveSoftware`, `.../Firefox`, `~/Library/Safari`, `~/Library/Cookies`), `~/Library/Messages`,
-    `~/.claude/.credentials*`, any `.env` file → refused "Boathouse never touches that location".
+  - Paths (read/ls/upload, resolved after symlinks): the data root (so the agent can't change its own permission), any `.env` file, and every
+    place on the shared list `packages/protocol/src/secretPaths.ts`: Tabs' own data folders and browser profile, SSH, cloud and package sign-ins,
+    the coding tools' sign-ins, browser profiles, keychains, mail and messages, shell history, in their Linux and macOS names. Refused
+    "Tabs never touches that location". Coding sessions refuse the same list (`plugins/claude-code/secretpaths.ts`): add a new place there once,
+    and `secretpaths.shared.test.ts` checks both sides.
+  - Entries marked coding side only (`~/.claude`, `~/.docker`, ...) are refused whole to coding sessions; the daemon refuses just the sign-in
+    files in them (`~/.claude/.credentials*`, `~/.docker/config.json`, ...). It also leaves open what holds no sign-in inside a protected folder:
+    a Bot's saved downloads, checkouts the coding tools keep (`~/.codex/worktrees`), and their programs (`OPEN` in `daemon/src/deny.ts`).
   - Shell: refuse commands that reference any of those paths literally, or match: `security
     (find|dump|export)-`, `dump-keychain`, `csrutil`, `diskutil (erase|zero|secureErase)`, `mkfs`, `dd .*of=/dev/`,
     `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*(grokbot|boathouse)`,

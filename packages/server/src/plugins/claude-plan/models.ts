@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
-import type { ClaudeModelList } from '@boathouse/protocol'
+import { DEFAULT_MODEL, type ClaudeModelList } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'
-import { CLAUDE_FALLBACK, newestOfFamily } from '../../providers/models.js'
+import { CLAUDE_FALLBACK, describeModel, newestOfFamily } from '../../providers/models.js'
 import { cliEnv, sameModel } from './client.js'
 
 /**
@@ -90,6 +90,13 @@ function stored(ctx: Ctx): { ids: string[]; at?: number } {
 /** The models Claude Code itself named the last time it answered, without the built-in ones. Empty when it has not said. */
 export const namedModels = (ctx: Ctx): string[] => (offline() ? [] : stored(ctx).ids)
 
+/** The newest Opus Claude Code names, when that is older than the default: it would run the default with fallback limits. Else undefined (the default stays, also when Claude Code is ahead of it). Not read from what is offered: that has the built-in models too. */
+export function insteadOfDefault(ctx: Ctx): string | undefined {
+  const ids = namedModels(ctx)
+  const own = [DEFAULT_MODEL.slice('claude-cli:'.length)]
+  return ids.find((id) => newestOfFamily(id, ids) && !newestOfFamily(id, own))
+}
+
 /** The models to offer, and where they came from. The first look, and the first after the CLI changed, wait for the answer (a fraction of a second); after that the known list is served while a stale one refreshes. `fresh`: ask again now and wait. */
 export async function planModels(ctx: Ctx, bin: string, fresh = false): Promise<{ ids: string[]; list: ClaudeModelList }> {
   if (offline()) return { ids: CLAUDE_FALLBACK, list: { listed: 0, builtIn: CLAUDE_FALLBACK.length } } // sealed server: never runs the owner's claude
@@ -106,5 +113,6 @@ export async function planModels(ctx: Ctx, bin: string, fresh = false): Promise<
   }
   const { ids: listed, at } = stored(ctx)
   const ids = withBuiltIn(listed)
-  return { ids, list: { listed: listed.length, builtIn: ids.length - listed.length, ...(at ? { at } : {}), ...(last?.ok === false ? { failed: true as const } : {}) } }
+  const runs = insteadOfDefault(ctx)
+  return { ids, list: { listed: listed.length, builtIn: ids.length - listed.length, ...(at ? { at } : {}), ...(last?.ok === false ? { failed: true as const } : {}), ...(runs ? { defaultRuns: describeModel('claude-cli', runs)?.label ?? runs } : {}) } }
 }
