@@ -271,9 +271,10 @@ test('a Bot chat: a stop its computer has not confirmed reads the same here, aft
   await expect(row).toHaveCount(0)
 })
 
-test('a Bot chat: the chat rules and the plan over the row keep room of their own, and the row still moves nothing', async ({ page, env }, info) => {
+test('a Bot chat: a banner, the chat rules and the plan over the row keep room of their own, and the row still moves nothing', async ({ page, env }, info) => {
   await call(env, 'POST', '/api/agents', { name: 'Waiting Rules Bot' })
   await stubApi(page, /^\/api\/agents\/[^/]+\/chat-rules$/, () => ({ json: [{ id: 'r1', label: 'Run commands' }] }))
+  await stubApi(page, /^\/api\/agents\/[^/]+\/chatprefs$/, async ({ method, path }) => (method === 'GET' ? { json: { ...(await call(env, 'GET', path)).body, usable: false } } : undefined)) // "This chat's model is no longer connected"
   await page.reload()
   await page.locator('.rail').waitFor()
   const before = readFileSync(env.fakeScript, 'utf8')
@@ -287,13 +288,13 @@ test('a Bot chat: the chat rules and the plan over the row keep room of their ow
   }, null, 2))
   try {
     await openBotChat(page, 'Waiting Rules Bot')
-    const { box, transcript } = shownChat(page), chat = page.locator(SHOWN_CHAT), row = chat.getByTestId('bgwork-row'), chips = chat.locator('.chat-rules'), dock = chat.locator('.sp-dock')
+    const { box, transcript } = shownChat(page), chat = page.locator(SHOWN_CHAT), row = chat.getByTestId('bgwork-row'), chips = chat.locator('.chat-rules'), dock = chat.locator('.sp-dock'), banner = chat.getByTestId('composer-banners')
     /** With the transcript at its end: where the last thing in it ends, and where the first thing docked over the message box starts. */
     const ends = async () => {
       await transcript.evaluate((el) => { el.scrollTop = el.scrollHeight })
       return chat.evaluate((c) => {
         const last = [...c.querySelectorAll('.transcript-col :is(p, .bubble, .typing-row, .activity-line)')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).reduce((a, r) => Math.max(a, r.bottom), 0)
-        return { last: Math.round(last), docked: Math.round(Math.min(...[...c.querySelectorAll('.chat-rules, .sp-dock, .bgwork-row')].map((e) => e.getBoundingClientRect().top))) }
+        return { last: Math.round(last), docked: Math.round(Math.min(...[...c.querySelectorAll('.composer-banners, .chat-rules, .sp-dock, .bgwork-row')].map((e) => e.getBoundingClientRect().top))) }
       })
     }
     const still = async () => { let a = await ends(); await expect.poll(async () => { const b = await ends(), same = a.last === b.last && a.docked === b.docked; a = b; return same }, { intervals: [400] }).toBe(true); return a }
@@ -302,6 +303,12 @@ test('a Bot chat: the chat rules and the plan over the row keep room of their ow
     await box.fill('start one helper'); await box.press('Enter')
     await expect(row).toBeVisible({ timeout: 40_000 })
     await expect(chips).toBeVisible()
+    await expect(banner).toBeVisible()
+    const warned = await still()
+    await shot(page, 'bot-banner-rules-row', info.project.name)
+    expect(warned.docked, 'the banner is below the last line').toBeGreaterThanOrEqual(warned.last)
+    await banner.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(banner).toHaveCount(0)
     const on = await still()
     await shot(page, 'bot-rules-row', info.project.name)
     expect(on.docked, 'the chips are below the last line').toBeGreaterThanOrEqual(on.last)
