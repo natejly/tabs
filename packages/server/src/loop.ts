@@ -100,6 +100,8 @@ type Content = Exclude<Msg['content'], string>
 
 interface Queued {
   messageId: string
+  /** Ids of the messages that waited behind this one and run in the same turn (see `next`). */
+  merged?: string[]
   /** The owner's bubble is shown as waiting (`queued` on its entry) until `release`. Persisted with the queue so a restart still clears it. */
   held?: boolean
   text: string
@@ -295,6 +297,8 @@ export interface ConversationOpts {
   extraTools?: ToolDef[]
   /** Owner messages sent into this turn since the last boundary, as content to append (undefined/empty: none). Called after each tool round, and when a reply ends. `'now'`: only the ones sent with send-now (read before the step's tool calls run). */
   steer?: (when?: 'now') => Promise<Content | undefined>
+  /** See TurnState.read. `steer` adds to it. Default: `messageId` alone. */
+  read?: string[]
   /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
   native?: { at: number; content: Content }
   /** Final text is handed here instead of being posted to the transcript (a driver posts it itself, in its own order). Thinking is not posted either. */
@@ -830,7 +834,7 @@ export class Loop {
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
         parts.push(n.text)
-        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
+        m = { ...m, merged: [...(m.merged ?? []), n.messageId], text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
       }
       // Messages that waited behind a turn: each ask stays distinct so none is skipped.
       if (run.waited && parts.length > 1) m = { ...m, text: `The owner sent ${parts.length} messages while you were busy. Do every one of them:\n\n${parts.map((x, i) => `Message ${i + 1}:\n${x}`).join('\n\n')}` }
@@ -887,9 +891,10 @@ export class Loop {
   }
 
   /** The turn's boundary: remove this Bot's pending steers from the queue and turn them into model content, oldest first. `'now'`: only the send-now ones (the step's tool calls have not run yet). */
-  private async takeSteers(t: Target, run: Run, when?: 'now'): Promise<Content | undefined> {
+  private async takeSteers(t: Target, run: Run, read: string[], when?: 'now'): Promise<Content | undefined> {
     const mine = run.queue.filter((q) => q.steer && (when !== 'now' || q.now))
     if (!mine.length) return undefined
+    read.push(...mine.map((q) => q.messageId))
     run.queue = run.queue.filter((q) => !mine.includes(q))
     this.save(t.tAgentId)
     this.ctx.approvals.clearSteers(t.tAgentId, t.mSessionId)
@@ -1222,7 +1227,8 @@ export class Loop {
         if (agent) {
           run.current = run.resume.source
           const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { steer: (when) => this.takeSteers(t, run, when) } : {}) })
+          const read: string[] = []
+          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
           run.current = undefined
         }
       }
@@ -1251,7 +1257,8 @@ export class Loop {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check').catch((e) => log.error('loop', `[loop] heartbeat failed: ${errMsg(e)}`)) // a throw here would end the drain and drop every wake queued behind it
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
-            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: (when) => this.takeSteers(t, run, when) } : {}) })
+            const read = [m.messageId, ...(m.merged ?? [])]
+            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId)
           }
         } finally {
@@ -1305,7 +1312,7 @@ export class Loop {
    */
   async runTurn(
     t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -1587,6 +1594,7 @@ export class Loop {
     }
     const answers = source === 'user' && !quiet && !o.child ? o.messageId : undefined
     turn.messageId = answers
+    turn.read = o.read ?? (answers ? [answers] : [])
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
     let injP: Promise<void> | undefined
     if (!quiet && !o.child) {

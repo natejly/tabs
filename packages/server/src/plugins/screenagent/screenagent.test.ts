@@ -900,6 +900,91 @@ test('two commands read in one turn: the Bot has to say which, word for word, an
   } finally { await t.end() }
 })
 
+test('the owner corrects a command in plain words before it ran: the old task is not run in place of the corrected one, and the Bot is asked once', async () => {
+  const cmd = '/screenagent delete the draft', fix = 'Wait, do not delete it. Just open the draft and read me the first line.', open = 'open the draft and read the first line, delete nothing'
+  const runs = (s: ReturnType<typeof setup>) => listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort()
+  // Both sent while the Bot is busy: into the turn, or waiting behind it.
+  for (const queue of [false, true]) {
+    const s = setup([() => { for (const [i, t] of [cmd, fix].entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: t, ...(queue ? { queue: true } : {}) }); return LOOK() }, ...(queue ? [[text('In the middle.')]] : []), RUN(open), RUN(open), [text('click 5 5\n')], [text('done "Dear Sam"')], [text('YES')], [text('It says Dear Sam.')]])
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+      await s.done()
+      assert.match(report(s, 0), /^Not started: the owner wrote again after their \/screenagent command, and this task is not its text\./, String(queue))
+      assert.deepEqual(runs(s), [[open, 'bot', 'done']])
+      assert.ok(s.plans().every((c) => !/Task: delete the draft/.test(planText(c))))
+    } finally { await s.end() }
+  }
+  // Into the command's own turn, before the Bot started it. Sent with Send now, it is read before a command that was still waiting: what counts is that it was written later.
+  const own = setup([() => { void own.ctx.loop.sendPrompt({ agentId: own.bot.id, messageId: 'm2', text: fix }); return LOOK() }, RUN(open), RUN(open), [text('done "Dear Sam"')], [text('It says Dear Sam.')]])
+  const now = setup([() => { void now.ctx.loop.sendPrompt({ agentId: now.bot.id, messageId: 'm2', text: cmd }); void now.ctx.loop.sendPrompt({ agentId: now.bot.id, messageId: 'm3', text: fix, now: true }); return LOOK() }, LOOK(), RUN(open), RUN(open), [text('done "Dear Sam"')], [text('It says Dear Sam.')]])
+  try {
+    await startOwnerRun(own.ctx, own.bot.id, 'delete the draft')
+    await own.done()
+    assert.deepEqual(runs(own), [['delete the draft', 'owner', 'error'], [open, 'bot', 'done']])
+    await now.ctx.loop.sendPrompt({ agentId: now.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await now.done()
+    assert.deepEqual(runs(now), [[open, 'bot', 'done']])
+  } finally { await own.end(); await now.end() }
+  // A thumbs down is an answer to the command too, though it is no message in the chat.
+  const down = setup([() => { void down.ctx.loop.sendPrompt({ agentId: down.bot.id, messageId: 'r1', text: '<reaction emoji="👎"></reaction>', hidden: true, initiator: 'user' }); return LOOK() }, RUN(open), [text('What should I change?')]])
+  try {
+    await startOwnerRun(down.ctx, down.bot.id, 'delete the draft')
+    await down.done()
+    assert.match(report(down), /^Not started: the owner wrote again/)
+    assert.deepEqual(down.plans(), [])
+  } finally { await down.end() }
+})
+
+test('the owner writes something else after a command: the Bot is asked before a run of its own words, and the command still runs as typed', async () => {
+  const task = 'fill in the form, but do NOT submit it'
+  const s = setup([() => { for (const [i, t] of [`/screenagent ${task}`, 'and tell me when you are done'].entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: t }); return LOOK() }, RUN('fill in the form'), RUN(task), [text('done "filled in"')], RUN('look at the form again'), [text('done "looked"')], [text('Filled in.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await s.done()
+    assert.match(report(s, 0), /^Not started: .*If the command still stands, call screenagent_run again with the text after "\/screenagent", unchanged\./)
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], ['look at the form again', 'bot', 'done']])
+  } finally { await s.end() }
+})
+
+test('a command sent into a turn that a reaction started: it runs as the owner wrote it, and one over the limit is refused', async () => {
+  const task = 'fill in the form, but do NOT submit it'
+  for (const over of [false, true]) {
+    const s = setup([[text('I would fill in the form now. Shall I?')], () => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${over ? tooLong : task}` }); return LOOK() }, RUN('fill in the form'), ...(over ? [] : [[text('done "filled in"')]]), [text('Over to you.')]])
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'what about the form?' })
+      await s.done()
+      const plan = s.entries().find((e) => e.body.kind === 'assistant_text')!
+      const res = await createApp(s.ctx, 'tok').request(`/api/entries/${plan.entryId}/reactions`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ emoji: '👍', on: true }) })
+      assert.equal(res.status, 200)
+      await waitFor(() => s.claude.calls.length >= 2)
+      await s.done()
+      if (over) { assert.deepEqual(listRuns(s.ctx), []); assert.match(report(s), /^Not started: the task in the owner's \/screenagent message is over 2000 characters/); continue }
+      assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]), [[task, 'owner', 'done']])
+      assert.match(planText(s.plans()[0]!), /^Task: fill in the form, but do NOT submit it\n/)
+    } finally { await s.end() }
+  }
+})
+
+test('a command sent as a request of its own beside the turn is that request\'s: the turn runs its own task', async () => {
+  const s = setup([[text('unused')]])
+  let main = 0, side = 0, sideDone = (): void => {}
+  const finished = new Promise<void>((r) => { sideDone = r })
+  const plans: string[] = []
+  s.claude.stream = async (req) => {
+    const all = JSON.stringify(req.messages)
+    if (!req.tools.length) { plans.push(/^Task: (.*)$/m.exec(planText(req as never))![1]!); return { content: [text('done "ok"')] } as never }
+    if (all.includes('<parallel>')) { if (side++) { sideDone(); return { content: [text('Sent.')] } as never } return { content: RUN('send it') } as never }
+    if (main++ === 0) { await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: '/screenagent send the letter', parallel: true }); await finished; return { content: LOOK() } as never }
+    return { content: main === 2 ? RUN('find the pointer') : [text('In the middle.')] } as never
+  }
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'find the pointer on the screen' })
+    await s.done()
+    assert.deepEqual(plans, ['send the letter', 'find the pointer'])
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by]).sort(), [['find the pointer', 'bot'], ['send the letter', 'owner']])
+  } finally { await s.end() }
+})
+
 test('text the planner wrote with a lone backslash is not typed as something else: it is told, and what it writes next is typed as meant', async () => {
   const s = setup([RUN(), [text('type "rm old\\ report.txt"\npress return\n')], [text('type "rm old\\\\ report.txt"\npress ctrl++\n')], [text('done "ok"')], [text('YES')], [text('Done.')]], { box: fakeBox(moving()) })
   try {

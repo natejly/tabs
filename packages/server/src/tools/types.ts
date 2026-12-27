@@ -43,6 +43,11 @@ export interface TurnState {
   replyTo?: string
   /** The owner message this turn answers (`react` defaults to it). */
   messageId?: string
+  /**
+   * Ids of the owner's messages this turn has read so far, in the order it read them: the one it answers, others that waited and run with it, and each one sent into it (the loop adds
+   * to it). A message that a side turn answers is in that turn's list only. A hidden one (a reaction) has no transcript entry. A turn resumed after a restart starts with none.
+   */
+  read?: readonly string[]
   /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
   task?: string
   taskAuthor?: 'owner' | 'bot'
