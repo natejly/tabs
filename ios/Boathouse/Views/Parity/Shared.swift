@@ -9,8 +9,13 @@ extension AppState {
     @discardableResult
     func attempt(_ f: () async throws -> Void) async -> Bool {
         guard canWrite else { show("You are offline. Try again when you are back at the dock."); return false }
-        do { try await f(); return true } catch { show(Visibility.errorText(error.localizedDescription)); return false }
+        do { try await f(); return true } catch { show(OwnerOnly.text(error)); return false }
     }
+}
+
+extension View {
+    /// Off and dimmed on a phone the server would refuse. Rows here set their own text color, so `disabled` alone would leave them looking live.
+    func needsFullControl(_ limited: Bool) -> some View { disabled(limited).opacity(limited ? 0.4 : 1) }
 }
 
 /// One-tap Retry for a failed, retryable job; a failure shows as a toast, then `done` refreshes.
@@ -57,13 +62,13 @@ struct Pill: View {
     }
 }
 
-/// Inline load error with a retry, and an empty message.
 /// Why the controls beside it are off on a phone paired without an owner code.
 struct LimitedNote: View {
     let what: String
-    var body: some View { Text(OwnerOnly.limited(what)).font(.footnote).foregroundStyle(Theme.text3) }
+    var body: some View { Text(.init(OwnerOnly.limited(what))).font(.footnote).foregroundStyle(Theme.text3) } // markdown: the command shows as code
 }
 
+/// Inline load error with a retry, and an empty message.
 struct LoadNote: View {
     let error: String?
     let empty: String?
@@ -101,16 +106,41 @@ enum HHMM {
     }
 }
 
+extension View {
+    /// Reloads a page's routines when a followed run of one of them ends. On the page, not the row: a row scrolled off screen is not there to notice.
+    func reloadsRoutines(_ routines: [Routine], _ reload: @escaping () async -> Void) -> some View {
+        modifier(RoutineReload(routines: routines, reload: reload))
+    }
+}
+
+struct RoutineReload: ViewModifier {
+    @Environment(AppState.self) private var state
+    let routines: [Routine]
+    let reload: () async -> Void
+    func body(content: Content) -> some View {
+        content.onChange(of: state.runningRoutines) { old, new in
+            let ended = old.subtracting(new)
+            if routines.contains(where: { ended.contains($0.id) }) { Task { await reload() } }
+        }
+    }
+}
+
 /// One routine as a plain list row (mirrors desktop RoutineCard): title + toggle, schedule, next/last, 2-line prompt preview that expands on tap.
 struct RoutineCard: View {
     @Environment(AppState.self) private var state
     let routine: Routine
     var agentName: String? = nil
-    /// Reload after the toggle: the row draws the routine it was given.
+    /// Reload after the toggle: the row draws the routine it was given. The page reloads when a run ends (`reloadsRoutines`).
     var changed: () async -> Void = {}
     @State private var expanded = false
+    /// How the last "Run now" went. In the card: a toast would sit behind the sheet this card is often in.
+    private var note: String? {
+        guard let n = state.routineNotes[routine.id], !n.isOld(for: routine) else { return nil }
+        return n.text.hasPrefix("Failed") && RoutineText.failure(routine) != nil ? nil : n.text // the red line says it already
+    }
+    private var running: Bool { state.runningRoutines.contains(routine.id) }
     var body: some View {
-        let now = Date().timeIntervalSince1970
+        let now = Date().timeIntervalSince1970 * 1000
         let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
         let preview = routine.reminder ?? routine.prompt ?? ""
         VStack(alignment: .leading, spacing: Metrics.tight) {
@@ -127,6 +157,7 @@ struct RoutineCard: View {
             Text(sub).font(.caption).foregroundStyle(Theme.text2).lineLimit(1)
             Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
                 .font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            if let why = RoutineText.failure(routine) { Text(why).font(.caption).foregroundStyle(Theme.bad) }
             if !preview.isEmpty {
                 Button { expanded.toggle() } label: {
                     Text(preview).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.leading)
@@ -137,8 +168,30 @@ struct RoutineCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
+            if running || note != nil { Text(note ?? "Running…").font(.caption).foregroundStyle(Theme.text2) }
+            Button { run() } label: { Label("Run now", systemImage: "play").tapTarget() }
+                .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite || state.halted)
+                .accessibilityLabel("Run \(routine.name) now")
         }
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
+        .onDisappear { if !running { state.routineNotes[routine.id] = nil } }
+    }
+
+    private func run() {
+        guard let server = state.creds, !running else { return }
+        let app = state, row = routine, id = routine.id, reload = changed
+        app.routineNotes[id] = nil
+        app.runningRoutines.insert(id)
+        Task { @MainActor in
+            let note = await RunNow.follow(
+                row,
+                runs: { try await app.call(on: server) { try await $0.routineRuns(id) } },
+                start: { try await app.call(on: server) { try await $0.runRoutine(id) } },
+                started: { await reload() },
+                say: { app.routineNotes[id] = $0 })
+            app.routineNotes[id] = note
+            app.runningRoutines.remove(id)
+        }
     }
 
     private func toggle() {

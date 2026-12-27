@@ -298,7 +298,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   ...(['cursor-cli', 'grok'] as const).map((id) => e(`models.launch.${id}`, `${id === 'grok' ? 'Grok' : 'Cursor'} environment`, 'coding', { kw: ['environment', 'variables', 'arguments', 'binary', 'launch', id, 'coding'] })),
   e('models.accounts.claude-code', 'Claude Code accounts', 'coding', { kw: ['work', 'personal', 'login', 'account', 'claude-code', 'profile'] }),
   e('models.accounts.codex', 'Codex accounts', 'coding', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
-  e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
+  e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli', 'refresh models', 'new models'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'reasoning', 'override'] }),
   e('models.providers', 'Connect', 'models', { kw: ['anthropic', 'openai', 'providers', 'sign in'], was: ['Providers'] }),
   e('models.local-backend', 'Server for local models', 'models', { kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend', 'Models on this Mac'] }),
@@ -328,6 +328,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Memory
   e('memory.search', 'Search memories', 'bot/memory', { scope: 'mac', cond: true }),
+  e('memory.import', 'Import from another assistant', 'bot/memory', { scope: 'bot', cond: true, kw: ['import memories', 'paste', 'chatgpt', 'migrate'] }),
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
   e('memory.shared', 'Shared with every Bot', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),

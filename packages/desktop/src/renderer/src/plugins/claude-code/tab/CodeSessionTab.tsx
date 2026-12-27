@@ -46,7 +46,7 @@ import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
 import { requestDiffNav } from './diffNav'
 import { codeKey, codeKeyLabel, keyReaches, stepSession, type CodeKey } from './keys'
-import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
+import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosIdle, todosOf } from './model'
 import { HelperAsks } from './HelperAsks'
 import { InlineApproval, LivePlan } from './InlineAsk'
 import { QuestionCard } from './QuestionCard'
@@ -499,7 +499,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
       <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
-      <Todos todos={todos} />
+      <Todos todos={todos} idle={todosIdle(stat.kind, agentsUp)} />
       {s.queuePaused && queued > 0 && <p className="ct-status" role="status" data-testid="ct-paused"><span className="truncate">{t('Paused')}</span><Button size="sm" variant="ghost" disabled={busy} onClick={() => void sendNow()}>{t('Resume')}</Button></p>}
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">{t('Usage limit reached. It resumes at {until}.', { until: stat.until })}</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>{t('Resume now')}</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}

@@ -37,6 +37,8 @@ final class TinyServer: @unchecked Sendable {
         func sseHeaders() { write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\n\r\n") }
         /// One chunk of the chunked body, like a real SSE server writes it.
         @discardableResult func body(_ s: String) -> Bool { write(String(s.utf8.count, radix: 16) + "\r\n" + s + "\r\n") }
+        /// Headers and one heartbeat. With no body yet, URLSession treats a hang-up as a failed request and repeats the GET itself (up to 3 in all), so one try would count as three.
+        func open() { sseHeaders(); body("event: ping\ndata: {}\n\n") }
         func status(_ code: Int) { write("HTTP/1.1 \(code) X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") }
         func frame(_ n: Int) { body("event: entry\ndata: {\"n\":\(n)}\n\n") }
         func close() { shutdown(fd, Int32(SHUT_RDWR)); Foundation.close(fd) }
@@ -140,6 +142,14 @@ private final class Recorder: @unchecked Sendable {
     func times(_ s: EventStream.State) -> [Date] { states.filter { $0.0 == s }.map(\.1) }
 }
 
+/// The backoff steps a stream asked for, with the wait each one got.
+private final class Waits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked: [(step: Int, wait: TimeInterval)] = []
+    var asked: [(step: Int, wait: TimeInterval)] { lock.lock(); defer { lock.unlock() }; return _asked }
+    func add(_ step: Int, _ wait: TimeInterval) { lock.lock(); _asked.append((step, wait)); lock.unlock() }
+}
+
 /// One GET /events over a real URLSession, streamed byte by byte, mapped like `BoathouseAPI.openEvents` (401 -> unauthorized).
 private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
@@ -182,9 +192,13 @@ private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable
 }
 
 final class EventStreamTests: XCTestCase {
-    private func stream(_ port: @escaping @Sendable () -> UInt16, _ rec: Recorder, stall: TimeInterval = 35, stallCheck: TimeInterval = 5, stableAfter: TimeInterval = 10, base: Double = 0.1, cap: Double = 0.8) -> EventStream {
+    private func stream(_ port: @escaping @Sendable () -> UInt16, _ rec: Recorder, stall: TimeInterval = 35, stallCheck: TimeInterval = 5, stableAfter: TimeInterval = 10, base: Double = 0.1, cap: Double = 0.8, waits: Waits? = nil) -> EventStream {
         EventStream(stallSeconds: stall, stallCheckSeconds: stallCheck, stableAfter: stableAfter,
-                    backoff: { Backoff.delay(attempt: $0, base: base, cap: cap) }, // the real formula (doubling + up to 30% jitter), just smaller
+                    backoff: { step in // the real formula (doubling + up to 30% jitter), just smaller
+                        let wait = Backoff.delay(attempt: step, base: base, cap: cap)
+                        waits?.add(step, wait)
+                        return wait
+                    },
                     open: { since, _ in try await Fetch.open(port: port(), since: since) },
                     since: { rec.last }, onEvent: rec.event, onState: rec.state)
     }
@@ -213,16 +227,21 @@ final class EventStreamTests: XCTestCase {
     }
 
     func testBackoffGrowsWhileTheServerHangsUpAtOnce() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() } // answers 200 and hangs up
+        let srv = try TinyServer { _, c in c.open(); c.close() } // answers 200 and hangs up
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
-        let es = stream({ port }, rec, base: 0.1, cap: 0.4); es.start(); defer { es.stop() }
-        _ = await eventually(4) { srv.requests.count >= 5 }
+        let waits = Waits()
+        let es = stream({ port }, rec, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
+        _ = await eventually(10) { srv.requests.count >= 5 }
         let t = srv.requests.map(\.at)
-        XCTAssertGreaterThanOrEqual(t.count, 5)
+        let asked = waits.asked
+        guard t.count >= 5, asked.count >= 4 else { return XCTFail("only \(t.count) connects, \(asked.count) waits") }
+        XCTAssertEqual(asked.prefix(4).map { $0.step }, [0, 1, 2, 3], "every hang-up moves one backoff step on")
+        XCTAssertLessThan(asked[0].wait, 0.2, "first retry after ~base")
+        XCTAssertGreaterThan(asked[2].wait, 0.3, "later retries wait longer")
+        // Only a lower bound on the clock: a slow machine connects late, never early.
         let gaps = zip(t.dropFirst(), t).map { $0.timeIntervalSince($1) }
-        XCTAssertLessThan(gaps[0], 0.2, "first retry after ~base")
-        XCTAssertGreaterThan(gaps[2], 0.3, "later retries wait longer, not 1 s hammering: \(gaps)")
+        for (gap, a) in zip(gaps.prefix(4), asked) { XCTAssertGreaterThanOrEqual(gap, a.wait - 0.02, "step \(a.step) really waited: \(gaps)") }
     }
 
     // (2) Half-open: the server stops talking but keeps the socket. The watchdog notices and reconnects.
@@ -250,7 +269,7 @@ final class EventStreamTests: XCTestCase {
         }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
-        let es = stream({ port }, rec, stall: 0.5, stallCheck: 0.1); es.start(); defer { es.stop() }
+        let es = stream({ port }, rec, stall: 1, stallCheck: 0.1); es.start(); defer { es.stop() } // ten pings per limit: one late ping is not a stall
         try await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertEqual(srv.requests.count, 1, "pings count as life: no needless reconnect")
     }
@@ -262,33 +281,36 @@ final class EventStreamTests: XCTestCase {
         let port = first.port
         first.stop() // nothing listens now: connection refused
         let rec = Recorder()
-        let es = stream({ port }, rec, stableAfter: 0.3, base: 0.1, cap: 0.4); es.start(); defer { es.stop() }
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        XCTAssertTrue(rec.times(.connecting).count >= 3, "keeps trying while down")
+        let waits = Waits()
+        // At least 2 s from how long either connection below lives: a busy machine can notice that one opened or closed more than a second late.
+        let es = stream({ port }, rec, stableAfter: 2, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
+        let trying = await eventually(10) { rec.times(.connecting).count >= 3 }
+        XCTAssertTrue(trying, "keeps trying while down")
         XCTAssertFalse(rec.states.contains { $0.0 == .connected })
 
         let back = Date()
         let srv = try TinyServer(port: port) { req, c in
-            c.sseHeaders()
-            if req.index == 1 { Thread.sleep(forTimeInterval: 0.6); c.close() } // held past stableAfter, then drops
+            c.open()
+            if req.index == 1 { Thread.sleep(forTimeInterval: 5); c.close() }   // held past stableAfter, then drops
             else if req.index == 0 { c.close() }                                 // a quick hang-up: backoff grows
             else { _ = c.waitForClientToLeave(10) }
         }
         defer { srv.stop() }
-        let up = await eventually(3) { rec.states.contains { $0.0 == .connected } }
+        let up = await eventually(10) { rec.states.contains { $0.0 == .connected } }
         XCTAssertTrue(up)
-        let connectedAt = rec.times(.connected)[0]
-        XCTAssertLessThan(connectedAt.timeIntervalSince(back), 0.4 * 1.3 + 0.3, "within one backoff step (cap 0.4 s + jitter) of the server returning")
-        // request 0 hung up at once (attempt 1), request 1 held 0.6 s (> stableAfter 0.3): the wait after it is the base again.
-        _ = await eventually(4) { srv.requests.count >= 3 }
+        guard let connectedAt = rec.times(.connected).first else { return }
+        XCTAssertTrue(waits.asked.allSatisfy { $0.wait <= 0.4 * 1.3 }, "no wait is longer than one capped step: \(waits.asked)")
+        XCTAssertLessThan(connectedAt.timeIntervalSince(back), 0.4 * 1.3 + 2, "within one backoff step (cap 0.4 s + jitter) of the server returning, plus slack for a busy machine")
+        // request 0 hung up at once (attempt 1), request 1 held 5 s (> stableAfter 2): the wait after it is the base again.
+        _ = await eventually(20) { srv.requests.count >= 3 }
         XCTAssertGreaterThanOrEqual(srv.requests.count, 3)
-        let afterStable = srv.requests[2].at.timeIntervalSince(srv.requests[1].at.addingTimeInterval(0.6))
-        XCTAssertLessThan(afterStable, 0.1 * 1.3 + 0.25, "backoff was reset by the stable connection (base 0.1 s, not 0.2 s+): \(afterStable)")
+        XCTAssertEqual(waits.asked.last?.step, 0, "backoff was reset by the stable connection: \(waits.asked)") // request 2 stays open, so its wait is the last one
+        XCTAssertGreaterThan(waits.asked.dropLast().last?.step ?? 0, 0, "and had grown before it")
     }
 
     // (4) A path change or foreground trigger does not wait out the backoff or the watchdog.
     func testReconnectNowSkipsTheBackoffWait() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() }
+        let srv = try TinyServer { _, c in c.open(); c.close() }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
         let es = stream({ port }, rec, base: 30, cap: 30); es.start(); defer { es.stop() } // would wait 30 s
@@ -296,9 +318,9 @@ final class EventStreamTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(srv.requests.count, 1, "waiting out a long backoff")
         let t = Date(); es.reconnectNow()
-        let ok = await eventually(2) { srv.requests.count >= 2 }
-        XCTAssertTrue(ok)
-        XCTAssertLessThan(srv.requests[1].at.timeIntervalSince(t), 1)
+        let ok = await eventually(10) { srv.requests.count >= 2 }
+        guard ok else { return XCTFail("no reconnect within 10 s of the 30 s backoff") }
+        XCTAssertLessThan(srv.requests[1].at.timeIntervalSince(t), 10, "did not wait out the 30 s")
     }
 
     func testReconnectNowReplacesALiveSocketAndKeepsTheCursor() async throws {
@@ -330,7 +352,7 @@ final class EventStreamTests: XCTestCase {
     }
 
     func testStopEndsEverythingAndDoesNotRestartOnItsOwn() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() }
+        let srv = try TinyServer { _, c in c.open(); c.close() }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
         let es = stream({ port }, rec); es.start()

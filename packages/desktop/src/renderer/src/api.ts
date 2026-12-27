@@ -7,6 +7,7 @@ import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
+import type { MemoryImportPreview } from './plugins/memory/importText'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -491,6 +492,7 @@ export const api = {
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number; skipped?: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
+  previewMemoryImport: (agentId: string, text: string, shared: boolean, from: number) => req<MemoryImportPreview>('POST', '/api/memories/import/preview', { agentId, text, shared, from }),
   recommended: () => req<RecommendedResponse>('GET', '/api/recommended'),
   dismissRecommended: (id: string) => req<RecommendedResponse>('POST', '/api/recommended/dismiss', { id }),
   restoreRecommended: () => req<RecommendedResponse>('POST', '/api/recommended/restore'),
@@ -623,6 +625,7 @@ export const api = {
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
   defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
   setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
+  refreshClaudeModels: () => req<ClaudePlanStatus>('POST', '/api/claude-plan/models/refresh'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; viaCodex?: boolean; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),

@@ -22,7 +22,6 @@ import { isWaitingCard, useLeavingCards } from '../lib/leavingCards'
 import { promptHistory } from '../lib/composerPrefs'
 import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries, toolCalls } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
-import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
@@ -180,7 +179,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
-        if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
+        if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming && !b.ack) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Replays of old entries must not jump the view.
         if (m.data.createdAt < mountedAt.current - 10_000) return
@@ -482,7 +481,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
               </ErrorBoundary>
             )
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} {...(held ? { inert: '' } as object : {})} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : '', held ? 'entry-leave' : ''].filter(Boolean).join(' ') || undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} {...(held ? { inert: '' } as object : {})} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : '', held ? 'entry-leave' : ''].filter(Boolean).join(' ') || undefined}>
                 {isWaitingCard(it.entry.body) ? <div className="entry-leave-in">{row}</div> : row} {/* there from the start: added at the fold, it would rebuild the card */}
               </div>
             )
