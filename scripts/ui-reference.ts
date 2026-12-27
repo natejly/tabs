@@ -154,9 +154,9 @@ ${table(/^--(radius|r-)/)}
 Target use: 8 controls (\`--radius-sm\`), 12 cards (\`--radius-md\`), 16 panels, modals, menus, popovers, bubbles, composer (\`--radius-lg\`), full only for chips, toggles, avatars and status dots. Inner radius = outer radius minus the inset; insets are 4, 8 or 12.
 
 ### Control sizes (HIG 5.2)
-${table(/^--(ctl-|field-h|search-h|row-h|hairline)/)}
+${table(/^--(ctl-|field-h|search-h|row-h|hairline|frame-(pad|head-h)$)/)}
 
-Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. The \`size\` prop on the controls follows in NM-029 to NM-033.
+Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. Cards in the chat (the live page card, the UI card) take their inset from \`--frame-pad\`, and a header row its height from \`--frame-head-h\`. The \`size\` prop on the controls follows in NM-029 to NM-033.
 
 ### Spacing
 ${table(/^--s-\d/)}
