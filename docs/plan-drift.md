@@ -36,3 +36,24 @@ Model behaviour that remains: deciding when a step is done, and sending `todo_wr
 Composition with nudges: no new loop nudge. The reminders ride on messages and boundaries, so they cannot stack with the loop's `recover`, `promise` and `plan` nudges, which each `continue` after one note.
 
 Not done: an LLM reconciler (not needed so far), a `step` parameter on `task`, and an end-of-turn nudge for turns that did not write the plan.
+
+## Follow-up (2026-12-27): keeping the list current through the work
+
+Rule for everything below: a status moves only when the Bot or engine writes it (or, as before, when a worker linked to a step ends). A turn ending, a session stopping, a tool or job succeeding, and rounds passing never complete a step.
+
+Bot chat (`steerplan`; the loop only gained the generic hook `wakeNotes`):
+
+- `stepBoundary` counts tool rounds since the open plan last changed. After 6 unchanged rounds the Bot gets one `<plan-check>` note, the next after 12 more, then after 24: three a turn at most. A `todo_write` or an owner edit starts the count again. It also covers a later turn that works on an earlier turn's plan. Left out when another plan note goes with the same boundary. Not for a plan the owner stopped, until the Bot writes it again or a retry or replan carries it on; a Bot that takes a stopped plan up without writing it is only reminded at the start of the owner's next turn. A side turn ("Send as new request") is neither counted nor asked.
+- `wakeNotes` (new hook, plugins/types.ts): like `notes`, for a turn that starts because background work ended or stalled. With the plan open it adds an `<open-plan>` reminder, after a job or worker finished, failed or stalled and after a coding session of the Bot finished, failed or was stopped. The sender says so (`reportsWork` on `sendPrompt`), because other messages start a task turn too and the reminder does not fit them: the owner's Retry of a failed job ("call it again and do nothing else"), an app notice, a coding session that waits on the owner, news about its pull request. Not for a plan the owner stopped. No status changes. The list is made when that turn begins: a result often waits behind the running turn, and a list from when the job ended would show steps the Bot has finished since (sent back, it opened a second card). For the same reason the `<plan-update>` line of a worker with its own step no longer carries the list.
+- Cost: each note lists the unfinished steps only, running ones first, five lines of 80 characters at most. That is about 110 tokens for a four-step plan and under 200 for the longest. They ride on the newest message, so the cached prefix is untouched, and they stay in the history like any tool result.
+
+Coding sessions (Claude Code, Codex, ACP):
+
+- One reader, `codeChecklist` in `packages/protocol/src/codeChecklist.ts`, is used by the tab and the hand-off digest (`openTodos` did not see TaskCreate / TaskUpdate lists).
+- A call that failed changed nothing: a TaskCreate, TaskUpdate or TodoWrite whose result is an error is skipped.
+- `capEventInput` keeps TaskCreate / TaskUpdate inputs as objects. A description over 2 KB used to turn the input into a string, and the task never reached the list.
+- A long session's log drops old tool calls (`eventcap.ts`). The calls the list is built from (`codeChecklistCalls`: the latest whole list, or the task calls since) stay, so a reopened session shows the same list and later updates still find their task. A list that was already cut cannot be brought back.
+- Task numbers only go up within one conversation. A create whose number is not above one that was already given is the start of a new conversation (after /clear, or a rewind to the start), and the list starts again with it, gaps in the old numbers or not.
+- With no turn, ask or agent running, an item left in progress reads "Not finished: ..." in the tab. It stays in progress in the data. The tab asks the status its header shows (`statusOf`), not the stored phase, which is `running` for every live session: one the owner opened stays live between turns, and after a turn that failed or was stopped.
+
+Still not done: an end-of-turn reminder for a short turn (under 6 rounds) that never wrote the plan (the turn starts with `<open-plan>`, nothing asks at its end); the iOS app was not looked at.
