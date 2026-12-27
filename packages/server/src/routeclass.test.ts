@@ -26,6 +26,9 @@ const CLASS: Record<string, Class> = {
   // owner
   'POST /api/devices/pair/requests/:id': 'owner', // the owner's yes or no to a pairing code the `tabs` command asked for; handler refuses the command's own token
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
+  'POST /api/botfile/:id/duplicate': 'owner', // makes a Bot with another one's apps, limits and picked routines
+  'POST /api/botfile/read': 'owner', // makes nothing, but only the owner's own app imports a Bot
+  'POST /api/botfile/import': 'owner', // makes a Bot, with apps and routines, from a file somebody else may have written
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
   'DELETE /api/provider-updates/antigravity/runtime': 'owner', // deletes Tabs' own downloaded agy
