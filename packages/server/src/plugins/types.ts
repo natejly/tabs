@@ -270,6 +270,19 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /**
+   * What this plugin's data needs but the data folder does not hold (a key in the OS keychain), as named text values. A backup keeps them sealed inside its encrypted
+   * snapshot and hands each plugin back only its own. Undefined when there is nothing to keep. Throw, in plain words for the owner and never with a value in them, when
+   * there is something but it cannot be read now: the backup is still made and says so. Call `note` with one such line when the values can be read but will not open all of
+   * this plugin's data. Never create a value here, and never put one in a file or a log.
+   */
+  backupSecrets?(ctx: Ctx, note: (line: string) => void): Record<string, string> | undefined | Promise<Record<string, string> | undefined>
+  /**
+   * A backup was just restored into `targetRoot`, a folder no server runs from yet. `values` is what `backupSecrets` returned for it; undefined when the backup holds none
+   * (it is older than these hooks, or there was nothing to keep). Keep them where a server started on that folder will look: never in the folder, and never over a different
+   * value that is already there. Return one plain line for the owner when some of this plugin's data in that folder will not open.
+   */
+  restoreSecrets?(ctx: Ctx, targetRoot: string, values: Record<string, string> | undefined): string | undefined | Promise<string | undefined>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */

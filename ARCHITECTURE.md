@@ -17,7 +17,7 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
-| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
+| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `server-release.mjs` (the server alone, signed, for a Linux server; docs/shipping.md), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
 
 ## Processes at runtime
 
@@ -84,7 +84,7 @@ Settings > General > Logins for Bots > "Copy logins from my Chrome" is the only 
 
 ## Database migrations and backups
 
-Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`. They only change stored data; a part that calls a model or settles sessions goes in `ctx.boot.afterHold(...)`, so it waits out a hold.
+Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. A daily copy is checked first (`PRAGMA integrity_check`, as in a restore, in `dbcheck.worker.ts`, a worker thread); one that fails is kept as `.bad` (the last one only), no older copy is deleted, and `lastBackupProblem` tells plugins until a later copy passes (the health plugin reports it). Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`. They only change stored data; a part that calls a model or settles sessions goes in `ctx.boot.afterHold(...)`, so it waits out a hold.
 
 `src/check.ts` (`node check.mjs <folder>`; the work is in `datacheck.ts`) tells whether a version runs on existing data: it migrates the folder, checks the database, opens the stored secrets and prints row counts, failed migrations and changed files as one JSON object, and ends with 0 or 1. It starts nothing. It changes the folder, so give it a copy.
 

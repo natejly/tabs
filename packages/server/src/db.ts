@@ -6,7 +6,8 @@ import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dat
 import { errMsg } from './util.js'
 import { log } from './log.js'
 import { freeBytes } from './uploads/blobs.js'
-import { DISK_BACKUP_MIN_FREE } from './uploads/limits.js'
+import { soloWorker } from './uploads/extract.js'
+import { DISK_BACKUP_MIN_FREE, ON_DEMAND_TIMEOUT_MS } from './uploads/limits.js'
 
 export type DB = Database.Database
 
@@ -78,7 +79,7 @@ function stageCopy(from: string, part: string, r: DbRestore): boolean {
  */
 function restoreFromBackup(dataRoot: string, cause?: unknown): void {
   const file = path.join(dataRoot, 'server.db'), part = `${file}.restoring`, aside = `${file}.corrupt-${stamp()}`
-  const copies = dbCopies(dataRoot).map((n) => path.join(dataRoot, 'backups', n)).map((f) => ({ f, n: path.basename(f), m: madeAt(f) })).sort((a, b) => b.m - a.m) // newest by the time in the name, not the file's date: copying the data folder changes that. Plain name order would put every server-pre-* over every server-auto-*.
+  const copies = newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))
   // No file here: the last damaged one is why only if no database lived after it (a later copy or -wal). Otherwise that incident is over, and this is a new one.
   const old = damagedDbs(dataRoot).map((n) => path.join(dataRoot, n)).at(-1)
   const lived = Math.max(writtenAt(`${file}-wal`), ...copies.map(({ f }) => madeAt(f)))
@@ -103,7 +104,7 @@ export interface OpenRules {
   stopOnDamage?: boolean
 }
 const putBack = (dataRoot: string): string => {
-  const n = dbCopies(dataRoot).sort((a, b) => madeAt(b) - madeAt(a))[0]
+  const n = newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))[0]?.n
   return n ? `The newest copy is ${path.join(dataRoot, 'backups', n)}. To use it, move every file whose name starts with server.db out of ${dataRoot}, save the copy as ${path.join(dataRoot, 'server.db')}, and start Tabs again.` : `If you have a good copy, save it as ${path.join(dataRoot, 'server.db')} and start Tabs again.`
 }
 export const damagedError = (dataRoot: string, cause: unknown): Error =>
@@ -216,6 +217,7 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 const pre = /^server-pre-v\d+-.*\.db$/
 const auto = /^server-auto-.*\.db$/
+const failed = /^server-auto-.*\.bad$/
 
 const backupPath = (dataRoot: string, tag: string): string => {
   const dir = path.join(dataRoot, 'backups')
@@ -230,34 +232,90 @@ export function backupDb(db: DB, dataRoot: string, tag: string): string {
   return out
 }
 
-/** Same snapshot through SQLite's online backup API: copies in slices between event-loop turns, so a large database does not freeze requests and streams. */
+const DAY = 24 * 3600_000
+/**
+ * Newest first by the time in the name, not the file's date: copying the data folder changes that, and plain name order would put every server-pre-* over every server-auto-*.
+ * A copy dated over a day ahead was made while the clock was wrong. It comes last, so it cannot pass for the newest or push real ones out. A clock that is a few hours off changes nothing.
+ */
+function newestFirst(dir: string, names: string[]): { f: string; n: string; m: number }[] {
+  const ahead = Date.now() + DAY
+  return names.map((n) => ({ f: path.join(dir, n), n, m: madeAt(path.join(dir, n)) }))
+    .sort((a, b) => Number(a.m > ahead) - Number(b.m > ahead) || b.m - a.m || b.n.localeCompare(a.n, 'en', { numeric: true }))
+}
+
+const CHECK = new URL('./dbcheck.worker.ts', import.meta.url).href
+/** What is wrong with a database file, '' when nothing is. Reads all of it on a worker thread, so a large one does not freeze requests. Throws when it could not be checked. */
+async function damageIn(file: string): Promise<string> {
+  const left = ['-wal', '-shm'].map((x) => file + x).filter((f) => !fs.existsSync(f)) // opening a WAL database read-only leaves these behind
+  try { return await soloWorker<string>(CHECK, { file }, ON_DEMAND_TIMEOUT_MS) } finally { for (const f of left) fs.rmSync(f, { force: true }) }
+}
+
+/**
+ * Same snapshot through SQLite's online backup API: copies in slices between event-loop turns, so a large database does not freeze requests and streams. It copies damage as it is, so the copy
+ * is checked before it gets its name. One that fails is kept as .bad (the last one only), which nothing takes for a backup.
+ */
 export async function backupDbAsync(db: DB, dataRoot: string, tag: string): Promise<string> {
   const out = backupPath(dataRoot, tag), part = `${out}.part`
-  try { await db.backup(part); fs.renameSync(part, out); trackIo('db.backup', 'write', fs.statSync(out).size) } catch (e) { fs.rmSync(part, { force: true }); throw e }
+  try {
+    await db.backup(part)
+    const damage = await damageIn(part)
+    if (damage) {
+      const dir = path.dirname(out), bad = path.basename(out).replace(/db$/, 'bad')
+      fs.renameSync(part, path.join(dir, bad))
+      for (const n of fs.readdirSync(dir)) if (failed.test(n) && n !== bad) fs.rmSync(path.join(dir, n), { force: true })
+      throw Object.assign(new Error(damage), { code: 'SQLITE_CORRUPT' })
+    }
+    fs.renameSync(part, out)
+    trackIo('db.backup', 'write', fs.statSync(out).size)
+  } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out
 }
 
-/** Keep the newest `keep` files in dir matching `re`; other files are never touched. Names sort numerically, so pre-v10 outranks pre-v9. */
-export function pruneBackups(dir: string, keep: number, re: RegExp = auto): void {
-  if (!fs.existsSync(dir)) return
-  for (const f of fs.readdirSync(dir).filter((n) => re.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).reverse().slice(keep)) fs.rmSync(path.join(dir, f), { force: true })
+/** Why the last daily copy was not kept. `damaged`: the database, or the copy of it, has damage in it; else the copy could not be made or checked. `backup`: the newest copy that passes the same check. `unchecked`: none did, but at least one could not be checked, so there may be a good one. */
+export interface BackupProblem { at: number; error: string; damaged: boolean; backup?: string; backupAt?: number; unchecked?: boolean }
+const PROBLEM_KEY = 'backupProblem'
+/** Set by a daily run that failed, gone after the next good one. Stays across restarts. */
+export const lastBackupProblem = (db: DB): BackupProblem | undefined => { const v = kvGet(db, PROBLEM_KEY); return v ? (JSON.parse(v) as BackupProblem) : undefined }
+
+/** Goes on past a copy it cannot check, as a restore does. */
+async function newestGood(dataRoot: string): Promise<Pick<BackupProblem, 'backup' | 'backupAt' | 'unchecked'>> {
+  let unchecked = false
+  for (const c of newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))) {
+    try { if (!(await damageIn(c.f))) return { backup: c.n, backupAt: c.m } } catch (e) { unchecked = true; log.warn('backup', `[backup] could not check ${c.n}:`, { extra: errMsg(e) }) }
+  }
+  return unchecked ? { unchecked } : {}
 }
 
-/** Daily-ish rotating backup. Timer is unref'd; returns stop. Errors are logged, never thrown. */
-export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_000, keep = 7 } = {}): (() => void) & { ready: Promise<void> } {
+/** Keep the newest `keep` files in dir matching `re`; other files are never touched. */
+export function pruneBackups(dir: string, keep: number, re: RegExp = auto): void {
+  if (!fs.existsSync(dir)) return
+  for (const { f } of newestFirst(dir, fs.readdirSync(dir).filter((n) => re.test(n))).slice(keep)) fs.rmSync(f, { force: true })
+}
+
+/** Daily-ish rotating backup. Timer is unref'd; returns stop. Errors are logged and kept for lastBackupProblem, never thrown. A failed run deletes no copy and is tried again on the next tick. */
+export function startDbBackups(db: DB, dataRoot: string, { everyMs = DAY, keep = 7 } = {}): (() => void) & { ready: Promise<void> } {
   const dir = path.join(dataRoot, 'backups')
   const run = async () => {
     try {
-      if (fs.existsSync(dir)) for (const n of fs.readdirSync(dir)) if (n.endsWith('.db.part') && Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > 3600_000) fs.rmSync(path.join(dir, n), { force: true }) // a copy a killed server left behind
-      const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => auto.test(n)).sort() : []
-      const last = names.length ? fs.statSync(path.join(dir, names[names.length - 1]!)).mtimeMs : 0
-      if (Date.now() - last >= everyMs) {
-        if (freeBytes(dataRoot) < DISK_BACKUP_MIN_FREE) log.warn('backup', '[backup] automatic database backup skipped: under 2 GB free') // prunes below still free space
-        else await backupDbAsync(db, dataRoot, 'auto')
+      const names = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+      for (const n of names) if (/\.db\.part(-\w+)?$/.test(n) && Date.now() - writtenAt(path.join(dir, n)) > 3600_000) fs.rmSync(path.join(dir, n), { force: true }) // a copy a killed server left behind
+      const last = Math.max(0, ...names.filter((n) => auto.test(n)).map((n) => madeAt(path.join(dir, n))).filter((m) => m <= Date.now())) // one dated ahead says nothing about today
+      const due = Date.now() - last >= everyMs
+      if (due && freeBytes(dataRoot) < DISK_BACKUP_MIN_FREE) log.warn('backup', '[backup] automatic database backup skipped: under 2 GB free') // prunes below still free space
+      else {
+        if (due) await backupDbAsync(db, dataRoot, 'auto')
+        db.prepare('DELETE FROM settings WHERE key=?').run(PROBLEM_KEY)
       }
       pruneBackups(dir, keep, auto)
       pruneBackups(dir, 3, pre)
-    } catch (e) { log.error('backup', '[backup] failed:', { extra: errMsg(e) }) }
+      for (const n of names) if (failed.test(n) && Date.now() - madeAt(path.join(dir, n)) > keep * everyMs) fs.rmSync(path.join(dir, n), { force: true }) // as old as the oldest copy
+    } catch (e) {
+      log.error('backup', '[backup] failed:', { extra: errMsg(e) })
+      try {
+        const good = await newestGood(dataRoot)
+        kvSet(db, PROBLEM_KEY, JSON.stringify({ at: Date.now(), error: errMsg(e), damaged: isDamaged(e), ...good } satisfies BackupProblem))
+      } catch (x) { log.error('backup', '[backup] could not save why:', { extra: errMsg(x) }) }
+    }
   }
   let running: Promise<void> | undefined
   const tick = () => (running ??= run().finally(() => { running = undefined }))

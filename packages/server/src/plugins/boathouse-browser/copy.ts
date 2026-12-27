@@ -27,7 +27,11 @@ export const CopyBody = z.object({
 export type CopyBody = z.infer<typeof CopyBody>
 
 const call = <T>(ctx: Ctx, name: string, ...a: unknown[]) => ctx.plugins.call<T>('chromeimport', name, ...a)
-const bots = (ctx: Ctx) => ctx.agents.list().filter((a) => a.kind === 'bot' && !a.archived)
+/** Archived ones too: they keep what they were given. */
+const holders = (ctx: Ctx) => ctx.agents.list().filter((a) => a.kind === 'bot')
+const bots = (ctx: Ctx) => holders(ctx).filter((a) => !a.archived)
+/** Already signed out here, and finished when the Bot's browser next starts. For an archived Bot that may be never, so it does not count as held. */
+const leaving = (a: { archived?: boolean }, g: ChromeGrant) => !!a.archived && g.status === 'revoking'
 
 /** A password may be filled only where the page's own site is the one it was copied for. */
 const originOk = (origin: string, s: string): string | undefined => {
@@ -82,12 +86,12 @@ const toCdp = (c: ChromeCookie) => ({
 /** What the Bot holds that the owner copied, per Bot and site: dates and counts only. */
 export async function copiedLogins(ctx: Ctx): Promise<CopiedLogin[]> {
   const out: CopiedLogin[] = []
-  for (const a of bots(ctx)) {
+  for (const a of holders(ctx)) {
     const grants = await call<ChromeGrant[]>(ctx, 'grantsOf', a.id).catch(() => [])
     const pw = passwordCounts(ctx, a.id)
     const seen = new Set<string>()
     for (const g of grants) {
-      if (g.source !== 'copied') continue
+      if (g.source !== 'copied' || leaving(a, g)) continue
       const expired = g.status === 'expired' || (g.expiresAt !== undefined && g.expiresAt <= Date.now())
       seen.add(g.site)
       out.push({ agentId: a.id, agentName: a.name, site: g.site, copiedAt: g.importedAt, ...(g.expiresAt !== undefined ? { expiresAt: g.expiresAt } : {}), expired, cookies: g.cookieCount, passwords: pw.get(g.site) ?? 0, status: g.status })
@@ -113,8 +117,8 @@ export async function signOutSite(ctx: Ctx, agentId: string, siteName: string): 
 /** Every Bot signed out of every login it holds (copied or shared), and every saved password gone. */
 export async function signOutEverywhere(ctx: Ctx): Promise<{ bots: number; sites: number }> {
   let b = 0, n = 0
-  for (const a of bots(ctx)) {
-    const sites = new Set((await call<ChromeGrant[]>(ctx, 'grantsOf', a.id).catch(() => [])).map((g) => g.site))
+  for (const a of holders(ctx)) {
+    const sites = new Set((await call<ChromeGrant[]>(ctx, 'grantsOf', a.id).catch(() => [])).filter((g) => !leaving(a, g)).map((g) => g.site))
     for (const s of passwordCounts(ctx, a.id).keys()) sites.add(s)
     if (!sites.size) continue
     b++

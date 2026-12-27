@@ -2,11 +2,11 @@ import { wakeAt, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
-import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
+import { fillMsg, msgOf, type Task, type TaskKind, type TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
-import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
+import { boxProbeScript, boxStopped, boxStopScript, commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail } from './jobs.js'
 import { log } from './log.js'
 import { errMsg, uid } from './util.js'
 
@@ -38,6 +38,8 @@ export class Tasks {
   private tails = new Map<string, string>()
   /** Untrusted sources a finished worker had read, until its wake goes out. */
   private taint = new Map<string, string[]>()
+  /** Stops a Bot's computer has not answered yet. */
+  private stops = new Map<string, Promise<void>>()
   private timer?: NodeJS.Timeout
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
@@ -83,6 +85,7 @@ export class Tasks {
     this.seedLog(task)
     this.coll.put(task)
     this.ctx.hub.publish('task', task)
+    if (task.stoppingAt && task.pid) this.stopBox(task) // stopped while it was still being launched
   }
 
   /** The process we spawned exited. That event is the exit, including across the in-memory run. */
@@ -123,6 +126,7 @@ export class Tasks {
   finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true, sources?: string[], retry?: Task['retry']): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
+    if (task.stoppingAt) [status, result, notify, retry] = ['cancelled', 'Cancelled', false, undefined] // a stop was asked for during the launch, and the launch failed
     if (retry) { task.retryable = true; task.retry = retry } // before close persists and publishes
     if (sources?.length) this.taint.set(id, sources)
     this.close(task, status, task.exitCode ?? null, result, notify)
@@ -135,14 +139,28 @@ export class Tasks {
     return readTail(task.logPath)
   }
 
+  /** True when the job is stopped or being stopped. One in a Bot's computer stays `running` with `stoppingAt` until the computer says its processes are gone (`stopped` waits for that answer). */
   cancel(id: string): boolean {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return false
     this.ctrls.get(id)?.abort()
+    if (task.watchPid && task.where === 'box' && task.boxAgentId) {
+      task.stoppingAt ??= Date.now()
+      delete task.stopFailedAt
+      this.coll.put(task)
+      this.ctx.hub.publish('task', task)
+      if (task.pid) this.stopBox(task) // no pid yet: `attach` or `finish` picks it up when the launch answers
+      return true
+    }
     if (task.watchPid && task.pid && task.where === 'host') killPid(task.pid)
-    if (task.watchPid && task.pid && task.where === 'box' && task.boxAgentId) void this.boxKill(task).catch(() => {})
     this.finish(id, 'cancelled', 'Cancelled', false)
     return true
+  }
+
+  /** Waits for the stop under way for this job, if any. True when the job is not running any more. */
+  async stopped(id: string): Promise<boolean> {
+    await this.stops.get(id)
+    return this.coll.get(id)?.status !== 'running'
   }
 
   /** Kill switch: cancel every running shell/build job and every job in a Bot's computer (killing its process). Coding sessions belong to their plugin. */
@@ -198,12 +216,13 @@ export class Tasks {
       // Read fresh for each job, and again after a probe: the probe waits (up to 15 s), and a row read before it would be written back over a job that finished or was cancelled meanwhile.
       let t = this.coll.get(id)
       if (!t || t.status !== 'running') continue
+      if (t.stoppingAt) { if (t.pid) this.stopBox(t); continue } // the last try got no answer, or the server restarted during it
       try {
         if (t.watchPid && t.pid && t.where === 'box') {
           const probe = await this.probeBox(t)
           if (!probe) continue
           t = this.coll.get(id)
-          if (!t || t.status !== 'running') continue
+          if (!t || t.status !== 'running' || t.stoppingAt) continue
           this.tails.set(t.id, probe.tail)
           if (!probe.alive) { this.close(t, probe.exitCode === 0 ? 'done' : 'failed', probe.exitCode, probe.tail); continue }
           this.noteGrowth(t, probe.bytes, now, stallMs)
@@ -261,6 +280,8 @@ export class Tasks {
   private close(task: Task, status: Exclude<TaskStatus, 'running'>, exitCode: number | null, result?: string, notify = true): void {
     if (task.status !== 'running') return
     task.status = status
+    delete task.stoppingAt
+    delete task.stopFailedAt
     task.endedAt = Date.now()
     task.exitCode = exitCode
     const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? result ?? '') : readTail(task.logPath)
@@ -320,12 +341,34 @@ export class Tasks {
     return parseBoxProbe(r.output)
   }
 
+  private stopBox(t: Task): void {
+    if (this.stops.has(t.id)) return
+    this.stops.set(t.id, this.boxKill(t).then(() => undefined, (e: unknown) => errMsg(e)).then((failed) => {
+      this.stops.delete(t.id)
+      const cur = this.coll.get(t.id)
+      if (!cur || cur.status !== 'running') return
+      if (failed === undefined) return this.close(cur, 'cancelled', null, 'Cancelled', false)
+      if (cur.stopFailedAt) return // already said; the next sweep tries again
+      cur.stopFailedAt = Date.now()
+      this.coll.put(cur)
+      this.ctx.hub.publish('task', cur)
+      log.warn('box', `[box] could not stop job ${cur.id}:`, { extra: failed })
+      const a = this.ctx.agents.get(cur.agentId) ?? this.ctx.agents.get(cur.homeAgentId ?? '')
+      const msg = msgOf('Could not confirm that "{title}" stopped. It may still be running. Tabs keeps trying to stop it.', { title: cur.title })
+      if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: fillMsg(msg), msg })
+    }).catch((e: unknown) => log.warn('box', '[box] stop:', { extra: errMsg(e) }))) // the database closes while a stop is under way (quit): the row keeps `stoppingAt`, so the next start finishes it
+  }
+
+  /** Resolves once nothing of the job is left in the Bot's computer; throws when that is not known. */
   private async boxKill(t: Task): Promise<void> {
     const agent = t.boxAgentId ? this.ctx.agents.get(t.boxAgentId) : undefined
-    if (!agent || !t.pid) return
+    if (!agent) return // deleted, and its computer with it
     const box = this.ctx.slots.get('sandbox', { agent })
-    if ((await box.state(agent.id)) !== 'running') return // nothing to kill in a computer that is off
-    await box.exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
+    const state = await box.state(agent.id)
+    if (state === 'stopped' || state === 'absent') return // a computer that is off runs nothing
+    if (state !== 'running') throw new Error('the computer did not answer')
+    const r = await box.exec(agent.id, boxStopScript(t.pid ?? 0, t.logPath ?? ''), { timeoutSec: 20 })
+    if (!boxStopped(r.output)) throw new Error(`exit ${r.exitCode}: ${r.output.trim().slice(-200) || 'no output'}`)
   }
 
   /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */

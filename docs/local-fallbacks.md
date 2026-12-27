@@ -4,7 +4,7 @@ Boathouse works with only a ChatGPT sign-in. Without an OpenAI API key these fea
 
 | Feature | Runs with no key | Lower quality than the cloud |
 |---|---|---|
-| Meeting transcription | whisper.cpp, `base.en` model | Less accurate with accents and noise; English-only model |
+| Meeting transcription, and audio files attached to a chat | whisper.cpp, `base.en` model | Less accurate with accents and noise; English-only model |
 | Memory and file search | EmbeddingGemma 2 (270M, Q8_0) through llama-server | Smaller embedder than a cloud model; fewer loosely worded matches |
 | Chat models | ChatGPT plan models | n/a |
 
@@ -50,5 +50,5 @@ To update: get the new sha with `curl -s https://huggingface.co/api/models/<repo
 
 ## Known gaps
 
-- Meeting recording's "me" track sends webm; the server converts it with ffmpeg for local whisper, and ffmpeg is not bundled. Dictation converts to WAV in the page, so it needs no ffmpeg.
+- Meeting recording's "me" track sends webm; the server converts it with ffmpeg for local whisper, and ffmpeg is not bundled. An attached M4A, AAC or Opus file needs it too (`plugins/transcription/audiofile.ts`); without it only WAV, MP3, FLAC and Ogg Vorbis are read. Dictation converts to WAV in the page, so it needs no ffmpeg.
 - Nothing downloads a model by itself; the user presses Download (whisper) or just uses search (embeddings).

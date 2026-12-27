@@ -5,6 +5,7 @@ import { mediaType } from '../../lib/quicklook'
 import { fmtSize } from '../../lib/uploads'
 import { Button, Select, Skeleton } from '../../ui'
 import { PasswordPrompt } from './PasswordPrompt'
+import { Transcript } from './Transcript'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
 
@@ -16,11 +17,12 @@ interface Book { chapters: { title: string }[]; chapter: number; html: string; t
 const PAGE = 50
 
 /** Read-only viewers for files the server opens (archives, SQLite, EPUB) and those that run here (font specimen, audio, video). All bytes are data: nothing in them is run. */
-export default function InspectView({ kind, base, name, load }: { kind: InspectKind; base: string; name: string; load(): Promise<ArrayBuffer> }) {
+export default function InspectView({ kind, base, name, load, transcript }: { kind: InspectKind; base: string; name: string; load(): Promise<ArrayBuffer>; /** An audio file the server can transcribe (a chat attachment). */ transcript?: boolean }) {
   if (kind === 'archive') return <Archive base={base} />
   if (kind === 'sqlite') return <Sqlite base={base} />
   if (kind === 'epub') return <Epub base={base} />
   if (kind === 'font') return <Font load={load} name={name} />
+  if (kind === 'audio' && transcript) return <div className="inspect with-transcript"><Media kind={kind} load={load} name={name} /><Transcript base={base} /></div>
   return <Media kind={kind} load={load} name={name} />
 }
 

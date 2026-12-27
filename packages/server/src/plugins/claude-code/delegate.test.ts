@@ -92,12 +92,12 @@ const wakes = (x: X, i = 0): number => pushed(x, i).filter((m) => m.includes('De
 const audits = (x: X, kind: string) => x.ctx.audit.list({ limit: 500 }).filter((e) => e.kind === kind)
 
 t('rule 7: the host serves orchestration with the browser off, and the browser plus the five tools when it is on; the five names are exact', async (x) => {
-  assert.deepEqual(await x.tools(0), ['list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
+  assert.deepEqual(await x.tools(0), ['list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'html_preview', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
   assert.ok(orchTools().every((d) => d.description.length < 600), 'each description stays short: it is the only guidance every engine reads')
 }, { browserOff: true })
 
 t('rules 2 and 7: with the browser on a session gets both sets; a child gets the browser only; an outside agent\'s session gets no host', async (x) => {
-  assert.deepEqual(await x.tools(0), ['boathouse_browser', 'list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
+  assert.deepEqual(await x.tools(0), ['boathouse_browser', 'list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'html_preview', 'show_tab', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
   await x.delegate()
   assert.deepEqual(await x.tools(1), ['boathouse_browser', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'], 'a child has no orchestration tools listed')
   const o = (await create(x.ctx, { agentId: x.bot.id, source: 'agent', origin: 'agent', repoId: 'r1', prompt: 'outside', tainted: true, taintSources: ['outside-agent'], parent: { agentId: 'outside:abc', name: 'Term (outside agent)' } })) as Rec
@@ -154,7 +154,7 @@ t('rule 3: a parent that follows its Bot\'s mode gives a child with no mode of i
 
 t('rule 4: reads pass without a card only while this session\'s host is up; the mutating tools are never read-allowed: the host handler cards them in Ask', async (x) => {
   const o = x.fake.fakes[0]!.options, rec = liveRec(x.ctx, x.parent.id)!
-  for (const n of ['list_engines', 'task_status']) {
+  for (const n of ['list_engines', 'task_status', 'html_preview']) {
     assert.equal(isOrchRead(x.ctx, rec, `mcp__boathouse__${n}`), true)
     assert.equal((await o.canUseTool!(`mcp__boathouse__${n}`, {}, { signal: sig(), toolUseID: n } as never))?.behavior, 'allow')
   }
