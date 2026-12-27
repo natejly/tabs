@@ -66,7 +66,9 @@ export class Suggestions {
     const refs = new Set(
       [...this.list(bot.id, 'open').map((s) => s.payload), payload].flatMap((p) => (p.kind === 'group_chat' || p.kind === 'crew' ? p.memberIds.filter((m) => m.startsWith('new:')).map((m) => lc(m.slice(4))) : [])),
     )
-    const open = this.list(bot.id, 'open').filter((s) => !(s.payload.kind === 'agent' && refs.has(lc(s.payload.name))) && !(s.payload.kind === 'routine' && s.payload.at !== undefined && s.payload.at <= Date.now())) // nor one whose time has passed
+    // A card for one set time stands for something the Bot said it would do, so other cards never use up its place, nor it theirs. One whose time has passed counts for nothing.
+    const timed = (p: SuggestionPayload): number | undefined => (p.kind === 'routine' ? p.at : undefined)
+    const open = this.list(bot.id, 'open').filter((s) => !(s.payload.kind === 'agent' && refs.has(lc(s.payload.name))) && (timed(payload) === undefined ? timed(s.payload) === undefined : (timed(s.payload) ?? 0) > Date.now()))
     if (open.length >= MAX_OPEN_SUGGESTIONS) throw new Error(`suggest failed because you already have ${MAX_OPEN_SUGGESTIONS} open suggestions. Wait for the owner to respond; don't retry.`)
 
     const id = uid()

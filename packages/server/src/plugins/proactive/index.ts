@@ -111,8 +111,18 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
       const prompt = `You told the owner: "${p.line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`
       // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
       if (ctx.settings.modeFor(agent, 'automation_write') !== 'always-allow') {
-        const asked = ctx.suggestions.list(e.agentId).some((s) => s.payload.kind === 'routine' && s.payload.at !== undefined && (Math.abs(s.payload.at - p.at) < 60_000 || (s.status === 'open' && s.payload.name === name)))
-        if (!asked && offerRoutine(ctx, agent, { name, prompt, cron: '', at: p.at }, 'It said it would do this. Nothing is scheduled unless you add it.')) ctx.suggestions.addNotice(e.agentId, `Not scheduled yet: ${p.what}. The owner has a card to accept or dismiss.`)
+        const now = Date.now()
+        const timed = ctx.suggestions.list(e.agentId).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, name: s.payload.name, at: s.payload.at }] : []))
+        const same = timed.filter((s) => s.status === 'open' && s.name === name)
+        // A card whose time has passed can no longer be accepted, so it is not an answer to this promise: names repeat ("what you are waiting on").
+        const asked = timed.find((s) => Math.abs(s.at - p.at) < 60_000) ?? same.find((s) => s.at > now)
+        if (asked && asked.status !== 'dismissed') return
+        const made = !asked && offerRoutine(ctx, agent, { name, prompt, cron: '', at: p.at }, 'It said it would do this. Nothing is scheduled unless you add it.')
+        if (made) for (const s of same) ctx.suggestions.dismiss(s.id) // the late one it takes over from
+        // The owner has read the promise, so the Bot must know when it does not hold.
+        ctx.suggestions.addNotice(e.agentId, made ? `Not scheduled yet: ${p.what}. The owner has a card to accept or dismiss.`
+          : asked ? `Not scheduled: ${p.what}. The owner dismissed the card for that time, so do not say it is set.`
+          : `Not scheduled: ${p.what}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.`)
         return
       }
       try {

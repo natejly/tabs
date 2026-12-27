@@ -1,4 +1,4 @@
-import { stripNoReply, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { skipSource } from '../../gateapi.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -39,6 +39,14 @@ export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedLis
 
 /** Set in Bot settings, on a message's card, or by importing the Bot from a file. */
 export const paused = (ctx: Ctx, bot: string): string | undefined => (ctx.agents.get(bot)?.pauseBotMessages ? 'The owner paused your outgoing Bot messages. They can turn them on in your Bot settings, under More.' : undefined)
+
+const LIST_NAME_MAX = 24
+/**
+ * How every other Bot's prompt lists this one, all the time and unasked. A Bot that may not message others (one made from a file starts so) does not get its words in that way either:
+ * a short name, and a role only when the owner wrote it.
+ */
+export const listName = (a: Agent): string => { const n = [...a.name]; return a.pauseBotMessages && n.length > LIST_NAME_MAX ? `${n.slice(0, LIST_NAME_MAX).join('').trim()}…` : a.name }
+export const listRole = (a: Agent, role: string): string => (a.pauseBotMessages && a.roleBy !== 'owner' ? 'role not shown' : role)
 
 /** Why `from` may not send another message right now, else undefined. */
 export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {

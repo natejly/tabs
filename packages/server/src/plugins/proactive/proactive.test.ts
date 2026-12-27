@@ -230,3 +230,58 @@ test('a card for one set time: refused once the time has passed, and then it doe
     mk('Three', Date.now() + 60_000)
   } finally { Date.now = now; cleanup() }
 })
+
+test('Ask first: a card the owner ignored does not stop a later follow-up of the same name once its time has passed', async () => {
+  const now = Date.now
+  // The three names that repeat: a named time, no time at all, "once X lands"; with how long until the Bot says it again.
+  for (const [reply, later] of [["I'll check back in 2 hours.", 26], ["I'll check back.", 24], ["I'll tell you once the build lands.", 24 * 7]] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([[text(reply)], [text(reply)], [text(reply)]]))
+    try {
+      ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+      const id = ctx.agents.create({ name: 'Asks' }).id
+      const ask = async (messageId: string) => { await ctx.loop.sendPrompt({ agentId: id, messageId, text: 'any news on the harbor?' }); await ctx.loop.idle(id) }
+      await ask('m1')
+      const first = cards(ctx, id)[0]!
+      Date.now = () => now() + 10 * 60_000
+      await ask('m2')
+      assert.deepEqual(cards(ctx, id).map((s) => s.id), [first.id], `${reply}: its card is still good`)
+      Date.now = () => now() + later * 3_600_000
+      await ask('m3')
+      const open = cards(ctx, id)
+      assert.equal(open.length, 1, `${reply}: a new card, and the late one is out of the way`)
+      assert.notEqual(open[0]!.id, first.id)
+      assert.ok(open[0]!.payload.kind === 'routine' && open[0]!.payload.at! > Date.now(), reply)
+      assert.equal(ctx.suggestions.get(first.id)!.status, 'dismissed')
+      assert.equal(ctx.scheduler.list(id).length, 0)
+      await ctx.suggestions.accept(open[0]!.id) // not "That time has passed"
+    } finally { Date.now = now; cleanup() }
+  }
+})
+
+test('Ask first: a promise still gets its card behind two ignored suggestions, and the Bot is told when none could be made', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const agent = ctx.agents.create({ name: 'Asks' }), id = agent.id
+    const t = { agent, tAgentId: id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+    const suggest = (name: string) => ctx.suggestions.create(t, turn, { kind: 'agent', name, instructions: 'x' }, 'why')
+    const timed = () => cards(ctx, id).filter((s) => s.payload.kind === 'routine').map((s) => s.payload.kind === 'routine' && s.payload.name)
+    suggest('One'); suggest('Two')
+    say(ctx, id, "I'll remind you tomorrow at 9am to call the bank.")
+    assert.deepEqual(timed(), ["Follow up: I'll remind you tomorrow at 9am to call the bank"])
+    assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled yet: .*The owner has a card/)
+    assert.throws(() => suggest('Three'), /already have 2 open/) // the limit for the rest is what it was
+
+    say(ctx, id, "I'll remind you tomorrow at 10am to call the school.")
+    say(ctx, id, "I'll remind you tomorrow at 11am to call the office.") // a third promise nobody has answered
+    assert.equal(timed().length, 2)
+    const told = ctx.suggestions.takeNotices(id)
+    assert.match(told[1]!, /^Not scheduled: I'll remind you tomorrow at 11am to call the office\. No card was made/)
+    assert.equal(ctx.scheduler.list(id).length, 0)
+
+    ctx.suggestions.dismiss(cards(ctx, id).find((s) => s.payload.kind === 'routine')!.id)
+    say(ctx, id, "I'll remind you tomorrow at 9am to call the bank.") // a no is not asked again, but the Bot may not go on promising it
+    assert.equal(timed().length, 1)
+    assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled: .*dismissed/)
+  } finally { cleanup() }
+})

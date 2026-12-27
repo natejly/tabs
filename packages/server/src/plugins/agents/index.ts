@@ -9,7 +9,7 @@ import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { botCopyRoutes } from './botcopy.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
-import { completeExchange, exchanges, mutedPairs, patchExchange, paused, pruneExchanges, setMuted } from './exchange.js'
+import { completeExchange, exchanges, listName, listRole, mutedPairs, patchExchange, paused, pruneExchanges, setMuted } from './exchange.js'
 import { rawCtx } from '../../rawctx.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
@@ -34,8 +34,8 @@ const agents: PluginManifest = {
     return [
       'Other Bots (id in brackets). ask_bot {bot, question} waits for a private answer; message_bot {to, text, replyTo?} posts into their chat without waiting:',
       // Say up front which Bots can't be woken, so the Bot doesn't try ask_bot and fail mid-answer.
-      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
-      ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
+      ...bots.map((a) => `- ${listName(a)} [${a.id}]: ${listRole(a, roleOf(a))}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
+      ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.flatMap((m) => ctx.agents.get(m) ?? []).map(listName).join(', ')}`)] : []),
     ].join('\n')
   },
   denyTool: (ctx, t, def) => (def.name === 'ask_bot' ? paused(ctx, t.agent.id) : undefined), // before its approval card: an Allow there could not let it through
