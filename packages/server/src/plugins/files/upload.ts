@@ -8,6 +8,7 @@ import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize, webOf } from './attach.js'
+import { beginTranscript, isAudio, requestTranscript, stopTranscripts, transcriptStatus } from './audio.js'
 import { diskFiles, unread } from './disk.js'
 import { isBotReadable, storeLibraryUpload } from './libupload.js'
 import { openFileSafe } from './paths.js'
@@ -114,7 +115,11 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
 
   app.post('/api/attachments', async (c) => {
     const { agentId, name, staged, source, web } = await form(c)
-    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p, source ? { source, ...(web ? { web } : {}) } : {})) })) } finally { discardStaged(staged) }
+    try {
+      const ref = await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p, source ? { source, ...(web ? { web } : {}) } : {})) })
+      beginTranscript(ctx, attachments(ctx).get(ref.id)) // in the background: neither the upload nor the send waits for it
+      return c.json(ref)
+    } finally { discardStaged(staged) }
   })
   app.get('/api/attachments/:id', (c) => c.json(att(c.req.param('id'))))
   app.delete('/api/attachments/:id', (c) => {
@@ -122,9 +127,14 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     if (a.sentAt) throw new HttpError(400, 'Already sent; it stays with the conversation')
     attachments(ctx).del(a.id)
     unmaterialize(ctx, a)
+    stopTranscripts(ctx, new Set(attachments(ctx).list().map((x) => x.blobId)))
     sweep(ctx)
     return c.json({ ok: true })
   })
+  const recording = (id: string) => { const a = att(id); if (!isAudio(a)) throw new HttpError(400, 'Not an audio file'); return a }
+  app.get('/api/attachments/:id/transcript', (c) => c.json(transcriptStatus(ctx, recording(c.req.param('id')))))
+  /** Transcribe, try again after a failure, or replace a finished one. */
+  app.post('/api/attachments/:id/transcript', (c) => c.json(requestTranscript(ctx, recording(c.req.param('id')))))
   app.get('/api/attachments/:id/blob', (c) => {
     const a = att(c.req.param('id'))
     const to = blobUrl(a.blobId, a.name)
