@@ -104,7 +104,7 @@ function down(ctx: Ctx, p: PeerRow, e: unknown): Seen {
 const refresh = (ctx: Ctx, p: PeerRow): Promise<Seen> => { const l = linkOf(ctx, p.id); return (l.asking ??= ask(ctx, p).finally(() => { l.asking = undefined })) }
 async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
   try {
-    const r = await call(ctx, p, '/api/claude-code/sessions')
+    const r = await call(ctx, p, '/api/claude-code/sessions?light=1')
     if (r.status === 401 || r.status === 403) throw new NoRoute(`${p.name} no longer accepts this link. Link it again.`, true)
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const list = (await r.json()) as CodeSession[]

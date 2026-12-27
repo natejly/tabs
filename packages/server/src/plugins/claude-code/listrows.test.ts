@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { seal } from '../../secrets.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { rows as devices, sha } from '../devices/index.js'
 import { newRec } from './fakesdk.js'
 import type { PeerRow } from './peers.js'
 import { listRow, sessions, type Rec } from './store.js'
@@ -39,7 +40,7 @@ const result: Rec['result'] = {
   pr: { url: 'https://github.com/o/r/pull/1', number: 1, state: 'open', draft: true, checks: 'passed', verifiedAt: 1 },
 }
 
-function world(fn: (w: { ctx: Ctx; put(id: string, over: Partial<Rec>): Rec; get<T>(path: string): Promise<{ body: T; bytes: number }> }) => Promise<void>): () => Promise<void> {
+function world(fn: (w: { ctx: Ctx; put(id: string, over: Partial<Rec>): Rec; get<T>(path: string, token?: string): Promise<{ body: T; bytes: number }> }) => Promise<void>): () => Promise<void> {
   return async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
@@ -47,8 +48,8 @@ function world(fn: (w: { ctx: Ctx; put(id: string, over: Partial<Rec>): Rec; get
       await fn({
         ctx,
         put: (id, over) => { const r = { ...newRec(agent, '/tmp/x'), id, title: `Session ${id}`, prompt: 'Fix the login page', live: false, state: 'idle' as const, ...over }; sessions(ctx).put(r); return r },
-        get: async <T,>(path: string) => {
-          const res = await app.request(`/api/claude-code${path}`, { headers: { authorization: 'Bearer tok' } })
+        get: async <T,>(path: string, token = 'tok') => {
+          const res = await app.request(`/api/claude-code${path}`, { headers: { authorization: `Bearer ${token}` } })
           assert.equal(res.status, 200, path)
           const text = await res.text()
           return { body: JSON.parse(text) as T, bytes: Buffer.byteLength(text) }
@@ -80,7 +81,7 @@ test('600 sessions, some with 60 KB prompts, are listed in under 500 KB; one ses
 test('a linked computer\'s settled sessions are left out with this one\'s own, and are still in the whole list', world(async ({ ctx, put, get }) => {
   put('here', {}); put('here-old', { settledAt: 5 })
   const far = [{ id: 'far' }, ...Array.from({ length: 50 }, (_, i) => ({ id: `far-old-${i}`, settledAt: i + 1 }))].map((o) => listRow({ ...newRec('their-bot', '/srv/repo'), title: o.id, live: false, state: 'idle', ...o }))
-  const srv = http.createServer((req, res) => { const hit = req.url === '/api/claude-code/sessions'; res.writeHead(hit ? 200 : 404, { 'content-type': 'application/json' }); res.end(JSON.stringify(hit ? far : {})) })
+  const srv = http.createServer((req, res) => { const hit = req.url === '/api/claude-code/sessions?light=1'; res.writeHead(hit ? 200 : 404, { 'content-type': 'application/json' }); res.end(JSON.stringify(hit ? far : {})) })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   try {
     ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'Box', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, tokenSealed: seal(ctx.cfg.dataRoot, 'link-token'), pairedAt: 1 })
@@ -98,6 +99,20 @@ test('a row keeps what the lists and the iPhone read, and leaves the rest to the
   assert.deepEqual(row!.result, { at: 1, filesChanged: 2, insertions: 5, pr: result!.pr })
   for (const k of ['id', 'agentId', 'title', 'state', 'live', 'repoId', 'createdAt', 'cwd', 'turns', 'source', 'tokens', 'costUsd'] as const) assert.ok(k in row!, k)
   for (const k of Object.keys(heavy)) assert.ok(!(k in row!), k)
+}))
+
+test('a linked server of an older version, which does not ask for light rows, still gets whole records', world(async ({ ctx, put, get }) => {
+  const prompt = `${'p'.repeat(5000)} END`
+  put('s1', { ...heavy, result: { ...result!, message: 'the last words' }, prompt })
+  const paired = (scope?: 'code') => { const token = `token-${scope ?? 'app'}`, now = Date.now(); devices(ctx).put({ id: token, label: 'Home', platform: 'linux', tokenHash: sha(token), createdAt: now, lastSeenAt: now, grant: 'owner', ...(scope ? { scope } : {}) }); return token }
+  const token = paired('code')
+  const [old] = (await get<Rec[]>('/sessions', token)).body
+  assert.equal(old!.prompt, prompt)
+  assert.equal(old!.result!.message, 'the last words')
+  const [light] = (await get<Rec[]>('/sessions?light=1', token)).body
+  assert.equal(light!.prompt.length, 200)
+  assert.equal(light!.result!.message, undefined)
+  assert.equal((await get<Rec[]>('/sessions', paired())).body[0]!.prompt.length, 200, 'the owner\'s own app on another computer gets light rows')
 }))
 
 test('the Settled page and the Archive list send the same light rows', world(async ({ put, get }) => {
