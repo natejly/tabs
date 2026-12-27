@@ -21,9 +21,14 @@ test('every push, fetch and pull is found with the folders it can run in, or the
   const trips = (c: string) => tripsOf(plainSteps(c), '/h')
   assert.deepEqual(trips('git add . && git commit -am x'), [])
   assert.deepEqual(trips('git push'), [{ push: true, to: undefined, from: ['/h'] }])
-  assert.deepEqual(trips('cd a && cd b && git push -u origin x'), [{ push: true, to: 'origin', from: ['/h', '/h/a', '/h/b', '/h/a/b'] }])
+  assert.deepEqual(trips('cd a && cd b && git push -u origin x'), [{ push: true, to: 'origin', from: ['/h', '/h/a', '/h/b', '/h/a/b'], names: ['x'] }])
   assert.deepEqual(trips('git -C a -C b --no-pager pull --rebase up main; git push --force-with-lease=x:y up'), [{ push: false, to: 'up', from: ['/h/a/b'] }, { push: true, to: 'up', from: ['/h'] }])
   assert.deepEqual(trips('git push origin x && gh pr create --head x --title "git push y"')?.length, 1)
+  // what a push sends under the name it has here, and a push after a step that can stop halfway
+  assert.deepEqual(trips('git push origin +a b:c HEAD && git fetch origin d')?.map((t) => t.names), [['a', 'HEAD'], undefined])
+  assert.deepEqual(trips('git push; git pull --rebase; git push')?.map((t) => t.loose), [undefined, undefined, true])
+  for (const c of ['git rebase main; git push --tags', 'git rebase -q --autostash main; git pull']) assert.deepEqual(trips(c)?.map((t) => [t.to, t.loose]), [[undefined, true]], c)
+  for (const c of ['git stash && git push', 'git stash pop && git push', 'git merge x && git push', 'git reset --hard x && git push', 'git rebase main next && git push origin x', 'git stash branch next && git push origin x']) assert.equal(trips(c)?.length, 1, c)
   for (const c of [
     // another program, or git in a way that is not known here
     'npm test && git push origin x', 'X=1 git push', 'env git push', 'if git push; then echo; fi', '/usr/bin/git push', 'git', 'git pub', 'git -c a.b=c push', 'git --git-dir=x push', 'git submodule update', 'gh alias set x y',
@@ -33,6 +38,6 @@ test('every push, fetch and pull is found with the folders it can run in, or the
     // a folder that cannot be told, or can be another one by then
     'cd && git push', 'cd - && git push', 'cd a/.. && git push', 'cd -P a', 'cd a b', 'git checkout x && cd a && git push origin x', 'git pull origin && git -C a push origin x',
     // a branch that can have another remote by then
-    'git checkout x && git push', 'git branch -u main && git push', 'git switch -c x && git pull',
+    'git checkout x && git push', 'git branch -u main && git push', 'git switch -c x && git pull', 'git stash branch next && git push', 'git rebase main next && git push', 'git rebase --onto a b c && git push', 'git rebase --continue && git push', 'git rebase --abort; git push', 'git rebase --skip; git pull', 'git rebase --quit; git push --tags',
   ]) assert.equal(trips(c), undefined, c)
 })

@@ -170,7 +170,8 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
   return `Cloned into repos/${name}. Work on a branch named bot/<topic>; use ws_run with cwd "repos/${name}".`
 }
 
+/** The push names the branch it updates, so that nothing in the clone (a setting, a branch that stands for another one) makes it a different one. */
 export function prCommand(branch: string, base: string, title: string, body: string): string {
-  return `git push -u origin ${shq(branch)} && gh pr create --head ${shq(branch)} --base ${shq(base)} --title ${shq(title)} --body ${shq(body)}`
+  return `git push -u origin ${shq(`refs/heads/${branch}:refs/heads/${branch}`)} && gh pr create --head ${shq(branch)} --base ${shq(base)} --title ${shq(title)} --body ${shq(body)}`
 }
 export const protectedCheck = (b: string, s: BotComputer): boolean => isProtectedBranch(b, s.extraProtected)

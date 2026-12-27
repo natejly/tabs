@@ -52,6 +52,7 @@ export function sandboxArgv(ctx: Ctx, agentId: string, command: string | string[
   notInPlace(home) // bwrap would follow a link here
   const hide = [ownerHome, data].filter((p) => p !== '/')
   const a = ['--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp']
+  if (fs.lstatSync('/dev/shm', { throwIfNoEntry: false })?.isDirectory()) a.push('--tmpfs', '/dev/shm') // shared memory is a folder on this computer: like /tmp, each command gets its own
   for (const h of hide) a.push('--tmpfs', h)
   for (const b of toolchainBinds(ownerHome)) a.push('--ro-bind', b, b)
   a.push('--bind', home, home, '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL', '--chdir', real(cwd), '--', ...(typeof command === 'string' ? ['/bin/sh', '-c', command] : command))

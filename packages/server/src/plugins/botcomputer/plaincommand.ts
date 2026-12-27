@@ -44,13 +44,20 @@ export function plainSteps(command: string): string[][] | undefined {
   return !q && endStep() ? steps : undefined
 }
 
-/** One `git push`, `git fetch` or `git pull`: `to` is the remote or address it names, `from` every folder it may run in. */
-export interface Trip { push: boolean; to?: string; from: string[] }
+/**
+ * One `git push`, `git fetch` or `git pull`: `to` is the remote or address it names, `from` every folder it may run in, `names` what a push sends under the name it has here.
+ * `loose`: it names no remote, and a step before it can stop halfway, with no branch checked out.
+ */
+export interface Trip { push: boolean; to?: string; from: string[]; names?: string[]; loose?: true }
 const SENDS = ['push', 'fetch', 'pull']
-/** Git commands that stay in the repository, and leave its settings alone. */
-const STAYS = ['add', 'blame', 'branch', 'commit', 'describe', 'diff', 'log', 'ls-files', 'rev-parse', 'shortlog', 'show', 'status', 'tag']
+/** Git commands that stay in the repository and on its branch, and leave its settings alone. */
+const STAYS = ['add', 'blame', 'commit', 'describe', 'diff', 'log', 'ls-files', 'rev-parse', 'shortlog', 'show', 'status', 'tag']
 /** The same, but files and folders can be others afterwards. */
-const CHANGES = ['checkout', 'cherry-pick', 'clean', 'merge', 'mv', 'pull', 'rebase', 'reset', 'restore', 'revert', 'rm', 'stash', 'switch']
+const CHANGES = ['cherry-pick', 'clean', 'merge', 'mv', 'pull', 'reset', 'restore', 'revert', 'rm']
+/** The same, but afterwards another branch can be checked out as well, or a branch can have another remote. */
+const BRANCHES = ['branch', 'checkout', 'rebase', 'stash', 'switch']
+/** The forms of those that keep the branch and its remote. */
+const keepsBranch = (sub: string, rest: string[], options: string[]): boolean => (sub === 'stash' && !rest.includes('branch')) || (sub === 'rebase' && rest.length - options.length < 2 && options.every((o) => /^(?:-[fqv]+|--(?:autostash|force-rebase|no-autostash|no-ff|quiet|stat|verbose))$/.test(o)))
 /** Programs that only read, and gh commands that leave the repository's settings alone. */
 const READS = ['cat', 'echo', 'grep', 'head', 'ls', 'pwd', 'sleep', 'tail', 'test', 'true', 'wc']
 const GH = /^(?:pr|issue|run) (?:checks|comment|create|list|status|view)$/
@@ -63,7 +70,7 @@ const FOLDERS_MAX = 40
 export function tripsOf(steps: string[][] | undefined, cwd: string): Trip[] | undefined {
   if (!steps) return undefined
   const trips: Trip[] = []
-  let at = [cwd], changed = false, tracked = false // changed: a folder can be another one by now; tracked: a branch can have another remote
+  let at = [cwd], changed = false, moved = false, loose = false // changed: a folder can be another one by now; moved: so can the branch, or its remote
   const into = (from: string[], dir: string | undefined): string[] | undefined => (!dir || changed || /^-|(?:^|\/)\.\.(?:\/|$)/.test(dir) ? undefined : from.map((d) => path.resolve(d, dir)))
   for (const [program, ...args] of steps) {
     if (program === 'cd') {
@@ -76,11 +83,13 @@ export function tripsOf(steps: string[][] | undefined, cwd: string): Trip[] | un
       if (!from || rest.some((a) => /^--ou|(?:^|\/)\.git(?:\/|$)/i.test(a))) return undefined // `--output=f` writes a file
       if (SENDS.includes(sub)) {
         if (!options.every((a) => (sub === 'push' ? PUSH_OPT : FETCH_OPT).test(a))) return undefined
-        trips.push({ push: sub === 'push', to: rest.find((a) => !a.startsWith('-')), from })
-      } else if (![...STAYS, ...CHANGES].includes(sub) || (sub === 'rebase' && options.some((a) => /^-[^-]*[xi]|^--[ei]/.test(a)))) return undefined
-      changed ||= CHANGES.includes(sub)
-      tracked ||= ['branch', 'checkout', 'switch'].includes(sub)
+        const [to, ...refs] = rest.filter((a) => !a.startsWith('-')), names = sub === 'push' ? refs.filter((r) => !r.includes(':')).map((r) => r.replace(/^\+/, '')) : []
+        trips.push({ push: sub === 'push', to, from, ...(names.length ? { names } : {}), ...(loose && to === undefined ? { loose } : {}) })
+      } else if (![...STAYS, ...CHANGES, ...BRANCHES].includes(sub) || (sub === 'rebase' && options.some((a) => /^-[^-]*[xi]|^--[ei]/.test(a)))) return undefined
+      changed ||= [...CHANGES, ...BRANCHES].includes(sub) && sub !== 'branch'
+      moved ||= BRANCHES.includes(sub) && !keepsBranch(sub, rest, options)
+      loose ||= ['pull', 'rebase'].includes(sub)
     } else if (program === 'gh' ? !GH.test(args.slice(0, 2).join(' ')) : !READS.includes(program!)) return undefined
   }
-  return tracked && trips.some((t) => t.to === undefined) ? undefined : trips
+  return moved && trips.some((t) => t.to === undefined) ? undefined : trips
 }
