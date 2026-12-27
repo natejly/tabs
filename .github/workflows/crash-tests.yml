@@ -1,0 +1,26 @@
+name: Crash tests
+# Kills the server, the daemon and coding processes mid-work, cuts connections and damages databases (`pnpm chaos`).
+# Its own file, not a step in full-e2e.yml: GitHub switches a workflow off as a whole, and that one is slow enough to be switched off.
+on:
+  schedule:
+    - cron: '41 8 * * *' # nightly; GitHub runs the schedule of the copy on the default branch, build
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crash:
+    name: ${{ matrix.pkg }}
+    runs-on: ubuntu-24.04 # one of these tests is skipped on macOS, none on Linux
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [server, daemon]
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: build }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ./packages/${{ matrix.pkg }} chaos

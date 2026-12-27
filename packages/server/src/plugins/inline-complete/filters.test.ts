@@ -27,6 +27,7 @@ test('parity: the copied secret rules equal the coding plugin ones', () => {
   // ours is a superset: the home folder list also counts, which the coding plugin checks elsewhere
   assert.equal(isSecretPath('Library/Application Support/Google/x'), true)
   assert.equal(isSecretPath('/Users/me/.cursor/mcp.json'), true)
+  assert.equal(isSecretPath('/home/me/.grok/auth.json'), true)
 })
 
 test('a file inside a .env folder is secret', () => {

@@ -22,7 +22,7 @@ const report = (name: string, ms: number) => { results.push(`${name}: ${ms} ms`)
 const MAX_MS = 8000 // backoff cap is 5 s (+20% jitter) plus a hello round trip
 
 async function rig() {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { ctx } = makeCtx(new FakeClaude([])) // never cleaned up: a server that "died" still has its timers in this process, and they read its database until the file is done (testutil removes the folder then)
   let bridge = new Bridge(ctx.db, ctx.hub, { onlineMs: 2000, offlineCheckMs: 200 }) // short window so "offline" is observable
   const hellos: number[] = []
   const mk = () => { const a = new Hono(); a.use('/uc/hello', async (c, n) => { hellos.push(Date.now()); await n() }); a.route('/uc', bridgeRoutes(bridge)); return a }
@@ -43,7 +43,7 @@ async function rig() {
   return {
     get bridge() { return bridge }, proxy, machineId, hellos, dataRoot, startDaemon,
     restartServer: () => { bridge = new Bridge(ctx.db, ctx.hub, { onlineMs: 2000, offlineCheckMs: 200 }); app = mk() },
-    done: async () => { for (const c of children) try { c.kill('SIGKILL') } catch { /* gone */ }; await proxy.stop(); (srv as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); srv.close(); cleanup() },
+    done: async () => { for (const c of children) try { c.kill('SIGKILL') } catch { /* gone */ }; await proxy.stop(); (srv as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); srv.close() },
   }
 }
 
@@ -94,16 +94,21 @@ test('server restart while the daemon runs: reconnects by itself', { timeout: 90
   } finally { await r.done() }
 })
 
-test('daemon process restart with a live session: online again and the stale stream is ended', { timeout: 90_000 }, async () => {
+test('daemon process restart: online again, a coding session keeps its process, and the stream of a process that died with the daemon is ended', { timeout: 90_000 }, async () => {
   const r = await rig()
   try {
     const d1 = r.startDaemon()
     await until(() => r.bridge.isOnline(r.machineId), 30_000, 'first connect')
-    const p = spawnRemote(r.bridge, { machineId: r.machineId, command: '/bin/sleep', args: ['120'], cwd: mkdtempSync(join(tmpdir(), 'bh-reconn-cwd-')), env: { PATH: process.env.PATH }, authorizedBy: 'approval' })
-    p.on('error', () => {})
-    const { pid } = await p.ready
-    let ended = 0
-    p.once('exit', () => { ended = Date.now() })
+    // `replay` (the default, coding sessions) runs under a supervisor of its own, which outlives the daemon; without it the process goes with the daemon.
+    const start = (replay: boolean) => {
+      const p = spawnRemote(r.bridge, { machineId: r.machineId, command: '/bin/sleep', args: ['120'], cwd: mkdtempSync(join(tmpdir(), 'bh-reconn-cwd-')), env: { PATH: process.env.PATH }, authorizedBy: 'approval', replay })
+      const s = { p, ended: 0, pid: 0 }
+      p.on('error', () => {})
+      p.once('exit', () => { s.ended = Date.now() })
+      return s
+    }
+    const session = start(true), plain = start(false)
+    for (const s of [session, plain]) s.pid = (await s.p.ready).pid!
     d1.kill('SIGKILL') // our own child, by pid
     await until(() => d1.exitCode !== null || d1.signalCode !== null, 5000, 'daemon dead')
     const n = r.hellos.length
@@ -111,10 +116,15 @@ test('daemon process restart with a live session: online again and the stale str
     r.startDaemon()
     await until(() => r.hellos.length > n, 30_000, 'new daemon hello')
     report('daemon restart (hello, includes node+tsx start-up)', Date.now() - t0)
-    await until(() => ended, 8000, 'stale stream ended by the new boot id')
-    report('daemon restart (session reconciled)', ended - t0)
+    await until(() => plain.ended, 8000, 'stale stream ended by the new boot id')
+    report('daemon restart (session reconciled)', plain.ended - t0)
     assert.ok(r.bridge.isOnline(r.machineId))
-    try { process.kill(pid!, 'SIGKILL') } catch { /* gone */ } // the orphan the SIGKILLed daemon left
+    await sleep(11_000) // past the 10 s the server gives a process the daemon does not list
+    assert.equal(session.ended, 0, 'the session is still attached')
+    process.kill(session.pid, 0) // throws when it is gone
+    session.p.kill('SIGKILL') // through the new daemon
+    await until(() => session.ended, 8000, 'the new daemon stops the session it took over')
+    await until(() => { try { process.kill(session.pid, 0); return false } catch { return true } }, 5000, 'its process is gone')
   } finally { await r.done() }
 })
 
