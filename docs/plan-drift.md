@@ -37,22 +37,22 @@ Composition with nudges: no new loop nudge. The reminders ride on messages and b
 
 Not done: an LLM reconciler (not needed so far), a `step` parameter on `task`, and an end-of-turn nudge for turns that did not write the plan.
 
-## Follow-up (2026-12-22): keeping the list current through the work
+## Follow-up (2026-12-27): keeping the list current through the work
 
 Rule for everything below: a status moves only when the Bot or engine writes it (or, as before, when a worker linked to a step ends). A turn ending, a session stopping, a tool or job succeeding, and rounds passing never complete a step.
 
 Bot chat (`steerplan`, no change to loop.ts):
 
-- `stepBoundary` counts tool rounds since the open plan last changed. After 6 unchanged rounds the Bot gets one `<plan-check>` note with the plan; while it stays unchanged the next comes after 12 more, then 24, four a turn at most. A `todo_write` or an owner edit resets the count. This also covers a later turn that works on an earlier turn's plan.
-- `taskEvent`: a job or worker that finishes, fails or stalls with the plan open and no step of its own adds an `<open-plan>` reminder to the wake message. No status changes.
-- A turn that fails on a provider error keeps its checkpoint and card as written; the resumed turn (a restart, or the retry in `plugins/failures`) gets the `<resume>` note and carries on the same card.
+- `stepBoundary` counts tool rounds since the open plan last changed. After 6 unchanged rounds the Bot gets one `<plan-check>` note, the next after 12 more, then after 24: three a turn at most. A `todo_write` or an owner edit starts the count again. It also covers a later turn that works on an earlier turn's plan. Left out when another plan note goes with the same boundary.
+- `taskEvent`: a job or worker that finishes, fails or stalls with the plan open and no running step of its own adds an `<open-plan>` reminder to its wake message. Not for a plan the owner stopped. No status changes.
+- Cost: each note lists the unfinished steps only, running ones first, five lines of 80 characters at most. That is about 110 tokens for a four-step plan and under 200 for the longest. They ride on the newest message, so the cached prefix is untouched, and they stay in the history like any tool result.
 
 Coding sessions (Claude Code, Codex, ACP):
 
-- The checklist fold is `codeChecklist` in `packages/protocol/src/codeChecklist.ts`, shared by the tab, the hand-off digest (`openTodos` did not see TaskCreate / TaskUpdate lists) and the server.
+- One reader, `codeChecklist` in `packages/protocol/src/codeChecklist.ts`, is used by the tab and the hand-off digest (`openTodos` did not see TaskCreate / TaskUpdate lists).
+- A call that failed changed nothing: a TaskCreate, TaskUpdate or TodoWrite whose result is an error is skipped.
 - `capEventInput` keeps TaskCreate / TaskUpdate inputs as objects. A description over 2 KB used to turn the input into a string, and the task never reached the list.
-- A TaskUpdate (or delete, or create) whose result is an error is taken back.
-- The event log keeps 5,000 rows per session. When a trim would remove calls the list is built from, the server first writes one `TodoWrite` event with `snapshot: true` and the task ids, so a reopened long session shows the same list and later updates still land.
+- A long session's log drops old tool calls (`eventcap.ts`). The calls the list is built from (`codeChecklistCalls`: the latest whole list, or the task calls since) stay, so a reopened session shows the same list and later updates still find their task. A list that was already cut cannot be brought back.
 - With no turn, ask or agent running, an item left in progress reads "Not finished: ..." in the tab. It stays in progress in the data.
 
-Still not done: an end-of-turn reminder for a short turn (under 6 rounds) that never wrote the plan (the turn starts with `<open-plan>`, nothing asks at its end); a turn that ends on a returned error card (refusal, cut-off) returns normally, so by the code its checkpoint is dropped like any finished turn's and a retry would have the card and history but no `<resume>` note (read, not tested); the iOS app was not looked at.
+Still not done: an end-of-turn reminder for a short turn (under 6 rounds) that never wrote the plan (the turn starts with `<open-plan>`, nothing asks at its end); a reminder when a coding session a Bot started ends (it wakes the Bot through its own message, `botwake.ts`, not through `taskEvent`); the iOS app was not looked at.
