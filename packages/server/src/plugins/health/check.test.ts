@@ -433,10 +433,10 @@ test('the daily database copy: one finding while it fails, with the newest good 
     const stop = watchDisk(s.ctx, () => n++, 10)
     s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
     await run(); await run()
-    assert.deepEqual(found(), [['db-copy', 'The database may be damaged', `Its daily copy failed a check. Newest good copy: Dec 3, 2026, 8:10 AM. Fix: to go back to it, quit Tabs, move server.db out of its folder and start Tabs again. Anything newer is lost. The folder is ${root}.`]])
+    assert.deepEqual(found(), [['db-copy', 'The database may be damaged', `Its daily copy failed a check. Newest good copy: Dec 3, 2026, 8:10 AM. Fix: to use it, quit Tabs and its background service, move ${root}/server.db elsewhere and start Tabs again. Anything newer is lost.`]])
     await wait(); assert.equal(n, 1, 'the check runs again once, not on every failed run')
     s.pass()
-    assert.match(s.row()!.summary, /The folder is \S+\.$/, 'nothing is cut off')
+    assert.match(s.row()!.summary, /Anything newer is lost\.$/, 'nothing is cut off')
     const { revision } = s.row()!
     await run(); s.pass()
     assert.equal(s.row()!.revision, revision, 'the same problem is not news')

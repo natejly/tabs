@@ -86,7 +86,10 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   return out
 }
 
-/** The daily copy of the database: damage in it, or no new copy. No button: the way back is outside the app. Short: the Bot gets 300 characters of title and text. */
+/**
+ * The daily copy of the database: damage in it, or no new copy. No button: the way back is outside the app. It names the background service because a server that
+ * is still running keeps the moved file open, and what it saves there is gone at its next start. Short: the Bot gets 300 characters of title and text.
+ */
 function copyFinding(ctx: Ctx): Finding | undefined {
   const p = lastBackupProblem(ctx.db), root = ctx.cfg.dataRoot
   if (!p) return
@@ -95,7 +98,7 @@ function copyFinding(ctx: Ctx): Finding | undefined {
   if (!p.damaged) return { id: 'db-copy', parts: ['failed'], title: 'The daily copy of the database failed', summary: `"${p.error.slice(0, 80)}". ${newest} ${disk}` }
   return {
     id: 'db-copy', parts: ['damaged'], title: 'The database may be damaged',
-    summary: `Its daily copy failed a check. ${newest} ${p.backupAt ? `Fix: to go back to it, quit Tabs, move server.db out of its folder and start Tabs again. Anything newer is lost. The folder is ${root}.` : p.unchecked ? disk : `Fix: restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
+    summary: `Its daily copy failed a check. ${newest} ${p.backupAt ? `Fix: to use it, quit Tabs and its background service, move ${root}/server.db elsewhere and start Tabs again. Anything newer is lost.` : p.unchecked ? disk : `Fix: restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
   }
 }
 
