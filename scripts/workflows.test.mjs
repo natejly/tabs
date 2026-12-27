@@ -74,6 +74,20 @@ test('release.yml: release create is not swallowed, a published release is not o
   assert.match(t, /clobber="--clobber"/)
 })
 
+test('the dependency check runs nightly and before a release is installed or built, and its failure counts', () => {
+  const y = parseMap(wf('full-e2e.yml'))
+  assert.equal(y.jobs.dependencies['timeout-minutes'], '10')
+  const nightly = wf('full-e2e.yml'), rel = wf('release.yml')
+  const job = nightly.slice(nightly.indexOf('\n  dependencies:'))
+  assert.match(job, /^\s+run: pnpm audit:deps$/m)
+  assert.ok(!/^\s+needs:/m.test(job), 'must not wait for the test suite')
+  const at = rel.search(/^\s+run: pnpm audit:deps$/m)
+  assert.ok(at > rel.indexOf('actions/checkout'))
+  for (const later of ['run: pnpm install', 'run: pnpm package']) assert.ok(at < rel.indexOf(later), later)
+  for (const t of [nightly, rel]) assert.ok(!/continue-on-error|audit:deps[^\n]*\|\|/.test(t), 'must be able to fail the run')
+  assert.equal(JSON.parse(read('package.json')).scripts['audit:deps'], 'node scripts/audit.mjs')
+})
+
 test('plist pairing: every usage string in the Info.plist has its entitlement', () => {
   const cfg = read('packages/desktop/electron-builder.config.mjs')
   const plist = read('packages/desktop/build/entitlements.mac.plist')
