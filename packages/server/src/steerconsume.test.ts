@@ -8,7 +8,7 @@ import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil
 
 // A message sent while a Bot works must leave the Queued state exactly once it is read (mid-turn or as the next turn), stay that way after a reload, and never be sent twice by Send now.
 type Ctx = ReturnType<typeof makeCtx>['ctx']
-const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { queue?: boolean } = {}) => ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
+const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { queue?: boolean; now?: boolean; attachments?: string[]; sessionId?: string } = {}) => ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
 const flags = (ctx: Ctx, id: string) => { const b = ctx.tx.get(id)!.body; assert.equal(b.kind, 'user_message'); return b as Extract<typeof b, { kind: 'user_message' }> }
 const waiting = (ctx: Ctx, agentId: string) => ctx.tx.waitingMessages(agentId).map((e) => e.entryId)
 const blocksOf = (m: Msg): Block[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content } as Block] : (m.content as Block[]))
@@ -105,7 +105,7 @@ test('a waiting flag no queue holds is settled when the run ends: read becomes a
     ctx.tx.update('a', { steering: true })
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'orphan words', initiator: 'user', steering: true }, undefined, 'orph')
     await ctx.loop.idle(main.id)
-    assert.ok(!flags(ctx, 'a').steering && !flags(ctx, 'a').unsent)
+    assert.ok(!flags(ctx, 'a').steering && !flags(ctx, 'a').unsent && flags(ctx, 'a').read)
     assert.ok(!flags(ctx, 'orph').steering && flags(ctx, 'orph').unsent)
     assert.deepEqual(waiting(ctx, main.id), [])
   } finally { cleanup() }
@@ -195,3 +195,70 @@ test('a waiting message handed over by a preempted run is not called Not sent wh
     assert.ok(seen.length && seen.every((x) => !x), 'never shown as Not sent on the way')
   } finally { cleanup() }
 })
+
+test('read says when the model met a steer, for every way it gets there: at the boundary, sent now while it waits, and sent now from the start', async () => {
+  const { claude, ctx, cleanup, main } = setup([[toolUse('t1', 'acme_slow', {})], [toolUse('t2', 'acme_slow', {})], [text('done')]])
+  try {
+    await send(ctx, main.id, 'a', 'go')
+    await waitFor(() => claude.calls.length === 1)
+    await send(ctx, main.id, 'plain', 'plain words')
+    await send(ctx, main.id, 'later', 'later words')
+    assert.equal(await ctx.loop.queued(main.id, 'later', 'now'), true)
+    const placed = flags(ctx, 'later').deliveredSeq
+    await send(ctx, main.id, 'cut', 'cut words', { now: true })
+    // the tool still runs, so nothing is read; the two sent now already look like normal bubbles
+    assert.deepEqual(['plain', 'later', 'cut'].map((id) => [!!flags(ctx, id).steering, !!flags(ctx, id).read]), [[true, false], [false, false], [false, false]])
+    await waitFor(() => claude.calls.length === 2) // read, and the Bot is in its next long tool: no reply yet
+    for (const w of ['plain words', 'later words', 'cut words']) assert.equal(timesSeen(claude, w), 1, w)
+    for (const id of ['plain', 'later', 'cut']) assert.deepEqual([!!flags(ctx, id).steering, flags(ctx, id).read], [false, true], id)
+    assert.equal(flags(ctx, 'later').deliveredSeq, placed, 'it stays where the owner sent it')
+    assert.equal(flags(ctx, 'a').read, undefined, 'a message that started its turn never waited')
+    await ctx.loop.idle(main.id)
+  } finally { cleanup() }
+})
+
+test('a steer the restart turned into an ordinary message is marked read when its turn takes it up', async () => {
+  const { claude, ctx, cleanup, main } = setup([[text('done')]])
+  try {
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'before the restart', initiator: 'user', steering: true }, undefined, 's1')
+    kvSet(ctx.db, `queue:${main.id}`, JSON.stringify([{ messageId: 's1', text: 'before the restart', initiator: 'user', at: Date.now(), steer: true, sid: main.currentSessionId }]))
+    ctx.loop.resume()
+    await ctx.loop.idle(main.id)
+    assert.equal(timesSeen(claude, 'before the restart'), 1)
+    assert.deepEqual([flags(ctx, 's1').steering, flags(ctx, 's1').read], [false, true])
+  } finally { cleanup() }
+})
+
+for (const act of ['cancel', 'now', 'edit', 'another thread ending'] as const) {
+  test(`two steers read together, the first with a slow attachment: "${act}" meanwhile does not call the second one Not sent`, async () => {
+    let load!: () => void
+    const loaded = new Promise<void>((r) => { load = r })
+    let loading = false
+    const claude = new FakeClaude(act === 'another thread ending' ? [[toolUse('t1', 'acme_slow', {})], [text('thread done')], [text('done')]] : [[toolUse('t1', 'acme_slow', {})], [text('done')]])
+    const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [{
+      ...slowTool(300),
+      ownsSession: (_c: Ctx, sid: string) => sid === 'thr1',
+      claimAttachments: (_c: Ctx, _a: string, ids: string[]) => ids.map((id) => ({ id, name: 'a.txt', size: 1, kind: 'text' })),
+      attachments: async () => { loading = true; await loaded; return { native: [], history: [] } },
+    } as never])
+    const list = ctx.plugins.list.bind(ctx.plugins)
+    ctx.plugins.list = () => [...list()].sort((a, b) => Number(b.id === 'acme') - Number(a.id === 'acme')) // this plugin's attachments hook, not the built-in one
+    try {
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+      await send(ctx, main.id, 'a', 'go')
+      await waitFor(() => claude.calls.length === 1)
+      await send(ctx, main.id, 's1', 'first words', { attachments: ['f1'] })
+      await send(ctx, main.id, 's2', 'second words')
+      await waitFor(() => loading)
+      if (act === 'another thread ending') {
+        await send(ctx, main.id, 'other', 'thread question', { sessionId: 'thr1' })
+        await waitFor(() => claude.calls.length === 2 && !(ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has('thr1'))
+      } else assert.equal((await post(ctx, main.id, 's2', act)).status, act === 'now' ? 200 : 409) // the turn has it: too late to take back
+      load()
+      await ctx.loop.idle(main.id)
+      assert.equal(timesSeen(claude, 'second words'), 1)
+      assert.deepEqual([flags(ctx, 's2').steering, flags(ctx, 's2').read, !!flags(ctx, 's2').unsent], [false, true, false])
+    } finally { load(); cleanup() }
+  })
+}

@@ -859,9 +859,11 @@ export class Loop {
     const was = q.held || q.steer
     q.held = false
     q.steer = false
-    if (!was || q.placed) return // Send now placed it already: it stays where the owner sent it
     const e = this.ctx.tx.get(q.messageId)
-    this.ctx.tx.update(q.messageId, { queued: false, steering: false, read: true, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+    const unsteered = e?.body.kind === 'user_message' && e.body.steering === false // a steer a restart made an ordinary message
+    if (!was && !q.placed && !unsteered) return // it never waited
+    // Send now placed it already: it stays where the owner sent it, and only gets the mark.
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, read: true, ...(e && was && !q.placed ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
   }
 
   /** Send now: the owner's bubble stops waiting at once and sits after the entry that is newest now, a normal bubble on every client. The queue still holds the message as a steer that cuts the step in flight; a Stop before it is read marks it Not sent. */
@@ -895,9 +897,9 @@ export class Loop {
   private async steerContent(t: Target, mine: Queued[]): Promise<Content | undefined> {
     if (!mine.length) return undefined
     this.steerRead(t.mSessionId)
+    for (const q of mine) this.delivered(q) // all at once, before any attachment loads: they left the queue together, and one still marked waiting would look lost (`settleWaiting`)
     const out: Content = []
     for (const [i, q] of mine.entries()) {
-      this.delivered(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(agentForTurn(this.ctx, t.agent, t.tSessionId), q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, { type: 'text' as const, text: mine.length > 1 ? `${STEER_HEAD} (${i + 1} of ${mine.length})` : STEER_HEAD }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
@@ -957,7 +959,7 @@ export class Loop {
   private settleWaiting(agentId?: string, only?: string): void {
     const held = new Set([...this.carried, ...[...this.runs.values()].flatMap((r) => [...r.queue, ...(r.turnQ ? [r.turnQ] : [])].map((q) => q.messageId))])
     const stale = this.ctx.tx.waitingMessages(agentId).filter((e) => !held.has(e.entryId) && (!only || e.entryId === only))
-    for (const e of stale) this.ctx.tx.update(e.entryId, { queued: false, steering: false, ...(this.wasRead(e) ? {} : { unsent: true }) })
+    for (const e of stale) this.ctx.tx.update(e.entryId, { queued: false, steering: false, ...(this.wasRead(e) ? { read: true } : { unsent: true }) })
     if (stale.length) this.ctx.audit.log('waiting_settled', agentId, { n: stale.length })
   }
   /** By message id only, never by its words (a short "yes" is said more than once): the mark `delivered()` leaves on the entry, which outlasts a compacted or cut history; its id in the history (the turn's own message); a declined card's note that carried it. */

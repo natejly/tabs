@@ -13,10 +13,10 @@ export function clearSend(id: string): void { if (modes.delete(id)) emit() }
 export function pendingSendMode(mode: SendMode | undefined, answered: boolean): SendMode | undefined { return answered ? undefined : mode }
 
 /** The chip's words, from what the server did (its reply mode and the entry's flags), never a client guess. A Stop's "Not sent" wins; no chip until the server has answered (nothing shows while steering is in progress). */
-export function sendChipText(o: { unsent?: boolean; mode?: SendMode; answered: boolean }): string | undefined {
+export function sendChipText(o: { unsent?: boolean; mode?: SendMode; read?: boolean; answered: boolean }): string | undefined {
   if (o.unsent) return 'Not sent'
-  // A steer is labelled: waiting until the running turn reads it, then plain "Steer". Queued has no words: the bubble is muted instead (see `isQueuedSend`).
-  return o.mode === 'steered' ? (o.answered ? 'Steer' : 'Steer \u00b7 waiting to be read') : undefined
+  // A steer is labelled: waiting until the server marks it `read`, then plain "Steer" (the Bot's next reply can be a long tool away). `answered` stands in on a server that does not send `read`. Queued has no words: the bubble is muted instead (see `isQueuedSend`).
+  return o.mode === 'steered' ? (o.read || o.answered ? 'Steer' : 'Steer \u00b7 waiting to be read') : undefined
 }
 
 /** A queued message no turn has taken up yet: only its own bubble renders muted. The server sets `queued` on that entry when it holds the message behind a running turn and clears it when a turn takes it up (so a reply to an earlier message never clears it, and merged messages clear together). A Stop's "Not sent" wins. */

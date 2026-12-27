@@ -55,6 +55,42 @@ test.describe('stale queued steer', () => {
     await expect(page.getByText('That message is no longer waiting')).toHaveCount(0)
   })
 
+  test('the label under a steer stops saying it waits once the Bot has read it, not at the next reply', async ({ page, env }) => {
+    test.setTimeout(90_000)
+    const before = readFileSync(env.fakeScript, 'utf8')
+    writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before),
+      // the first steer is read with the first tool's result, the second by cutting the second step; every later step is held, so no reply follows while the label is checked
+      'ffa9-long': { match: 'ffa9 long go', steps: [5000, 60_000, 60_000].map((holdMs) => ({ tool: 'calendar_list', input: {}, holdMs })), final: 'ffa9 long done' },
+    }))
+    const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const id = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]).find((a) => a.name === 'Bot 13')!.id
+    const box = page.getByRole('textbox', { name: 'Message' })
+    const say = async (text: string) => { await box.fill(text); await box.press('Enter') }
+    const row = (text: string) => page.locator(`${SHOWN_CHAT} .row-user`, { hasText: text })
+    const reply = page.locator(SHOWN_CHAT).getByText('ffa9 long done')
+    try {
+      await openBotChat(page, 'Bot 13')
+      await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: id, messageId: crypto.randomUUID(), text: 'ffa9 long go' }) }) // the turn is running before the steer is typed
+      await expect(box).toHaveAttribute('aria-description', /Esc interrupts/)
+      await say('ffa9 look on ebay')
+      const steer = row('ffa9 look on ebay')
+      await expect(steer.locator('.steer-chip')).toHaveText('Steer \u00b7 waiting to be read')
+      await expect(steer.locator('.bubble.user.queued')).toHaveCount(1)
+      await expect(steer.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 20_000 }) // read with the tool's result
+      await expect(steer.locator('.steer-chip')).toHaveText('Steer')
+      // the same for one sent now: it cuts the held step and is read at once
+      await say('ffa9 cut in')
+      const cut = row('ffa9 cut in')
+      await expect(cut.locator('.steer-chip')).toHaveText('Steer \u00b7 waiting to be read')
+      await cut.getByRole('button', { name: 'Send now' }).click()
+      await expect(cut.locator('.steer-chip')).toHaveText('Steer')
+      await expect(reply).toHaveCount(0) // the Bot has answered neither yet
+    } finally {
+      writeFileSync(env.fakeScript, before)
+      await fetch(`${env.url}/api/interrupt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: id }) })
+    }
+  })
+
   test('two pages of a working Bot, its current tab not known yet: only the newest page card says Driving', async ({ page, env }) => {
     const before = readFileSync(env.fakeScript, 'utf8')
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'ffa9-slow': { match: 'ffa9 slow', steps: [{ tool: 'calendar_list', input: {}, holdMs: 40_000 }], final: 'ffa9 done' } }))
@@ -65,7 +101,7 @@ test.describe('stale queued steer', () => {
     try {
       await openBotChat(page, 'Bot 09')
       await post('/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'ffa9 slow go' })
-      await expect(page.locator('.presence')).toBeVisible()
+      await expect(page.locator(`${SHOWN_CHAT} .presence`)).toBeVisible() // the main Bot's hidden chat can be busy too
       const card = (key: string) => page.locator(`[data-testid="page-card"][data-page="${key}"]`)
       await tell('botweb:open', { key: 'ffa9old', agentId: id, url: `${env.url}/old` })
       await expect(card('ffa9old')).toHaveAttribute('data-state', 'driving')

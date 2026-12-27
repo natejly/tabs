@@ -39,16 +39,29 @@ test('a routine proposal says its schedule in words, not cron', () => {
   assert.match(suggestionText({ kind: 'routine', name: 'x', prompt: 'do x', cron: '5 4 1 2 *' } as never), /Schedule: 5 4 1 2 \*/)
 })
 
-test('a steer acknowledgement is not the Bot answering: the steer still says waiting to be read', () => {
+type Flags = { steering?: boolean; read?: boolean; unsent?: boolean }
+const label = (body: Flags, after: { kind: string; streaming?: boolean; ack?: boolean }[] = []) =>
+  sendChipText({ mode: 'steered', ...body, answered: answeredAfter([{ entryId: 's', body: { kind: 'user_message', ...body } }, ...after.map((b, i) => ({ entryId: `r${i}`, body: b }))], 's') })
+const WAITING = 'Steer \u00b7 waiting to be read'
+const ack = { kind: 'assistant_text', streaming: false, ack: true }
+const reply = { kind: 'assistant_text', streaming: false }
+
+test('a steer says waiting to be read until the server says the model read it, not until the Bot replies', () => {
+  assert.equal(label({ steering: true }), WAITING)
+  assert.equal(label({ steering: true }, [ack]), WAITING) // an acknowledgement is not the Bot reading it
+  assert.equal(label({ steering: true }, [reply]), WAITING) // the running turn's own text, about something else
+  // read, and the Bot is in its next long tool: nothing has been answered yet, and the label must not still say it waits
+  assert.equal(label({ steering: false, read: true }), 'Steer')
+  assert.equal(label({ steering: false, read: true }, [ack]), 'Steer')
+  // Send now: a normal bubble at once, read a moment later
+  assert.equal(label({ steering: false }), WAITING)
+  assert.equal(label({ steering: false }, [ack]), WAITING)
+  assert.equal(label({ steering: false, unsent: true }), 'Not sent')
+})
+
+test('a server that does not say read: the first finished reply after the steer stands in for it, an acknowledgement does not', () => {
+  assert.equal(label({ steering: false }, [ack, { ...reply, streaming: true }]), WAITING)
+  assert.equal(label({ steering: false }, [ack, reply]), 'Steer')
   const s = { entryId: 's', body: { kind: 'user_message' } }
-  const ack = { entryId: 'k', body: { kind: 'assistant_text', streaming: false, ack: true } }
-  const reply = { entryId: 'r', body: { kind: 'assistant_text', streaming: false } }
-  assert.equal(answeredAfter([s, ack], 's'), false)
-  assert.equal(sendChipText({ mode: 'steered', answered: answeredAfter([s, ack], 's') }), 'Steer \u00b7 waiting to be read')
-  assert.equal(answeredAfter([s, ack, { ...reply, body: { ...reply.body, streaming: true } }], 's'), false)
-  assert.equal(answeredAfter([s, ack, reply], 's'), true)
-  assert.equal(answeredAfter([reply, s], 's'), false) // a reply before it does not count
-  const waiting = { entryId: 's', body: { kind: 'user_message', steering: true } }
-  assert.equal(answeredAfter([waiting, reply], 's'), false) // the running turn's own text, posted before it read this one
-  assert.equal(answeredAfter([{ ...waiting, body: { ...waiting.body, steering: false } }, reply], 's'), true)
+  assert.equal(answeredAfter([{ entryId: 'r', body: reply }, s], 's'), false) // a reply before it does not count
 })
