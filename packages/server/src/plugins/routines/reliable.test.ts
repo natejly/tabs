@@ -4,7 +4,7 @@ import type { StreamHandlers, TurnRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { PlanStop } from '../chatgpt/pay.js'
-import { holdOf } from './hold.js'
+import { HELD_MAX, type Hold, holdOf, keepEvent } from './hold.js'
 import { closeStaleRuns, listRuns, putRun } from './runs.js'
 import { Triggers } from './triggers.js'
 
@@ -436,5 +436,327 @@ test('a gate script hands its message to the run and its state to the next check
     const long = s.ctx.scheduler.create(s.main, { name: 'h', prompt: 'look', cron: '0 9 * * *', gate: `printf 'gate-message: %03000d\\ngate-state: %05000d\\n' 0 0; exit 1` })
     await s.ctx.triggers.fireRoutine(long.id)
     assert.equal(holdOf(s.ctx, long.id)!.gateState!.length, 2000)
+  } finally { s.cleanup() }
+})
+
+/** The same data after a restart: nothing in memory, and the run that was going on is dead. */
+const restart = (s: ReturnType<typeof setup>) => {
+  const now = s.ctx.triggers.now
+  s.ctx.triggers.stop()
+  s.ctx.triggers = new Triggers(s.ctx)
+  Object.assign(s.ctx.triggers, { now, retryMs: 1, notifier: { push: async () => 'sent' } })
+  closeStaleRuns(s.ctx)
+}
+/** The next runs hang until `end`: a parked one keeps its timer, and with it the test, alive. */
+const park = (s: ReturnType<typeof setup>) => {
+  const open: (() => void)[] = [], old = s.ctx.triggers
+  s.script.f = () => new Promise<void>((res) => { open.push(res) })
+  return { end: () => { s.script.f = () => {}; for (const f of open) f(); return waitFor(() => s.ctx.scheduler.list().every((r) => !old.busy(r.id))) } }
+}
+const titles = (ctx: Ctx) => cards(ctx).map((c) => c.title).sort()
+const kept = (ctx: Ctx, id: string) => holdOf(ctx, id)?.events.map((e) => [e.text.slice(0, 7), e.why]) ?? []
+/** About 4 KB: two fit in one run. */
+const big = (n: number) => `order ${n} ${'x'.repeat(4000)}`
+const orders = (s: { seen: string[] }) => s.seen.map((x) => [...x.matchAll(/order (\d)/g)].map((m) => Number(m[1])))
+const PLAN_OUT = 'Orders did not run: the Claude plan is out'
+
+test('events that do not fit in one run get the next one: whole, oldest first, and none is let go unseen', async (tt) => {
+  await tt.test('at the plan reset', async () => {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = s.hook()
+      claude.until = now + 3_600_000
+      for (const n of [1, 2, 3, 4, 5]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      claude.until = 0
+      now += 3_700_000
+      s.ctx.triggers.tickOnce()
+      await settle(s.ctx, r.id)
+      assert.deepEqual(orders(s), [[1, 2]])
+      assert.deepEqual(kept(s.ctx, r.id), [3, 4, 5].map((n) => [`order ${n}`, 'plan']))
+      assert.deepEqual(titles(s.ctx), [PLAN_OUT]) // still right: the rest has a run to come
+      for (let i = 0; i < 3; i++) { s.ctx.triggers.tickOnce(); await settle(s.ctx, r.id) }
+      assert.deepEqual(orders(s), [[1, 2], [3, 4], [5]])
+      assert.equal(holdOf(s.ctx, r.id), undefined)
+      assert.deepEqual(titles(s.ctx), [])
+    } finally { s.cleanup() }
+  })
+  await tt.test('the app closes during the first of those runs: that one is not repeated, the rest still runs', async () => {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = s.hook()
+      claude.until = now + 3_600_000
+      for (const n of [1, 2, 3]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      claude.until = 0
+      now += 3_700_000
+      const parked = park(s)
+      s.ctx.triggers.tickOnce()
+      await waitFor(() => s.seen.length === 1)
+      restart(s)
+      assert.deepEqual(kept(s.ctx, r.id), [['order 1', 'cut'], ['order 2', 'cut'], ['order 3', 'plan']])
+      s.script.f = () => {}
+      for (let i = 0; i < 2; i++) { s.ctx.triggers.tickOnce(); await settle(s.ctx, r.id) }
+      assert.deepEqual(orders(s), [[1, 2], [3]])
+      assert.deepEqual(titles(s.ctx), ['Orders did not run: the app closed while it ran'])
+      await parked.end()
+    } finally { s.cleanup() }
+  })
+  for (const paused of [false, true]) await tt.test(`one press of "Run now"${paused ? ', on a paused routine' : ''}`, async () => {
+    const s = setup()
+    try {
+      const r = s.hook()
+      s.script.f = boom
+      for (const n of [1, 2, 3, 4]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      if (paused) s.ctx.scheduler.update(r.id, { paused: true })
+      s.seen.length = 0
+      s.script.f = () => {}
+      await s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+      await waitFor(() => !holdOf(s.ctx, r.id) && !s.ctx.triggers.busy(r.id))
+      assert.deepEqual(orders(s), [[1, 2], [3, 4]])
+      assert.deepEqual(titles(s.ctx), [])
+    } finally { s.cleanup() }
+  })
+  await tt.test('one press, and the first of its runs fails: a card for those, the rest is run', async () => {
+    const s = setup()
+    try {
+      const r = s.hook()
+      s.script.f = boom
+      for (const n of [1, 2, 3]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      s.seen.length = 0
+      s.script.f = () => { s.script.f = () => {}; boom() }
+      await s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+      await waitFor(() => s.seen.length === 2 && !s.ctx.triggers.busy(r.id))
+      assert.deepEqual(orders(s), [[1, 2], [3]])
+      assert.deepEqual(kept(s.ctx, r.id), [['order 1', 'failed'], ['order 2', 'failed']])
+      assert.deepEqual(titles(s.ctx), ['Orders did not run: it failed'])
+    } finally { s.cleanup() }
+  })
+  await tt.test('a press that is refused at the hourly limit starts none of it, now or later', async () => {
+    const s = setup()
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = s.hook()
+      s.script.f = boom
+      for (const n of [1, 2, 3]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      s.script.f = () => {}
+      for (let i = 3; i < 30; i++) await s.ctx.triggers.fireRoutine(r.id)
+      s.seen.length = 0
+      await assert.rejects(s.ctx.inbox.act(`routine-fail:${r.id}:failed`, 'run', { owner: true }), /rate limited/)
+      now += 3_700_000
+      s.ctx.triggers.tickOnce()
+      await settle(s.ctx, r.id)
+      assert.deepEqual(orders(s), [])
+      assert.deepEqual(kept(s.ctx, r.id), [['order 1', 'limit'], ['order 2', 'limit'], ['order 3', 'failed']])
+      assert.equal(cards(s.ctx).length, 2)
+    } finally { s.cleanup() }
+  })
+})
+
+test('a refused "Run now" takes nothing off the plan card: at the reset the routine runs with its event, once', async () => {
+  for (const refused of ['computer time', 'hourly limit']) for (const from of ['plan', 'failed']) {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = s.hook()
+      if (refused === 'hourly limit') for (let i = 0; i < 29; i++) await s.ctx.triggers.fireRoutine(r.id)
+      s.seen.length = 0
+      if (from === 'failed') {
+        s.script.f = boom
+        await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+        s.script.f = () => {}
+      } else if (refused === 'hourly limit') await s.ctx.triggers.fireRoutine(r.id)
+      claude.until = now + 3_700_000
+      await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+      if (refused === 'computer time') s.ctx.usage.pause(s.main)
+      else claude.until = 0 // the owner picked another model
+      s.seen.length = 0
+      await assert.rejects(s.ctx.inbox.act(from === 'plan' ? 'routine-fail:all:plan' : `routine-fail:${r.id}:failed`, 'run', { owner: true }), refused === 'computer time' ? /computer time/ : /rate limited/)
+      const why = refused === 'computer time' ? 'paused' : 'limit'
+      assert.deepEqual(kept(s.ctx, r.id), [...(from === 'failed' ? [['order 1', why]] : []), ['order 2', 'plan']], `${refused}, ${from}`)
+      assert.equal(titles(s.ctx).length, from === 'failed' ? 2 : 1)
+      s.ctx.usage.unpause(s.main)
+      claude.until = 0
+      now += 3_800_000
+      for (let i = 0; i < 2; i++) { s.ctx.triggers.tickOnce(); await settle(s.ctx, r.id) }
+      assert.deepEqual(orders(s), [[2]], `${refused}, ${from}`)
+      assert.equal(titles(s.ctx).length, from === 'failed' ? 1 : 0)
+    } finally { s.cleanup() }
+  }
+})
+
+test('an event routine runs at the plan reset without an event only when the owner asked for that run, and once', async () => {
+  const claude = new Plan([]), s = setup(claude)
+  try {
+    let now = Date.now()
+    s.ctx.triggers.now = () => now
+    const asked = s.hook('Asked'), partway = s.hook('Partway'), gone = s.hook('Gone'), both = s.hook('Both')
+    /** Cancelled just as its run was due. */
+    const cancel = (id: string, text: string) => s.ctx.store<Hold>('routinehold').put({ ...holdOf(s.ctx, id)!, events: holdOf(s.ctx, id)!.events.filter((e) => e.text !== text) })
+    const tick = async () => { s.ctx.triggers.tickOnce(); for (const r of [asked, partway, gone, both]) await settle(s.ctx, r.id) }
+    s.script.f = () => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', now + 3_600_000) }
+    s.ctx.scheduler.runNow(partway.id) // the plan runs out during it
+    await waitFor(() => listRuns(s.ctx, partway.id)[0]?.status === 'skipped')
+    s.script.f = () => {}
+    claude.until = now + 3_600_000
+    s.ctx.scheduler.runNow(asked.id)
+    s.ctx.scheduler.runNow(both.id)
+    for (const n of [1, 2, 3]) await s.ctx.triggers.fireRoutine(both.id, { label: 'webhook', text: big(n) })
+    await s.ctx.triggers.fireRoutine(gone.id, { label: 'webhook', text: 'order 4' })
+    cancel(gone.id, 'order 4')
+    assert.deepEqual(titles(s.ctx), ['4 routines did not run: the Claude plan is out'])
+    s.seen.length = 0
+    claude.until = 0
+    now += 3_700_000
+    await tick()
+    cancel(both.id, big(3))
+    await tick(); await tick()
+    assert.deepEqual([asked, partway, gone, both].map((r) => s.ctx.scheduler.get(r.id)!.runs), [1, 2, 0, 1])
+    assert.deepEqual(orders(s).sort((x, y) => x.length - y.length), [[], [], [1, 2]])
+    assert.deepEqual(titles(s.ctx), [])
+    assert.deepEqual([asked, partway, gone, both].map((r) => holdOf(s.ctx, r.id)), [undefined, undefined, undefined, undefined])
+  } finally { s.cleanup() }
+})
+
+test('the plan card promises a run only while one is planned', async (tt) => {
+  await tt.test('the app closes during the run after the reset', async () => {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = s.hook()
+      claude.until = now + 3_600_000
+      await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+      claude.until = 0
+      now += 3_700_000
+      const parked = park(s)
+      s.ctx.triggers.tickOnce()
+      await waitFor(() => s.seen.length === 1)
+      restart(s)
+      assert.deepEqual(titles(s.ctx), ['Orders did not run: the app closed while it ran'])
+      assert.deepEqual(kept(s.ctx, r.id), [['order 1', 'cut']])
+      await parked.end()
+    } finally { s.cleanup() }
+  })
+  await tt.test('the app closes while one from the plan card waits behind a run', async () => {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      const r = s.hook()
+      s.script.f = boom
+      await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(1) })
+      claude.until = Date.now() + 3_600_000
+      for (const n of [2, 3]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: big(n) })
+      claude.until = 0
+      const parked = park(s)
+      await s.ctx.inbox.act(`routine-fail:${r.id}:failed`, 'run', { owner: true })
+      await waitFor(() => s.seen.length === 2)
+      assert.deepEqual(kept(s.ctx, r.id).at(-1), ['order 3', 'plan'])
+      restart(s)
+      assert.deepEqual(titles(s.ctx), ['Orders did not run: the app closed while it ran'])
+      assert.deepEqual(kept(s.ctx, r.id), [1, 2, 3].map((n) => [`order ${n}`, 'cut']))
+      await parked.end()
+    } finally { s.cleanup() }
+  })
+  await tt.test('the run of the reset has no event, and it is cut off, declined by its gate script or over the hourly limit', async () => {
+    for (const how of ['cut', 'gate', 'limit']) {
+      const claude = new Plan([]), s = setup(claude)
+      try {
+        let now = Date.now()
+        s.ctx.triggers.now = () => now
+        s.ctx.settings.put({ routineGateScripts: true }, 'owner')
+        const r = how === 'gate' ? s.ctx.scheduler.create(s.main, { name: 'Orders', prompt: 'look', cron: '0 9 * * *', gate: 'true' }) : s.hook()
+        if (how === 'limit') for (let i = 0; i < 30; i++) await s.ctx.triggers.fireRoutine(r.id)
+        claude.until = now + 1_800_000
+        await s.ctx.triggers.fireRoutine(r.id, undefined, { manual: how !== 'gate' })
+        assert.deepEqual(titles(s.ctx), [PLAN_OUT], how)
+        claude.until = 0
+        if (how === 'gate') s.ctx.scheduler.update(r.id, { gate: 'false' }, { actor: 'owner' } as never)
+        now += 1_900_000
+        const parked = park(s), n = s.seen.length
+        s.ctx.triggers.tickOnce()
+        if (how === 'cut') { await waitFor(() => s.seen.length > n); restart(s) }
+        await waitFor(() => !titles(s.ctx).length)
+        assert.equal(holdOf(s.ctx, r.id)?.resumeAt, undefined, how)
+        assert.equal(s.seen.length, how === 'cut' ? 1 : n, how)
+        await parked.end()
+      } finally { s.cleanup() }
+    }
+  })
+  await tt.test('an event comes to wait for the plan while another one waits for its retry', async () => {
+    const claude = new Plan([]), s = setup(claude)
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      s.ctx.triggers.retryMs = 100
+      const r = s.hook()
+      s.script.f = () => { s.script.f = () => {}; throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
+      const first = s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+      await waitFor(() => listRuns(s.ctx, r.id)[0]?.status === 'failed')
+      claude.until = now + 3_600_000
+      s.ctx.triggers.admit(r.id, { label: 'webhook', text: 'order 2' })
+      claude.until = 0 // the owner picked another model
+      await first
+      assert.deepEqual(orders(s), [[1], [1]])
+      assert.deepEqual(kept(s.ctx, r.id), [['order 2', 'plan']])
+      assert.ok(s.ctx.triggers.willRun(r.id, holdOf(s.ctx, r.id)!.events[0]!.ref))
+      now += 3_700_000
+      s.ctx.triggers.tickOnce()
+      await settle(s.ctx, r.id)
+      assert.deepEqual(orders(s), [[1], [1], [2]])
+      assert.deepEqual(titles(s.ctx), [])
+    } finally { s.cleanup() }
+  })
+})
+
+test('an event kept before cards knew their events keeps its card through a restart and the next good run', async () => {
+  const s = setup()
+  try {
+    const r = s.hook()
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    const h = holdOf(s.ctx, r.id)!
+    s.ctx.store<Hold>('routinehold').put({ ...h, events: h.events.map(({ why: _w, ...e }) => e) })
+    restart(s)
+    s.script.f = () => {}
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+    assert.deepEqual(titles(s.ctx), ['Orders did not run: it failed'])
+    await s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+    await waitFor(() => !holdOf(s.ctx, r.id) && !s.ctx.triggers.busy(r.id))
+    assert.deepEqual(orders(s), [[1], [2], [1]])
+    assert.deepEqual(titles(s.ctx), [])
+  } finally { s.cleanup() }
+})
+
+test('events on a card and events that wait for their run are counted apart: neither pushes out the other', () => {
+  const s = setup()
+  try {
+    const fill = (id: string, one: 'plan' | 'missed', rest: 'plan' | 'missed') => {
+      keepEvent(s.ctx, id, s.main, { label: 'app', text: 'one', why: one })
+      for (let i = 0; i <= HELD_MAX; i++) keepEvent(s.ctx, id, s.main, { label: 'app', text: `rest ${i}`, why: rest })
+      return holdOf(s.ctx, id)!.events.map((e) => e.text)
+    }
+    const all = ['one', ...Array.from({ length: HELD_MAX }, (_, i) => `rest ${i + 1}`)]
+    assert.deepEqual(fill('a', 'plan', 'missed'), all)
+    assert.deepEqual(fill('b', 'missed', 'plan'), all)
+  } finally { s.cleanup() }
+})
+
+test('the app closes during a run: an event that already has a card stays on it, and the new one is about the others', async () => {
+  const s = setup()
+  try {
+    const r = s.hook()
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    const parked = park(s)
+    void s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+    await waitFor(() => s.seen.length === 2)
+    restart(s)
+    assert.deepEqual(kept(s.ctx, r.id), [['order 1', 'failed'], ['order 2', 'cut']])
+    assert.deepEqual(titles(s.ctx), ['Orders did not run: it failed', 'Orders did not run: the app closed while it ran'])
+    await parked.end()
   } finally { s.cleanup() }
 })

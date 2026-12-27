@@ -7,7 +7,7 @@ import type { Why } from './failures.js'
  * and the gate script's state. Kept apart from the routine row, which every run rewrites.
  */
 export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The card that stands for it. None while it is on its way (or it was kept before cards knew their events). */ why?: Why; /** A run of it may already have sent or changed something. */ acted?: boolean }
-export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; gateState?: string }
+export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; /** The run at `resumeAt` is owed even with no event for it: the owner asked for it. */ bare?: boolean; gateState?: string }
 
 export const HELD_MAX = 20
 const coll = (ctx: Ctx) => ctx.store<Hold>('routinehold')
@@ -60,15 +60,21 @@ export function doneEvents(ctx: Ctx, routineId: string, refs: string[] | undefin
   edit(ctx, routineId, h.agentId, (x) => ({ ...x, events: x.events.filter((e) => !refs.includes(e.ref)), ...(gateState !== undefined ? { gateState } : {}) }))
 }
 
-export const setResume = (ctx: Ctx, routineId: string, agentId: string, at: number | undefined): void => edit(ctx, routineId, agentId, (h) => ({ ...h, resumeAt: at }))
+export const setResume = (ctx: Ctx, routineId: string, agentId: string, at: number | undefined, bare = false): void => edit(ctx, routineId, agentId, ({ bare: _b, ...h }) => ({ ...h, resumeAt: at, ...(at !== undefined && bare ? { bare } : {}) }))
 export const setGateState = (ctx: Ctx, routineId: string, agentId: string, state: string): void => edit(ctx, routineId, agentId, (h) => ({ ...h, gateState: state }))
 
 /** Too late for this event to start anything by itself. */
 export const isOver = (e: Held, now: number): boolean => e.until !== undefined && e.until <= now
 
-/** Every held event (that `pick` takes) as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. */
-export function heldPayload(ctx: Ctx, routineId: string, max: number, pick: (e: Held) => boolean = () => true): { label: string; text: string; refs: string[] } | undefined {
-  const events = holdOf(ctx, routineId)?.events.filter(pick)
-  if (!events?.length) return undefined
-  return { label: events.at(-1)!.label, text: events.map((e) => e.text).filter(Boolean).join('\n\n').slice(-max), refs: events.map((e) => e.ref) }
+/** Every held event (that `pick` takes) in as few runs as they fit in, oldest first. A run gets whole events and names only those: what it was not told about is not done with. */
+export function heldPayloads(ctx: Ctx, routineId: string, max: number, pick: (e: Held) => boolean = () => true): { label: string; text: string; refs: string[] }[] {
+  const out: { label: string; text: string; refs: string[] }[] = []
+  for (const e of holdOf(ctx, routineId)?.events.filter(pick) ?? []) {
+    const last = out.at(-1), text = [last?.text, e.text].filter(Boolean).join('\n\n')
+    if (last && text.length <= max) Object.assign(last, { label: e.label, text, refs: [...last.refs, e.ref] })
+    else out.push({ label: e.label, text: e.text.slice(0, max), refs: [e.ref] })
+  }
+  return out
 }
+/** What the next run of the held events covers. */
+export const heldPayload = (...a: Parameters<typeof heldPayloads>): ReturnType<typeof heldPayloads>[number] | undefined => heldPayloads(...a)[0]

@@ -23,7 +23,7 @@ const run = (databaseId: number, conclusion: string, o: Row = {}): Row => ({ dat
 
 const owner = { actor: 'owner' } as never
 const setup = () => {
-  const claude = new FakeClaude(Array.from({ length: 12 }, () => [text('q')]))
+  const plan = { until: 0 }, claude = Object.assign(new FakeClaude(Array.from({ length: 12 }, () => [text('q')])), { limitedUntil: () => plan.until })
   const m = makeCtx(claude)
   const main = m.ctx.agents.ensureMain().id
   m.ctx.agents.update(main, { plugins: ['core', 'watches'] })
@@ -39,7 +39,7 @@ const setup = () => {
     return JSON.stringify(rows.filter((r) => after('--state') === 'all' || String(r.state).toLowerCase() === after('--state')).slice(0, Number(after('--limit'))))
   }
   const routine = (event: string, key: string, by: unknown = owner) => m.ctx.scheduler.create(main, { name: 'Triage', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'watches', event, key } }, by as never)
-  return { ...m, claude, main, calls, g, routine, poll: (minutes: number) => pollEvents(m.ctx, gh, undefined, T0 + minutes * MIN), sent: (i: number) => JSON.stringify(claude.calls[i]!.messages) }
+  return { ...m, claude, plan, main, calls, g, routine, poll: (minutes: number) => pollEvents(m.ctx, gh, undefined, T0 + minutes * MIN), sent: (i: number) => JSON.stringify(claude.calls[i]!.messages) }
 }
 const runs = (ctx: Ctx, id: string) => ctx.scheduler.get(id)!.runs ?? 0
 const idle = (ctx: Ctx, id: string, n: number) => waitFor(() => runs(ctx, id) === n && !holdOf(ctx, id)?.events.length && listRuns(ctx, id)[0]?.status === 'ok')
@@ -401,4 +401,57 @@ test('refused for hours because computer time is used up: one line in the histor
     for (const m of [126, 127, 128]) await t.poll(m)
     await idle(t.ctx, r.id, 1)
   } finally { t.cleanup() }
+})
+
+test('an hour without the plan on a busy repository: the Bot is told about every pull request', async () => {
+  const t = setup()
+  try {
+    t.plan.until = T0 + HOUR
+    const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
+    const r = t.routine('github.pull_request', 'opened@o/n')
+    t.g.pr = [pr(1)]
+    at(0); await t.poll(0)
+    for (let m = 5, n = 1; m < 60; m += 5) {
+      for (let i = 0; i < 4; i++) { n++; t.g.pr.push(pr(n, { title: `An outage or an expired sign-in no longer switches a routine off (${n})`, headRefName: `fix/survive-outage-${n}` })) }
+      at(m); await t.poll(m)
+    }
+    t.plan.until = 0
+    for (const m of [61, 62]) { at(m); t.ctx.triggers.tickOnce(); await waitFor(() => t.ctx.triggers.busy(r.id) || runs(t.ctx, r.id) > 0); await waitFor(() => !t.ctx.triggers.busy(r.id)) }
+    await idle(t.ctx, r.id, 2)
+    const told = [0, 1].flatMap((i) => [...t.sent(i).matchAll(/pull\/(\d+)/g)].map((x) => Number(x[1])))
+    assert.deepEqual(told, Array.from({ length: 44 }, (_, i) => i + 2))
+    assert.equal(t.ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).length, 0)
+  } finally { t.cleanup() }
+})
+
+test('the owner removes the watch that allowed it while an issue already waits: a card, not a run', async () => {
+  for (const waits of ['for the plan', 'behind a run']) {
+    const t = setup()
+    let open!: () => void
+    const shut = new Promise<void>((r) => { open = r }), orig = t.claude.stream.bind(t.claude)
+    try {
+      const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
+      const w = createWatch(t.ctx, { agentId: t.main, kind: 'github', name: 'w', config: { repo: 'o/n' }, by: 'bot' })
+      decideWatch(t.ctx, w.id, 'approve')
+      const r = t.routine('github.issue', '@o/n', null), card = `routine-fail:${r.id}:needs`
+      at(0); await t.poll(0)
+      if (waits === 'behind a run') {
+        t.claude.stream = async (req, h) => { await shut; return orig(req, h) }
+        t.g.issue = [issue(1)]
+        at(5); await t.poll(5)
+      } else t.plan.until = T0 + HOUR
+      t.g.issue = [issue(2), ...t.g.issue]
+      at(10); await t.poll(10)
+      removeWatch(t.ctx, watchesOf(t.ctx).get(w.id)!)
+      t.plan.until = 0
+      at(61); open(); t.ctx.triggers.tickOnce()
+      await waitFor(() => !!t.ctx.inbox.get(card) && !t.ctx.triggers.busy(r.id))
+      assert.match(t.ctx.inbox.get(card)!.title, /Triage did not run: its event is no longer available to this Bot/, waits)
+      assert.match(t.ctx.inbox.get(card)!.summary, /has not let this Bot read o\/n/)
+      assert.ok(!t.claude.calls.some((c) => /Issue 2/.test(JSON.stringify(c.messages))), waits)
+      assert.match(holdOf(t.ctx, r.id)!.events[0]!.text, /Issue 2/)
+      await t.ctx.inbox.act(card, 'dismiss', { owner: true })
+      assert.equal(holdOf(t.ctx, r.id), undefined)
+    } finally { t.cleanup() }
+  }
 })

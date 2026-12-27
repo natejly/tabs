@@ -66,12 +66,13 @@ interface Place {
   owed?: Record<string, number>
   nextAt: number
   told: Record<string, Told>
-  /** The routine is paused, and something it was started with still waits. Back on, it starts from then, but still knows what those events are. */
+  /** The routine is paused, and something it was started with is still kept. Back on, it starts from then, but still knows what those events are. */
   off?: true
 }
-/** `ref`: what the event was started with, for as long as it may still wait for its run. */
-interface Told { start: number; at: number; ref?: string }
+/** `ref`: the event it was told in, for as long as that is kept (it waits for its run, or a card stands for it). `account`: where it was read. */
+interface Told { start: number; at: number; ref?: string; account?: string }
 const waiting = (ctx: Ctx, routineId: string, x?: Told): boolean => !!x?.ref && ctx.triggers.willRun(routineId, x.ref)
+const kept = (ctx: Ctx, routineId: string, x: Told): boolean => !!x.ref && ctx.triggers.eventState(routineId, x.ref) !== 'done'
 export const places = (ctx: Ctx) => ctx.store<Place>('google_cal_place')
 
 /** The same meeting in two accounts, or read again after it moved, is one event. An occurrence of a series keeps the time it was first planned for. */
@@ -82,7 +83,7 @@ const idOf = (e: GEv): string => {
 /** One meeting whatever it is part of: making it a series adds the occurrence to its id, and "this and following events" gives the rest a uid ending in _R and the time. */
 const uidOf = (id: string): string => id.replace(/\|.*$/, '').replace(/_R\d{8}(T\d{6}Z?)?(?=@|$)/, '')
 
-interface Found { e: GEv; id: string; start: number; /** It already started this routine, at this earlier-planned time. */ was?: number }
+interface Found { e: GEv; id: string; start: number; /** It already started this routine, at this earlier-planned time. */ was?: number; /** The event it was told in then. */ old?: string }
 /** Titles and places are written by whoever sent the invitation: short, one line, and never the description. */
 const view = ({ e, was }: Found) => ({
   account: e.account, calendar: sanitize(e.calendarName, 80), id: e.id, title: sanitize(e.summary, 200) || '(no title)', start: e.start!.dateTime, end: e.end?.dateTime,
@@ -143,28 +144,39 @@ async function check(ctx: Ctx, id: string, now: number, read: Read, signal?: Abo
     if (moment < p.since || (had && (had.start === start || moment <= had.at))) continue
     if (moment > now + TICK_MS / 2) next = Math.min(next, moment)
     else if (waits(had)) owed[id] = start // its run for the old time is still to come, and looks it up again (`eventsNow`): not a second event
-    else if (now < Math.max(start, moment + GRACE_MS)) due.push({ e, id, start, was: had?.start })
-    else if ((moment >= lastRead(e) || p.owed?.[id]) && start > now - DAY) late.push({ e, id, start }) // it came and went since the last read, or without the routine taking it; `told` remembers no further back than a day
+    else if (now < Math.max(start, moment + GRACE_MS)) due.push({ e, id, start, was: had?.start, old: had?.ref })
+    else if ((moment >= lastRead(e) || p.owed?.[id]) && start > now - DAY) late.push({ e, id, start, old: had?.ref }) // it came and went since the last read, or without the routine taking it; `told` remembers no further back than a day
   }
   // Not seen because it could not be read: still owed.
   if (failed.length) for (const [id, start] of Object.entries(p.owed ?? {})) if (!seen.has(id) && start > now - DAY) owed[id] = start
-  const told = Object.fromEntries(Object.entries(p.told).filter(([, x]) => x.start > now - DAY || waits(x)))
-  const tell = (xs: Found[], ref?: string) => { for (const x of xs) told[x.id] = { start: x.start, at: now, ...(ref ? { ref } : {}) } }
+  const told = Object.fromEntries(Object.entries(p.told).filter(([, x]) => x.start > now - DAY || kept(ctx, p.id, x)))
+  const mine = ctx.triggers.forPlugin('google')
+  const tell = (xs: Found[], ref: string) => { for (const x of xs) told[x.id] = { start: x.start, at: now, ref, ...(x.e.account ? { account: x.e.account } : {}) } }
+  /** Told again at its new time: a card for the old time no longer has it. */
+  const again = (xs: Found[]) => {
+    for (const { e, old } of xs) if (old) mine.retold(p.id, old, (was) => {
+      const events = (was as { events: { id: string }[] }).events.filter((v) => v.id !== e.id && v.id !== e.recurringEventId)
+      return events.length ? { ...(was as object), events } : null
+    })
+  }
   if (due.length) {
     const ref = uid()
-    const ok = ctx.triggers.forPlugin('google').start(p.id, brief(due), Math.max(...due.map((x) => x.start), now + GRACE_MS), ref)
-    if (ok) tell(due, ref)
+    const ok = mine.start(p.id, brief(due), Math.max(...due.map((x) => x.start), now + GRACE_MS), ref)
+    if (ok) { tell(due, ref); again(due) }
     else {
       next = Math.min(next, now + RETRY_MS)
       for (const x of due) owed[x.id] = x.start
     }
   }
   // In the same step as the start: nothing may come between "it has the event" and writing that down.
-  if (late.length) tell(late)
+  const lateRef = uid()
+  tell(late, lateRef)
   // What just stopped answering is tried again at the next tick; what stays broken must not keep the rest at that pace.
   if (Object.values(down).some((at) => now - at < 2 * READ_MS)) next = Math.min(next, now + TICK_MS)
   places(ctx).put({ ...p, readAt: now, down, owed, nextAt: next, told })
-  if (late.length) ctx.triggers.forPlugin('google').missed(p.id, brief(late), late.some((x) => p.owed?.[x.id]) ? 'an event had begun before it could start' : 'Tabs was closed or could not read the calendar when an event was due', Math.max(...late.map((x) => x.start)))
+  if (!late.length) return
+  mine.missed(p.id, brief(late), late.some((x) => p.owed?.[x.id]) ? 'an event had begun before it could start' : 'Tabs was closed or could not read the calendar when an event was due', Math.max(...late.map((x) => x.start)), lateRef)
+  again(late)
 }
 
 /** `eventsNow`: the calendar as it is when an event that waited gets its run. */
@@ -174,9 +186,11 @@ export async function calendarNow(ctx: Ctx, { routineId, refs, now }: { routineI
   const had = Object.values(p?.told ?? {}).filter((x) => x.ref && refs.includes(x.ref))
   if (!p || !k || !had.length) return out // mail, or the routine was changed since
   const read = reader(ctx, Math.min(now, ...had.flatMap((x) => [x.at, x.start])) - TICK_MS, Math.max(now + k.lead * MIN, ...had.map((x) => x.start)) + TICK_MS)
-  const got = await Promise.allSettled(readers(ctx, p.agentId, k.account).map(read))
+  const from = readers(ctx, p.agentId, k.account)
+  if (!from.length) return out // none left: `triggerInfo` says so, and that stops it
+  const got = await Promise.allSettled(from.map(read))
   const events = got.flatMap((x) => (x.status === 'fulfilled' ? x.value.events : []))
-  const whole = got.length > 0 && got.every((x) => x.status === 'fulfilled' && !x.value.failed.length && !x.value.more)
+  const whole = got.every((x) => x.status === 'fulfilled' && !x.value.failed.length && !x.value.more)
   const place = places(ctx).get(routineId)
   if (!place) return out
   const told = { ...place.told }
@@ -184,7 +198,8 @@ export async function calendarNow(ctx: Ctx, { routineId, refs, now }: { routineI
   for (const ref of refs) {
     const mine = Object.entries(told).filter(([, x]) => x.ref === ref)
       .map(([id, x]) => ({ id, x, e: events.find((e) => idOf(e) === id && startOf(e)) ?? events.find((e) => startOf(e) === x.start && uidOf(idOf(e)) === uidOf(id)) }))
-    if (!mine.length || (!whole && mine.some((m) => !m.e))) continue // cannot tell: as it was
+    // Not seen, and not everything could be read: as it was, unless it came from an account the Bot may no longer use.
+    if (!mine.length || (!whole && mine.some((m) => !m.e && (!m.x.account || from.some((a) => a.email === m.x.account))))) continue
     const still: Found[] = []
     for (const { id, x, e } of mine) {
       const start = e ? startOf(e) : NaN
@@ -217,7 +232,7 @@ export async function pollCalendar(ctx: Ctx, signal?: AbortSignal, now = Date.no
   for (const p of places(ctx).list()) {
     if (on.some((r) => r.id === p.id && (r.trigger.key ?? '') === p.key)) continue
     // Paused, gone or changed: start from now when it is back.
-    if (current(ctx, p, 'paused') && Object.values(p.told).some((x) => waiting(ctx, p.id, x))) places(ctx).put({ ...p, off: true })
+    if (current(ctx, p, 'paused') && Object.values(p.told).some((x) => kept(ctx, p.id, x))) places(ctx).put({ ...p, off: true })
     else if (!signedOut(ctx, p)) places(ctx).del(p.id)
     else if (p.off) begin(p)
   }

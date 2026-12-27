@@ -78,7 +78,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
 }
 
 /** Does this card stand for an event that is still held? */
-const standsFor = (ctx: Ctx, routineId: string, why: Why): boolean => !!holdOf(ctx, routineId)?.events.some((e) => e.why === why)
+export const standsFor = (ctx: Ctx, routineId: string, why: Why): boolean => !!holdOf(ctx, routineId)?.events.some((e) => e.why === why)
 
 /** The routine ran: its failure items are stale. A card that stands for a held event stays until that event has run or the owner dismisses it. */
 export function clearFailures(ctx: Ctx, routineId: string): void {

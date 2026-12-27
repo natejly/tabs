@@ -1302,3 +1302,174 @@ test('a meeting that turns out to be put off by a few minutes, when its run is a
     assert.deepEqual(ran(t), ['alpha', 'beta'])
   } finally { t.cleanup() }
 })
+
+test('five days of meetings that were missed: one press of "Run now" tells the Bot about every one of them', async () => {
+  const t = timeline('0'), names: string[] = [], all: Partial<GEv>[] = []
+  try {
+    for (let d = 0; d < 5; d++) for (let i = 0; i < 8; i++) {
+      names.push(`d${d}m${i}`)
+      all.push(ev(`d${d}m${i}`, T0 + (d * DAY + 60 + i * 45) * MIN, { location: 'Meeting room 4, second floor, 12 Some Street', hangoutLink: 'https://meet.example.com/abc-defg-hij', organizer: { email: 'someone.else@example.com' } }))
+    }
+    t.set(...all)
+    await t.go(0)
+    for (let d = 0; d < 5; d++) await t.go(d * DAY + 600) // opened in the evening
+    assert.match(missedCard(t.ctx, t.r.id)!.summary, /\(5 times\)/)
+    await t.press('missed')
+    await waitFor(() => !holdOf(t.ctx, t.r.id) && !t.ctx.triggers.busy(t.r.id))
+    assert.deepEqual(ran(t), names)
+    assert.equal(runs(t.ctx, t.r.id), 2)
+    assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+  } finally { t.cleanup() }
+})
+
+test('an account that is taken away from the Bot stops an event that already waited', async (tt) => {
+  /** "1 day before": a meeting of the work account waits for the plan. */
+  const waits = async (key: string) => {
+    const t = setup()
+    const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
+    const may = (...allowed: string[]) => prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed, default: null })
+    t.connect('work', 'me@work.example')
+    google['tok-work'] = { cals: [{ id: 'work', summary: 'Work', primary: true, accessRole: 'owner' }], events: { work: [ev('board', T0 + (DAY + 5) * MIN)] } }
+    may('main', 'work')
+    const r = t.routine(key)
+    t.claude.until = T0 + 60 * MIN
+    at(0); await t.poll(0); at(5); await t.poll(5)
+    assert.deepEqual(ends(t.ctx, t, r.id, ['board']), { board: 'waits' })
+    t.claude.until = 0
+    return { ...t, r, at, may, ends: () => ends(t.ctx, t, r.id, ['board']) }
+  }
+  await tt.test('a routine on that account: a card says so, and "Run now" is the owner\'s yes', async () => {
+    const t = await waits(`${DAY}@me@work.example`), card = `routine-fail:${t.r.id}:needs`
+    try {
+      t.may('main')
+      t.at(61); t.ctx.triggers.tickOnce()
+      await waitFor(() => !!t.ctx.inbox.get(card))
+      assert.equal(runs(t.ctx, t.r.id), 0)
+      assert.equal(t.ctx.inbox.get(card)!.title, 'Prep did not run: its event is no longer available to this Bot')
+      assert.equal(t.ctx.inbox.get(card)!.summary, 'This Bot may not use that Google account.')
+      assert.equal(titlesOf(t.ctx, t.r.id).length, 1)
+      assert.deepEqual(t.ends(), { board: 'card' })
+      await t.ctx.inbox.act(card, 'run', { owner: true })
+      await idle(t.ctx, t.r.id, 1)
+      assert.deepEqual(t.ends(), { board: 'ran' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('a routine on every account, while a calendar of another one never answers', async () => {
+    const t = await waits(String(DAY))
+    try {
+      t.addCal('gone'); lost = ['gone']
+      t.may('main')
+      t.at(61); t.ctx.triggers.tickOnce()
+      await waitFor(() => !holdOf(t.ctx, t.r.id))
+      assert.equal(runs(t.ctx, t.r.id), 0)
+      assert.match(listRuns(t.ctx, t.r.id)[0]!.summary!, /cancelled or moved/)
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('its calendar only cannot be read just then: it runs with what was known', async () => {
+    const t = await waits(String(DAY))
+    try {
+      lost = ['work']
+      t.at(61); t.ctx.triggers.tickOnce()
+      await idle(t.ctx, t.r.id, 1)
+      assert.deepEqual(t.ends(), { board: 'ran' })
+    } finally { t.cleanup() }
+  })
+})
+
+test('a meeting that did not run and is then put off: once it has run at its new time, no card has the old one', async (tt) => {
+  await tt.test('its run failed', async () => {
+    const t = timeline()
+    try {
+      t.claude.meets = [() => { throw new Error('bad request') }]
+      t.set(ev('alpha', T0 + 20 * MIN))
+      await t.go(0); await t.go(5); await t.still()
+      t.set(ev('alpha', T0 + 120 * MIN))
+      for (let m = 10; m < 105; m += 5) await t.go(m)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'card' }) // its new time is still to come
+      await t.go(105)
+      await good(t.ctx, t.r.id, 1)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'ran' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('one of two that failed together: the card keeps the other', async () => {
+    const t = timeline(), beta = ev('beta', T0 + 20 * MIN)
+    try {
+      t.claude.meets = [() => { throw new Error('bad request') }]
+      t.set(ev('alpha', T0 + 20 * MIN), beta)
+      await t.go(0); await t.go(5); await t.still()
+      t.set(ev('alpha', T0 + 120 * MIN), beta)
+      for (let m = 10; m <= 105; m += 5) await t.go(m)
+      await good(t.ctx, t.r.id, 1)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'ran', beta: 'card' })
+      await t.press('failed')
+      await idle(t.ctx, t.r.id, 3)
+      assert.deepEqual(ran(t), ['alpha', 'beta'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('it was missed, and put off days later, after a pause', async () => {
+    const t = timeline()
+    try {
+      t.set(ev('alpha', T0 + 60 * MIN))
+      await t.go(0); await t.go(90)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+      await t.go(2 * DAY)
+      t.ctx.scheduler.update(t.r.id, { paused: true })
+      await t.go(2 * DAY + 1)
+      t.set(ev('alpha', T0 + (2 * DAY + 60) * MIN))
+      t.ctx.scheduler.update(t.r.id, { paused: false })
+      for (let m = 2 * DAY + 5; m <= 2 * DAY + 45; m += 5) await t.go(m)
+      await good(t.ctx, t.r.id, 1)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'ran' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('it was missed, and its run at the new time fails: one card, about that run', async () => {
+    const t = timeline()
+    try {
+      t.claude.meets = [() => { throw new Error('bad request') }]
+      t.set(ev('alpha', T0 + 60 * MIN))
+      await t.go(0); await t.go(90)
+      t.set(ev('alpha', T0 + 120 * MIN))
+      await t.go(95); await t.go(100); await t.go(105)
+      await waitFor(() => listRuns(t.ctx, t.r.id)[0]?.status === 'failed' && !t.ctx.triggers.busy(t.r.id))
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: it failed'])
+      assert.equal(holdOf(t.ctx, t.r.id)!.events.length, 1)
+    } finally { t.cleanup() }
+  })
+  await tt.test('it was missed at both times: the card has it once', async () => {
+    const t = timeline()
+    try {
+      t.set(ev('alpha', T0 + 60 * MIN))
+      await t.go(0); await t.go(90)
+      t.set(ev('alpha', T0 + 200 * MIN))
+      await t.go(95); await t.go(230)
+      assert.match(missedCard(t.ctx, t.r.id)!.summary, /\(2 times\)/)
+      assert.equal(holdOf(t.ctx, t.r.id)!.events.length, 1)
+      await t.press('missed')
+      await idle(t.ctx, t.r.id, 1)
+      assert.deepEqual(ran(t), ['alpha'])
+      assert.ok(JSON.stringify(t.claude.calls[0]!.messages).includes(new Date(T0 + 200 * MIN).toISOString()))
+    } finally { t.cleanup() }
+  })
+})
+
+test('cancelled while it waited for the plan, and another meeting starts just at the reset: no run without an event', async () => {
+  const t = timeline('60'), beta = ev('beta', T0 + 111 * MIN)
+  try {
+    t.claude.until = T0 + 50 * MIN
+    t.set(ev('alpha', T0 + 65 * MIN), beta)
+    await t.go(0); await t.go(5)
+    t.set(beta)
+    t.claude.until = 0
+    for (let m = 45; m <= 58; m++) { await t.tick(m); await t.still() }
+    await good(t.ctx, t.r.id, 1)
+    assert.equal(runs(t.ctx, t.r.id), 1)
+    assert.deepEqual(ran(t), ['beta'])
+    assert.equal(holdOf(t.ctx, t.r.id), undefined)
+    assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+  } finally { t.cleanup() }
+})

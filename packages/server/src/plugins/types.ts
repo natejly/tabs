@@ -268,7 +268,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /**
    * Reads one of this plugin's `triggers` as a Bot's routine has it. `words` is what the owner sees ("15 minutes before a calendar event");
    * `problem` is why it can never fire (a key that makes no sense, an account this Bot may not use): such a routine cannot be saved, and one that got there later shows it.
-   * `by: 'bot'` = a Bot set it, which may be held to more than the owner: asked when it is saved and every time after, so a permission taken back stops it.
+   * `by: 'bot'` = a Bot set it, which may be held to more than the owner: asked when it is saved and every time after, also for an event that waited, so a permission taken back stops it. Only the owner's own "Run now" is not asked about.
    */
   triggerInfo?(ctx: Ctx, t: { event: string; key?: string }, o: { agentId: string; by?: 'bot' }): { words?: string; problem?: string }
   /**
