@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
-import { byName, fieldKey, fieldList, fieldsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
+import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
 /** `{{vault:name}}` or `{{vault:name.field}}`. */
@@ -132,7 +132,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
           const o = s.source === 'op' ? ops.get(s.name) : undefined
           if (o && o.exp < now) { ops.delete(s.name); continue }
           const f = s.source === 'op' ? o?.f : fieldsOf(ctx, s)
-          if (f) out = scrubFields(out, s.name, f, !!s.fields)
+          if (f) out = scrubFields(out, s.name, hiddenOf(s.kind, f), !!s.fields)
         } catch { /* unreadable secret: nothing to match */ }
       }
       return out

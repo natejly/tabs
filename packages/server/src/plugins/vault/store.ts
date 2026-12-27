@@ -40,12 +40,15 @@ export const byName = (ctx: Ctx, name: string) => secrets(ctx).list().find((s) =
 export const fieldList = (s: Pick<VaultSecret, 'kind' | 'fields' | 'source'>): string[] => s.fields ?? (s.kind === 'card' && s.source === 'local' ? ['number'] : ['value'])
 export const hintOf = (v: string): string => (v.length >= 12 ? `••••${v.slice(-4)}` : '')
 
-/** Field values of a local secret. Every opened value is handed to the log redactor. */
+/** The values hidden everywhere (logs, transcripts, memory). Not a login's username or website: those are the owner's email and public addresses, and hiding them would blank them out of every chat. The call that fills one still scrubs it (VaultHooks.scrub). */
+export const hiddenOf = (kind: SecretKind, f: Record<string, string>): Record<string, string> => (kind === 'login' ? Object.fromEntries(Object.entries(f).filter(([k]) => k === 'password')) : f)
+
+/** Field values of a local secret. Every opened secret value is handed to the log redactor. */
 export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
   if (s.source === 'op') throw new Error('A 1Password entry is read when it is used')
   const plain = openV(ctx, s.sealed)
   const out: Record<string, string> = s.fields ? JSON.parse(plain) : { [fieldList(s)[0]!]: plain }
-  for (const v of Object.values(out)) rememberSecret(v)
+  for (const v of Object.values(hiddenOf(s.kind, out))) rememberSecret(v)
   return out
 }
 /** Like fieldsOf, and reads a 1Password entry with `op read`. */
@@ -67,7 +70,7 @@ export const textOf = async (ctx: Ctx, s: VaultSecret): Promise<string> => show(
 /** Sync form for local secrets. */
 export const valueOf = (ctx: Ctx, s: VaultSecret): string => show(s, fieldsOf(ctx, s))
 
-function hintFor(kind: SecretKind, f: Record<string, string>): string {
+export function hintFor(kind: SecretKind, f: Record<string, string>): string {
   if (kind === 'card') return f.number && f.number.replace(/\D/g, '').length >= 4 ? `••••${f.number.replace(/\D/g, '').slice(-4)}` : ''
   if (kind === 'login') {
     if (f.username) return `${[...f.username][0]}•••`
@@ -90,9 +93,10 @@ const list = (v: unknown, what: string, max = 100): string[] => {
   return [...new Set(v.map((x: string) => x.trim().toLowerCase()).filter(Boolean))]
 }
 
+export const isSite = (s: string): boolean => /^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+$/.test(s) && s.length <= 200
 /** A hostname or `*.example.com`; anything else would silently never match. */
 const site = (s: string): string => {
-  if (!/^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+$/.test(s) || s === '*') throw new HttpError(400, `sites must be hostnames like api.example.com or *.example.com, not "${s}"`)
+  if (!isSite(s)) throw new HttpError(400, `sites must be hostnames like api.example.com or *.example.com, not "${s}"`)
   return s
 }
 

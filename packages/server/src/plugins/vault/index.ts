@@ -1,9 +1,10 @@
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { importCsv, MAX_FILE, previewCsv } from './importcsv.js'
 import { makeHooks } from './resolve.js'
 import { deps } from './secure.js'
 import { byName, KINDS, pub, secrets, textOf, upsert } from './store.js'
@@ -17,7 +18,7 @@ const body = z.object({
   useWithoutAsking: z.boolean().optional(), touchid: z.boolean().optional(), agents: z.array(z.string()).optional(),
 })
 
-const LOG_KINDS = ['vault_use', 'vault_save', 'vault_delete', 'vault_reveal', 'vault_touchid_enroll']
+const LOG_KINDS = ['vault_use', 'vault_save', 'vault_import', 'vault_delete', 'vault_reveal', 'vault_touchid_enroll']
 
 /** Empty list = unrestricted, so any entry not already allowed (or emptying a restricted list) widens it. */
 const widens = (was: string[], next?: string[]) => next !== undefined && (!next.length ? was.length > 0 : was.length > 0 && next.some((x) => !was.includes(x)))
@@ -37,6 +38,14 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('vault_save', undefined, { name: s.name, kind: s.kind, created: true })
     return c.json(pub(s))
   })
+  // A password manager's CSV, sent as the raw body: once to see what is in it, again with `pick` (row numbers from the preview) to save. Neither answer holds a password.
+  const csvOf = async (c: Context): Promise<Uint8Array> => {
+    const b = new Uint8Array(await c.req.arrayBuffer())
+    if (b.length > MAX_FILE) throw new HttpError(413, 'That file is too large to be a password export (5 MB at most)')
+    return b
+  }
+  app.post('/api/vault/import/preview', async (c) => denyNonOwner(c) ?? c.json(await previewCsv(ctx, await csvOf(c))))
+  app.post('/api/vault/import', async (c) => denyNonOwner(c) ?? c.json(await importCsv(ctx, await csvOf(c), new Set((c.req.query('pick') ?? '').split(',').filter(Boolean).map(Number)))))
   app.patch('/api/vault/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const raw = await c.req.json()
@@ -65,7 +74,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json(ctx.audit.list({ limit, kinds: LOG_KINDS }).map((e) => {
       const d = e.data as Record<string, unknown>
       const pick = (k: string) => (typeof d[k] === 'string' ? { [k]: d[k] } : {})
-      return { id: e.id, ts: e.ts, kind: e.kind, ...(e.agentId ? { agentId: e.agentId, agentName: ctx.agents.get(e.agentId)?.name } : {}), ...pick('name'), ...pick('tool'), ...pick('host'), ...pick('field'), ...pick('authorizedBy') }
+      return { id: e.id, ts: e.ts, kind: e.kind, ...(e.agentId ? { agentId: e.agentId, agentName: ctx.agents.get(e.agentId)?.name } : {}), ...pick('name'), ...pick('tool'), ...pick('host'), ...pick('field'), ...pick('authorizedBy'), ...(typeof d.count === 'number' ? { count: d.count } : {}) }
     }))
   })
   app.post('/api/vault/:id/reveal-challenge', (c) => denyNonOwner(c) ?? c.json({ nonce: challenge(find(c.req.param('id')).id) }))
