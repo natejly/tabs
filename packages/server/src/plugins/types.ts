@@ -92,6 +92,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   cards?: Record<string, CardSpec>
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Version of what this plugin stores (tables, files, settings). Raise it when an older build could no longer read what this one writes; leaving it out counts as 1. Nothing reads it yet. */
+  dataVersion?: number
   /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
   childExcluded?: boolean
   /**
@@ -179,6 +181,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   connectPrompt?(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined
   /** A small status object for `/health` and the Dev mode summary, keyed by plugin id. Only loopback callers see it. Must be sync and never block; return undefined for nothing to report. Errors are skipped. */
   health?(ctx: Ctx): Record<string, unknown> | undefined
+  /** Why this server is not fit for use yet because of this plugin, as one plain sentence; undefined when it is. About the whole server, not a Bot: `status` says whether Bots can use the plugin. Must be sync and never block. Nothing calls it yet. */
+  ready?(ctx: Ctx): string | undefined
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
   halt?(ctx: Ctx): number | void | Promise<number | void>
   /** Stop a Bot (per-Bot Stop, and Stop all for idle Bots): stop this plugin's in-flight work for that one Bot only; returns how many things it stopped. Sync; a throw is logged and never blocks the stop. */
@@ -242,6 +246,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
   notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
+  /** `notes` for a turn that starts because background work ended or stalled (a job, a worker, a coding session: sent with `reportsWork`), whose text is `m.text`. Not for other task turns (the owner's Retry of a job, an app notice). Asked as that turn begins: the result may have waited behind a long turn, so what is true now belongs here, not in the message. Sync; errors are logged. */
+  wakeNotes?(ctx: Ctx, agent: Agent, m: { text: string; t: Target }): { text: string; items?: ManifestItem[] } | undefined
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
@@ -258,7 +264,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner pressed Stop on a running chat. Sync; errors are logged, never fatal. */
   /**
    * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
-   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
+   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it (how things stand when it reads that: `wakeNotes`).
    */
   taskEvent?(ctx: Ctx, e: TaskEvent): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void

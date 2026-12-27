@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor, sealRefresh } from '../google/client.js'
 import type { Ctx } from '../../ctx.js'
+import { startDbBackups } from '../../db.js'
 import { clearErrors, recordError } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
@@ -411,6 +414,62 @@ test('watchDisk runs the check only when the band changes, and stops', async () 
     disk.free = () => Infinity
     await wait(50); assert.equal(n, 2)
   } finally { disk.free = () => Infinity; s.cleanup() }
+})
+
+test('the daily database copy: one finding while it fails, with the newest good copy and the way back; gone after the next good run', async () => {
+  const s = quiet()
+  const root = s.ctx.cfg.dataRoot, wait = () => new Promise((r) => setTimeout(r, 50))
+  const run = async () => { const stop = startDbBackups(s.ctx.db, root, { everyMs: 0 }); stop(); await stop.ready }
+  const found = () => collectHealth(s.ctx, bins).map((f) => [f.id, f.title, f.summary])
+  const backup = s.ctx.db.backup
+  try {
+    s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
+    await run()
+    assert.deepEqual(found(), [])
+    const [copy] = fs.readdirSync(path.join(root, 'backups'))
+    fs.renameSync(path.join(root, 'backups', copy!), path.join(root, 'backups', 'server-auto-2026-12-03T13-10-00-000Z.db'))
+
+    let n = 0
+    const stop = watchDisk(s.ctx, () => n++, 10)
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
+    await run(); await run()
+    assert.deepEqual(found(), [['db-copy', 'The database may be damaged', `Its daily copy failed a check. Newest good copy: Dec 3, 2026, 8:10 AM. Fix: to use it, quit Tabs and its background service, move ${root}/server.db elsewhere and start Tabs again. Anything newer is lost.`]])
+    await wait(); assert.equal(n, 1, 'the check runs again once, not on every failed run')
+    s.pass()
+    assert.match(s.row()!.summary, /Anything newer is lost\.$/, 'nothing is cut off')
+    const { revision } = s.row()!
+    await run(); s.pass()
+    assert.equal(s.row()!.revision, revision, 'the same problem is not news')
+
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR' }) }
+    await run()
+    assert.deepEqual(found(), [['db-copy', 'The daily copy of the database failed', `"disk I/O error". Newest good copy: Dec 3, 2026, 8:10 AM. Fix: check that the disk with ${root} works. Tabs tries again every hour.`]])
+    s.pass()
+    assert.notEqual(s.row()!.revision, revision, 'another problem is')
+
+    // Older copies that cannot be read are not reported as bad ones. A folder under a copy's name fails to open for every user.
+    const kept = path.join(root, 'backups', 'server-auto-2026-12-03T13-10-00-000Z.db')
+    fs.renameSync(kept, `${kept}.away`)
+    fs.mkdirSync(kept)
+    await run()
+    const again = `Fix: check that the disk with ${root} works. Tabs tries again every hour.`
+    assert.equal(found()[0]![2], `"disk I/O error". No good copy was found, but some could not be checked. ${again}`)
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
+    await run()
+    assert.equal(found()[0]![2], `Its daily copy failed a check. No good copy was found, but some could not be checked. ${again}`)
+    fs.rmdirSync(kept)
+    await run()
+    assert.equal(found()[0]![2], 'Its daily copy failed a check. There is no good copy. Fix: restore an earlier backup in Settings > Safety, if you have one.')
+    fs.renameSync(`${kept}.away`, kept)
+
+    s.ctx.db.backup = backup
+    await wait(); n = 0
+    await run()
+    await wait(); assert.equal(n, 1)
+    stop()
+    s.pass()
+    assert.deepEqual([found(), s.row()], [[], undefined])
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
 })
 
 test('the morning card is a checklist: plain sentences, a Connect Google button, no "Mac daemon"', () => {

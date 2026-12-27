@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { registerEngine } from './engines.js'
-import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
+import { done, fakeCodex, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { setFlag } from './flags.js'
 import { importRecent } from './importconv.js'
 import { adopt, allSessions, listFor, terminalNote, terminalSessions } from './import.js'
@@ -76,6 +76,7 @@ test('adopt then resume hands the SDK the native id', async () => {
 
 test('adopt refuses what it must: unknown or unapproved repo, a session of another folder, path-shaped or missing ids, a missing Bot', async () => {
   const { ctx, cleanup, agentId } = mk()
+  let codex = fakeCodex()
   try {
     const other = path.join(home, 'work', 'other'); fs.mkdirSync(other, { recursive: true })
     claude(ID1, repo, turn(repo, 'a', 'b')); claude(ID2, other, turn(other, 'c', 'd'))
@@ -87,9 +88,11 @@ test('adopt refuses what it must: unknown or unapproved repo, a session of anoth
     await bad({ id: '11111111-aaaa-4bbb-8ccc-0000000000ff' }, 404)
     await bad({ agentId: 'ghost' }, 404)
     await bad({ engine: 'codex', id: CX }, 404) // the Codex engine is there, the thread is not
+    codex(); codex = fakeCodex({ missing: true })
+    await bad({ engine: 'codex', id: CX }, 409) // no Codex on this computer
     await bad({ engine: 'gemini' as never }, 400)
     assert.equal(sessions(ctx).list().length, 0)
-  } finally { cleanup() }
+  } finally { codex(); cleanup() }
 })
 
 test('adopt a Codex thread when the Codex engine is available: engine and thread id recorded', async () => {

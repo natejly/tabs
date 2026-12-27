@@ -2656,6 +2656,7 @@
   "Not connected: using the Bot's model": "Not connected: using the Bot's model",
   "Not created yet": "Not created yet",
   "Not delivered": "Not delivered",
+  "Not finished: {v0}": "Not finished: {v0}",
   "Not found on this computer": "Not found on this computer",
   "Not found: {name}": "Not found: {name}",
   "Not installed": "Not installed",

@@ -541,7 +541,7 @@ flowchart LR
 Plugin hooks, grouped (names from `plugins/types.ts`):
 
 - Surface: `tools`, `serverTools`, `routes`, `publicRoutes`, `upgrades` (websocket), `widgets`, `library`, `search`, `index`.
-- Prompt: `guide`, `context`, `notes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
+- Prompt: `guide`, `context`, `notes`, `wakeNotes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
 - Lifecycle: `migrate`, `start`, `booted`, `purge`, `connect`, `disconnect`, `onAgentCreate`, `onAgentDelete`.
 - Turn events: `turnDone`, `turnEnd`, `onSteer`, `onRequest`, `threads` (a plugin owns a conversation), `inbox`.
 - Storage: `collections` (JSON doc tables) and `schema` (raw `CREATE TABLE`). Boot-time only.
@@ -559,7 +559,7 @@ The data root is `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boath
 | Settings | row `settings` in the DB key-value table, as JSON | `settings.ts` via `PUT /api/settings` | server, desktop main, clients |
 | Credentials | table `credentials` (hashed device and machine tokens); owner token in `server.json` | `auth.ts`, `config.ts:46`, devices plugin | `auth.ts`, desktop main |
 | Migrations | `MIGRATIONS` in `db.ts`, append only; version bump in the same transaction | `migrate()` at `openDb` | startup |
-| DB backups | `backups/server-<tag>-<ts>.db` (`VACUUM INTO`): `pre-vN` before a migration, `auto` on a timer | `backupDb` in `db.ts` | owner restore |
+| DB backups | `backups/server-<tag>-<ts>.db` (`VACUUM INTO`): `pre-vN` before a migration, `auto` on a timer (checked first; one that fails is `.bad`) | `backupDb` in `db.ts` | owner restore |
 | Audit log | `audit.jsonl` (0600, append only) and table `audit` | `audit.ts` (`Audit.log`, secrets redacted) | Activity views, `/api` audit queries |
 | Memory | memory slot provider; memory lines are also indexed as `kind: 'memory'` in retrieval | `plugins/memory/` | `memory_recall`, prompt "Your memory" block |
 | Files / Library | `bots/<id>/files/`, crew folders `crews/<id>/files/`, `files.index.json` beside them (outside the Bot's box on purpose); attachments in `.attachments` | `plugins/files/` | Bot tools, Library, box mount at `/home/box/files` |

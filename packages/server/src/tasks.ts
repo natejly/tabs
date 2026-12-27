@@ -307,7 +307,7 @@ export class Tasks {
       this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title })
       return
     }
-    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...wakeAt(this.ctx, task.agentId, task.sessionId), ...(task.chain ? { chain: task.chain } : {}), ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', reportsWork: true, why, ...wakeAt(this.ctx, task.agentId, task.sessionId), ...(task.chain ? { chain: task.chain } : {}), ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 
   private async probeBox(t: Task): Promise<ReturnType<typeof parseBoxProbe>> {
