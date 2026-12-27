@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import Database from 'better-sqlite3'
+import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { loadConfig } from './config.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { kvGet, kvSet, lastRestore, MIGRATIONS, openDb, startDbBackups, type DB } from './db.js'
@@ -168,8 +169,16 @@ for (const [how, spoil] of Object.entries({ missing: (f: string) => fs.rmSync(f)
   })
 }
 
+/** The steps in docs/shipping.md (Rollback) for going back to `copy`. */
+function goBack(d: string, copy: string): void {
+  const out = folder(), at = (n: string) => n.slice(short(n).length)
+  for (const n of fs.readdirSync(d)) if (/^server\.db(-wal|-shm)?$/.test(n)) fs.renameSync(path.join(d, n), path.join(out, n))
+  for (const n of copies(d)) if (at(n) > at(copy)) fs.renameSync(path.join(d, 'backups', n), path.join(out, n))
+  fs.writeFileSync(path.join(d, 'server.db'), '')
+}
+
 test('the way back in docs/shipping.md: with the newer copies gone, the older build gets its data back', async () => {
-  const d = folder(), dir = path.join(d, 'backups')
+  const d = folder()
   ran(d, 'A', 'written by A')
   let db = start(d, 'B')
   kvSet(db, 'row', 'rewritten by B')
@@ -180,17 +189,28 @@ test('the way back in docs/shipping.md: with the newer copies gone, the older bu
   assert.deepEqual([short(auto!), short(before!)], ['server-auto', 'server-pre-build-A-to-B'])
 
   // The newest copy is the one a damaged database gets, whatever its kind.
-  const file = path.join(d, 'server.db')
-  fs.writeFileSync(file, Buffer.alloc(8192, 0xab))
+  fs.writeFileSync(path.join(d, 'server.db'), Buffer.alloc(8192, 0xab))
   db = start(d, 'B')
   assert.deepEqual([lastRestore(db)!.backup, kvGet(db, 'row')], [auto, 'rewritten by B'])
   db.close()
 
-  fs.rmSync(path.join(dir, auto!))
-  for (const x of ['', '-wal', '-shm']) fs.rmSync(file + x, { force: true })
+  goBack(d, before!)
   db = start(d, 'A')
   assert.deepEqual([lastRestore(db)!.backup, kvGet(db, 'row')], [before, 'written by A'])
   db.close()
   ran(d, 'B', 'rewritten by B')
   assert.deepEqual(copies(d).map(short), ['server-pre-build-A-to-B', 'server-pre-build-A-to-B'], 'B is new again to the data it was taken from')
+})
+
+test('the way back stays in the folder in use, also when the other one holds a database', () => {
+  const home = folder(), used = path.join(home, '.grokbot-clone'), stray = path.join(home, '.boathouse')
+  for (const d of [used, stray]) fs.mkdirSync(d)
+  ran(used, 'A', 'written by A')
+  ran(used, 'B', 'rewritten by B')
+  ran(stray, 'B', 'stray')
+  assert.equal(resolveDataRoot({}, home), used)
+  goBack(used, copies(used)[0]!)
+  const d = resolveDataRoot({}, home), db = start(d, 'A')
+  assert.deepEqual([d, kvGet(db, 'row')], [used, 'written by A'])
+  db.close()
 })
