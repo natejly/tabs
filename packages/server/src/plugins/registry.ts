@@ -389,7 +389,7 @@ export class Plugins {
   private connectable(agent: Agent): { m: PluginManifest; st: PluginStatus; expected: boolean }[] {
     return this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
-      if (!m || id === CORE_PLUGIN || this.isOff(id) || (isHidden(m) && !(Array.isArray(m.tools) && m.tools.length))) return [] // a hidden plugin with tools (voice) is still missing them
+      if (!m || id === CORE_PLUGIN || this.isOff(id) || !((Array.isArray(m.tools) && m.tools.length) || (!isHidden(m) && (m.serverTools?.length || m.connection)))) return [] // only what brings tools can be missing them: a hidden one with tools (voice) counts, a feature without any (backups) does not
       const st = this.status(m)
       const expected = this.expected(m, st.state === 'ready')
       return st.state === 'needs_connection' ? [{ m, st, expected }] : []
