@@ -6,7 +6,7 @@ import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/type
 import { controlFor } from './control.js'
 import { ComputerOff } from './off.js'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { CUT_FILE, LINE_PROPS, readRaw, refuseCutCopy } from '../../tools/range.js'
+import { CUT_FILE, LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -87,6 +87,7 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_read_file',
+    noCut: READ_LESS,
     description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
     properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],

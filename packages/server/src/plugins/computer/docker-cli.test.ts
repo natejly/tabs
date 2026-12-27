@@ -11,6 +11,7 @@ import { persist, prune, restore, wrap, type Cookie } from '../chromeimport/seal
 import { diskFiles } from '../files/disk.js'
 import { helperCall, MAX_NODES, parseSnapshot, SNAPSHOT_ARGS } from './a11y.js'
 import { deliverTool, MAX_FOLDER_FILES } from './deliver.js'
+import { parseScan, scanScript } from './detect.js'
 import { createDockerDisplay } from './docker-display.js'
 import { boxName, createDockerBox, dockerCli } from './docker.js'
 import { boxTools } from './tools.js'
@@ -159,6 +160,7 @@ test('a part of a file that does not fit one read is an error, never a part with
     // a part written back with its header still on it would replace the whole file
     const part = String(await s.run('box_read_file', { path: 'data.json', from: 1, to: 20 }))
     await assert.rejects(s.run('box_write_file', { path: 'data.json', content: part.replace('0 caf', '0 tea') }), /part of a file.*box_edit_file/s)
+    await assert.rejects(s.run('box_write_file', { path: 'data.json', content: `${lines.slice(0, 20).join('\n')}\nERROR: box_read_file: ${e!.message}` }), /an error of box_read_file.*box_edit_file/s) // a script joined its parts without looking
     assert.equal(fs.readFileSync(file, 'utf8'), before)
     fs.writeFileSync(file, `short\n${'y'.repeat(100_001)}`)
     await assert.rejects(s.run('box_read_file', { path: 'data.json', from: 2, to: 2 }), /Line 2 alone.*shell/)
@@ -212,6 +214,17 @@ test('deliver: what a login shell prints before the list does not cost a file', 
     assert.match(String(await f.run()), /^Delivered to the owner: all\.zip/)
     assert.deepEqual(f.seen.sort(), ['a.txt', 'b.txt', 'c.txt'])
   } finally { s.cleanup(); fs.rmSync(f.dir, { recursive: true, force: true }); fs.rmSync(path.join(home, '.profile'), { force: true }) }
+})
+
+test('new files after a turn: what a login shell prints before the list does not cost a file', gnu, async () => {
+  const s = setup()
+  try {
+    fs.writeFileSync(path.join(home, '.profile'), '. "$HOME/.cargo/env"\nprintf "Loading the toolchain"\n')
+    for (const f of ['report.pdf', 'b.pdf']) fs.writeFileSync(path.join(home, f), f)
+    const { output } = await s.box.exec(s.main.id, scanScript(60).replace('/home/box /tmp/outputs', `'${home}'`))
+    assert.match(output, /No such file[^]*Loading the toolchain/, 'the profile does print')
+    assert.deepEqual(parseScan(output).map((f) => path.basename(f.path)).sort(), ['b.pdf', 'report.pdf'])
+  } finally { s.cleanup(); for (const f of fs.readdirSync(home)) fs.rmSync(path.join(home, f)) }
 })
 
 test('deliver: a folder with a part that cannot be read is refused by name, and delivered once it can be', { skip: gnu.skip || (process.getuid?.() === 0 && 'root reads everything') }, async () => {

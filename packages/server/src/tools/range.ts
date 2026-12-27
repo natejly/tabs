@@ -1,4 +1,4 @@
-import { cap, MAX_OUTPUT } from '../util.js'
+import { cap, CUT_RESULT, MAX_OUTPUT } from '../util.js'
 import { optNum, S } from './types.js'
 
 /** Input schema bits shared by every ranged reader (file_read, canvas_read, document_read). */
@@ -23,6 +23,8 @@ const headingOf = (line: string): { level: number; title: string } | undefined =
   return h ? { level: Number(h[1]), title: h[2]!.replace(/<[^>]+>/g, '').trim() } : undefined
 }
 
+const linesOf = (a: number, b: number, all: number): string => `lines ${a}-${b} of ${all}`
+
 /** The requested slice of `text` with a header line saying what it is. Without from/to/heading: the whole text, no header. Throws a tool-style error for an unknown heading. */
 export function readRange(text: string, i: Record<string, unknown>): { body: string; note?: string } {
   const from = optNum(i.from), to = optNum(i.to)
@@ -38,12 +40,17 @@ export function readRange(text: string, i: Record<string, unknown>): { body: str
     a = hs[k]!.n
     b = next ? next.n - 1 : ls.length
   }
-  return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `lines ${a}-${Math.max(a - 1, b)} of ${ls.length}${heading ? `, section "${String(i.heading)}"` : ''}` }
+  return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `${linesOf(a, Math.max(a - 1, b), ls.length)}${heading ? `, section "${String(i.heading)}"` : ''}` }
 }
 
-/** A whole-file write of text that still carries a raw reader's own line: a script read a long file, or a part of one, changed the text without looking and is about to replace the file with what it got. */
+/** `ToolDef.noCut` of every ranged reader. */
+export const READ_LESS = 'Read fewer lines at a time with from and to.'
+
+/** A whole-file write of what a script got from a reader without looking at it: a long file's cut copy, a part of one, or the error that came instead. The file would be replaced with that. */
 export function refuseCutCopy(tool: string, content: string): void {
-  if (CUT_HEAD.test(content) || CUT_FILE.test(content)) throw new Error(`${tool} failed because the text is a cut copy or a part of a file (the reader's own line is still on it), and writing it would lose the rest. Change the file in place with ${tool.replace('write', 'edit')}, or use the shell.`)
+  const reader = tool.replace('write', 'read'), instead = `Change the file in place with ${tool.replace('write', 'edit')}, or use the shell.`
+  if (CUT_HEAD.test(content) || content.startsWith(`${CUT_RESULT}\n`) || CUT_FILE.test(content)) throw new Error(`${tool} failed because the text is a cut copy or a part of a file (the reader's own line is still on it), and writing it would lose the rest. ${instead}`)
+  if (new RegExp(`^ERROR: ${reader}: .* one (?:call|read) returns at most ${MAX_OUTPUT} characters`, 'm').test(content)) throw new Error(`${tool} failed because the text has an error of ${reader} in it where a part of the file should be. ${instead}`)
 }
 const CUT_HEAD = /^(?:\[cut: the file has \d+ lines; read a part with from and to\]|lines \d+-\d+ of \d+)\n/
 /** The last line of a read that stopped at the size limit (Sandbox.readFile). */
@@ -70,10 +77,11 @@ export function readRaw(tool: string, text: string, i: Record<string, unknown>):
   if (from !== undefined && from > lines) throw new Error(`${tool} failed because from ${from} is past the end: the file has ${lines} lines.`)
   if (to !== undefined && to < 1) throw new Error(`${tool} failed because to must be 1 or more (lines are 1-based).`)
   const { body, note } = readRange(text, { from, to })
-  if (body.length <= MAX_OUTPUT) return note ? `${note}\n${body}` : body
+  const out = note ? `${note}\n${body}` : body // the header counts: a script's copy of the whole is cut at the limit
+  if (out.length <= MAX_OUTPUT) return out
   if (!note) return `[cut: the file has ${lines} lines; read a part with from and to]\n${cap(body)}`
   const first = from ?? 1
-  let fits = 0, size = -1
-  for (const l of body.split('\n')) { if ((size += l.length + 1) > MAX_OUTPUT) break; fits++ }
-  throw new Error(`${tool} failed because ${note} are ${body.length} characters, and one read returns at most ${MAX_OUTPUT}. ${fits ? `Read them in parts: from ${first} to ${first + fits - 1} fits.` : `Line ${first} alone is over that, so read it with the shell.`}`)
+  let fits = 0, size = 0
+  for (const l of body.split('\n')) { if ((size += l.length + 1) + linesOf(first, first + fits, lines).length > MAX_OUTPUT) break; fits++ }
+  throw new Error(`${tool} failed because ${note} are ${body.length} characters, and one read returns at most ${MAX_OUTPUT} characters with its header line. ${fits ? `Read them in parts: from ${first} to ${first + fits - 1} fits.` : `Line ${first} alone is too long for that, so read it with the shell.`}`)
 }

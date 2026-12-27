@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { forgetItem } from '../core/ctxindex.js'
 import { activeCrew, crews, crewsOf } from '../crew/store.js'
-import { readRange, RANGE_PROPS } from '../../tools/range.js'
+import { readRange, RANGE_PROPS, READ_LESS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
@@ -275,6 +275,7 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_read',
     readOnly: true,
+    noCut: READ_LESS,
     description: 'Read a file by path or id: version number, then text. from/to (1-based lines) or heading read part.',
     properties: { path: S('Path, e.g. notes/plan.md (@crew/... if shared)'), id: S('Id (instead of path)'), ...RANGE_PROPS },
     required: [],

@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw, refuseCutCopy } from '../../tools/range.js'
+import { LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -118,6 +118,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_file',
+    noCut: READ_LESS,
     description: "Read a text file on a paired computer (see `machine`). Needs the owner's approval. from/to (1-based lines) read part of it.",
     properties: { path: S('Path on that computer'), ...LINE_PROPS },
     required: ['path'],

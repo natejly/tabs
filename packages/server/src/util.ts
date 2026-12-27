@@ -16,6 +16,8 @@ export function cap(s: string, max = MAX_OUTPUT): string {
   const half = Math.floor(max / 2)
   return `${s.slice(0, half)}\n...[${s.length - max} chars truncated]...\n${s.slice(-half)}`
 }
+/** First line of a result that `cap` cut on its way to a script, which would not see the mark in the middle. */
+export const CUT_RESULT = `[cut: the middle of this result is missing; one call returns at most ${MAX_OUTPUT} characters]`
 export const tailOf = (s: string, n = 2000): string => (s.length <= n ? s : s.slice(-n))
 
 /** Streaming capture that never holds more than ~max chars (head + rolling tail). */
