@@ -131,7 +131,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       const was = !!card && cardInView(card)
       // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
       const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
-      const dh = dock ? Math.round(f.getBoundingClientRect().top - dock.getBoundingClientRect().top + parseFloat(getComputedStyle(dock).marginTop || '0')) : 0
+      const top = (el: Element) => el.getBoundingClientRect().top, inGutter = w.querySelector('[data-gutter]') // a line in the free strip over the form (components/BackgroundWork): it comes and goes without moving the transcript, so it adds no height
+      const dh = dock ? Math.round(top(f) - top(dock) + parseFloat(getComputedStyle(dock).marginTop || '0') - (inGutter ? top(f) - top(inGutter) : 0)) : 0
       const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
       const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
       chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)

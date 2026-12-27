@@ -361,7 +361,8 @@ export const api = {
   resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
-  cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
+  /** `chat`: the chat it is stopped from; the server then refuses work of another one. */
+  cancelTask: (id: string, chat?: { agentId: string; sessionId?: string }) => req<unknown>('POST', `/api/tasks/${id}/cancel${q({ ...chat })}`),
   retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),

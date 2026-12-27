@@ -5,13 +5,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { Task } from '@boathouse/protocol'
 import { WorkerList, canRetry } from '../renderer/src/components/Workers'
 import { workerState } from '../renderer/src/lib/tasks'
+import { workerItems } from '../renderer/src/plugins/workers/items'
 
 const job = (over: Partial<Task> = {}): Task => ({
   id: 'j1', agentId: 'a', kind: 'cli', title: 'cursor agent', status: 'running', startedAt: 1_000, pid: 4242, ...over,
 })
 
 const html = (dev: boolean, tasks: Task[], variant: 'pane' | 'chat' = 'pane', onRetry?: (id: string) => void) => renderToStaticMarkup(createElement(WorkerList, {
-  tasks, now: 61_000, dev, variant, tails: { j1: 'compiling…' }, logId: 'j1', onStop: () => {}, onLog: () => {}, onRetry: onRetry ?? (() => {}),
+  tasks, now: 61_000, dev, variant, tails: { j1: 'compiling…' }, logId: 'j1', onLog: () => {}, onRetry: onRetry ?? (() => {}),
 }))
 
 test('the side panel lists only work that is running, and is blank otherwise', () => {
@@ -26,21 +27,23 @@ test('the side panel lists only work that is running, and is blank otherwise', (
   assert.equal(html(false, [job()], 'chat'), '')
 })
 
-test('dev mode lists the worker, its pid, and the log', () => {
-  const pane = html(true, [job({ stalledAt: 50_000 })], 'chat')
+test('dev mode keeps failed work in the chat with its pid, log and Retry; running work is the row above the message box', () => {
+  const failed = job({ status: 'failed', retryable: true })
+  const pane = html(true, [failed, job({ id: 'j2', title: 'still going' })], 'chat')
   assert.match(pane, /Background workers/)
   assert.match(pane, /cursor agent/)
   assert.match(pane, /Coding/)
-  assert.match(pane, /stalled/)
+  assert.match(pane, /failed/)
+  assert.doesNotMatch(pane, /still going/)
   assert.match(pane, /pid 4242/)
   assert.match(pane, /1m 0s/)
   assert.match(pane, /compiling…/)
-  assert.match(pane, /Stop/)
+  assert.match(pane, /Retry/)
   assert.match(pane, /Hide log/)
-  const chat = html(true, [job()], 'chat')
+  const chat = html(true, [failed], 'chat')
   assert.match(chat, /<details/)
   assert.match(chat, /Background workers \(1\)/)
-  assert.equal(html(true, [], 'chat'), '')
+  assert.equal(html(true, [job()], 'chat'), '')
 })
 
 test('canRetry only for failed, retryable, not yet retried tasks', () => {
@@ -57,7 +60,7 @@ test('a failed retryable worker shows Retry, which reports its id', () => {
   assert.doesNotMatch(html(false, [{ ...f, retriedAt: 5 }]), /Retry/)
   assert.match(html(true, [f], 'chat'), /failed[\s\S]*Retry/)
   const calls: string[] = []
-  const el = WorkerList({ tasks: [f], now: 1, dev: false, variant: 'pane', tails: {}, onStop: () => {}, onLog: () => {}, onRetry: (id) => calls.push(id) })
+  const el = WorkerList({ tasks: [f], now: 1, dev: false, variant: 'pane', tails: {}, onLog: () => {}, onRetry: (id) => calls.push(id) })
   const btn = JSON.stringify(el, (_k, v) => (typeof v === 'function' ? 'fn' : v))
   assert.match(btn, /Retry/)
   const row = (el as any).props.children[1].props.children[0].props.children[1].props.children
@@ -65,9 +68,12 @@ test('a failed retryable worker shows Retry, which reports its id', () => {
   assert.deepEqual(calls, ['j1'])
 })
 
-test('a worker waiting on the owner reads "needs you", an idle one "idle"', () => {
-  assert.match(html(true, [job({ waitingAt: 50_000 })], 'chat'), /needs you/)
-  assert.match(html(true, [job({ idleAt: 50_000 })], 'chat'), /idle/)
+test('a worker waiting on the owner reads "Needs you" in its chat\'s Details, an idle one "Idle"; Dev mode adds the pid', () => {
+  const note = (over: Partial<Task>, dev = false) => workerItems([job({ kind: 'shell', ...over })], { dev })[0]!.note
+  assert.equal(note({ waitingAt: 50_000 }), 'Needs you')
+  assert.equal(note({ idleAt: 50_000 }), 'Idle')
+  assert.equal(note({}), undefined)
+  assert.equal(note({}, true), 'pid 4242')
 })
 
 test('workerState: one word per worker, shared by the pane, the Coding tab and Dev', () => {
