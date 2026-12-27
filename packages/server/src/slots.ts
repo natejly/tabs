@@ -50,7 +50,7 @@ export interface SandboxDisplay {
   /** ready: the screen is up. asleep: it would start on ensure. unavailable: no display image or no Docker. Never starts anything. */
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  /** `peek`: a look that is not a use. It never starts the box and does not hold off its idle stop (a preview must not keep an idle box awake). */
+  /** `peek`: a preview's look, not a use: it never starts the box or holds off its idle stop, and a failed one is not logged (the next comes in seconds). */
   screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean; peek?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
   /** A region of the screen at native resolution, scaled down only past `maxWidth`. Optional: a screen without it has no zoom. */
   zoom?(agentId: string, region: { x: number; y: number; width: number; height: number }, o?: { maxWidth?: number; signal?: AbortSignal }): Promise<{ jpegBase64: string; width: number; height: number }>

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
 import { bindMount, boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
 import { dockerBackend } from './backend.js'
+import { waitFor } from '../../testutil.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -328,6 +329,23 @@ test('idle stop: a box with only sleep and screen daemons stops after idleMs; tm
   procs = SCREEN
   await wait(100)
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a1']])
+})
+
+test("idle stop: a preview's peek caught in the act does not keep the box; a call that comes in between the two looks does", async () => {
+  const PEEK = 'sh -c f=$(mktemp /tmp/s.XXXXXX.png) && scrot -o "$f"\nscrot -o /tmp/s.a.png\n'
+  const stops = (f: ReturnType<typeof idleDocker>) => f.calls.filter((c) => c[0] === 'stop').length
+  const looks: number[] = []
+  const f = idleDocker(() => SCREEN + (looks.push(Date.now()) === 1 ? PEEK : ''))
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 1500 }).exec('a1', 'true')
+  await waitFor(() => stops(f) === 1)
+  assert.equal(looks.length, 2)
+  assert.ok(looks[1]! - looks[0]! < 1490, 'the second look comes soon, not a whole idle time later')
+  let seen = 0
+  const g = idleDocker(() => (seen++ === 0 ? (void box.exec('a1', 'true'), SCREEN + PEEK) : SCREEN))
+  const box = createDockerBox('img', { lazyStart: true, docker: g.docker, idleMs: 100 })
+  await box.exec('a1', 'true')
+  await waitFor(() => stops(g) === 1)
+  assert.equal(seen, 3, 'the second look found it quiet but used, so it waited out another idle time')
 })
 
 test('idle stop: stop() and reset() clear the timer; adoptRunning arms it', async () => {

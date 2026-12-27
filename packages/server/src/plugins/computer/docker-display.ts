@@ -207,7 +207,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       if (!opt.peek) await awake(id)
       const r = await run(['exec', name(id), ...ENV, 'sh', '-c', `f=$(mktemp /tmp/s.XXXXXX.png) && trap 'rm -f "$f"' EXIT && scrot -o ${opt.pointer ? '-p ' : ''}"$f" && convert "$f" -resize "\${1}x" -quality 70 jpg:- | base64 -w0${opt.pixels ? ` && printf '\\n' && { identify -format '%#' "$f" 2>/dev/null || true; }` : ''}`, 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS, maxOutput: PICTURE_CHARS })
       const [b64 = '', pixels = ''] = r.stdout.trim().split('\n')
-      if (r.code !== 0 || !b64 || r.cut) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || (r.cut ? 'the picture is too large' : `exit code ${r.code}`)}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
+      if (r.code !== 0 || !b64 || r.cut) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || (r.cut ? 'the picture is too large' : `exit code ${r.code}`)}`); if (!opt.peek) recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width), ...(pixels ? { pixels } : {}) }
     },
     async zoom(id, region, opt = {}) {

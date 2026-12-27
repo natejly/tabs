@@ -168,6 +168,8 @@ export function bindMount(host: string, dest: string): string[] {
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
+/** Between the two looks of an idle stop: longer than a preview's peek takes, shorter than the gap between two of them. */
+const SETTLE_MS = 2_000
 /** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
@@ -285,7 +287,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const name = boxName(agentId)
     try {
       if ((await state(agentId)) !== 'running') return
-      if (await running(name)) return arm(agentId, idleMs)
+      if (await running(name)) {
+        // Look again: a preview's peek (display.ts) runs in the box for a moment every few seconds and must not pass for use. What is really working is still there.
+        await new Promise((r) => { setTimeout(r, Math.min(SETTLE_MS, idleMs / 10)).unref() })
+        if (await running(name)) return arm(agentId, idleMs)
+      }
+      if (idle.has(agentId)) return // used while we looked: that use armed the next stop
       await preStop(agentId)
       const r = await run(['stop', name])
       if (r.code !== 0) return log.warn('box', '[box] idle stop failed:', { extra: r.stderr.trim() })
