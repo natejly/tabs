@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
+import { showChat } from '../stage'
 
 // A recording attached to a chat: the message goes out while the local speech to text (a scripted stand-in for whisper-cli and ffmpeg) works,
 // and the viewer shows the transcript, how far it got, and what to do when there is none.
@@ -25,18 +26,11 @@ const wav = (says: string) => {
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(2000 * Math.sin(i / 8)), 44 + i * 2)
   return Buffer.concat([b, Buffer.from(says)])
 }
-const openBot = async (page: Page) => {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill('Bot 01')
-  // The Bot's own row, not Enter on the first hit: the roster may still be loading, and a chat line that mentions the name can outrank it.
-  await page.locator('.palette').getByRole('option').filter({ hasText: /^[\sz]*Bot 01(?![0-9])/ }).filter({ hasNotText: /Main chat|^Ask / }).first().click()
-  await expect(page.locator('.composer textarea[placeholder^="Message Bot 01"]')).toBeVisible()
-}
 const attach = (page: Page, name: string, says: string) => page.locator(`${SHOWN_CHAT} .composer input[type="file"]`).setInputFiles([{ name, mimeType: 'audio/wav', buffer: wav(says) }])
 const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${test.info().project.name}-${name}.png`) }) }
 
 test('no speech model: the file still attaches, and its viewer says so and opens Voice settings', async ({ page }) => {
-  await openBot(page)
+  await openBotChat(page, 'Bot 01')
   await attach(page, 'memo.wav', 'hello')
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Preview memo.wav' }).click()
@@ -51,7 +45,7 @@ test('no speech model: the file still attaches, and its viewer says so and opens
 test('the message is sent while the recording is transcribed; the viewer fills in as it goes', async ({ page, env }) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   expect((await fetch(`${env.url}/api/transcription/local/link`, { method: 'POST', headers: h, body: JSON.stringify({ model: 'base.en', path: MODEL }) })).status).toBe(200)
-  await openBot(page)
+  await openBotChat(page, 'Bot 01')
   await attach(page, 'standup.wav', 'SLOW')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 01"]')
   await box.fill('what did they decide?')
@@ -72,14 +66,14 @@ test('the message is sent while the recording is transcribed; the viewer fills i
 })
 
 test('a file that cannot be read says why and offers another try; a silent one is not an error', async ({ page }) => {
-  await openBot(page)
+  await openBotChat(page, 'Bot 01')
   await attach(page, 'broken.wav', 'BAD')
   await page.getByRole('button', { name: 'Preview broken.wav' }).click()
   const bad = page.locator('.viewer', { has: page.getByLabel('broken.wav') })
   await expect(bad.getByRole('alert')).toContainText('This file could not be read as audio.')
   await expect(bad.getByRole('button', { name: 'Try again' })).toBeVisible()
   await shot(page, 'failed')
-  await openBot(page) // a small window shows the viewer in place of the chat
+  await showChat(page) // a small window shows the viewer in place of the chat
   await attach(page, 'quiet.wav', 'QUIET')
   await page.getByRole('button', { name: 'Preview quiet.wav' }).click()
   await expect(page.locator('.viewer', { has: page.getByLabel('quiet.wav') })).toContainText('No speech found in this recording')
