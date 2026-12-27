@@ -40,8 +40,19 @@ export const byName = (ctx: Ctx, name: string) => secrets(ctx).list().find((s) =
 export const fieldList = (s: Pick<VaultSecret, 'kind' | 'fields' | 'source'>): string[] => s.fields ?? (s.kind === 'card' && s.source === 'local' ? ['number'] : ['value'])
 export const hintOf = (v: string): string => (v.length >= 12 ? `••••${v.slice(-4)}` : '')
 
+/** What a form, an export or a script writes for "no value". */
+const NOTHING = /^(?:null|undefined|none|n\/a|true|false)$/i
+/**
+ * Whether hiding `v` leaves ordinary text alone. Every value, and every encoded form of it, must pass before anything looks for it.
+ * The limit is 3 characters: a card's security code is the shortest real secret there is, and one or two ("a", "ok", "{}", "[]") are in every text. Those of 3 to 5 are matched as whole tokens only (resolve.ts).
+ * Longer ones fail too when they say "no value", or are only spaces or signs that text is full of ("===", an indent, a masked "********").
+ */
+export function canHide(v: string): boolean {
+  const s = v.trim()
+  return s.length >= 3 && !NOTHING.test(s) && (/[\p{L}\p{N}]/u.test(s) || (s.length >= 6 && new Set(s).size >= 3))
+}
 /** The values hidden everywhere (logs, transcripts, memory). Not a login's username or website: those are the owner's email and public addresses, and hiding them would blank them out of every chat. The call that fills one still scrubs it (VaultHooks.scrub). */
-export const hiddenOf = (kind: SecretKind, f: Record<string, string>): Record<string, string> => (kind === 'login' ? Object.fromEntries(Object.entries(f).filter(([k]) => k === 'password')) : f)
+export const hiddenOf = (kind: SecretKind, f: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(f).filter(([k, v]) => (kind !== 'login' || k === 'password') && canHide(v)))
 
 /** Field values of a local secret. Every opened secret value is handed to the log redactor. */
 export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
@@ -55,7 +66,7 @@ export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
 export async function load(ctx: Ctx, s: VaultSecret): Promise<Record<string, string>> {
   if (s.source !== 'op') return fieldsOf(ctx, s)
   const v = s.provider ? await readRef(ctx, s.provider, s.ref!) : await deps.op(s.ref!)
-  rememberSecret(v)
+  if (canHide(v)) rememberSecret(v)
   return { value: v }
 }
 /** One field, default per kind. Throws when this secret has no such field. */

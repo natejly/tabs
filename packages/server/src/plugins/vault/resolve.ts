@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
-import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
+import { byName, canHide, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
 /** `{{vault:name}}` or `{{vault:name.field}}`. */
@@ -34,11 +34,12 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** encodeURIComponent throws on half of a surrogate pair. */
 const uri = (v: string): string => { try { return encodeURIComponent(v) } catch { return v } }
 interface Swap { find: string | RegExp; ph: string }
-/** Every form of `value`, longest first, with the placeholder that takes its place. Values under 6 characters only match as whole tokens. */
+/** Every form of `value`, longest first, with the placeholder that takes its place; none when hiding it would hide ordinary text (canHide). Values under 6 characters only match as whole tokens. */
 function swapsOf(name: string, value: string, field?: string): Swap[] {
+  if (!canHide(value)) return []
   const ph = `{{vault:${name}${field ? `.${field}` : ''}}}`
   const forms = new Set([value, uri(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
-  return [...forms].filter(Boolean).sort((a, b) => b.length - a.length)
+  return [...forms].filter(canHide).sort((a, b) => b.length - a.length)
     .map((f) => ({ find: value.length < 6 ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g') : f, ph }))
 }
 const swap = (text: string, swaps: Swap[]): string => swaps.reduce((s, x) => s.replaceAll(x.find, () => x.ph), text)
@@ -67,11 +68,11 @@ export async function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: str
   }
 }
 
-/** No fields (a login without a password): nothing to hide. Its JSON would be `{}`, which is ordinary text. */
-const fieldSwaps = (name: string, f: Record<string, string>, structured: boolean): Swap[] =>
-  [...(structured && Object.keys(f).length ? swapsOf(name, JSON.stringify(f)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, structured ? k : undefined))]
+/** Every field in `f`, and for a secret with named fields its whole JSON too (`whole`: every field it has). The JSON is a secret only for the values in it, so with none to hide it is left alone: `{}` and `{"password":""}` are ordinary text. */
+const fieldSwaps = (name: string, f: Record<string, string>, whole?: Record<string, string>): Swap[] =>
+  [...(whole && Object.values(f).some(canHide) ? swapsOf(name, JSON.stringify(whole)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, whole ? k : undefined))]
 /** Scrub every field of a secret, and its whole JSON blob, out of `text`. */
-export const scrubFields = (text: string, name: string, f: Record<string, string>, structured: boolean): string => swap(text, fieldSwaps(name, f, structured))
+export const scrubFields = (text: string, name: string, f: Record<string, string>, structured: boolean): string => swap(text, fieldSwaps(name, f, structured ? f : undefined))
 
 /**
  * What scrubAll looks for, per saved secret and in order. Kept until the database changes: scrubAll runs on every string a coding session stores or streams, and opening a full vault each time holds up the server's only thread.
@@ -91,7 +92,7 @@ function savedSwaps(ctx: Ctx): () => { key: string; op?: string; swaps: Swap[] }
       if (s.source === 'op') return [{ key, op: s.name, swaps: [] }]
       const hit = old.get(key)
       if (hit) return [hit]
-      try { return [{ key, swaps: fieldSwaps(s.name, hiddenOf(s.kind, fieldsOf(ctx, s)), !!s.fields) }] } catch { keep = false; return [] } // unreadable for now (a locked Keychain): nothing to match, so ask again next time
+      try { const f = fieldsOf(ctx, s); return [{ key, swaps: fieldSwaps(s.name, hiddenOf(s.kind, f), s.fields ? f : undefined) }] } catch { keep = false; return [] } // unreadable for now (a locked Keychain): nothing to match, so ask again next time
     })
     kept = { at: keep ? at : '', rows }
     return rows
