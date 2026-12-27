@@ -236,7 +236,7 @@ export function ChatStage() {
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const RS = useRef(false); RS.current = settings.recentSwitcher === true // Ctrl+Tab belongs to the recent-tab switcher (RecentSwitcher.tsx)
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
-  // Back and Forward through the tabs that were in front (lib/stageHistory.ts). A Browser tab in front steps its own pages (WebTab), so these only act on the other kinds, and not while a pinned site (or Settings) covers the Stage.
+  // Back and Forward through the tabs that were in front (lib/stageHistory.ts). A Browser tab in front steps its own pages (WebTab), so these only act on the other kinds, and not while a pinned site covers the Stage.
   useEffect(() => { if (st.shown && st.current) historyVisit(st.current) }, [st.current, st.shown])
   useEffect(() => {
     const go = (dir: 1 | -1) => {

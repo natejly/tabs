@@ -121,6 +121,8 @@ test('a pinned site keeps its bar hidden (also in full screen); Cmd+L brings it 
   await openNewTab(page); await gotoUrl(page, `http://127.0.0.1:${port}/plain`)
   await expect.poll(() => guestOf(env, '/plain'), { timeout: 20_000 }).not.toBeNull()
   const plainGuest = (await guestOf(env, '/plain'))!
+  await gotoUrl(page, `http://127.0.0.1:${port}/plain/next`) // so this tab could go back too
+  await expect.poll(() => path(env, plainGuest), { timeout: 20_000 }).toBe('/plain/next')
   await page.locator('.bs-tab', { hasText: 'Page /app' }).click({ button: 'right' })
   await page.locator('.bs-menu-item', { hasText: 'Pin to sidebar' }).click()
   await expect(page.locator('.bs-tab', { hasText: 'Page /app' })).toHaveCount(0)
@@ -179,7 +181,7 @@ test('a pinned site keeps its bar hidden (also in full screen); Cmd+L brings it 
   // The menu bar's History > Back (and a swipe) reaches the pinned site, not the Bot's tab behind it; the bar in Cmd+L steps it too.
   await toWindow(env, 'web:nav', 'back')
   await expect.poll(() => path(env, g), { timeout: 20_000 }).toBe('/app')
-  expect(await path(env, plainGuest)).toBe('/plain')
+  expect(await path(env, plainGuest)).toBe('/plain/next')
   await settled(env, g)
   await page.keyboard.press('ControlOrMeta+l')
   await expect(bar.locator('input')).toBeFocused()
