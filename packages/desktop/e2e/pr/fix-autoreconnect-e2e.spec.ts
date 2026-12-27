@@ -5,6 +5,8 @@ import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dataRootId } from '@boathouse/protocol/dataroot'
+import { healthProof, readCliToken } from '@boathouse/protocol/serverproof'
 import { isMainUrl } from '../mainWindow'
 import { spawnServer } from '../serverProc'
 import { SHOWN_CHAT } from '../shownChat'
@@ -60,6 +62,12 @@ class Proxy {
     const toServer = (b: Buffer) => { if (upReady) u.write(b); else pending.push(b) }
     c.on('data', (b) => {
       const head = b.subarray(0, 300).toString('latin1')
+      // The app takes only a server that proves it is the one on the port asked, and the real one listens on another: the proxy stands in for it here, with the folder's own token.
+      const asked = /^GET \/health\?proof=(\w+) HTTP/.exec(head)
+      if (asked && this.mode === 'pass') {
+        const data = join(root, 'data'), body = JSON.stringify({ ok: true, dataRootId: dataRootId(data), proof: healthProof(readCliToken(data)!, c.localPort!, asked[1]!) })
+        return void c.end(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`)
+      }
       const m = /^GET (\S+) HTTP/.exec(head)
       if (m && (m[1]!.startsWith('/events') || m[1]!.includes('/events/stream'))) {
         const path = m[1]!
