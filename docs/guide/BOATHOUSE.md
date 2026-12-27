@@ -269,6 +269,7 @@ Settings > Agent tuning (Dev mode) has a **Context index** switch (also in a Bot
 - **What stays in the prompt.** Persona, plugin guidance, shared memory, the Bot's own memory and the crew list.
 - **The rule.** The index is not the content. The Bot opens an item (file_read, canvas_read, document_read, conversation_read, skill, output_read) before answering from it. file_read, canvas_read and document_read also take a line range or a heading. `ctx_search {kind?, q}` searches inside everything in the index.
 - **Summaries.** A cheap model writes the one-line summary and the "open when" hint after an item is written, and only again when its content changes. Until then, or when no model is available, the line shows the title and first line. Content that came from outside (the web, connected apps) and stored tool outputs are never summarized or quoted in the prompt; the Bot has to open them, which marks the turn as having read untrusted content.
+- **Measuring it.** `pnpm --filter @boathouse/server eval:ctxindex` plants facts in files, canvases and old chats and compares inline against the index on accuracy, false "I don't have that", tokens, cache reuse and extra tool calls, using a scripted fake model (this also runs in the tests). Set `BOATHOUSE_EVAL_ANTHROPIC_KEY` to a key to also run it against a real Anthropic model; this costs money and is skipped otherwise. `BOATHOUSE_EVAL_MODEL` picks the model.
 
 ## Plugins
 
