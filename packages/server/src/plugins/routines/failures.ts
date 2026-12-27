@@ -5,15 +5,15 @@ import { NotStarted } from '../claude-code/routinerun.js'
 import { doneEvents, holdOf, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
-/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
-export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped'
+/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. `off` is no failure: errors paused the routine and no other card says so. */
+export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped' | 'off'
 
 const PREFIX = 'routine-fail:'
 /** One incident hits every routine at once: these share a card. */
 const SHARED: Why[] = ['provider', 'unreachable', 'plan']
 const ALL = 'all'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
+const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped', 'off']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
 export const ERRORS_PAUSED = 'Paused after repeated errors'
@@ -78,6 +78,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true, ...(o.fix ? { fix: o.fix } : {}),
       actions: buttons(ctx, ids, acted, o),
     })
+    if (why !== 'off' && ctx.inbox.get(id(r.id, 'off'))) ctx.inbox.retract(id(r.id, 'off'), 'Updated below') // this card says it now
     if (fresh && !o.quiet) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
@@ -104,15 +105,38 @@ export function flagStart(ctx: Ctx, notifier: Notifier, r: Stored, e: unknown, t
 /** Is the shared card for `why` on screen, and does it name this routine? */
 export const carded = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(ALL, why)) && !!membersOf(ctx, why)[routineId]
 
-/** After every run, also one that was stopped or never let in: a routine that errors paused keeps a card that says so ("Run now" took the last one away). */
-export function keepPausedCard(ctx: Ctx, notifier: Notifier, routineId: string): void {
+/** The open cards that speak for this routine: its own, and the shared ones it is on. */
+const cardsOf = (ctx: Ctx, routineId: string): { item: InboxItem; members?: Members }[] => WHYS.flatMap((w) => {
+  const own = ctx.inbox.get(id(routineId, w))
+  const shared = SHARED.includes(w) && carded(ctx, routineId, w) ? ctx.inbox.get(id(ALL, w)) : undefined
+  return [...(own ? [{ item: own }] : []), ...(shared ? [{ item: shared, members: membersOf(ctx, w) }] : [])]
+})
+
+/** Errors do not keep this routine off (any more): its cards stop saying so. What they say about the failure still holds. */
+function unsayPaused(ctx: Ctx, routineId: string): void {
+  for (const { item, members = {} } of cardsOf(ctx, routineId)) {
+    if (item.id === id(routineId, 'off')) { ctx.inbox.retract(item.id); continue }
+    const at = item.summary.lastIndexOf(ERRORS_PAUSED)
+    if (at < 0) continue
+    const all = Object.values(members)
+    // A shared card names the routines here, and a name may hold any character: write that part again rather than edit it.
+    const rest = all.length > 1 ? `${pausedText(ctx, members)}${all.some((m) => m.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` : item.summary.slice(at + `${ERRORS_PAUSED}.`.length)
+    ctx.inbox.publish({ ...item, summary: item.summary.slice(0, at).trimEnd() + rest })
+  }
+}
+
+/**
+ * A routine's cards say that errors paused it exactly while that is so. After every run, also one that was stopped or never let in ("Run now" took the card
+ * away); when the owner pauses or resumes it; and at boot (the app closed during such a run).
+ */
+export function syncPausedCards(ctx: Ctx, notifier: Notifier, routineId: string): void {
   try {
     const r = ctx.scheduler.get(routineId) as Stored | undefined
-    if (!r || !autoPaused(r) || ctx.triggers.busy(routineId)) return
-    const says = (card: string): boolean => !!ctx.inbox.get(card)?.summary.includes(ERRORS_PAUSED)
-    if (WHYS.some((w) => says(id(routineId, w)) || (SHARED.includes(w) && carded(ctx, routineId, w) && says(id(ALL, w))))) return
-    flag(ctx, notifier, r, 'failed', '', '', { title: `${r.name} is still paused`, quiet: true })
-    kvSet(ctx.db, countKey(r.id, 'failed'), '0') // not a failure: the next one is the first
+    if (!r) return
+    if (!autoPaused(r)) return unsayPaused(ctx, routineId)
+    // A shared card may say it of another routine only.
+    if (ctx.triggers.busy(routineId) || cardsOf(ctx, routineId).some(({ item, members }) => item.summary.includes(members ? pausedText(ctx, members).trim() : ERRORS_PAUSED))) return
+    flag(ctx, notifier, r, 'off', '', '', { title: `${r.name} is still paused`, quiet: true })
   } catch { /* the app is closing */ }
 }
 

@@ -127,6 +127,7 @@ export class Scheduler {
     this.save(next)
     this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) }, ...by })
     if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')
+    if (next.pausedBy !== r.pausedBy) this.ctx.triggers.syncPaused(id)
     return next
   }
 

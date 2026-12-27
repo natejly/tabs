@@ -12,7 +12,7 @@ import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { autoPaused, carded, clearFailures, ERRORS_PAUSED, flag, flagStart, keepPausedCard, onlyReads } from './failures.js'
+import { autoPaused, carded, clearFailures, ERRORS_PAUSED, flag, flagStart, onlyReads, syncPausedCards } from './failures.js'
 import { doneEvents, heldPayload, holdOf, holds, keepEvent, setGateState, setResume } from './hold.js'
 import { putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -179,6 +179,8 @@ export class Triggers {
   missed(r: Stored): void {
     flag(this.ctx, this.notifier, r, 'missed', 'it was due while the app was closed', 'It was too late to catch up, so it was skipped.')
   }
+  /** Its cards follow whether errors keep it paused. */
+  syncPaused(id: string): void { syncPausedCards(this.ctx, this.notifier, id) }
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
   private timers = new Map<string, NodeJS.Timeout>()
@@ -298,7 +300,7 @@ export class Triggers {
       if (out.message !== undefined || out.state !== undefined) payload = { label: 'the gate script', text: out.message ?? '', group: 'gate', ...(out.state !== undefined ? { gateState: out.state } : {}) }
     }
     await this.admit(id, payload, o)
-    keepPausedCard(this.ctx, this.notifier, id)
+    this.syncPaused(id)
   }
 
   /** Gate one trigger event. False = dropped; otherwise a promise that settles when the run is over (an event that arrives while the routine is busy is queued and runs after it). */
@@ -536,10 +538,11 @@ export class Triggers {
       errText = err
       providerGone = signedOut || e instanceof ConfigError || said.code === 'config'
       needsModel = e instanceof NeedsUnattendedModel
-      // A few spaced retries for a blip, and only if the run did nothing a repeat could double.
+      // A few spaced retries for a blip, and only if the run did nothing a repeat could double. A paused routine ran by hand: nothing would try it again, so its card goes up now.
       unreachable = failed && isOutage(e)
+      const row = ctx.scheduler.get(r.id) as Stored | undefined
       const wait = this.retryMs * (RETRY_STEPS[attempt] ?? 0)
-      retry = failed && isTransient(e) && wait > 0 && !halted && onlyReads(ctx, r.id) && !(r.trigger.kind === 'cron' && ((ctx.scheduler.get(r.id) as Stored | undefined)?.nextRunAt ?? Infinity) - this.now() < wait)
+      retry = failed && isTransient(e) && wait > 0 && !halted && row?.state === 'active' && onlyReads(ctx, r.id) && !(r.trigger.kind === 'cron' && (row.nextRunAt ?? Infinity) - this.now() < wait)
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : planOut ? { at: this.now(), outcome: 'rejected', text: 'skipped (plan limit)' } : stopped && !timedOut ? { at: this.now(), outcome: 'rejected', text: 'Stopped' } : { at: this.now(), outcome: 'error', text: err, ...(needsModel ? { code: NEEDS_UNATTENDED_MODEL } : {}) }
       if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {

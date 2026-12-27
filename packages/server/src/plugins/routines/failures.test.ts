@@ -12,7 +12,7 @@ import { PlanStop, type PlanSource } from '../chatgpt/pay.js'
 import { rig } from '../claude-plan/rig.js'
 import { localBaseFor } from '../local/index.js'
 import { flag, MAY_HAVE_ACTED } from './failures.js'
-import { holdOf, keepEvent } from './hold.js'
+import { doneEvents, holdOf, keepEvent } from './hold.js'
 import { putRun } from './runs.js'
 import { migrateRoutines, type Stored } from './triggers.js'
 
@@ -388,6 +388,114 @@ test('"Run now" that ends with an approval nobody answered did not do its work: 
   })
 })
 
+/** The owner stops the run that `start` starts. */
+const stopped = async (ctx: Ctx, start: () => Promise<unknown>) => {
+  const real = ctx.loop.runIsolated
+  ctx.loop.runIsolated = (async (o: { onStopped: () => void }) => { o.onStopped(); return '' }) as never
+  await start()
+  ctx.loop.runIsolated = real
+}
+/** Paused by errors, then "Run now" on its card and Stop. */
+const stillPaused = async (ctx: Ctx, main: string, script: (f: () => string) => void) => {
+  const r = await broken(ctx, main, script)
+  await stopped(ctx, () => runNow(ctx, r.id))
+  await waitFor(() => items(ctx).length > 0)
+  assert.deepEqual(items(ctx).map((i) => i.title), ['Brief is still paused'])
+  return r
+}
+
+for (const [name, fail, title] of [
+  ['fails', nope, 'Brief did not run: it failed'],
+  ['meets an outage', () => { throw blip() }, 'Brief did not run: the model could not be reached'],
+] as [string, () => never, string][]) {
+  test(`resumed by hand after "Run now" and Stop: no card says it is paused, and a next run that ${name} is news, with a push`, async () => {
+    await setup(async ({ ctx, main, script, pushes }) => {
+      const r = await stillPaused(ctx, main, script)
+      const n = pushes.length
+      ctx.scheduler.update(r.id, { paused: false })
+      assert.deepEqual([row(ctx, r.id).state, items(ctx).length], ['active', 0])
+      script(fail)
+      await ctx.triggers.fireRoutine(r.id)
+      assert.deepEqual([items(ctx).map((i) => i.title), pushes.length - n], [[title], 1])
+      assert.doesNotMatch(items(ctx)[0]!.summary, /[Pp]aused|in a row/)
+    })
+  })
+}
+
+test('paused by hand after errors paused it: the "still paused" card goes too, and "Run now" does not bring it back', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = await stillPaused(ctx, main, script)
+    ctx.scheduler.update(r.id, { name: 'Morning brief' })
+    assert.equal(items(ctx).length, 1, 'a new name is no answer to it')
+    ctx.scheduler.update(r.id, { paused: true })
+    assert.equal(items(ctx).length, 0)
+    await stopped(ctx, () => ctx.triggers.fireRoutine(r.id, undefined, { manual: true }))
+    assert.deepEqual([row(ctx, r.id).state, items(ctx).length], ['paused', 0])
+  })
+})
+
+test('resumed with its failure card still open: the card stays as it was, less the pause', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = await broken(ctx, main, script)
+    assert.equal(items(ctx)[0]!.summary, 'nope Paused after repeated errors. (5 times in a row)')
+    ctx.scheduler.update(r.id, { paused: false })
+    assert.deepEqual(items(ctx).map((i) => [i.title, i.summary, i.actions?.map((a) => a.id)]), [['Brief did not run: it failed', 'nope (5 times in a row)', ['run']]])
+  })
+})
+
+test('resumed while it is on a card several routines share: only the ones still paused are named', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const ids: string[] = []
+    for (const name of ['Brief', 'St. Ives tides']) {
+      ids.push((await broken(ctx, main, script, name)).id)
+      script(() => { touch(ctx, ids.at(-1)!, 'gmail_send'); throw blip() })
+      await runNow(ctx, ids.at(-1)!)
+    }
+    const says = () => items(ctx).map((i) => i.summary)
+    assert.deepEqual(says(), [`Brief, St. Ives tides. socket hang up Paused after repeated errors: Brief, St. Ives tides. ${MAY_HAVE_ACTED}`])
+    ctx.scheduler.update(ids[1]!, { paused: false })
+    assert.deepEqual(says(), [`Brief, St. Ives tides. socket hang up Paused after repeated errors: Brief. ${MAY_HAVE_ACTED}`])
+    ctx.scheduler.update(ids[0]!, { paused: false })
+    assert.deepEqual(says(), [`Brief, St. Ives tides. socket hang up ${MAY_HAVE_ACTED}`])
+  })
+})
+
+test('a shared card that says another routine is paused does not speak for this one', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const other = await broken(ctx, main, script, 'Digest')
+    const r = daily(ctx, main)
+    script(() => { throw blip() })
+    await runNow(ctx, other.id)
+    await ctx.triggers.fireRoutine(r.id) // on that card too, and still on
+    script(nope)
+    for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(r.id)
+    const own = items(ctx).find((i) => i.id.includes(r.id))!
+    await stopped(ctx, async () => { await ctx.inbox.act(own.id, 'run', { owner: true }); await waitFor(() => !ctx.triggers.busy(r.id)) })
+    await waitFor(() => items(ctx).length > 1)
+    assert.deepEqual(items(ctx).map((i) => i.title).sort(), ['2 routines did not run: the model could not be reached', 'Brief is still paused'])
+  })
+})
+
+test('"Run now" on a paused routine is not tried again by itself, so its card is up at once', async () => {
+  await setup(async ({ ctx, main, runs, script }) => {
+    const auto = await broken(ctx, main, script)
+    const byHand = daily(ctx, main)
+    ctx.scheduler.update(byHand.id, { paused: true })
+    ctx.triggers.retryMs = 60_000
+    script(() => { throw blip() })
+    const n = runs()
+    for (const r of [auto, byHand]) {
+      void ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+      await waitFor(() => !ctx.triggers.busy(r.id))
+      assert.equal(holdOf(ctx, r.id), undefined)
+    }
+    assert.equal(runs() - n, 2)
+    const card = items(ctx).find((i) => i.id.includes(':unreachable'))!
+    assert.match(card.title, /^2 routines did not run: the model could not be reached/)
+    assert.match(card.summary, /Paused after repeated errors: Brief\./)
+  })
+})
+
 test('resumed by hand, the error count starts again: neither an outage nor one real error pauses it', async () => {
   await setup(async ({ ctx, main, script }) => {
     const r = daily(ctx, main)
@@ -417,6 +525,30 @@ const boot = async (ctx: Ctx) => {
   await new Promise((r) => setTimeout(r, 30))
 }
 const cards = (ctx: Ctx, r: Routine) => items(ctx).filter((i) => i.id.includes(r.id)).map((i) => i.id.split(':')[2]).sort()
+
+test('restart: a routine that errors paused and no card speaks for gets one, once and with no push', async () => {
+  await setup(async ({ ctx, r, script, pushes }) => {
+    script(nope)
+    for (let i = 0; i < 5; i++) { await fire(ctx, r.id); doneEvents(ctx, r.id, holdOf(ctx, r.id)?.events.map((e) => e.ref)) }
+    await boot(ctx)
+    assert.deepEqual(cards(ctx, r), ['failed'], 'its card already says so')
+    ctx.inbox.retract(items(ctx)[0]!.id) // "Run now" was pressed, and the app closed during the run
+    putRun(ctx, r.id, r.agentId, { id: 'cut', startedAt: 1, status: 'running' })
+    const n = pushes.length
+    for (let i = 0; i < 2; i++) {
+      await boot(ctx)
+      assert.deepEqual(items(ctx).map((i) => [i.title, i.summary]), [['Check mail is still paused', 'Paused after repeated errors.']])
+    }
+    assert.equal(pushes.length, n)
+    ctx.scheduler.update(r.id, { paused: false })
+    await boot(ctx)
+    assert.equal(items(ctx).length, 0)
+    // What a version that did not take the words back left on a routine that is on again.
+    ctx.inbox.publish({ id: `routine-fail:${r.id}:failed`, pluginId: 'routines', agentId: r.agentId, kind: 'info', title: 'Check mail did not run: it failed', summary: 'nope Paused after repeated errors.', href: '', actionable: true, actions: [{ id: 'run', label: 'Run now' }] })
+    await boot(ctx)
+    assert.deepEqual(items(ctx).map((i) => i.summary), ['nope'])
+  })
+})
 
 test('update: a spending limit card of a routine that holds nothing goes at the next start, and its count with it', async () => {
   await setup(async ({ ctx, main, r, runs }) => {
