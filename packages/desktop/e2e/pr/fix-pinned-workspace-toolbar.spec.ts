@@ -74,35 +74,32 @@ test('a pinned site is its own full-window workspace: lazy, persistent behind a 
   expect(Math.abs(view.width - main.width)).toBeLessThan(2)
   expect(Math.abs(view.height - main.height)).toBeLessThan(2) // the toolbar overlays the page: it never takes room from it
 
-  await expect(item.getByRole('toolbar', { name: 'Browser' })).toHaveCSS('opacity', '1') // it shows when the workspace opens, then goes
-  // The slim toolbar: back, forward, reload, the address with its lock, find and the menu; no Bot chip, no point-at, no downloads. It shows from the top edge.
-  await page.mouse.move(main.x + main.width / 2, main.y + 2)
+  // No toolbar (hide-the-url-bar-6530): not when the workspace opens and not from the top edge. Cmd+L brings the slim one: back, forward, reload, the address with its lock, find and the menu; no Bot chip, no point-at, no downloads.
   const bar = item.getByRole('toolbar', { name: 'Browser' })
-  await expect(bar).toHaveCSS('opacity', '1')
-  for (const n of ['Back', 'Forward', 'Reload', 'Find in page', 'More']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
-  await expect(bar.getByRole('button', { name: 'Point at an element' })).toHaveCount(0)
-  await expect(bar.locator('.wtb-agent')).toHaveCount(0)
-  const shots = async (name: string, before?: () => Promise<void>) => {
+  await expect(bar).toHaveCSS('opacity', '0')
+  await page.mouse.move(main.x + main.width / 2, main.y + 2); await page.mouse.move(main.x + main.width / 2 + 20, main.y + 3)
+  await page.waitForTimeout(600)
+  await expect(bar).toHaveCSS('opacity', '0')
+  const shots = async (name: string, shown: boolean) => {
     mkdirSync(shotPath('pinned-ws'), { recursive: true })
     const was = (await api('GET', '/api/settings')).theme
     for (const theme of ['light', 'dark']) {
       await api('PUT', '/api/settings', { ...(await api('GET', '/api/settings')), theme })
       await page.waitForTimeout(500)
-      await before?.() // the bar goes when the pointer rests: move on it right before the picture
-      await expect(bar).toHaveCSS('opacity', before ? '1' : '0')
+      await expect(bar).toHaveCSS('opacity', shown ? '1' : '0')
       await page.screenshot({ path: shotPath('pinned-ws', `${name}-${theme}.png`) })
     }
     await api('PUT', '/api/settings', { ...(await api('GET', '/api/settings')), theme: was })
   }
-  await shots('workspace-toolbar', async () => { await page.mouse.move(main.x + 300, main.y + 30); await page.mouse.move(main.x + 320, main.y + 28) })
-  await page.mouse.move(main.x + main.width / 2, main.y + main.height / 2)
-  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 }) // auto-hides: the page owns the window
-  await expect(bar).toHaveCSS('opacity', '0')
-  await shots('workspace')
+  await shots('workspace', false)
   // Cmd+L reveals it and puts the cursor in the address; it stays while the field is focused.
   await page.keyboard.press('ControlOrMeta+l')
   await expect(bar).toHaveCSS('opacity', '1')
   await expect(bar.locator('input')).toBeFocused()
+  for (const n of ['Back', 'Forward', 'Reload', 'Find in page', 'More']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Point at an element' })).toHaveCount(0)
+  await expect(bar.locator('.wtb-agent')).toHaveCount(0)
+  await shots('workspace-toolbar', true)
   await page.waitForTimeout(4000)
   await expect(bar).toHaveCSS('opacity', '1')
   await page.keyboard.press('Escape')

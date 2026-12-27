@@ -1,9 +1,9 @@
 // The Tile button as origin/build (f1961cda9) renders it with Liquid Glass off (asRow = false, so the row ternaries resolve to the tile branch).
 // Taken from Sidebar.tsx at that commit; the LG-RAIL parity test compares the current Tile with this text.
-      <button
+<button
         className={`rail-tile ${className}${caption ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
-        onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+        onClick={onClick} onContextMenu={onContextMenu} onPointerEnter={(e) => setPleased(pleases(e.pointerType))} onPointerLeave={() => setPleased(false)} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         data-filedrop={fileOver || undefined}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end}
@@ -11,7 +11,7 @@
         onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
         onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
-        {children}
+        <Pleased.Provider value={pleased}>{children}</Pleased.Provider>
         {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
       </button>
   return <Tip label={tip} side="right">{btn}</Tip>

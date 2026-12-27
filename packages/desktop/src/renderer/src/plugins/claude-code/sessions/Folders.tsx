@@ -10,7 +10,7 @@ const dotOf = (rows: readonly CodeSession[]): string => { const st = urgentState
 
 /** Icon blobs by repo id: one read each for the window, null when the project has none. */
 const iconCache = new Map<string, Promise<string | null>>()
-const iconUrl = (id: string): Promise<string | null> => iconCache.get(id) ?? (iconCache.set(id, rawFetch(`/api/claude-code/repos/${encodeURIComponent(id)}/icon`).then(async (r) => URL.createObjectURL(await r.blob())).catch(() => null)), iconCache.get(id)!)
+const iconUrl = (id: string): Promise<string | null> => iconCache.get(id) ?? (iconCache.set(id, rawFetch(`/api/claude-code/repos/${encodeURIComponent(id)}/icon`).then(async (r) => (r.status === 200 ? URL.createObjectURL(await r.blob()) : null)).catch(() => null)), iconCache.get(id)!)
 export const dropIconCache = (id: string): void => { iconCache.delete(id) }
 
 /** A project's picture: its emoji, a built-in icon, its image or favicon, else a monogram, tinted with its colour. */

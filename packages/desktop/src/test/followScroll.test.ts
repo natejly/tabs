@@ -10,6 +10,7 @@ test('small scroll up inside the slack un-follows', () => assert.equal(f({ top: 
 test('wheel intent un-follows before any scroll event', () => assert.equal(f({ upIntent: true }), false))
 test('growth with no scroll movement stays unfollowed', () => assert.equal(f({ following: false, top: 500, prevTop: 500, distance: 600 }), false))
 test('stationary event inside slack does not re-follow', () => assert.equal(f({ following: false, top: 960, prevTop: 960, distance: 40 }), false))
+test('a nudge down while the text grows keeps following', () => assert.equal(f({ prevTop: 122, top: 124, distance: 122 }), true))
 test('scrolling back down to the bottom re-follows', () => assert.equal(f({ following: false, prevTop: 900, top: 1000, distance: 0 }), true))
 test('scrolling down into the slack re-follows', () => assert.equal(f({ following: false, prevTop: 700, top: 940, distance: 60 }), true))
 test('scrolling down but still far stays unfollowed', () => assert.equal(f({ following: false, prevTop: 300, top: 400, distance: 600 }), false))

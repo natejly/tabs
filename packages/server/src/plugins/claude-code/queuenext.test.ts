@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { Gate, done, init, installFake, newRec, say, setup, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop, withdrawQueued } from './runner.js'
+import { ownerSend, queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop, withdrawQueued } from './runner.js'
 import { env as clock, events, sessions, type Rec } from './store.js'
 
 /** Owner messages typed with Enter while a turn runs (priority `next`): handed to the CLI's own queue at once, taken into the same turn at its next tool result (or run as the next turn), echoed back so the tab's queued bubble clears, never lost. */
@@ -175,7 +175,7 @@ t('words typed before the CLI is up are held with the record (saved across a res
   const first = x.fakes[0]!
   recoverSessions(x.ctx) // boot: the live flag is still set on the stored record
   assert.ok(!events(x.ctx, id).some((e) => e.kind === 'note' && /queued message is kept/.test(e.text)), 'a restart is not chat')
-  assert.ok(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 50 }).some((a) => /1 queued message is kept and goes in when the session resumes/.test(JSON.stringify(a))))
+  assert.ok(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 50 }).some((a) => /1 queued message is kept, paused until you resume/.test(JSON.stringify(a))))
   assert.equal(x.get(id).held?.length, 1)
   first.close()
   await stop(x.ctx, id) // the old in-memory session is gone (the test's stand-in for the dead process)
@@ -252,4 +252,27 @@ t('Edit/Remove a queued message withdraws it from the CLI queue (cancel_async_me
   await assert.rejects(withdrawQueued(x.ctx, id, seqOf('second')), /Already sent/) // and a second withdraw finds nothing
   g9.b.open()
   await waitFor(() => x.get(id).state === 'idle')
+})
+
+const gq = { a: new Gate(), b: new Gate() }
+t("the owner's Queue follow-up is held by the server past the step boundary, and goes when the turn ends", [[
+  init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gq.a.promise }, toolResult('t1', 'ok'), say('first part'), { wait: gq.b.promise }, done({ turns: 1 }), { wait: new Gate().promise },
+]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = pending(x, 0).length
+  assert.deepEqual(await ownerSend(x.ctx, id, 'after this turn', false, undefined, true), { queued: true })
+  // Taken back, it says all that is needed to send it again as it was: its files, and that it waits for the turn's end.
+  const refs = [{ id: 'f1', name: 'note.txt', kind: 'text' as const, mime: 'text/plain', size: 5 }]
+  await ownerSend(x.ctx, id, 'read this file', false, { blocks: [], tail: '', refs }, true)
+  const at = events(x.ctx, id, 0, 1000).find((e) => e.kind === 'note' && e.text.endsWith('read this file'))!.seq
+  assert.deepEqual(await withdrawQueued(x.ctx, id, at), { text: 'read this file', hold: true, attachments: refs })
+  gq.a.open()
+  await waitFor(() => events(x.ctx, id, 0, 1000).some((e) => e.kind === 'text'))
+  assert.equal(pending(x, 0).length, before, 'neither the CLI queue nor the step boundary took it')
+  assert.equal(queuedCount(x.ctx, id), 1)
+  gq.b.open()
+  await waitFor(() => pending(x, 0).length === before + 1)
+  assert.match(String(pending(x, 0)[before]!.message.content), /after this turn/)
+  assert.equal(queuedCount(x.ctx, id), 0)
 })

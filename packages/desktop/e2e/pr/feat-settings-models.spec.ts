@@ -17,7 +17,7 @@ test('both model pickers are on Models and persist; a Bot without its own model 
   await expect(row(page, 'models.default')).toBeVisible()
   await expect(row(page, 'models.reviewer')).toBeVisible()
   await expect(row(page, 'models.default')).toContainText("doesn't have its own model")
-  await expect(row(page, 'models.reviewer')).toContainText('Automatic (matches your provider)')
+  await expect(row(page, 'models.reviewer')).toContainText('Automatic')
   mkdirSync(SHOTS, { recursive: true })
   await page.screenshot({ path: join(SHOTS, `models-${info.project.name}.png`) })
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { MAX_CALLS } from './spend.js'
 import { body, rig } from './test/fakeComplete.js'
 
 test('owner gets an answer; a paired device and the tabs command get 403 and no provider call', async () => {
@@ -73,7 +74,7 @@ test('next-prompt without recent text is refused with 204; with recent text it r
   } finally { r.cleanup() }
 })
 
-test('429 off: a switched-off surface answers at once, no call; until is only on cap and budget', async () => {
+test('429 off: a switched-off surface answers at once, no call; until is only on cap', async () => {
   const r = rig()
   try {
     r.set({ editors: false })
@@ -87,12 +88,11 @@ test('429 off: a switched-off surface answers at once, no call; until is only on
   } finally { r.cleanup() }
 })
 
-test('429 cap carries until; 429 budget carries until; 429 slow does not', async () => {
+test('429 cap carries until; 429 slow does not', async () => {
   const r = rig()
   try {
-    r.set({ dailyUsd: 0.5 })
     assert.equal((await r.post('/api/complete', body())).status, 200)
-    r.ctx.usage.record({ source: 'inline-complete', model: 'openai:gpt-5', tokens: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'api_key' })
+    for (let i = 1; i < MAX_CALLS; i++) r.ctx.usage.record({ source: 'inline-complete', model: 'local:tiny', tokens: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'local' })
     r.engine.spend.forget()
     const cap = await r.post('/api/complete', body())
     assert.equal(cap.status, 429)
@@ -101,17 +101,6 @@ test('429 cap carries until; 429 budget carries until; 429 slow does not', async
     assert.ok(cj.until > r.ctx.usage.now())
     assert.equal(r.fake.n, 1)
   } finally { r.cleanup() }
-  const b = rig()
-  try {
-    b.ctx.settings.put({ budget: { hardStop: true, dailyUsdTotal: 0.0000001 } } as never, 'owner')
-    b.ctx.usage.record({ source: 'user', model: 'openai:gpt-5', tokens: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'api_key' })
-    const res = await b.post('/api/complete', body())
-    assert.equal(res.status, 429)
-    const j = await res.json() as { paused: string; until?: number }
-    assert.equal(j.paused, 'budget')
-    assert.equal(typeof j.until, 'number')
-    assert.equal(b.fake.n, 0)
-  } finally { b.cleanup() }
   const s = rig()
   try {
     for (let i = 0; i < 20; i++) s.engine.stats.record('local:tiny', 2000, true)

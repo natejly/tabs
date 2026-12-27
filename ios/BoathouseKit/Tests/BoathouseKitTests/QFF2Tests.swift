@@ -201,9 +201,11 @@ final class QFF2Tests: XCTestCase {
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://CHAT//a")!), .chat(agentId: "a", entryId: nil))
     }
 
-    func testRawTailnetIPGetsAnExplanation() {
-        XCTAssertEqual(PairingInput.warning("http://100.99.2.50:4000"), PairingInput.rawIPNote)
-        XCTAssertNil(PairingInput.warning("https://mac.ts.net"))
-        XCTAssertNil(PairingInput.warning("http://mac.ts.net:4000"))
+    func testPlainHttpWorksToATailscaleNumberOrName() {
+        for s in ["http://100.99.2.50:4000", "http://mac.ts.net:4000", "100.99.2.50:4000", "mac.ts.net:4000"] {
+            XCTAssertEqual(PairingInput.normalizeURL(s)?.scheme, "http", s)
+            XCTAssertNil(PairingInput.problem(s), s)
+        }
+        XCTAssertNotNil(PairingInput.problem("http://192.168.1.5:4000"))
     }
 }

@@ -13,9 +13,10 @@ export function wake(s: Rec): boolean {
 
 export interface SettleRules { days: number; onMerge: boolean; keepPrs: boolean }
 /** True when automatic settling should settle this session now. Running work, a question or approval waiting for the owner, pinned, snoozed, archived or "never" sessions are never settled. */
-export function autoSettleDue(s: Pick<Rec, 'createdAt'> & Partial<Pick<Rec, 'live' | 'waiting' | 'phase' | 'settledAt' | 'archivedAt' | 'discardedAt' | 'pinnedAt' | 'snoozedUntil' | 'autoSettle' | 'result' | 'endedAt' | 'startedAt'>>, r: SettleRules, now: number): boolean {
+export function autoSettleDue(s: Pick<Rec, 'createdAt'> & Partial<Pick<Rec, 'live' | 'waiting' | 'phase' | 'settledAt' | 'archivedAt' | 'discardedAt' | 'pinnedAt' | 'snoozedUntil' | 'autoSettle' | 'result' | 'endedAt' | 'startedAt' | 'linkedPrs'>>, r: SettleRules, now: number): boolean {
   if (s.live || s.waiting || s.phase === 'running' || s.phase === 'needs_you' || s.settledAt || s.archivedAt || s.discardedAt || s.pinnedAt || s.autoSettle === 'never') return false
   if (s.snoozedUntil && s.snoozedUntil > now) return false
+  if (s.linkedPrs?.some((p) => p.watch)) return false // settling ends the watch: a watched pull request holds its session until it merges or closes
   const pr = s.result?.pr
   if (r.onMerge && (pr?.state === 'merged' || pr?.state === 'closed')) return true
   if (r.days > 0 && now - (s.endedAt ?? s.startedAt ?? s.createdAt) > r.days * 86_400_000) return !(r.keepPrs && pr)

@@ -47,10 +47,10 @@ test('/c shows the engines from the cache with no spinner while the server takes
   console.log(`/c to usable box: ${ms} ms (server engines route held for ${SLOW_MS} ms)`)
   expect(ms, 'interactive without waiting for the slow route').toBeLessThan(1000)
   await expect(page.getByText('Checking your coding engines…')).toHaveCount(0)
-  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toBeVisible()
+  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Model:/ })).toBeVisible()
   await expect.poll(() => m.enginesCalls).toBeGreaterThan(before) // it did ask again, quietly
   // not updated yet: the slow answer is still on its way
-  await page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ }).click()
+  await page.getByTestId('ncs').getByRole('button', { name: /^Model:/ }).click()
   await expect(page.getByRole('option', { name: 'Late arrival' })).toHaveCount(0)
   // ...then the new list lands in the open picker without any action
   await expect(page.getByRole('option', { name: 'Late arrival' })).toBeVisible({ timeout: SLOW_MS + 5000 })

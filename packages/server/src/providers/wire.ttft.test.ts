@@ -105,7 +105,7 @@ test('an unwritable capture dir still throws TtftTimeout', async () => {
 })
 
 // retry end to end: openai client -> withGuards
-const guards = () => ({ usage: { check: () => undefined, record() {}, pause() {} } as any, settings: () => ({ halted: false }) as any, onBudgetRefusal() {}, audit() {} })
+const guards = () => ({ usage: { record() {}, pause() {} } as any, settings: () => ({ halted: false }) as any })
 const R = { model: 'openai:gpt-5', system: [], messages: [{ role: 'user', content: 'hi' }], tools: [] } as unknown as TurnRequest
 const text = (t: string) => [
   { at: 5, text: 'data: {"type":"response.created"}\n\n' },

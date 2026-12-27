@@ -198,7 +198,7 @@ test('devices: a machine known only from a hello or a credential gets 409 at red
     ctx.settings.put({ agentBox: 'm-old' }, 'owner')
     const refused = await pair('m-old')
     assert.equal(refused.status, 409)
-    assert.match(((await refused.json()) as { error: string }).error, /Settings › Devices.*pair again/)
+    assert.match(((await refused.json()) as { error: string }).error, /Settings › Serving.*pair again/)
     const row = (await list()).find((d) => d.id === 'm-old')
     assert.deepEqual([row.revocable, row.kind], [true, 'computer']) // removable now, not stuck
     assert.equal(ctx.store<any>('devices').get('m-old'), undefined) // the refusal made no device row
@@ -332,13 +332,13 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
     assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Tabs', 'Check Tabs', '4', 'boathouse://chat/a1?entry=e1'])
 
-    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; spend-limit errors ping
+    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; limit errors ping
     pub(text('t1', { streaming: true }))
     pub(text('t1', { held: true }))
     pub(text('t2', { proactive: undefined }))
     pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
     pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
-    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
+    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Rate limit reached' } })
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(calls.length, 3)
     assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Tabs'))
@@ -775,7 +775,7 @@ test('devices: /me says whether the computer is online (boathouse-daemon join co
     s.ctx.bridge.hello('m-box', { label: 'linux-box', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
     assert.equal((await me()).online, true)
     const listed = (await (await fetch(s.base + '/api/devices', { headers: s.owner })).json()) as { id: string; online: boolean }[]
-    assert.equal(listed.find((d) => d.id === 'm-box')?.online, true) // Settings > Devices shows it online
+    assert.equal(listed.find((d) => d.id === 'm-box')?.online, true) // Settings > Serving shows it online
     assert.equal((await fetch(s.base + '/api/devices/me', { method: 'DELETE', headers: s.dev(done.deviceToken) })).status, 200)
     const after = (await (await fetch(s.base + '/api/devices', { headers: s.owner })).json()) as { id: string }[]
     assert.ok(!after.some((d) => d.id === 'm-box'), 'no offline ghost row after the computer leaves')

@@ -1,6 +1,6 @@
 // Renders clients/browser-extension/themes.js (the side panel's copy of THEMES + ACCENTS) so the browser can't drift from desktop and iOS.
 // Not exported from index (build-time only). Write it with `pnpm --filter @boathouse/desktop exec tsx scripts/theme-web.ts`.
-import { ACCENTS, THEMES, THEME_TOKENS } from './themes.js'
+import { ACCENTS, RENAMED_THEMES, THEMES, THEME_TOKENS } from './themes.js'
 
 export function themeWeb(): string {
   const themes = THEMES.map((t) => `  ${JSON.stringify({ id: t.id, label: t.label, dark: t.base === 'dark', t: t.t })},`).join('\n')
@@ -9,6 +9,8 @@ export function themeWeb(): string {
 // \`pnpm --filter @boathouse/desktop exec tsx scripts/theme-web.ts\`. themeWeb.test.ts fails when this file is stale.
 export const THEME_TOKENS = ${JSON.stringify(THEME_TOKENS)};
 /** dark = dark base; t = token values by THEME_TOKENS name. */
+/** Old theme ids, so one an older server sends still paints the same theme. */
+export const RENAMED_THEMES = ${JSON.stringify(RENAMED_THEMES)};
 export const THEMES = [
 ${themes}
 ];

@@ -12,7 +12,9 @@
     "./loginpath": "./src/loginpath.ts",
     "./redact": "./src/redact.ts",
     "./scriptjson": "./src/scriptjson.ts",
-    "./chromecrypto": "./src/chromecrypto.ts"
+    "./chromecrypto": "./src/chromecrypto.ts",
+    "./linuxbrowser": "./src/linuxbrowser.ts",
+    "./priority": "./src/priority.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

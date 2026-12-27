@@ -37,7 +37,7 @@ test('a headers timeout is retried once, then answered by the fallback model', a
       return model === 'dead' ? abortable(init, () => {}) : Promise.resolve(new Response(sseBody('from fallback')))
     }) as unknown as typeof fetch
     const client = withGuards(createFireworks({ name: 'Local', key: () => 'local', fetch: f, base: 'http://x' }), {
-      usage: { check: () => undefined, record() {}, pause() {} } as never, settings: () => ({ halted: false, fallbackModel: 'local:alive' }) as never, onBudgetRefusal() {}, audit() {},
+      usage: { record() {}, pause() {} } as never, settings: () => ({ halted: false, fallbackModel: 'local:alive' }) as never,
     })
     const m = await drive(client.stream(R('local:dead'), H)) as any
     assert.equal(m.content[0].text, 'from fallback')

@@ -12,11 +12,14 @@ import type { Provision, Transcriber } from '../../slots.js'
 import { LlamaServer } from '../retrieval/llama.js'
 import { TranscriptionError } from './errors.js'
 import { recordStt } from './transcriber.js'
+import { engineDir, installEngine, linuxBuild, type EngineBuild } from './whisper-linux.js'
 
 /** Mirrors protocol's `LocalWhisperStatus` (slice C adds it there). */
 export interface LocalWhisperStatus {
   binary: string | null
   brew: boolean
+  /** Linux: Install downloads whisper.cpp itself, no package manager. */
+  direct?: boolean
   model: string
   ready: boolean
   models: { id: string; label: string; mb: number; ready: boolean; lang: ModelLang; linked?: boolean }[]
@@ -27,7 +30,7 @@ export interface LocalWhisperStatus {
   error?: string
 }
 type Exec = (file: string, args: string[], o?: { timeout?: number; maxBuffer?: number }) => Promise<{ stdout: string; stderr?: string }>
-export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec; /** Test seam: the warm server for a model file. */ server?: (model: string) => { ensure(): Promise<{ port: number }> } }
+export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec; /** Test seam: the Linux build to install (null = none here). */ build?: EngineBuild | null; /** Test seam: the warm server for a model file. */ server?: (model: string) => { ensure(): Promise<{ port: number }> } }
 
 export type ModelLang = 'en' | 'multi'
 export const MODELS: { id: string; label: string; mb: number; lang: ModelLang }[] = [
@@ -81,9 +84,12 @@ export const setTools = (t: typeof forced): void => { forced = t }
 
 /** The packaged app's Resources/bin (scripts/local-bins.mjs puts whisper-cli, whisper-server, llama-server there). */
 export const bundledBin = (): string | undefined => { const r = (process as { resourcesPath?: string }).resourcesPath; return r ? path.join(r, 'bin') : undefined }
-/** Order: env override (BOATHOUSE_WHISPER_CLI / BOATHOUSE_WHISPER_SERVER), the bundled binary, then PATH and Homebrew. */
+// The data folder's own engine (Linux install), set by whoever has the ctx before a lookup.
+let installed: string | undefined
+const useEngine = (ctx: Ctx): void => { installed = engineDir(modelDir(ctx)) }
+/** Order: env override (BOATHOUSE_WHISPER_CLI / BOATHOUSE_WHISPER_SERVER), the bundled binary, PATH and Homebrew, then the one Tabs installed. */
 const find = (names: string[], env?: string): string | null => {
-  const dirs = [...(bundledBin() ? [bundledBin()!] : []), ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS]
+  const dirs = [...(bundledBin() ? [bundledBin()!] : []), ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS, ...(installed ? [installed] : [])]
   const over = env ? process.env[env] : undefined
   if (over) try { fs.accessSync(over, fs.constants.X_OK); return over } catch { /* fall through */ }
   for (const d of dirs) for (const n of names) { const p = path.join(d, n); try { fs.accessSync(p, fs.constants.X_OK); return p } catch { /* next */ } }
@@ -174,24 +180,36 @@ export const chosenModel = (ctx: Ctx): string => { const m = kvGet(ctx.db, KV); 
 export const setModel = (ctx: Ctx, id: string): void => kvSet(ctx.db, KV, id)
 
 export function localStatus(ctx: Ctx): LocalWhisperStatus {
+  useEngine(ctx)
   const binary = findBinary(), model = chosenModel(ctx)
   const l = links(ctx)
   const models = MODELS.map((m) => ({ ...m, ready: fs.existsSync(modelFile(ctx, m.id)), ...(l[m.id] ? { linked: true } : {}) }))
   return {
-    binary, brew: !!findBrew(), model, ready: !!binary && models.find((m) => m.id === model)!.ready, models, ...(warm ? { loaded: true } : {}),
+    binary, brew: !!findBrew(), ...(ownBuild() ? { direct: true } : {}), model, ready: !!binary && models.find((m) => m.id === model)!.ready, models, ...(warm ? { loaded: true } : {}),
     ...(installing ? { installing } : {}), ...(download ? { download: { ...download } } : {}), ...(lastError ? { error: lastError } : {}),
   }
 }
 export const isInstalling = (): boolean => installing
 
-export async function installWhisper(deps: WhisperDeps = {}): Promise<void> {
+// Not under setTools: a test that pins the tools must never reach the network for a real engine.
+const ownBuild = (): EngineBuild | null => (forced ? null : linuxBuild() ?? null)
+
+/** The owner's Install click: Homebrew on macOS; on Linux the pinned release build and then the chosen model, so one click is enough. */
+export async function installWhisper(deps: WhisperDeps = {}, ctx?: Ctx): Promise<void> {
+  const build = deps.build === undefined ? ownBuild() : deps.build
   const brew = findBrew()
-  if (installing || !brew) return
+  if (installing || (!(build && ctx) && !brew)) return
   installing = true
   lastError = undefined
-  try { await (deps.execFile ?? defaultExec)(brew, ['install', 'whisper-cpp'], { timeout: 15 * 60_000, maxBuffer: 1024 * 1024 }) } catch (e) {
+  try {
+    if (build && ctx) {
+      download = { model: 'engine', received: 0, total: null }
+      try { await installEngine(modelDir(ctx), build, { fetch: deps.fetch, onProgress: (received, total) => { download = { model: 'engine', received, total } } }) } finally { download = undefined }
+      if (!fs.existsSync(modelFile(ctx, chosenModel(ctx)))) await downloadModel(ctx, chosenModel(ctx), deps)
+    } else await (deps.execFile ?? defaultExec)(brew!, ['install', 'whisper-cpp'], { timeout: 15 * 60_000, maxBuffer: 1024 * 1024 })
+  } catch (e) {
     const tail = String((e as { stderr?: unknown }).stderr ?? '').trim().split('\n').slice(-2).join(' ').slice(0, 200)
-    lastError = `Installing whisper.cpp with Homebrew failed.${tail ? ` ${tail}` : ''}`
+    lastError = build && ctx ? 'Installing whisper.cpp failed. Check the internet connection and try again.' : `Installing whisper.cpp with Homebrew failed.${tail ? ` ${tail}` : ''}`
   } finally { installing = false }
 }
 
@@ -234,6 +252,7 @@ const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'a
 
 export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
   const exec = deps.execFile ?? defaultExec
+  useEngine(ctx)
   const viaServer = async (input: string, model: string, lang: string, prompt?: string): Promise<string> => {
     const st = ctx.settings.get()
     const { port } = await (deps.server ? deps.server(model) : warmServer(model, cpuOnly(st.voiceDevice))).ensure()
@@ -248,6 +267,7 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
     return j.text.replace(/\s+/g, ' ').trim()
   }
   const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean, prompt?: string) => {
+    useEngine(ctx)
     const bin = findBinary(), id = chosenModel(ctx), model = modelFile(ctx, id)
     if (!bin || !fs.existsSync(model)) throw new TranscriptionError(503, 'no_key', NOT_SET_UP)
     await checkModel(ctx, id)
@@ -259,7 +279,7 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
       fs.writeFileSync(input, a.bytes)
       if (ext === 'webm' || ext === 'mp4') {
         const ff = findFfmpeg()
-        if (!ff) throw new TranscriptionError(502, 'provider', 'Local transcription needs ffmpeg for this audio format. brew install ffmpeg')
+        if (!ff) throw new TranscriptionError(502, 'provider', `Local transcription needs ffmpeg for this audio format. ${process.platform === 'linux' ? 'sudo apt install ffmpeg' : 'brew install ffmpeg'}`)
         const out = `${base}.wav`
         made.push(out)
         await exec(ff, ['-y', '-i', input, '-ar', '16000', '-ac', '1', '-f', 'wav', out], { timeout: 60_000, maxBuffer: 1024 * 1024 })
@@ -296,5 +316,5 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({
   slot: 'transcriber', id: 'local', label: 'Local (whisper.cpp)', description: 'Runs on this computer. No key, works offline.',
   impl: (ctx) => whisperTranscriber(ctx, deps),
-  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: `Install whisper.cpp in ${SETTINGS_PATHS.meetings}.` } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: `Download the whisper model in ${SETTINGS_PATHS.meetings}.` } : { state: 'ready' }),
+  status: (ctx) => (useEngine(ctx), !findBinary() ? { state: 'needs_connection', hint: `Install whisper.cpp in ${SETTINGS_PATHS.meetings}.` } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: `Download the whisper model in ${SETTINGS_PATHS.meetings}.` } : { state: 'ready' }),
 })

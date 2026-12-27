@@ -31,8 +31,8 @@ async function run(handler: Parameters<typeof serve>[0], req: Partial<TurnReques
   const rows: any[] = []
   const retries: unknown[] = []
   const c = withGuards(createClaude('sk-test'), {
-    usage: { check: () => undefined, record: (r: any) => rows.push(r), pause() {} } as any,
-    settings: () => ({ halted: false }) as any, onBudgetRefusal() {}, audit() {},
+    usage: { record: (r: any) => rows.push(r), pause() {} } as any,
+    settings: () => ({ halted: false }) as any,
     trace: (r) => { if (r.type === 'model_retry') retries.push(r) },
   })
   const t0 = Date.now()
@@ -131,7 +131,7 @@ test('B12: a dropped connection is retried by the guard', async () => {
 async function wireRequests(make: (f: typeof fetch) => ReturnType<typeof createOpenAI>, status: number, headers: Record<string, string> = {}) {
   let n = 0
   const f = (async () => { n++; return new Response(JSON.stringify({ error: { message: 'nope' } }), { status, headers: { 'content-type': 'application/json', ...headers } }) }) as typeof fetch
-  const c = withGuards(make(f), { usage: { check: () => undefined, record() {}, pause() {} } as any, settings: () => ({ halted: false }) as any, onBudgetRefusal() {}, audit() {} })
+  const c = withGuards(make(f), { usage: { record() {}, pause() {} } as any, settings: () => ({ halted: false }) as any })
   const prev = guardTiming.scale
   guardTiming.scale = 0.001
   try { await c.stream({ model: 'x:m', system: [], messages: [{ role: 'user', content: 'go' }], tools: [], effort: 'low' } as TurnRequest, { start() {}, delta() {} }).then(() => assert.fail('should reject'), () => {}) } finally { guardTiming.scale = prev }

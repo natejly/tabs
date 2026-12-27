@@ -18,7 +18,7 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Accessibility.enable', 'Accessibility.getFullAXTree',
   'DOM.focus', 'DOM.getContentQuads', 'DOM.resolveNode', 'DOM.scrollIntoViewIfNeeded',
   // Read-only lookups: the element drawn at a point (the click's cover check), the iframe element that holds a frame, and the frame tree (iframe content is read per frame, see session.ts snapshot).
-  'DOM.getNodeForLocation', 'DOM.getFrameOwner', 'Page.getFrameTree',
+  'DOM.getNodeForLocation', 'DOM.getFrameOwner', 'Page.getFrameTree', 'DOM.describeNode',
   'Input.dispatchKeyEvent', 'Input.dispatchMouseEvent', 'Input.insertText',
   'Page.enable', 'Page.navigate', 'Page.reload', 'Page.captureScreenshot', 'Page.getLayoutMetrics', 'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.bringToFront',
   'Runtime.evaluate', 'Runtime.callFunctionOn',
@@ -30,6 +30,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Boathouse.openPreview', 'Boathouse.evaluate',
   // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
+  // Failed loads and error logs since a point, without draining them, and whether a request is in flight.
+  'Boathouse.errors',
   // The files this Bot's pages offered that the owner let it save (name, path, size), newest first.
   'Boathouse.downloads',
   // Screen recording of a Bot's own tab (the owner's handed tab is refused): start, and stop with the saved file's path.
@@ -67,6 +69,13 @@ export function keyCommandsDenied(params: Record<string, unknown> = {}): string 
   if (c === undefined) return null
   if (!Array.isArray(c) || c.some((x) => typeof x !== 'string' || !KEY_COMMANDS.has(x))) return 'That key command is not available: a Bot never pastes, copies or cuts'
   return null
+}
+/** Whether a bare key event is a clipboard chord. On Linux and Windows Chromium runs it from the key code alone, no `commands` needed (on a Mac the system adds the command). */
+export function clipboardChord(p: { windowsVirtualKeyCode?: unknown; modifiers?: unknown }): 'paste' | 'copy' | null {
+  const m = Number(p.modifiers) || 0, vk = p.windowsVirtualKeyCode
+  if (vk === 45) return m & 8 ? 'paste' : m & 6 ? 'copy' : null // Insert
+  if (vk === 46) return m & 8 ? 'copy' : null // shift+Delete cuts
+  return !(m & 6) ? null : vk === 86 ? 'paste' : vk === 67 || vk === 88 ? 'copy' : null
 }
 /** Methods that move a page to an address: the relay runs the SSRF check on their url. */
 export const NAVIGATING_METHODS: ReadonlySet<string> = new Set(['Target.createTarget', 'Page.navigate'])

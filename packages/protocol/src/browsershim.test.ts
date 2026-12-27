@@ -9,7 +9,7 @@ test('only an http(s) address in an open payload is taken', () => {
   assert.equal(browserOscUrl('open;http://a\x1b[31m'), null)
   assert.equal(browserOscUrl('close;http://a'), null)
 })
-test('the shim prints the sequence and refuses other schemes', () => {
+test('the shim prints the sequence, and only for http(s)', () => {
   assert.match(BROWSER_SHIM_SH, /7777;open;/)
   assert.match(BROWSER_SHIM_SH, /http:\/\/\*\|https:\/\/\*/)
 })

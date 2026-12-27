@@ -23,7 +23,7 @@ export interface TurnRequest {
   tools: ToolParam[]
   effort: Effort
   signal?: AbortSignal
-  /** For usage + budget accounting (H1). Omitted = unattributed. */
+  /** For the usage ledger. Omitted = unattributed. */
   agentId?: string
   /** Chat (session) the call belongs to, for the usage ledger. */
   sessionId?: string
@@ -70,7 +70,7 @@ export interface ReviewRequest {
   source?: string
   /** Aborts the call (Stop all); combined with the review timeout. */
   signal?: AbortSignal
-  /** Set by the budget wrapper; the real client reports the call's token usage through it. */
+  /** Set by the guard wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
   paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
@@ -91,7 +91,7 @@ export interface CompletionRequest {
   /** Required: the usage ledger source. */
   source: string
   agentId?: string
-  /** Set by the budget wrapper; the real client reports the call's token usage through it. */
+  /** Set by the guard wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
   paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
@@ -179,8 +179,6 @@ export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|
 export class ConfigError extends Error {}
 /** A subscription-only model (Claude plan) was asked to run background work. The UI keys off this code, not the words; it offers the API-key models to use instead. */
 export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UNATTENDED_MODEL }
-/** Spend cap reached: describeApiError shows the real text with code `budget`. */
-export class BudgetError extends Error {}
 /** Tabs is stopped: describeApiError shows the real text with code `halted`. */
 export class HaltedError extends Error {}
 
@@ -351,16 +349,10 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
 export interface Guards {
   usage: Usage
   settings(): Settings
-  /** A call was refused for budget: pause that Bot's routines/heartbeat. */
-  onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
-  audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
   trace?(row: Record<string, unknown>): void
   /** A turn call was answered by the owner's fallback model after the chosen one failed transiently. The caller posts the chat notice (once per turn). */
   onFallback?(info: { agentId: string | undefined; sessionId: string | undefined; signal: AbortSignal | undefined; from: string; to: string }): void
 }
-
-/** Sources whose budget refusal is silent: the call throws BudgetError but writes no audit row, pauses no Bot and raises no alert. Mutable on purpose: a plugin adds its own source at load. */
-export const SILENT_BUDGET_SOURCES = new Set<string>(['activity', 'botid', 'crew-floor', 'crew-novelty', 'thread-title'])
 
 /** Calls that are background or cosmetic: a different model answering them would cost more than the line is worth. */
 const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-floor', 'crew-novelty', 'triage', 'thread-title'])
@@ -389,19 +381,10 @@ function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefin
   return fb
 }
 
-/** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
+/** Every model call goes through here. Refuses when halted, records usage after. It never refuses because of money. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
-  const before = (agentId: string | undefined, source: string, model?: string): void => {
+  const before = (): void => {
     if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
-    const over = g.usage.check(agentId, { source, model })
-    if (!over) return
-    if (SILENT_BUDGET_SOURCES.has(source)) throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
-    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
-    if (over.scope === 'total' || over.scope === 'bot') {
-      g.usage.pause(over.scope === 'total' ? '' : agentId!, { daily: true })
-      g.onBudgetRefusal(over.scope, agentId, over.message)
-    }
-    throw new BudgetError(over.message)
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
   const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })
@@ -419,7 +402,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
-      before(req.agentId, source, req.model)
+      before()
       const t0 = Date.now()
       let ttftMs: number | undefined
       const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
@@ -435,7 +418,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       let m: BetaMessage
       let sent: TurnRequest = req // becomes the fallback request when the fallback answers
       for (let attempt = 1; ; attempt++) {
-        if (attempt > 1) before(req.agentId, source, req.model) // a retry is a new call: budget and halt are checked again
+        if (attempt > 1) before() // a retry is a new call: Stop all may have come in between
         try { m = await inner.stream(req, handlers); break } catch (e) {
           const d = errorDetails(e, req.model)
           // The provider bills what it started, so the usage seen so far is recorded the same way a finished call is; a failed attempt's tokens are spent even if the retry succeeds.
@@ -458,7 +441,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
               const fbReq: TurnRequest = { ...req, model: fb, paid: undefined }
               known = undefined
               try {
-                before(req.agentId, source, fb)
+                before()
                 m = await inner.stream(fbReq, handlers)
                 sent = fbReq
                 req.answeredBy = fb
@@ -490,7 +473,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     interrupt: (agentId, sessionId) => inner.interrupt?.(agentId, sessionId) ?? false,
     async review(req) {
       const source = req.source ?? 'reviewer'
-      before(req.agentId, source, req.model)
+      before()
       const t0 = Date.now()
       let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
       const sent: ReviewRequest = { ...req }
@@ -507,7 +490,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     },
     ...(inner.complete && {
       async complete(req: CompletionRequest) {
-        before(req.agentId, req.source, req.model)
+        before()
         const t0 = Date.now()
         let tokens: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
         const sent: CompletionRequest = { ...req }
@@ -529,7 +512,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
-        before(req.agentId, 'prewarm', req.model)
+        before()
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
         record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
@@ -609,7 +592,7 @@ export function retryDelay(e: unknown, attempt: number): number | null {
   return isTransient(e) ? Math.round(wait) : null
 }
 
-/** A failure a second attempt can plausibly fix: dropped connection, overload, 408/409, 5xx, a stalled stream. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
+/** A failure a second attempt can plausibly fix: dropped connection, overload, 408/409, 5xx, a stalled stream. Never aborts, 4xx (incl. 429), plan or halt errors. */
 export function isTransient(e: unknown): boolean {
   if (e instanceof StreamStall) return true
   if (e instanceof PlanStop || (e as Error)?.name === 'AbortError') return false
@@ -660,7 +643,6 @@ export function describeApiError(e: unknown): { message: string; code?: string }
   if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
   if (e instanceof NeedsUnattendedModel) return { message: e.message, code: e.code }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
-  if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
   if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {

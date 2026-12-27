@@ -1,5 +1,5 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
-// The work log (notices: THIRD_PARTY_NOTICES.md), drawn with Boathouse's tokens and icons.
+// The work log, drawn with Boathouse's tokens and icons. See THIRD_PARTY_NOTICES.md.
 import { pendingSummary } from './labels'
 import { subagentModel } from './subagentModel'
 import { ProviderLogo } from '../../../components/ProviderLogo'
@@ -10,8 +10,9 @@ import { useApp } from '../../../context'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { DiffOpen } from './diffNav'
+import { LiveOutput } from './liveOutputCtx'
 import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
-import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
+import { buildGroups, duration, mid, stripAnsi, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 import { clock } from '../../../lib/timeFormat'
@@ -53,6 +54,10 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 /** The expanded body of one entry. */
 function Body({ w }: { w: Work }) {
   const openDiff = useContext(DiffOpen)
+  const streamed = useContext(LiveOutput)[w.id]
+  const running = w.status === 'running' && streamed ? stripAnsi(streamed).trimEnd() : ''
+  const tail = useRef<HTMLPreElement>(null)
+  useEffect(() => { const el = tail.current; if (el) el.scrollTop = el.scrollHeight }, [running])
   const out = w.output?.trim()
   const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString(localeTag())} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
@@ -60,7 +65,7 @@ function Body({ w }: { w: Work }) {
     return (
       <div className="tl-body">
         <pre className="tl-mono tl-cmd" tabIndex={0}><span className="tl-prompt">$ </span>{visible(w.command ?? '')}</pre>
-        {output}
+        {running ? <pre ref={tail} className="tl-out" data-testid="tl-live-out" tabIndex={0}>{visible(running)}</pre> : output}
         {w.status === 'error' && <div className="tl-exit">{w.exit !== undefined ? `Exit code ${w.exit}` : t('Failed')}</div>}
       </div>
     )
@@ -88,6 +93,11 @@ const expandable = (w: Work): boolean =>
   w.tone === 'thought' ? !!w.text : w.tone === 'command' ? !!w.command : w.tone === 'edit' ? !!w.file : w.tone === 'read' ? !!w.paths?.length || (w.status === 'error' && !!w.output) : !!(w.output?.trim() || (w.input && Object.keys(w.input).length))
 
 /** One entry: a single collapsed line that opens to its body, in a group or alone. */
+/** A subagent's words or final result, as markdown (the same renderer as the main replies). */
+export function SubagentReply({ text, testid }: { text: string; testid?: string }) {
+  return <div className="tl-md tl-reply" data-testid={testid}><PlainMarkdown text={visible(capped(text, 20_000))} /></div>
+}
+
 export function WorkRow({ w }: { w: Work }) {
   const [open, setOpen] = useState(false)
   const sid = useContext(RowSession)
@@ -98,6 +108,7 @@ export function WorkRow({ w }: { w: Work }) {
   const took = w.end !== undefined && w.at && w.end - w.at >= 1000 ? duration(w.end - w.at) : undefined
   const lp = { verb: w.verb, target: w.target, range: w.range, took }
   const tip = [w.file ?? w.paths?.[0], ...(w.audit ?? [])].filter(Boolean).map((x) => visible(x!)).join('\n') || undefined // the whole path (a long name is cut in the middle) and the auto-approval audit
+  if (w.reply && w.text?.trim()) return <div className={`tl-entry ${w.status}`} data-testid="tl-reply"><SubagentReply text={w.text} /></div>
   return (
     <div className={`tl-entry ${w.status}`}>
       {can
@@ -141,7 +152,7 @@ function GroupThumbs({ works }: { works: Work[] }) {
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
 /** `still`: tool calls are hidden (Settings), so the row is only the activity line, with no list to open. */
-export function LiveRow({ latest, works, thought, still, paused, since }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean; /** When the turn began: a quiet clock at the right ("Working for", Claude Code's spinner time). */ since?: number }) {
+export function LiveRow({ latest, works, thought, still, paused, since }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean; /** When the turn began: a quiet clock at the right (Claude Code's spinner time). */ since?: number }) {
   const [open, setOpen] = useState(false)
   const now = useNow(1000, !!since && !paused)
   const elapsed = since && now - since >= 1000 ? <span className="tl-elapsed tnum" data-testid="tl-elapsed" aria-label={`Working for ${duration(now - since)}`}>{duration(now - since)}</span> : null
@@ -226,12 +237,12 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
         {w.status === 'running' && took ? <span className="tl-agent-time tnum">{took}</span> : null}
         <Chev open={open} />
       </Button>
-      <Collapse open={open} lazy><div className="tl-agent-body">{children?.(buildGroups(kids))}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-agent-body">{children?.(buildGroups(kids))}{w.output?.trim() && w.status !== 'running' && w.status !== 'error' && <SubagentReply text={w.output} testid="tl-agent-result" />}</div></Collapse>
     </div>
   )
 }
 
-/** Subagents launched side by side as one card (V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
+/** Subagents launched side by side as one card: stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
 export function AgentGroup({ g, children, live, engine, inherited, known, catalog, onOpen }: { onOpen?(w: Work): void; inherited?: string; known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false) // Show more / Show less on a long list of subagents
@@ -295,7 +306,7 @@ function FileChangeRow({ f, root, seq }: { f: Changes['files'][number]; root?: s
   )
 }
 
-/** What a finished turn changed, under its last words (Claude Code's Changes card; Open diff): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
+/** What a finished turn changed, under its last words (Claude Code's Changes card): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
 export function ChangesCard({ c, root, onDiff, seq }: { seq: number; c: Changes; /** The session folder: paths show relative to it. */ root?: string; /** Opens the session's Diff view; absent when there is none (not a git folder). */ onDiff?(): void }) {
   const [open, setOpen] = useState(false)
   const n = c.files.length

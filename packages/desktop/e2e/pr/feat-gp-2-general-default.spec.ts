@@ -7,7 +7,7 @@ const SIX = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine',
 test('the New Bot template picker lists Coding last', async ({ page }, info) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('New bot')
-  await page.getByRole('option', { name: /^New bot\b/ }).first().click()
+  await page.getByRole('option', { name: /^New Bot\b/ }).first().click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   const chips = dlg.locator('button.chip')

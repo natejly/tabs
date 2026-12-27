@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { rich } from '../../lib/i18nRich'
 import { api, errText } from '../../api'
 import { CLAUDE_LOGIN } from './state'
@@ -6,8 +6,8 @@ import { ExtLink } from '../../components/ExtLink'
 import { Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
-/** "Sign in with Claude": the server runs the CLI's own login and opens the browser. A code field appears only when the CLI asks for one. */
-export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { onDone(): void; primary?: boolean; disabled?: boolean }) {
+/** "Sign in with Claude": the server runs the CLI's own login and opens the browser. A code field appears only when the CLI asks for one. `extra`: a button that sits before Cancel. */
+export function ClaudeSignIn({ onDone, extra }: { onDone(): void; extra?: ReactNode }) {
   const [active, setActive] = useState(false)
   const [needsCode, setNeedsCode] = useState(false)
   const [url, setUrl] = useState('')
@@ -33,10 +33,11 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
   }
   const send = () => { const c = code.trim(); if (c) void api.claudeSigninCode(c).then(() => { setCode(''); setNeedsCode(false) }).catch((e) => setErr(errText(e))) }
   return (
-    <div className="stack">
-      <div className="row gap">
-        <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? t('Waiting for your browser') : t('Sign in with Claude')}</button>
+    <div className="stack gap">
+      <div className="row gap end">
+        {extra}
         {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">{t('Cancel')}</Button>}
+        <Button type="button" variant="primary" size="sm" loading={active} onClick={() => void start()}>{active ? t('Waiting for your browser') : t('Sign in with Claude')}</Button>
       </div>
       {active && url && <p className="hint">{rich("Browser didn't open? <a>Open the sign-in page</a> here, or on another computer, and paste the code it shows.", { a: (c) => <ExtLink href={url}>{c}</ExtLink> })}</p>}
       {active && needsCode && (

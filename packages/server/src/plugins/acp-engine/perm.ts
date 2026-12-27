@@ -28,6 +28,16 @@ export function validTool(u: unknown): u is AcpTool {
 /** Kinds that cannot change anything or reach out. An allow-list: everything else (execute, edit, delete, move, fetch, other, switch_mode, a kind not in the spec, no kind) counts as mutating. `think` is only harmless with nothing to run. */
 export const isMutating = (t: AcpTool): boolean => !(t.kind === 'read' || t.kind === 'search' || (t.kind === 'think' && t.rawInput === undefined && !(t.locations ?? []).length))
 
+/** A call to one of the MCP servers Tabs passed on. The agent picks the kind, so "read" on such a call proves nothing: it is judged as one that can change things. Agents name these calls in their own ways (`mcp__docs__x`, `docs/x`, `docs_x`, "x (docs MCP Server)"). */
+export function callsServer(t: AcpTool, names: readonly string[]): boolean {
+  if (!names.length) return false
+  const title = t.title ?? ''
+  if (/\bmcp__|\bMCP server\b/i.test(title)) return true
+  if ((t.locations ?? []).length) return false // a file in a folder of the same name
+  const word = title.replace(/^(tool|call(ing)?|run(ning)?|use|using):?\s+/i, '').toLowerCase()
+  return names.some((n) => word.startsWith(n) && /^(__?|[/:.]|\s*→\s*)\w/.test(word.slice(n.length)))
+}
+
 /** An ACP ToolCall / ToolCallUpdate (fields are all optional on an update; the query merges them by toolCallId). */
 export interface AcpTool { toolCallId: string; title?: string; kind?: string; status?: string; rawInput?: unknown; content?: { type?: string; path?: string; oldText?: string | null; newText?: string; content?: { type?: string; text?: string } }[]; locations?: { path?: string }[] }
 type Rec = Record<string, unknown>

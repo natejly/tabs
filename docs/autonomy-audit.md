@@ -334,7 +334,7 @@ Slices: A = `6b38d22c` (defaults, per-call outbound, recoverable deletes, prompt
 | D13 `task` / subagents | always-allow | Not changed. |
 | D14 Concierge Suggest / hop limits | Asks per route | Not changed. |
 | D15 Crew brakes | Soft stop | Not changed. |
-| D16 Budget caps | Alert-only | Not changed. |
+| D16 Budget caps | Alert-only | Removed later: Tabs has no spending limits, and crews no cost cap (D15). |
 | D17 / D18 Heartbeat, proactive | Read-only / never sends | Not changed. |
 | D19 Devices pairing | Owner action | Not changed; now on the `account-security` danger id by tool name. |
 | D20 / D21 Kill switch, local daemon | Owner | Not changed. |

@@ -91,6 +91,11 @@ test('side chat shares the folder, stays out of the list, shows in the lineage; 
     // move: refused while it runs, then fine once stopped
     await assert.rejects(moveToProject(ctx, s.id, { repoId: 'rb' }), /idle/)
     await stop(ctx, s.id); await stop(ctx, side.id)
+    // archiving the parent takes its side chat along, and bringing it back returns both
+    assert.equal((await http(`/sessions/${s.id}/archive`, 'POST', { on: true })).status, 200)
+    assert.ok(sessions(ctx).get(side.id)?.archivedAt)
+    assert.equal((await http(`/sessions/${s.id}/archive`, 'POST', { on: false })).status, 200)
+    assert.equal(sessions(ctx).get(side.id)?.archivedAt, undefined)
     sessions(ctx).put({ ...sessions(ctx).get(side.id)!, turns: 1, state: 'idle', live: false })
     const mb = await mergeBack(ctx, side.id)
     assert.equal(mb.into, s.id)
@@ -104,6 +109,10 @@ test('side chat shares the folder, stays out of the list, shows in the lineage; 
     fs.rmSync(b, { recursive: true, force: true })
     assert.equal(((await (await http(`/sessions/${s.id}/folder`)).json()) as { gone: boolean }).gone, true)
     assert.equal((await http(`/sessions/${s.id}/send`, 'POST', { text: 'hi' })).status, 409, 'sending pauses while the folder is gone')
+    // deleting a session deletes the side chats asked from it where it still is
+    sessions(ctx).put({ ...sessions(ctx).get(side.id)!, cwd: sessions(ctx).get(s.id)!.cwd })
+    assert.equal((await http(`/sessions/${s.id}`, 'DELETE')).status, 200)
+    assert.equal(sessions(ctx).get(side.id), undefined)
   } finally {
     for (const x of sessions(ctx).list()) await stop(ctx, x.id).catch(() => {})
     fake.restore(); mem.level = orig; cleanup(); fs.rmSync(a, { recursive: true, force: true })

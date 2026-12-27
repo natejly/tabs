@@ -5,11 +5,11 @@ import fs from 'node:fs'
 import type { CodeLinkedPr } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { redactSecrets } from '../../redact.js'
 import { HttpError } from '../../util.js'
 import { checksOf, gh, WATCH_FIELDS, type PrView } from './gh.js'
 import { detectForge, forgeOf, parseRemote, remoteOf, type ForgeRead } from './forge/index.js'
 import { loginFor } from './ghacct.js'
+import { failedLine, failedNames, forget, newRemarks, recall, remember, wakeBody } from './prnews.js'
 import { sendWake, wakeTargets } from './botwake.js'
 import { liveRec, steer } from './runner.js'
 import { save } from './save.js'
@@ -20,16 +20,21 @@ export const POLL_MS = 120_000
 export const POLL_FAST_MS = 30_000
 const MAX_COMMENT_WAKES = 10, MAX_FAILED_READS = 8
 
-export interface PrSnap { state: PrView['state']; head?: string; checks: PrView['checks']; conflict: boolean; comments: number; reviews: number; decision?: string; /** Auto-merge or the merge queue holds it. */ queued?: boolean }
+export interface PrSnap { state: PrView['state']; head?: string; checks: PrView['checks']; conflict: boolean; comments: number; reviews: number; decision?: string; /** Auto-merge or the merge queue holds it. */ queued?: boolean; /** Names of the failed checks, when the provider gives them. */ failed?: string[]; /** The commit whose passing checks were already told. */ toldPass?: string }
+const PASSED = 'the checks passed'
 export interface PrDiff { events: string[]; /** Why watching ends (merged, closed). */ stop?: string; commentOnly: boolean }
 
-/** Pure: what changed between two reads that is worth waking for. Passed checks only counts after a pending read; a first read (no `a`) is a baseline and says nothing. */
+/** Pure: what changed between two reads that is worth waking for. Check news is per commit: a failure still standing is told once, and again only for a new commit, another check or a re-run. A first read (no `a`) is a baseline and says nothing. */
 export function diffSnap(a: PrSnap | undefined, b: PrSnap): PrDiff {
   if (!a) return { events: [], commentOnly: false, ...(b.state !== 'open' ? { stop: b.state } : {}) }
   const events: string[] = []
   if (b.state !== a.state && b.state !== 'open') return { events: [`the pull request was ${b.state}`], stop: b.state, commentOnly: false }
-  if (b.checks === 'failed' && a.checks !== 'failed') events.push('a check failed')
-  if (b.checks === 'passed' && a.checks === 'pending') events.push('the checks passed')
+  const moved = !!a.head && !!b.head && a.head !== b.head
+  if (b.checks === 'failed') {
+    const names = (b.failed ?? []).filter((n) => moved || a.checks !== 'failed' || !a.failed?.includes(n))
+    if (a.checks !== 'failed' || moved || (a.failed && names.length)) events.push(failedLine(names))
+  }
+  if (b.checks === 'passed' && (moved || a.checks === 'pending' || a.checks === 'failed') && !(b.head && a.toldPass === b.head)) events.push(PASSED)
   if (b.conflict && !a.conflict) events.push('the branch now conflicts with its base')
   if (a.queued && !b.queued) events.push('it was dropped from the merge queue (auto-merge is off)')
   const hard = events.length
@@ -42,7 +47,8 @@ export function diffSnap(a: PrSnap | undefined, b: PrSnap): PrDiff {
 export function snapOf(j: { state?: string; headRefOid?: string; mergeable?: string; reviewDecision?: string; statusCheckRollup?: unknown; comments?: unknown; reviews?: unknown; autoMergeRequest?: unknown }): PrSnap {
   const st = String(j.state).toUpperCase()
   const n = (x: unknown) => (Array.isArray(x) ? x.length : 0)
-  return { state: st === 'MERGED' ? 'merged' : st === 'CLOSED' ? 'closed' : 'open', ...(j.headRefOid ? { head: j.headRefOid } : {}), checks: checksOf(j.statusCheckRollup), conflict: String(j.mergeable).toUpperCase() === 'CONFLICTING', comments: n(j.comments), reviews: n(j.reviews), queued: !!j.autoMergeRequest, ...(j.reviewDecision ? { decision: j.reviewDecision } : {}) }
+  const failed = failedNames(j.statusCheckRollup)
+  return { state: st === 'MERGED' ? 'merged' : st === 'CLOSED' ? 'closed' : 'open', ...(j.headRefOid ? { head: j.headRefOid } : {}), checks: checksOf(j.statusCheckRollup), conflict: String(j.mergeable).toUpperCase() === 'CONFLICTING', comments: n(j.comments), reviews: n(j.reviews), queued: !!j.autoMergeRequest, ...(failed.length ? { failed } : {}), ...(j.reviewDecision ? { decision: j.reviewDecision } : {}) }
 }
 
 export async function readPr(ref: string, cwd?: string, login?: string): Promise<{ snap: PrSnap; raw: Record<string, unknown> }> {
@@ -113,7 +119,7 @@ export function linkPr(ctx: Ctx, id: string, url: string): CodeLinkedPr[] {
 /** The PR Tabs opened is dismissed (hidden, can be linked back); a manual link is removed. */
 export function unlinkPr(ctx: Ctx, id: string, url: string): CodeLinkedPr[] {
   const s = mine(ctx, id)
-  watching(ctx).delete(`${id}|${url}`)
+  unwatch(ctx, `${id}|${url}`)
   if (url === s.result?.pr?.url) s.dismissedPrs = [...new Set([...(s.dismissedPrs ?? []), url])].slice(-20)
   return put(ctx, s, (s.linkedPrs ?? []).filter((p) => p.url !== url))
 }
@@ -124,7 +130,7 @@ export function watchPr(ctx: Ctx, id: string, url: string, on: boolean): CodeLin
   const at = parseRemote(url)
   if (on && !forgeOf(detectForge(at)).read && detectForge(at) !== 'github') throw new HttpError(409, `${forgeOf(detectForge(at)).label} has no command line tool Tabs can watch through`)
   const rest = (s.linkedPrs ?? []).filter((p) => p.url !== url)
-  watching(ctx).delete(`${id}|${url}`)
+  unwatch(ctx, `${id}|${url}`)
   const { watch: _w, ...keep } = have
   return put(ctx, s, [...rest, { ...keep, ...(on ? { watch: true } : {}) }])
 }
@@ -132,15 +138,13 @@ export function watchPr(ctx: Ctx, id: string, url: string, on: boolean): CodeLin
 interface W { snap?: PrSnap; at: number; commentWakes: number; fails: number }
 const state = new CtxWeakMap<{ w: Map<string, W>; busy: boolean }>()
 const watching = (ctx: Ctx): Map<string, W> => (state.get(ctx) ?? (state.set(ctx, { w: new Map(), busy: false }), state.get(ctx)!)).w
+const unwatch = (ctx: Ctx, key: string): void => { watching(ctx).delete(key); forget(ctx, key) }
 /** The comment the Bot just wrote is not news to it: raise the baseline. */
-export const ownComment = (ctx: Ctx, id: string, url: string): void => { const w = watching(ctx).get(`${id}|${url}`); if (w?.snap) w.snap.comments++ }
+export const ownComment = (ctx: Ctx, id: string, url: string): void => { const key = `${id}|${url}`, w = watching(ctx).get(key); if (w?.snap) { w.snap.comments++; remember(ctx, key, w.snap, w.commentWakes) } }
 
-function wake(ctx: Ctx, s: Rec, url: string, d: PrDiff, n: PrSnap): void {
-  const text = [`[Pull request watch on "${s.title.replace(/\s+/g, ' ').slice(0, 120)}"]`, `session: ${s.id}`, `pr: ${url}`, `changed: ${d.events.join('; ')}`, `now: ${n.state}, checks ${n.checks}${n.conflict ? ', conflicts' : ''}`, '',
-    d.stop ? 'Watching has ended. Tell the owner in one plain line.' : 'Read what changed with code_pr {action: "read"} (and ci_logs for a failed check). Fix it through the session with code {action: "message", session: "' + s.id + '"} when it is yours to fix; reply on the pull request only with code_pr comment.'].join('\n')
-  const safe = redactSecrets(text)
-  if (s.live) void steer(ctx, s.id, safe, 'next', undefined, undefined, { from: 'system' }).catch(() => {})
-  sendWake(ctx, s, wakeTargets(ctx, s), safe, `Pull request ${url.split('/').slice(-2).join('/')}: ${d.events[0]}`)
+function wake(ctx: Ctx, s: Rec, url: string, d: PrDiff, n: PrSnap, remarks: ReturnType<typeof newRemarks>): void {
+  if (s.live) void steer(ctx, s.id, wakeBody(s, url, d, n, remarks, !!s.tainted), 'next', undefined, undefined, { from: 'system' }).catch(() => {})
+  sendWake(ctx, s, wakeTargets(ctx, s), wakeBody(s, url, d, n, remarks, true), `Pull request ${url.split('/').slice(-2).join('/')}: ${d.events[0]}`)
 }
 
 /** From the 15 s tick: each watched PR at most once per POLL_MS (POLL_FAST_MS while its checks run), never overlapping. Ends on merge or close, a settled or discarded session, 10 comment-only wakes or 8 failed reads. */
@@ -154,9 +158,9 @@ export async function pollWatches(ctx: Ctx): Promise<void> {
       for (const p of prsOf(s)) {
         if (!p.watch) continue
         const key = `${s.id}|${p.url}`
-        const w = st.w.get(key) ?? { at: -Infinity, commentWakes: 0, fails: 0 }
+        const w: W = st.w.get(key) ?? { at: -Infinity, commentWakes: 0, ...recall(ctx, key), fails: 0 }
         st.w.set(key, w)
-        if (s.discardedAt || s.phase === 'done') { void put(ctx, s, (s.linkedPrs ?? []).filter((x) => x.url !== p.url)); st.w.delete(key); continue } // the session settled
+        if (s.discardedAt || s.phase === 'done') { void put(ctx, s, (s.linkedPrs ?? []).filter((x) => x.url !== p.url)); unwatch(ctx, key); continue } // the session settled
         const now = clock.now()
         if (now - w.at < (w.snap?.checks === 'pending' ? POLL_FAST_MS : POLL_MS)) continue
         w.at = now
@@ -166,11 +170,16 @@ export async function pollWatches(ctx: Ctx): Promise<void> {
           continue
         }
         const snap = r.snap
-        const d = diffSnap(w.snap, snap)
+        const d = diffSnap(w.snap, snap), remarks = newRemarks(r.raw, w.snap)
+        const told = d.events.includes(PASSED) ? snap.head : snap.checks === 'failed' ? undefined : w.snap?.toldPass
+        if (told) snap.toldPass = told
         w.snap = snap
         note(ctx, s, p.url, r)
-        if (d.commentOnly && ++w.commentWakes > MAX_COMMENT_WAKES) { void watchPr(ctx, s.id, p.url, false); continue }
-        if (d.events.length) wake(ctx, s, p.url, d, snap)
+        if (d.commentOnly) w.commentWakes++
+        else if (d.events.length) w.commentWakes = 0 // real news in between: not two bots answering each other
+        if (w.commentWakes > MAX_COMMENT_WAKES) { void watchPr(ctx, s.id, p.url, false); continue }
+        if (d.events.length) wake(ctx, s, p.url, d, snap, remarks)
+        remember(ctx, key, snap, w.commentWakes) // after the wake: a stop in between tells it twice, never not at all
         if (d.stop) void watchPr(ctx, s.id, p.url, false)
       }
     }

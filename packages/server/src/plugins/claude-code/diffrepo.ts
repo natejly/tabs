@@ -3,7 +3,7 @@ import type { CodeDiffFile } from '@boathouse/protocol'
 import { HttpError } from '../../util.js'
 import type { Rec } from './store.js'
 
-/** Multi-repository diffs (repository picker beside the scope picker): a session's own repository is the one named like its folder; the others are its task repositories. */
+/** Multi-repository diffs (picked beside the scope picker): a session's own repository is the one named like its folder; the others are its task repositories. */
 export interface DiffTarget { cwd: string; base?: string }
 
 /** Where a diff reads for `?repo=<name>`: undefined means the session itself (no name, or its own repository). A name that is not one of the session's repositories is a 404. */

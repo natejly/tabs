@@ -40,6 +40,8 @@ struct BrowserWatchView: View {
     let browser: BotBrowser
     @State private var socket: BrowserSocket?
     @State private var page = BrowserPageState()
+    /// The server has said how the browser stands: before that, "not running" only means "not heard yet".
+    @State private var heard = false
     @State private var frame: (w: Int, h: Int, image: UIImage)?
     @State private var linked = true
     @State private var dialog: (kind: BrowserDialogKind, message: String, prompt: String)?
@@ -68,13 +70,13 @@ struct BrowserWatchView: View {
                 } else {
                     Text(page.url.isEmpty ? browser.url : page.url).font(.caption.monospaced()).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button(page.held ? "Hand back" : "Take control") { asked = !page.held; note = nil; send(.control(on: !page.held)) }.font(.caption.weight(.semibold))
+                Button(page.held ? "Hand back" : "Take control") { asked = !page.held; note = nil; send(.control(on: !page.held)) }.font(.caption.weight(.semibold)).disabled(!page.running)
             }
             .padding(.horizontal, 12).padding(.vertical, 6).background(Theme.bg)
             GeometryReader { geo in
                 ZStack {
                     Color.black.opacity(0.05)
-                    if let f = frame {
+                    if page.running, let f = frame {
                         Image(uiImage: f.image).resizable().scaledToFit().frame(width: geo.size.width, height: geo.size.height)
                             .contentShape(Rectangle())
                             .gesture(SpatialTapGesture().onEnded { t in
@@ -85,7 +87,9 @@ struct BrowserWatchView: View {
                                 guard page.held, let p = BrowserFit.page(v.startLocation, box: geo.size, page: CGSize(width: f.w, height: f.h)) else { return }
                                 send(.wheel(x: Double(p.x), y: Double(p.y), dx: 0, dy: Double(-v.velocity.height / 20)))
                             })
-                    } else if let note { Text(note).foregroundStyle(Theme.warn).padding() } else { ProgressView() }
+                    } else if let note { Text(note).foregroundStyle(Theme.warn).padding() }
+                    else if heard, !page.running { Text("This Bot has no browser open.").foregroundStyle(Theme.text3).padding() } // no picture will come: not a spinner
+                    else { ProgressView() }
                 }
             }
             if page.held {
@@ -144,7 +148,7 @@ struct BrowserWatchView: View {
     private func handle(_ m: BrowserServerMsg) {
         switch m {
         case .state(let p):
-            page = p
+            page = p; heard = true
             if !p.held, asked { note = "The Mac did not hand over the browser. Turn on \"Let a paired phone take control of Bot browsers\"." } else { note = nil }
             if p.held { asked = false }
             if !address.contains("://") || !p.held { address = p.url }

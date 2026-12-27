@@ -5,7 +5,7 @@ import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
 import { pullsApi, type Artifact, type Artifacts } from './api'
 import { t } from '../../../../shared/i18n'
 
-// The page an artifact can paint, with no network, forms or base (pullRequestArtifact.ts).
+// The page an artifact can paint, with no network, forms or base, in our own document.
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src 'none'; form-action 'none'; base-uri 'none'"
 const doc = (html: string): string => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta name="color-scheme" content="light dark">${html}`
 

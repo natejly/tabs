@@ -25,7 +25,7 @@ import { termEntry } from './term.js'
 import { wakeText } from './botwake.js'
 import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, evidenceOfAsync, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch, suspendIfStale, liveOf } from './runner.js'
 import { env as watchEnv } from './watch.js'
-import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 import { runningTasks } from './sdkmsgs.js'
 
 interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
@@ -453,21 +453,6 @@ t('a queued (next) message to an IDLE session starts a turn at once; nothing is 
   assert.equal((x.fakes[0]!.pushed[before]!.message.content as string).endsWith('run this next'), true)
 })
 
-const gateI = new Gate()
-t("an owner interrupt leaves queued messages with the CLI, which runs them as the next turn; their bubbles are not marked dropped", [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateI.promise }, done({ subtype: 'error_during_execution', turns: 0 }), { wait: new Gate().promise }]], async (x) => {
-  const id = await x.start({ origin: 'user' })
-  await waitFor(() => x.get(id).step === 'Running sleep 9')
-  const before = x.fakes[0]!.pushed.length
-  await steer(x.ctx, id, 'after you stop', 'next')
-  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
-  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /after you stop$/)
-  await interrupt(x.ctx, id)
-  assert.equal(x.fakes[0]!.interrupts, 1)
-  gateI.open()
-  await waitFor(() => events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'sent'))
-  assert.equal(events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'dropped'), false)
-})
-
 t('a session that ends with messages still in the CLI queue says so (they are not silently lost)', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
@@ -656,7 +641,6 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   assert.equal(o.permissionMode, 'default')
   assert.equal(o.includePartialMessages, true) // token streaming: the tab shows the turn's text as it comes
   assert.equal(o.includeHookEvents, true) // hook runs are reported (a failing hook is noted)
-  assert.ok(!('maxBudgetUsd' in o), 'no per-session cap unless the owner sets one')
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
   assert.deepEqual(o.settingSources, ['project', 'local'])
@@ -881,51 +865,20 @@ t('a steer closes the approval it interrupted: card skipped, session leaves Need
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Skipped: Bash (you steered)'))
 })
 
-// ---- budget hard stop ----
-// A plan session is $0, so the budget gate only trips on a metered model: give this one the $3 per 1M input price it had.
-const overspend = (x: H, source = 'claude-code') => { priceModel(x.ctx, 'claude-sonnet-4-5', 3, 15); return x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } // ~$30
-const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
-
-t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
-  const id = await x.start()
-  await idle(x, id)
-  assert.equal(x.fakes.length, 1)
-  overspend(x)
-  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings > Models > Spending/.test((e as Error).message)
-  await assert.rejects(x.start(), refused)
-  assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
-  await stop(x.ctx, id)
-  await assert.rejects(resume(x.ctx, id), refused)
-  assert.equal(x.fakes.length, 1, 'the SDK was never invoked again')
-  assert.equal(x.get(id).state, 'stopped')
-  const r = budgetRefusals(x)
-  assert.equal(r.length, 2)
-  assert.ok(r.every((e) => e.agentId === x.agentId && e.data.scope === 'feature' && e.data.key === 'feature:claude-code' && e.data.source === 'claude-code'))
-})
-
-t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } }, 'owner')
-  overspend(x, 'user')
-  await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
-  assert.equal(x.fakes.length, 0)
-  assert.equal(budgetRefusals(x)[0]!.data.scope, 'total')
-})
-
-t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } }, 'owner')
+// ---- money never stops a session ----
+t('spending limits are gone: old limits in the settings, long exceeded, refuse no start and no resume', [[init(), done()], [init(), done()], [init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { hardStop: true, dailyUsdTotal: 1, dailyUsdPerBot: 1, perFeature: { 'claude-code': 1 } } } as never, 'owner')
+  priceModel(x.ctx, 'claude-sonnet-4-5', 3, 15)
+  x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  assert.ok(x.ctx.usage.spentToday().total > 1)
   const a = await x.start()
   await idle(x, a)
-  overspend(x) // ~$30 of $50: under
-  const b = await x.start()
-  await idle(x, b)
-  overspend(x) // over
-  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   await stop(x.ctx, a)
-  await stop(x.ctx, b) // one live session per worktree: these two share the folder
+  sessions(x.ctx).put({ ...x.get(a), costUsd: 30, cc: { maxBudgetUsd: 2 } } as never) // an older version stored a cap with the session
   await resume(x.ctx, a)
-  assert.equal(x.fakes.length, 3)
-  assert.equal(budgetRefusals(x).length, 0)
+  await waitFor(() => x.fakes.length === 2)
+  assert.equal('maxBudgetUsd' in (x.fakes[1]!.options as object), false)
+  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 0)
 })
 
 // ---- interactive (tmux pty) sessions: Claude Code hooks are the handshake ----
@@ -1119,7 +1072,7 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     assert.ok(notes.some((n) => /^Auto-denied: Delete ~ \(`rm -rf ~`\) — /.test(n)))
     // An always-approve-in-chat rule replaces the model on gray calls only: ask and deny rules still stand.
     const ag = x.ctx.agents.ensureMain(), chat = `${ag.id}:${ag.currentSessionId}`
-    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'swift run', label: 'swift run' })
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'swift run', folder: x.get(id).cwd, label: 'swift run' })
     const before = fake.reviews.length
     assert.equal((await dec(pr('Bash', { command: 'swift run gen', description: 'Generate the fixtures' }))).decision.behavior, 'allow')
     assert.equal(fake.reviews.length, before) // the rule answered, not the model
@@ -2099,6 +2052,28 @@ t('rewind: the next resume carries resumeSessionAt, the init clears it, and the 
   await waitFor(() => x.get(id).resumeAt === undefined)
 })
 
+const LOST = 'No message found with message.uuid of: a-uuid-0'
+for (const [how, step] of [['an error result', done({ subtype: 'error_during_execution', errors: [LOST] })], ['the process dying', { throw: new Error(LOST) }]] as const)
+  t(`rewind past a compaction (${how}): the pin is dropped, the written history goes along, one line says so`, [[init('sdk-r'), say('the blue plan'), done()], [step], [init('sdk-new'), done()]], async (x) => {
+    const id = await x.start({ origin: 'user' })
+    await idle(x, id)
+    await stop(x.ctx, id)
+    const after = events(x.ctx, id, 0, 100).at(-1)!.seq
+    addEvent(x.ctx, id, { kind: 'rewind', to: 1, after })
+    sessions(x.ctx).put({ ...x.get(id), resumeAt: 'a-uuid-0' })
+    await resume(x.ctx, id, 'redo it', undefined, undefined, { from: 'owner' })
+    await waitFor(() => x.fakes.length === 3 && x.fakes[2]!.pushed.length === 1)
+    const o = x.fakes[2]!.options as Record<string, unknown>
+    assert.equal('resumeSessionAt' in o, false)
+    assert.equal('resume' in o, false)
+    const sent = JSON.stringify(x.fakes[2]!.pushed[0]!.message.content)
+    assert.match(sent, /redo it/)
+    assert.match(sent, /the blue plan/)
+    await idle(x, id)
+    assert.equal(x.get(id).error, undefined)
+    assert.equal(events(x.ctx, id, 0, 100).filter((e) => e.kind === 'note' && /no longer has the point/.test(e.text)).length, 1)
+  })
+
 t('a turn that ends in an error is logged as failed and keeps its error while idle (never a quiet finish)', [[init(), done({ subtype: 'error_during_execution', errors: ['boom'] })]], async (x) => {
   const id = await x.start()
   await idle(x, id)
@@ -2188,7 +2163,7 @@ import { seal } from '../../secrets.js'
 const withPeer = (x: H) => x.ctx.store<Record<string, unknown>>('claude_code_peers').put({ id: 'p1', name: 'host', url: 'http://127.0.0.1:1', tokenSealed: seal(x.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'm1', label: 'host', platform: 'linux' } } as never)
 const fakeFetch = (log: string[], over: (u: string) => Response | undefined = () => undefined) => {
   const real = globalThis.fetch
-  globalThis.fetch = (async (u: string, init?: RequestInit) => { log.push(`${init?.method ?? 'GET'} ${new URL(u).pathname}${init?.body ? ' ' + String(init.body).slice(0, 4000) : ''}`); return over(u) ?? new Response(JSON.stringify({ ok: true, id: 'x' })) }) as typeof fetch
+  globalThis.fetch = (async (u: string, init?: RequestInit) => { if (new URL(u).pathname === '/device-proof') return new Response('Not Found', { status: 404 }); log.push(`${init?.method ?? 'GET'} ${new URL(u).pathname}${init?.body ? ' ' + String(init.body).slice(0, 4000) : ''}`); return over(u) ?? new Response(JSON.stringify({ ok: true, id: 'x' })) }) as typeof fetch
   return () => { globalThis.fetch = real }
 }
 

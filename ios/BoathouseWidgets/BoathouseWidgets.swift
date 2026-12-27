@@ -54,7 +54,7 @@ struct AgentActivityView: View {
     }
 }
 
-/// Today's spend against the daily budget.
+/// Today's spend.
 struct SpendView: View {
     let e: SnapshotEntry
     var body: some View {
@@ -62,7 +62,6 @@ struct SpendView: View {
             Text("Today's spend").font(.caption).foregroundStyle(.secondary)
             if let t = e.snap?.todayUsd {
                 Text(t, format: .currency(code: "USD")).font(.title2.bold())
-                if let f = e.snap?.budgetFraction { ProgressView(value: f) }
             } else {
                 Text("Open Tabs to load").font(.caption)
             }
@@ -143,7 +142,7 @@ struct AgentActivityWidget: Widget {
 struct SpendWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Usage", provider: SnapshotProvider()) { SpendView(e: $0) }
-            .configurationDisplayName("Spend").description("Today's spend against your daily budget.")
+            .configurationDisplayName("Spend").description("Today's spend.")
             .supportedFamilies([.systemSmall, .accessoryRectangular])
     }
 }

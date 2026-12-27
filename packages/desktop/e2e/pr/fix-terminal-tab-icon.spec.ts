@@ -8,7 +8,7 @@ test('New terminal tab has a terminal icon', async ({ page, env }) => {
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openNewTab(page)
-  await page.getByText('New terminal', { exact: true }).click()
+  await page.getByRole('option', { name: 'New terminal', exact: true }).click()
   mkdirSync('/tmp/fix-terminal-tab-icon', { recursive: true })
   const tab = page.locator('.bs-tab[data-kind="terminal"]')
   await expect(tab).toBeVisible()

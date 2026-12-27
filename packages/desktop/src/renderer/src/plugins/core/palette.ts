@@ -2,9 +2,9 @@ import { THEMES, customThemeDefs, modePatch, pickThemePatch, type ThemeMode } fr
 import type { PaletteAction } from '../../lib/pluginActions'
 import { promptLink } from '../../lib/osLink'
 
-/** ⌘K > "Change theme…": one row per theme, plus System (follows macOS). The options also match at the root ("Theme: Midnight"). */
+/** ⌘K > "Change theme…" (one row per theme) and "Change appearance…" (System, Light, Dark). The options also match at the root ("Theme: Midnight"). */
 export function paletteActions(): PaletteAction[] {
-  // A theme row sets that theme for its own half (light or dark) and shows it when that half is the one in use; the mode rows switch System / Light / Dark.
+  // A theme row sets that theme for its own half (light or dark) and shows it when that half is the one in use.
   const set = (id: string) => (env: Parameters<PaletteAction['run']>[0]) => env.patchSettings(pickThemePatch(env.settings, id)).then(() => undefined)
   const mode = (m: ThemeMode) => (env: Parameters<PaletteAction['run']>[0]) => env.patchSettings(modePatch(env.settings, m)).then(() => undefined)
   return [
@@ -19,6 +19,7 @@ export function paletteActions(): PaletteAction[] {
     },
     { id: 'theme', label: 'Change theme…', drill: 'Theme: ', keywords: 'appearance dark light midnight colors', run: () => undefined },
     ...[...THEMES, ...customThemeDefs()].map((t): PaletteAction => ({ id: `theme-${t.id}`, label: `Theme: ${t.label}`, detail: 'Appearance', keywords: 'change theme appearance colors', run: set(t.id) })),
-    ...(['system', 'light', 'dark'] as const).map((m): PaletteAction => ({ id: `theme-mode-${m}`, label: `Theme: ${m === 'system' ? 'System' : m === 'light' ? 'Light mode' : 'Dark mode'}`, detail: 'Appearance', keywords: 'change theme appearance mode follow system', run: mode(m) })),
+    { id: 'appearance', label: 'Change appearance…', drill: 'Appearance: ', keywords: 'theme mode system light dark', run: () => undefined },
+    ...(['system', 'light', 'dark'] as const).map((m): PaletteAction => ({ id: `theme-mode-${m}`, label: `Appearance: ${m === 'system' ? 'System' : m === 'light' ? 'Light' : 'Dark'}`, detail: 'Appearance', keywords: 'change theme appearance mode follow system', run: mode(m) })),
   ]
 }

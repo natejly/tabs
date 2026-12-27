@@ -10,7 +10,6 @@ import { describeModel, isBuiltin, splitModel } from './providers/models.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
-import { wireBudgetAlerts } from './budget.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
@@ -99,14 +98,11 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
     cfg, db, hub, tx, audit, usage, settings, trace,
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
-    // H1/H7: every model call is budget- and kill-switch-checked here.
+    // Every model call is kill-switch-checked and recorded here.
     claude: withGuards(o.claude, {
       usage,
       settings: () => settings.get(),
-      audit: (k, a, d) => audit.log(k, a, d),
       trace: (row) => trace.event(row),
-      // Nothing is persisted: routines and heartbeats read usage.isPaused(), so the next day's runs fire again.
-      onBudgetRefusal: () => {},
       onFallback: fallbackNotice(() => ctx),
     }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
@@ -129,7 +125,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)
   ctx.inbox = new Inbox(ctx)
-  wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.defaultSkills = () => ctx.skills.list().map((s) => s.name)
   settings.lockedOn = () => ctx.plugins.list().filter((m) => m.partOfCore || m.alwaysOn).map((m) => m.id)

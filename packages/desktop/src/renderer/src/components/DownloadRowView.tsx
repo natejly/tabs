@@ -33,7 +33,7 @@ export function DownloadRowView({ r, now, botId, onShown }: { r: DownloadRow; no
     { label: t('Remove from list'), icon: 'trash' as const, onSelect: () => act(() => d.remove(r.id), 'Could not remove it') },
   ]
   return (
-    <li className={`dl-row ${r.state}${r.paused ? ' paused' : ''}`}>
+    <li className={`dl-row is-${r.state}${r.paused ? ' paused' : ''}`}>
       <span className="dl-ico"><Icon name={fileIconOf(r.name)} size={20} /></span>
       <span className="dl-main">
         <span className="dl-name truncate" title={r.name}>{r.name}</span>
@@ -44,9 +44,9 @@ export function DownloadRowView({ r, now, botId, onShown }: { r: DownloadRow; no
         {r.state === 'progress' && <Button size="sm" variant="ghost" icon={r.paused ? 'play' : 'pause'} aria-label={`${r.paused ? 'Resume' : 'Pause'} ${r.name}`} tip={r.paused ? 'Resume' : 'Pause'} onClick={() => act(() => (r.paused ? d.resume(r.id) : d.pause(r.id)), r.paused ? 'Could not resume' : 'Could not pause')} />}
         {r.state === 'progress' && <Button size="sm" variant="ghost" icon="x" aria-label={`Cancel ${r.name}`} tip="Cancel" onClick={() => act(() => d.cancel(r.id), 'Could not cancel')} />}
         {r.retryable && <Button size="sm" variant="ghost" icon="routines" aria-label={`Try ${r.name} again`} tip="Try again" onClick={() => act(() => d.retry(r.id), 'This download cannot be retried')} />}
-        {done && <Button size="sm" variant="ghost" icon="folder" aria-label={`Show ${r.name} in Finder`} tip="Show in Finder" onClick={() => act(() => d.reveal(r.id), 'The file is not in its folder any more')} />}
-        {done && <Button size="sm" variant="ghost" icon="globe" aria-label={`Open ${r.name} in browser`} tip={r.viewable ? 'Open in browser' : 'This type cannot be shown in the browser'} disabled={!r.viewable} onClick={view} />}
-        <MenuTrigger label={`Actions for ${r.name}`} items={items} side="bottom" align="end">{(p) => <Button {...p} size="sm" variant="ghost" icon="moreH" aria-label={`More for ${r.name}`} tip="More" />}</MenuTrigger>
+        {done && <Button size="sm" variant="ghost" className="dl-late" icon="folder" aria-label={t('Show {name} in Finder', { name: r.name })} tip={t('Show in Finder')} onClick={() => act(() => d.reveal(r.id), 'The file is not in its folder any more')} />}
+        {done && <Button size="sm" variant="ghost" className="dl-late" icon="globe" aria-label={`Open ${r.name} in browser`} tip={r.viewable ? 'Open in browser' : 'This type cannot be shown in the browser'} disabled={!r.viewable} onClick={view} />}
+        <MenuTrigger label={`Actions for ${r.name}`} items={items} side="bottom" align="end">{(p) => <Button {...p} size="sm" variant="ghost" className="dl-late" icon="moreH" aria-label={`More for ${r.name}`} tip="More" />}</MenuTrigger>
       </span>
     </li>
   )

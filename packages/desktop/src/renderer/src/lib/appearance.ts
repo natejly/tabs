@@ -1,4 +1,5 @@
 import { INK_APP, WHITE } from './artColors'
+import { TABS_BLUE } from '../../../shared/glassAccent'
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
@@ -7,7 +8,7 @@ const SYS = 'system-ui, sans-serif' // the stylesheet's default --font: SF throu
 // 'system' is SF. 'inter' is a legacy stored value from when Inter was bundled: it validates and now means the system font too (NM-001).
 const FONTS = { system: SYS, inter: SYS, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
 const RADII = { sharp: [3, 4, 6, 8], default: [8, 12, 16, 24], round: [12, 16, 22, 30] }
-// default is the stylesheet's own --col-w (960); Wide and Full are the wider presets. Full lets the column fill the pane.
+// default is the stylesheet's own --col-w (960); Wide and Full are wider presets. Full lets the column fill the pane.
 const WIDTHS: Record<Settings['chatWidth'], string | null> = { narrow: '640px', default: null, wide: '1200px', full: '100%' }
 const PREVIEW_WIDTHS: Record<Settings['htmlPreviewWidth'], string | null> = { chat: null, wide: 'min(1240px, calc(100cqw - 32px))', full: 'calc(100cqw - 32px)' }
 // Font names the owner picked, as a CSS list: quoted, then the generic family so a missing font still renders.
@@ -40,12 +41,17 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     const pref = def.base === 'dark' ? INK : WHITE
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
+  // Filled buttons take the blue of Send and the owner's bubbles, never the raw system accent (white text on #007aff is 4.0:1). A picked swatch uses its dark half in both modes, as glassVars does; a named theme keeps its own tested pair.
+  const picked = a ? ACCENTS[accent as keyof typeof ACCENTS].l : undefined
+  v['--accent-fill'] = picked?.[0] ?? (sys ? `var(--glass-sys-accent, ${TABS_BLUE})` : v['--accent']!)
+  v['--accent-fill-hover'] = picked?.[1] ?? (sys ? 'color-mix(in srgb, var(--accent-fill) 88%, #000)' : v['--accent-hover']!)
+  v['--accent-fill-fg'] = picked ? WHITE : sys ? 'var(--glass-sys-on-accent, #ffffff)' : v['--accent-fg']!
   // NM-003: controls have a bezel, not a 3:1 outline. The 3:1 colour stays as --control-border-hc and returns under prefers-contrast: more / html.hi-contrast (styles.css).
   v['--control-border-hc'] = controlBorder(def.t); v['--control-border'] = 'var(--control-bezel)'
   if (def.id === 'dark' || def.id === 'light') { v['--text'] = 'var(--label)'; v['--border'] = 'var(--sys-separator)' } // alpha labels and separators from macOS (NM-003); the hex stays the fallback in def.t and for contrast maths
   v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame behind the inset panel
   if (def.base === 'dark') v['--bg-sunk'] = v['--glass-rail-bg'] // the rail and tab strip
-  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // the sidebar and title area are solid black: no vibrancy show-through
+  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // sidebar and title area are solid black: no vibrancy show-through
   const st = STAGE[def.id]
   if (st) [v['--stage-bg'], v['--stage-surface'], v['--stage-surface-2'], v['--stage-surface-hover']] = st
   // Selected rows: a neutral 7% overlay (white on dark, black on light), or the picked accent at 9% (light enough that status/text3 keep 4.5:1 on it, themes.test.ts)
@@ -151,6 +157,7 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
   root.dataset.themeId = attrs.id
   for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
   for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
+  root.toggleAttribute('data-motion-off', vars['--panel-ms'] === '0ms')
   applied = Object.keys(vars)
 }
 
@@ -183,9 +190,9 @@ function paintBackground(id: string, image: boolean): void {
 }
 
 let lastLook: LookIn | null = null
-let preview: CustomTheme | null = null
-/** Show an unsaved theme (the editor's draft) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
-export function setThemePreview(draft: CustomTheme | null): void {
+let preview: CustomTheme | string | null = null
+/** Show an unsaved theme (the editor's draft) or a saved one by id (the picker) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
+export function setThemePreview(draft: CustomTheme | string | null): void {
   preview = draft
   if (lastLook) applyLook(lastLook)
   else if (!draft) paintCss(undefined)
@@ -194,11 +201,12 @@ export function setThemePreview(draft: CustomTheme | null): void {
 /** Apply a look to <html> and remember it, so the next launch paints it before Settings loads. */
 export function applyLook(look: LookIn): void {
   lastLook = look
-  const customs = preview ? [...(look.customThemes ?? []).filter((c) => c.id !== preview!.id), preview] : look.customThemes
+  const draft = typeof preview === 'object' ? preview : null
+  const customs = draft ? [...(look.customThemes ?? []).filter((c) => c.id !== draft.id), draft] : look.customThemes
   setCustomThemes(customs)
   const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false }
   setFlags(flags)
-  const attrs = preview ? { theme: preview.base as string, id: preview.id } : themeAttrs(look.theme ?? 'dark', undefined, look)
+  const attrs = draft ? { theme: draft.base as string, id: draft.id } : themeAttrs(look.theme ?? 'dark', undefined, typeof preview === 'string' ? { ...look, theme: preview } : look)
   const vars = appearanceVars(look, themeById(attrs.id))
   const glass = glassVars(look)
   paint(attrs, vars, glass)

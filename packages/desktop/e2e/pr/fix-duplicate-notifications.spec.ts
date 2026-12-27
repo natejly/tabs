@@ -76,15 +76,17 @@ test('a Bot reply while away or in another Bot is no toast and no banner, before
   expect.soft(await banners(env), 'banners').toEqual([])
 })
 
-test('a failed turn is one error toast, however often the stream reconnects, and none for a Bot out of view', async ({ page, env }) => {
+test('a failed turn is one line in its chat, however often the stream reconnects, with no toast in view or out of view', async ({ page, env }) => {
   setScript(env, { 'dup-fail': { match: 'dup fail now', tool: 'calendar_list', input: {}, failWith: 'The scripted provider said no' } })
   await captureBanners(env); await trackToasts(page)
   await present(page, env, true)
   await openBotChat(page, 'Bot 11')
   await send(page, 'dup fail now')
-  await expect.poll(() => toastsSeen(page, /Something went wrong/), { timeout: 30_000 }).toBeGreaterThan(0)
+  const line = page.locator(`${SHOWN_CHAT} .error-entry`, { hasText: 'Something went wrong' })
+  await expect(line).toHaveCount(1, { timeout: 30_000 })
   await reconnect(page, env); await reconnect(page, env)
-  expect.soft(await toastsSeen(page, /Something went wrong/), 'error toasts for one failed turn').toBe(1)
+  await expect.soft(line, 'lines for one failed turn').toHaveCount(1)
+  expect.soft(await toastsSeen(page, /Something went wrong/), 'error toasts for a failure the chat shows').toBe(0)
   expect.soft((await banners(env)).length, 'banners for one failed turn (not an owner-needed error)').toBe(0)
   // the same failure in a Bot the owner is not looking at: nothing in the corner
   await trackToasts(page)

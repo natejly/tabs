@@ -5,11 +5,11 @@ import { useLiveStatus } from '../../../lib/useLiveStatus'
 import { PlanBars } from '../../../components/PlanBars'
 import { claudeUsageBars } from '../../claude-plan/state'
 import { Icon, type IconName } from '../../../components/icons'
-import { Button } from '../../../ui'
+import { Button, Skeleton } from '../../../ui'
 import { tabApi } from './api'
 import { ContextBreakdown } from '../../../components/ContextBar'
 import { usd } from '../text'
-import { ccModeLabel, ccModeOf, ccWords, ctxLine, useCaps } from './claude'
+import { ccModeLabel, ccModeOf, ccWords, ctxLine, isClaude, useCaps } from './claude'
 import { visible } from './clean'
 import { t } from '../../../../../shared/i18n'
 
@@ -35,7 +35,7 @@ export function CcFacts({ s, caps }: { s: Pick<CodeSession, 'ccMode' | 'cc'>; ca
     <div className="dp-cc" data-testid="dp-cc-facts">
       <Fact icon="asterisk" label={t('Mode')} value={ccModeLabel(ccModeOf(s))} testid="dp-cc-mode" />
       {words.length > 0 && <p className="dp-note" data-testid="dp-cc-opts">{words.join(' · ')}</p>}
-      {caps === undefined && <p className="dp-empty" role="status">{t('Loading what Claude Code reports…')}</p>}
+      {caps === undefined && <div className="dp-loading" role="status" aria-label={t('Loading what Claude Code reports')}><Skeleton lines={2} /></div>}
       {caps?.version && <Fact icon="info" label={t('Version')} value={caps.version} />}
       {(s.cc?.outputStyle ?? caps?.outputStyle) && <Fact icon="edit" label={t('Output style')} value={s.cc?.outputStyle ?? caps?.outputStyle} />}
       <Expand icon="tool" label={t('Tools')} items={(caps?.tools ?? []).map((x) => <span className="tl-mono">{x}</span>)} testid="dp-cc-tools" />
@@ -93,7 +93,7 @@ function DebugLog({ id }: { id: string }) {
   return (
     <>
       <Button variant="ghost" className="dp-row" aria-expanded={open} data-testid="dp-cc-debug" onClick={() => setOpen(!open)}><Icon name="code" /><span className="dp-label">{t('Debug log')}</span><span className="dp-trail"><Icon name={open ? 'chevronUp' : 'chevronDown'} /></span></Button>
-      {open && <pre className="dp-log" tabIndex={0}>{text === null ? 'Loading…' : visible(text)}</pre>}
+      {open && <pre className="dp-log" tabIndex={0}>{text === null ? t('Loading…') : visible(text)}</pre>}
     </>
   )
 }
@@ -127,14 +127,14 @@ export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'co
 const MORE_KEY = 'boathouse.ccDetailsMore'
 const readMore = (): boolean => { try { return localStorage.getItem(MORE_KEY) === '1' } catch { return false } }
 
-/** The Details panel's collapsed "More": what Claude Code reports (mode, tools, commands...), setup and hooks. Read once opened. */
-export function CcDetails({ s }: { s: CodeSession }) {
+/** The Details panel's collapsed "More": rarely used rows (`extra`) and, for Claude Code, what it reports (mode, tools, commands...), setup and hooks. Read once opened. */
+export function CcDetails({ s, extra }: { s: CodeSession; extra?: ReactNode }) {
   const [open, setOpen] = useState(readMore)
   const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(MORE_KEY, v ? '1' : '0') } catch { /* private mode */ } }
   return (
     <section className="dp-sec" aria-label={t('More')} data-testid="dp-cc">
       <Button variant="ghost" className="dp-row" aria-expanded={open} aria-controls="dp-more-body" data-testid="dp-more" onClick={toggle}><Icon name="settings" /><span className="dp-label">{t('More')}</span><span className="dp-trail"><Icon name={open ? 'chevronUp' : 'chevronDown'} /></span></Button>
-      {open && <div id="dp-more-body"><CcMore s={s} /></div>}
+      {open && <div id="dp-more-body">{extra}{isClaude(s) && <CcMore s={s} />}</div>}
     </section>
   )
 }

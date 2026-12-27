@@ -2,7 +2,7 @@
 export type OsTarget =
   | { kind: 'link'; url: string }
   | { kind: 'file'; path: string }
-  | { kind: 'draft'; text: string; agentId: string; stripped: boolean }
+  | { kind: 'draft'; text: string; agentId: string; stripped: boolean; start?: { repo?: string; model?: string; pr?: string } }
   | { kind: 'signin'; provider: string }
 
 export function osTarget(target: string): OsTarget | null {
@@ -11,13 +11,13 @@ export function osTarget(target: string): OsTarget | null {
     if (target.startsWith('htmlfile:')) return { kind: 'file', path: target.slice(9) }
     if (target.startsWith('signin:')) { const p = target.slice(7); return { kind: 'signin', provider: p === 'done' ? '' : p } }
     if (target.startsWith('draft:')) {
-      const [flag, agent, ...rest] = target.slice(6).split(':')
-      return { kind: 'draft', stripped: flag === '1', agentId: decodeURIComponent(agent ?? ''), text: decodeURIComponent(rest.join(':')) }
+      const [flag, agent, text, start] = target.slice(6).split(':') // every part is URI-encoded: no ':' inside
+      return { kind: 'draft', stripped: flag === '1', agentId: decodeURIComponent(agent ?? ''), text: decodeURIComponent(text ?? ''), ...(start ? { start: JSON.parse(decodeURIComponent(start)) as { repo?: string; model?: string; pr?: string } } : {}) }
     }
   } catch { /* a malformed escape: not ours */ }
   return null
 }
 
 /** A boathouse://draft link that fills a draft with `text` (up to 8,000 characters) when opened. It never sends and changes no permission. */
-export const promptLink = (text: string, agentId?: string): string =>
-  `boathouse://draft?text=${encodeURIComponent(text.slice(0, 8000))}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ''}`
+export const promptLink = (text: string, agentId?: string, start: { repo?: string; model?: string; pr?: string } = {}): string =>
+  `boathouse://draft?${Object.entries({ text: text.slice(0, 8000), agent: agentId, ...start }).flatMap(([k, v]) => (v ? [`${k}=${encodeURIComponent(v)}`] : [])).join('&')}`

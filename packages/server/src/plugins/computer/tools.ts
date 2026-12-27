@@ -4,8 +4,9 @@ import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
+import { ComputerOff } from './off.js'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw } from '../../tools/range.js'
+import { CUT_FILE, LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -62,6 +63,7 @@ export const boxTools: ToolDef[] = [
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {
+        if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
@@ -85,6 +87,7 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_read_file',
+    noCut: READ_LESS,
     description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
     properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],
@@ -122,6 +125,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
+      refuseCutCopy('box_write_file', content)
       await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
     },
@@ -139,7 +143,7 @@ export const boxTools: ToolDef[] = [
       const path = str(i.path, 'path')
       const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
       const text = await box.readFile(c.t.agent.id, path, { signal: c.signal })
-      if (/\n\[truncated: only the first \d+ MB of this file is shown\]$/.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
+      if (CUT_FILE.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
       requireUtf8('box_edit_file', text)
       const r = replaceText('box_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
       await box.writeFile(c.t.agent.id, path, r.text, { signal: c.signal })

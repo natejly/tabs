@@ -1,4 +1,4 @@
-import { scrubSecrets, toolLabel, toolWhereText, type EntryBody } from '@boathouse/protocol'
+import { scrubSecrets, toolLabel, toolNoun, toolWhereText, type EntryBody } from '@boathouse/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
@@ -29,13 +29,16 @@ const describeComputer = (i: Record<string, unknown>): string => {
 /** One-line label + preview for a tool call, by tool name. The preview is scrubbed once, here. */
 export function describeTool(t: Tool): { label: string; preview: string; mono: boolean } {
   const d = describeRaw(t)
-  return { ...d, preview: scrubSecrets(d.preview) }
+  // A past-tense label ("Ran", "Sent an email") only once it ran: a waiting or refused call did not.
+  const unrun = notRun(t.status) && (d.label === tl('Ran') || d.label === toolLabel(t.name, t.input))
+  return { ...d, label: unrun ? tl(toolNoun(t.name)) : d.label, preview: scrubSecrets(d.preview) }
 }
+export const notRun = (s: Tool['status']): boolean => s === 'pending_approval' || s === 'denied' || s === 'cancelled'
 function describeRaw(t: Tool): { label: string; preview: string; mono: boolean } {
   const i = (t.input ?? {}) as Record<string, unknown>
   switch (t.name) {
     case 'box_shell': return { label: tl('Ran'), preview: `$ ${str(i.command)}`, mono: true }
-    case 'host_shell': return { label: str(i.description).trim() || 'Ran', preview: `$ ${str(i.command)}`, mono: true }
+    case 'host_shell': return { label: str(i.description).trim() || tl('Ran'), preview: `$ ${str(i.command)}`, mono: true }
     case 'box_read_file': return { label: tl('Read'), preview: str(i.path), mono: true }
     case 'box_write_file': return { label: tl('Write'), preview: str(i.path), mono: true }
     case 'box_edit_file': return { label: tl('Edit'), preview: str(i.path), mono: true }

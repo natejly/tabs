@@ -59,11 +59,15 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   // Failed loads: one listener pair per Bot session (a webRequest slot holds one), routed to the tab that made the request.
   const failTo = new Map<number, (e: PageLog) => void>()
   const failWatched = new WeakSet<Electron.Session>()
+  // Requests an action may be waiting on. Older than 3 s is a long poll or a stream.
+  const inflight = new Map<number, { wc: number; at: number }>()
+  const WAITED = new Set(['mainFrame', 'subFrame', 'script', 'stylesheet', 'xhr', 'fetch'])
   const watchFails = (s: Electron.Session) => {
     if (failWatched.has(s)) return
     failWatched.add(s)
-    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? previewBlockedText(d.url) : d.error}` }) })
-    s.webRequest.onCompleted((d) => { if (d.statusCode >= 400) failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} returned ${d.statusCode}` }) })
+    s.webRequest.onSendHeaders((d) => { if (!WAITED.has(d.resourceType)) return; if (inflight.size > 500) inflight.clear(); inflight.set(d.id, { wc: d.webContentsId ?? -1, at: Date.now() }) })
+    s.webRequest.onErrorOccurred((d) => { inflight.delete(d.id); if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? previewBlockedText(d.url) : d.error}` }) })
+    s.webRequest.onCompleted((d) => { inflight.delete(d.id); if (d.statusCode >= 400) failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} returned ${d.statusCode}` }) })
   }
   let sendEv: ((m: RelayReply) => void) | null = null // the open relay socket's writer, for events main raises itself
   const ownerSes = () => session.fromPartition(WEB_PARTITION)
@@ -92,6 +96,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       return () => { try { e.removeListener('input-event', h) } catch { /* destroyed */ } }
     },
     uploadsDir: (agentId) => join(dataRoot(), 'boathouse-browser', 'uploads', agentId),
+    busy: (wc) => [...inflight.values()].some((r) => r.wc === wc.id && Date.now() - r.at < 3000),
     watchPage(wc, cb) {
       const e = wc as unknown as Electron.WebContents
       // Electron 45 passes one event carrying level, message, lineNumber and sourceId; older ones passed them as arguments.

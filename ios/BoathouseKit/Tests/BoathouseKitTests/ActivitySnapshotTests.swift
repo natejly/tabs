@@ -7,10 +7,10 @@ final class ActivitySnapshotTests: XCTestCase {
     }
 
     func testWaitingFirstIdleDropped() {
-        let s = ActivitySnapshot.make(agents: [bot("a", .idle), bot("b", .working), bot("c", .waiting)], waiting: 1, todayUsd: 2, budgetUsd: 4)
+        let s = ActivitySnapshot.make(agents: [bot("a", .idle), bot("b", .working), bot("c", .waiting)], waiting: 1, todayUsd: 2)
         XCTAssertEqual(s.runs.map(\.id), ["c", "b"])
         XCTAssertEqual(s.headline, "1 needs you")
-        XCTAssertEqual(s.budgetFraction, 0.5)
+        XCTAssertEqual(s.todayUsd, 2)
     }
 
     func testStoreRoundTripAndShareInbox() throws {

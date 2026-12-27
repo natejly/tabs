@@ -17,10 +17,10 @@ export const capsOf = (ctx: Ctx): SessionCaps => caps.get(ctx) ?? (caps.set(ctx,
 
 export function sourceOf(ctx: Ctx, id: string | undefined): Source | null {
   if (!id || id === LOCAL) return null
-  if (!remoteOn(ctx)) throw new HttpError(409, 'Turn on Remote device sources in Settings > Devices first.')
+  if (!remoteOn(ctx)) throw new HttpError(409, 'Turn on Remote device sources in Settings > Serving first.')
   const s = sources(ctx).get(id)
   if (!s) throw new HttpError(404, 'No such device source')
-  if (s.kind === 'pool' && !poolsOn(ctx)) throw new HttpError(409, 'Device pools are a Labs feature: turn on Device pools in Settings > Devices.')
+  if (s.kind === 'pool' && !poolsOn(ctx)) throw new HttpError(409, 'Device pools are a Labs feature: turn on Device pools in Settings > Serving.')
   return s
 }
 export const tokenOf = (ctx: Ctx, s: Source): string | undefined => s.tokenSealed ? open(ctx.cfg.dataRoot, s.tokenSealed) : undefined

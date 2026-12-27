@@ -1,5 +1,7 @@
 /* The floating preview: a browser tab as a mini player over the chat. The Stage draws the tab's view into .fp-body; a Bot's page is a webview laid over that body (BotWebHost), so the header and grips stay outside it. */
 .fp { position: absolute; z-index: 8; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--material-overlay, var(--bg)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+/* A Bot's page is drawn by the webview layer (z 4), which the frame must sit under or it paints over the page. */
+.fp:has(.stage-item[data-kind="botweb"]) { z-index: 3; }
 .fp-head { flex: none; display: flex; align-items: center; gap: var(--s-1); height: 32px; padding: 0 var(--s-1) 0 var(--s-3); cursor: grab; touch-action: none; user-select: none; border-bottom: var(--hairline) solid var(--border); font-size: var(--t-13); color: var(--text-2); }
 .fp-head:active { cursor: grabbing; }
 .fp-title { flex: 1; min-width: 0; font-weight: 500; }

@@ -24,10 +24,10 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   await expect(row).toContainText('Daily brief')
   await expect(row.getByRole('switch', { name: 'Pause Daily brief' })).toBeVisible()
   await expect(settings.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
-  // The briefings section (Meetings app detail, Dev mode > Engines & Macs > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
+  // The briefings section (Meetings app detail, Dev mode > Engines & plugins > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
   await page.keyboard.press('Escape') // close the Bot editor
   await enableDevMode(page)
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toHaveCount(0)
@@ -49,9 +49,9 @@ test('edit the Daily brief time and instructions from the Routines page; they pe
   await page.getByRole('option', { name: /weekdays/i }).click()
   await row.getByLabel('Time', { exact: true }).fill('07:15')
   const text = 'Keep it to five lines. Lead with the first meeting.'
-  await row.getByLabel('Instructions').fill(text)
+  await row.getByLabel('What should the Bot do?').fill(text)
   await row.getByRole('button', { name: 'Save' }).click()
-  await expect(row.getByLabel('Instructions')).toHaveCount(0)
+  await expect(row.getByLabel('What should the Bot do?')).toHaveCount(0)
   const api = async () => ((await (await fetch(`${env.url}/api/routines`, { headers: h })).json()) as { name: string; prompt: string; cron: string; paused: boolean }[]).find((r) => r.name === 'Daily brief')!
   expect(await api()).toMatchObject({ cron: '15 7 * * 1-5', prompt: text })
   await page.reload()
@@ -59,7 +59,7 @@ test('edit the Daily brief time and instructions from the Routines page; they pe
   row = await edit()
   await expect(row.getByRole('combobox', { name: 'Repeat' })).toContainText(/weekdays/i)
   await expect(row.getByLabel('Time', { exact: true })).toHaveValue('07:15')
-  await expect(row.getByLabel('Instructions')).toHaveValue(text)
+  await expect(row.getByLabel('What should the Bot do?')).toHaveValue(text)
   await row.getByRole('button', { name: 'Cancel' }).click()
   expect((await api()).cron).toBe('15 7 * * 1-5')
 })
@@ -75,7 +75,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   const pane = await openStagePanel(page, 'Details')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click() // the routine row's own menu (not the Bot's)
-  await pane.locator('textarea[aria-label="Instructions"]').fill('new words') // the routine's own field, not the Bot's Instructions in the settings below
-  await pane.locator('.routine-item').filter({ has: page.locator('textarea[aria-label="Instructions"]') }).getByRole('button', { name: 'Save', exact: true }).click() // the routine's Save, not the Bot settings'
+  await pane.locator('.routine-item').getByLabel('What should the Bot do?').fill('new words')
+  await pane.locator('.routine-item').filter({ has: page.locator('textarea') }).getByRole('button', { name: 'Save', exact: true }).click() // the routine's Save, not the Bot settings'
   await expect.poll(async () => ((await call('GET', '/api/routines')) as any[]).find((x) => x.id === r.id)?.prompt).toBe('new words')
 })

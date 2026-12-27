@@ -117,7 +117,7 @@ export function OpenBox() {
     if (act.do === 'screen') { const b = agents.find((a) => a.id === act.botId); return b ? openItem(computerItem(b), side) : undefined } // the Bot's screen tab (an open one is focused)
     if (act.do === 'bot') { select(act.botId); if (view !== 'chat') navigate('chat'); return }
     if (act.do === 'compose') { if (bot) { if (selected?.id !== bot) select(bot); if (view !== 'chat') navigate('chat'); requestCodeComposer(bot) } return }
-    if (act.do === 'terminal') return // only the New tab offers it (boxModel never builds this row)
+    if (act.do === 'terminal' || act.do === 'chat') return // only the New tab offers them (boxModel never builds these rows)
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
       if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' }) // at narrow widths the Stage covers the chat: bring the composer back
       if (bot && selected?.id !== bot) select(bot)
