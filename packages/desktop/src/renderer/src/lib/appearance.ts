@@ -1,6 +1,6 @@
 import { INK_APP, WHITE } from './artColors'
 import { TABS_BLUE } from '../../../shared/glassAccent'
-import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, DEFAULT_SETTINGS, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
 
@@ -224,12 +224,13 @@ export function applyChromeMetrics(m: { x: number; cy: number; w: number }): voi
   for (const [k, v] of Object.entries(chromeVars(m))) document.documentElement.style.setProperty(k, v)
 }
 
-/** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). */
+/** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). A first launch has none and paints the default look, not the stylesheet's plain Dark. */
 export function prepaint(): void {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> }; flags?: Flags; css?: string } | null
     if (c?.flags) setFlags(c.flags)
     if (c?.attrs?.id && c.vars) paint(c.attrs, c.vars, c.glass ?? glassVars({})) // a cache from before Liquid Glass gets the default (on)
+    else if (!c) { const d = DEFAULT_SETTINGS, attrs = themeAttrs(d.theme, undefined, d); paint(attrs, appearanceVars(d, themeById(attrs.id)), glassVars(d)) }
     if (c?.css) paintCss(c.css)
   } catch { /* no storage or corrupt: stylesheet defaults */ }
 }
