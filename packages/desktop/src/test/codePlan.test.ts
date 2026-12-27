@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { cardModel } from '../renderer/src/plugins/claude-code/cardModel'
-import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoSummary, todosFrom, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
+import { statusOf, type StatusSrc } from '../renderer/src/plugins/claude-code/status'
+import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoHead, todoSummary, todosFrom, todosIdle, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
 import { visible } from '../renderer/src/plugins/claude-code/tab/clean'
 
 const ev = (...e: object[]): CodeEvent[] => e.map((x, i) => ({ seq: i + 1, at: 1, ...x })) as CodeEvent[]
@@ -93,4 +94,37 @@ test('a Codex plan is answered only by the owner: a Bot\'s message after it does
   const plan = [{ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'x' } }, { kind: 'tool_result', toolUseId: 'p', tail: 'Plan proposed. Waiting for the owner.', isError: false }]
   assert.equal(plans(ev(...plan, { kind: 'note', text: 'Bot: go ahead', from: 'bot', botId: 'b1' }))[0]!.status, 'proposed')
   assert.equal(plans(ev(...plan, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
+})
+
+test('checklist: an item left in progress reads Not finished once nothing is running, and is never shown as done', () => {
+  const todos = todosOf(ev(
+    { kind: 'tool_use', id: 'a', name: 'TaskCreate', input: { subject: 'Read the code' } },
+    { kind: 'tool_use', id: 'b', name: 'TaskCreate', input: { subject: 'Write the fix', activeForm: 'Writing the fix' } },
+    { kind: 'tool_use', id: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } },
+    { kind: 'tool_use', id: 'u2', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } },
+    { kind: 'result', failed: true },
+    { kind: 'status', state: 'failed' },
+  ))
+  assert.deepEqual(todoSummary(todos), { done: 1, total: 2, current: 'Writing the fix' })
+  assert.deepEqual(todoHead(todos, false), { done: 1, total: 2, current: 'Writing the fix', unfinished: false, allDone: false })
+  assert.deepEqual(todoHead(todos, true), { done: 1, total: 2, current: 'Writing the fix', unfinished: true, allDone: false }) // the tab writes "Not finished: Writing the fix"
+  assert.equal(todoHead([{ content: 'a', status: 'completed' }], true).allDone, true)
+  assert.equal(todoHead([{ content: 'a', status: 'completed' }, { content: 'b', status: 'pending' }], true).allDone, false)
+})
+test('checklist: whether anything works on it is read from the same status as the header, so a live session between turns counts as idle', () => {
+  const idle = (r: Partial<StatusSrc>, agents = 0) => todosIdle(statusOf({ state: 'idle', live: false, files: [], ...r }).kind, agents)
+  // The server's phase is 'running' for every live session: an owner-opened one stays live after its turn ended, failed or was stopped.
+  assert.equal(idle({ live: true, state: 'idle', phase: 'running' }), true, 'the turn ended')
+  assert.equal(idle({ live: true, state: 'idle', phase: 'running', error: 'error_during_execution' }), true, 'the turn failed')
+  assert.equal(idle({ live: true, state: 'idle', phase: 'running' }, 1), false, 'an agent it started still runs')
+  for (const state of ['queued', 'running'] as const) assert.equal(idle({ live: true, state, phase: 'running' }), false, state)
+  // Waiting on the owner, for a usage limit to lift or for its computer: the turn goes on after it.
+  assert.equal(idle({ live: true, state: 'waiting', phase: 'needs_you', waiting: { kind: 'question', title: 'Which one?' } }), false)
+  assert.equal(idle({ live: true, state: 'waiting', phase: 'needs_you', step: 'Resumes at 17:25' }), false)
+  assert.equal(idle({ live: true, state: 'waiting', phase: 'running', notice: { kind: 'offline', text: 'away' } as StatusSrc['notice'] }), false)
+  // Closed: no turn is running whatever it ended as.
+  assert.equal(idle({ state: 'failed', phase: 'failed' }), true)
+  assert.equal(idle({ state: 'stopped', phase: 'stopped' }), true)
+  for (const phase of ['ready', 'no_changes', 'done'] as const) assert.equal(idle({ phase }), true, phase)
+  assert.equal(idle({ phase: 'ready' }, 1), false)
 })
