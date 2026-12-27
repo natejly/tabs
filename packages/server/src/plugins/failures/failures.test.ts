@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Entry, Task } from '@boathouse/protocol'
-import { guardTiming, type BetaMessage, type StreamHandlers, type TurnRequest } from '../../claude.js'
+import { guardTiming, HaltedError, type BetaMessage, type StreamHandlers, type TurnRequest } from '../../claude.js'
 import { ensureToken, loadConfig } from '../../config.js'
 import { createCtx, type Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
@@ -396,6 +396,153 @@ for (const fails of ['main', 'side'] as const) for (const first of ['main', 'sid
   assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm3', text: 'try now' })
   await waitFor(() => get(x)?.status === 'resolved')
+})
+
+// ---- background turns in the same chat ----
+
+type Background = 'a worker is done' | 'a job is done' | 'they react to a message'
+const BACKGROUND: Background[] = ['a worker is done', 'a job is done', 'they react to a message']
+/** One background turn in the Bot's own chat, the way each kind really starts. Waits for its end. */
+async function background(x: X, how: Background): Promise<void> {
+  const n = x.counted.ended.length
+  if (how === 'they react to a message') await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: `r${n}`, hidden: true, initiator: 'user', why: 'Owner reacted', text: '<reaction emoji="x">hi</reaction>\nIf no reply is needed, reply NO_REPLY.' })
+  else x.ctx.tasks.finish(x.ctx.tasks.start(x.main, how === 'a job is done' ? 'shell' : 'subagent', `look up prices ${n}`).task.id, 'done', '4 dollars')
+  await waitFor(() => x.counted.ended.length > n)
+  await idle(x.ctx, x.main)
+  assert.equal(x.counted.ended.at(-1), x.sid) // in the same chat
+}
+const failedButtons = (x: X): string[] => (cards(x).at(-1)!.body as { data: { actions: { id: string }[] } }).data.actions.map((a) => a.id)
+
+for (const auto of [false, true]) for (const how of BACKGROUND) t(`the owner's failed message stays open when ${how} in the same chat, switch ${auto ? 'on' : 'off'}: the card, its reminders, then their next message closes it`, async (x) => {
+  on(x, auto)
+  const i = await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([!!i.retryAt, openCards(x).length], [auto, auto ? 0 : 1])
+  x.st.fail = undefined
+  x.st.script = [[text(how === 'a worker is done' ? 'The prices: 4 dollars.' : 'NO_REPLY')]]
+  await background(x, how)
+  const calls = x.claude.calls.length
+  await tick(x.ctx, x.clock.t)
+  // Nothing can run that message again now, so no retry is waited for and the card offers none.
+  assert.deepEqual([get(x)!.status, get(x)!.failures, get(x)!.retryAt, openCards(x), x.pushes.length], ['open', 1, undefined, [cardId(i.id)], 1])
+  assert.deepEqual(failedButtons(x), ['snooze', 'snooze-day', 'dismiss'])
+  assert.match(summaryOn(x, i.id), /Send the message again when you are ready\./)
+  await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+  assert.deepEqual([x.pushes.length, openCards(x), x.claude.calls.length], [2, [cardId(i.id)], calls])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.deepEqual(openCards(x), [])
+})
+
+for (const by of ['the owner', 'Tabs'] as const) t(`a background turn that fails on top of the owner's failed message and is run again by ${by} does not settle that message`, async (x) => {
+  await failTurn(x, overloaded())
+  if (by === 'Tabs') on(x)
+  await background(x, 'a worker is done') // the provider is still down
+  assert.deepEqual([get(x)!.failures, get(x)!.source], [2, 'task'])
+  x.st.fail = undefined
+  x.st.script = [[text('The prices: 4 dollars.')]]
+  await tick(x.ctx, x.clock.t)
+  if (by === 'Tabs') await retryNow(x)
+  else await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => x.ctx.msgs.last(x.sid)?.role === 'assistant')
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  await background(x, 'a job is done')
+  await tick(x.ctx, x.clock.t)
+  assert.equal(get(x)!.status, 'open')
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
+  await waitFor(() => get(x)?.status === 'resolved')
+})
+
+t('a background turn that fails right after the retry that answered the owner\'s message is a failure of its own: the next good turn closes it', async (x) => {
+  await failTurn(x, overloaded())
+  x.st.fail = undefined
+  const stream = x.claude.stream.bind(x.claude)
+  let go: (() => void) | undefined, n = 0
+  x.claude.stream = async (req, h) => { if (++n === 1) await new Promise<void>((ok) => { go = ok }); else if (n === 2) throw new ProviderError('fake', 401, 'bad key'); return stream(req, h) }
+  await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => !!go)
+  x.ctx.tasks.finish(x.ctx.tasks.start(x.main, 'shell', 'build').task.id, 'done', 'ok') // waits behind the retry
+  go!()
+  await waitFor(() => n === 2)
+  await idle(x.ctx, x.main)
+  assert.deepEqual([get(x)!.status, get(x)!.source, get(x)!.cause], ['open', 'task', 'auth'])
+  await background(x, 'a job is done')
+  assert.equal(get(x)!.status, 'resolved')
+})
+
+t('Stop all ends a background turn: the owner\'s message that failed before it stays open', async (x) => {
+  const i = await failTurn(x, overloaded())
+  x.ctx.settings.setHalted(true)
+  x.st.fail = new HaltedError('Tabs is stopped.') // as the real model client answers then
+  await background(x, 'a job is done')
+  assert.deepEqual([get(x)!.status, get(x)!.failures], ['open', 1])
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual(openCards(x), [cardId(i.id)])
+})
+
+t('words a plugin sends for the owner do not settle a message they typed, but settle such words', async (x) => {
+  const press = async (messageId: string): Promise<void> => {
+    const n = x.counted.ended.length
+    await x.ctx.loop.sendPrompt({ agentId: x.main, messageId, text: 'Refresh the weather', initiator: 'user', scripted: true, queue: true })
+    await waitFor(() => x.counted.ended.length > n)
+    await idle(x.ctx, x.main)
+  }
+  await failTurn(x, overloaded())
+  x.st.fail = undefined
+  await press('w1')
+  assert.equal(get(x)!.status, 'open')
+  await act(x.ctx, get(x)!.id, 'dismiss')
+  x.st.fail = overloaded()
+  await press('w2')
+  assert.equal(get(x)!.status, 'open')
+  x.st.fail = undefined
+  await press('w3')
+  assert.equal(get(x)!.status, 'resolved')
+})
+
+/** A long turn (m1) with a parallel request (p1) beside it that fails; the owner types m2 into the long turn before or after that. */
+async function besideLongTurn(x: X, typed: 'before' | 'after'): Promise<void> {
+  const go: Record<string, () => void> = {}, may = Object.fromEntries(['main', 'side'].map((k) => [k, new Promise<void>((ok) => { go[k] = ok })]))
+  const stream = x.claude.stream.bind(x.claude)
+  let n = 0
+  x.claude.stream = async (req, h) => { n++; const which = req.sessionId === x.sid ? 'main' : 'side'; await may[which]; if (which === 'side') throw new ProviderError('fake', 401, 'bad key'); return stream(req, h) }
+  const say = () => x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: typed === 'after' ? 'what time is it?' : 'and add tests' })
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'long work' })
+  await waitFor(() => n === 1)
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'p1', text: 'what time is it', parallel: true })
+  await waitFor(() => n === 2)
+  if (typed === 'before') assert.equal((await say()).mode, 'steered')
+  go.side!()
+  await waitFor(() => !!get(x))
+  if (typed === 'after') assert.equal((await say()).mode, 'steered')
+  go.main!()
+  await waitFor(() => x.counted.ended.includes(x.sid))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+}
+
+t('a parallel request that failed is settled by the turn that read what the owner typed after it: no card and no push', async (x) => {
+  await besideLongTurn(x, 'after')
+  assert.deepEqual([get(x)!.status, openCards(x), x.pushes], ['resolved', [], []])
+})
+
+t('a parallel request that failed is not settled by words the owner typed before that', async (x) => {
+  await besideLongTurn(x, 'before')
+  assert.deepEqual([get(x)!.status, openCards(x), x.pushes.length], ['open', [cardId(get(x)!.id)], 1])
+})
+
+t('words typed into a turn that then fails run as the next turn, which has the failed message in front of it: that settles it', async (x) => {
+  const stream = x.claude.stream.bind(x.claude)
+  let go: (() => void) | undefined, n = 0
+  x.claude.stream = async (req, h) => { if (++n === 1) { await new Promise<void>((ok) => { go = ok }); throw new ProviderError('fake', 401, 'bad key') } return stream(req, h) }
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'book the flight' })
+  await waitFor(() => !!go)
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'a window seat' })
+  go!()
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.equal(get(x)!.failures, 1)
 })
 
 // ---- what is never retried ----
@@ -1037,6 +1184,49 @@ t('the real runner: a failed session the owner continued on another engine or mo
   })
 })
 
+t('the real runner: a failed session continued in one that cannot start: the follow-up goes on with the new one, until it runs', async (x) => {
+  let works = false
+  registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => undefined, isProcess: () => false, query: ((_c: unknown, _s: unknown, p: { prompt: never; options?: never }) => {
+    if (!works) throw new Error('codex could not start')
+    return new FakeQuery(p.prompt, p.options ?? ({} as never), [init('cdx'), say('done over here'), done()]).asQuery()
+  }) as never })
+  await dying(x, async (sid, _processes, ended) => {
+    await resume(x.ctx, sid, 'go on', undefined, undefined, { from: 'owner' })
+    await ended(0)
+    await tick(x.ctx, x.clock.t)
+    const old = issues(x.ctx).list()[0]!.id
+    const next = await continueOn(x.ctx, sid, { engine: 'codex', prompt: 'carry on' }, { source: 'user', origin: 'user', parent: { agentId: 'owner' } } as never)
+    assert.equal(sessions(x.ctx).get(next.id)!.state, 'failed')
+    for (let k = 0; k < 2; k++) await tick(x.ctx, x.clock.t)
+    const id = taskId({ agentId: x.main, handle: `claude-code:${next.id}`, kind: 'cli', title: '' })
+    assert.deepEqual([get(x, old)!.status, get(x, old)!.note, get(x, id)?.status, openCards(x)], ['cancelled', 'Continued in another session', 'open', [cardId(id)]])
+    assert.match(summaryOn(x, id), /could not start\. Failed once\. Open that session .* Last report: codex could not start/)
+    assert.ok(!buttons(x, id).includes('retry')) // it never ran, so there is nothing to carry on from here
+    assert.ok(!JSON.stringify(pushOf(get(x, id)!)).includes('codex'))
+    await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+    assert.deepEqual([issues(x.ctx).list().length, get(x, id)!.followUps, openCards(x)], [2, 1, [cardId(id)]])
+    // The owner fixed the engine and starts that session.
+    works = true
+    await resume(x.ctx, next.id)
+    await waitFor(() => sessions(x.ctx).get(next.id)?.state === 'idle', 15_000)
+    await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+    assert.deepEqual([get(x, id)!.status, openCards(x)], ['resolved', []])
+    await stop(x.ctx, next.id)
+  })
+})
+
+t('a failed session that was handed on is not closed while the new one is still being started', async (x) => {
+  let to = 'queued'
+  Object.assign(env, { codeSession: async (_c: Ctx, id: string) => (id === 'next' ? facts(x, { state: to }) : facts(x, { handedOn: true, handedTo: 'next' })) })
+  const job = failTask(x, { kind: 'cli', title: 'Add route', result: 'Provider kept failing after 5 tries' }, { handle: 'claude-code:s1' })
+  await tick(x.ctx, x.clock.t)
+  assert.equal(get(x, taskId(job))!.status, 'open')
+  to = 'running'
+  await tick(x.ctx, x.clock.t)
+  assert.equal(get(x, taskId(job))!.status, 'cancelled')
+  assert.deepEqual([issues(x.ctx).list().length, openCards(x)], [1, []])
+})
+
 for (const late of [false, true]) t(`the real runner: Try again that fails while the session is starting brings the card back with the new error${late ? ', after the last reminder too' : ''}`, async (x) => {
   await dying(x, async (sid, processes, ended) => {
     const dir = path.join(x.root, 'work')
@@ -1143,6 +1333,21 @@ for (const good of [true, false]) t(`Try again on a job that the Bot starts agai
   await tick(x.ctx, x.clock.t)
   assert.equal(issues(x.ctx).list().length, 1) // the same job, not a second issue
   assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, openCards(x)], good ? ['resolved', 1, []] : ['open', 2, [cardId(id)]])
+})
+
+t('under Stop all a tap on a failed job starts nothing, says so, and does not use up its one Try again', async (x) => {
+  const id = await failedWorker(x)
+  const calls = x.claude.calls.length
+  x.ctx.settings.setHalted(true)
+  for (const action of ['retry', 'investigate']) await assert.rejects(act(x.ctx, id, action), /Everything is stopped\. Resume first\./)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x, id)!.status, openCards(x), x.ctx.tasks.get(get(x, id)!.taskId!)!.retriedAt], ['open', [cardId(id)], undefined])
+  assert.ok(buttons(x, id).includes('retry'))
+  x.ctx.settings.setHalted(false)
+  assert.equal(x.claude.calls.length, calls)
+  callsAgain(x, { background: false }, async () => [text('4 dollars')])
+  assert.equal(await x.ctx.inbox.act(cardId(id), 'retry'), true)
+  await waitFor(() => get(x, id)?.status === 'resolved')
 })
 
 // ---- reminders and the owner's buttons ----

@@ -120,10 +120,10 @@ t('why a session could not even start is told, in the server\'s words; what a se
 
 t('a session continued on another engine or moved to another computer is told as handed on', async (x) => {
   const there = { sessionId: 'next', engine: 'codex' as const, title: 't', at: 1 }
-  const told = async (over: Partial<Rec>) => { const f = (await x.facts(x.failed(over).id))!; return [f.state, f.gone, f.handedOn] }
-  assert.deepEqual(await told({}), ['failed', false, false])
-  assert.deepEqual(await told({ continuedOn: there }), ['failed', false, true])
-  assert.deepEqual(await told({ continuedOn: { ...there, machine: { label: 'Other computer', peerId: 'p1' } } }), ['failed', false, true])
+  const told = async (over: Partial<Rec>) => { const f = (await x.facts(x.failed(over).id))!; return [f.state, f.gone, f.handedOn, f.handedTo] }
+  assert.deepEqual(await told({}), ['failed', false, false, undefined])
+  assert.deepEqual(await told({ continuedOn: there }), ['failed', false, true, 'next'])
+  assert.deepEqual(await told({ continuedOn: { ...there, machine: { label: 'Other computer', peerId: 'p1' } } }), ['failed', false, true, undefined]) // its id means nothing here
   for (const by of [undefined, 'owner'] as const) await assert.rejects(x.go(x.failed({ continuedOn: there }).id, by), /was continued on Codex/) // says where it went
   assert.equal(x.fakes.length, 0)
 })

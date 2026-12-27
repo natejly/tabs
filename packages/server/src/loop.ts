@@ -1262,7 +1262,7 @@ export class Loop {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const read = [m.messageId, ...(m.merged ?? [])]
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
-            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId)
+            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId, read)
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
@@ -1293,11 +1293,11 @@ export class Loop {
   }
 
   /** Plugins hear that a Bot finished a turn in its own chat (replies to Bot-to-Bot messages, @mention invites). */
-  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[], mSessionId: string): void {
+  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[], mSessionId: string, read: string[] = []): void {
     const oc = this.outcomes.get(mSessionId)
     this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, sessionId: mSessionId, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons, tools: oc.tools } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, sessionId: mSessionId, source: m.initiator, text, messageId: m.messageId, messageText: m.text, ...(read.length > 1 ? { read: [...read] } : {}), mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons, tools: oc.tools } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 

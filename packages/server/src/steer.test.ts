@@ -959,3 +959,24 @@ test('A03 loop-turns-05: an owner message that preempts a Bot-to-Bot turn runs t
     assert.ok(done.some((d) => d.source === 'agent' && d.messageId === 'm1'), `colleague turn completed after the owner's: ${JSON.stringify(done)}`)
   } finally { cleanup() }
 })
+
+test('turnDone names every message the turn read: the one that started it and what the owner typed into it', async () => {
+  const claude = new FakeClaude([[text('long')], [text('both')], [text('next')]])
+  const hold = holdFirstCall(claude)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const read: (string[] | undefined)[] = []
+    const core = ctx.plugins.list()[0]!
+    const was = core.turnDone
+    core.turnDone = (c, e) => { read.push(e.read); was?.(c, e) }
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'long job' })
+    await waitFor(() => hold.started())
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'and this' })).mode, 'steered')
+    hold.release()
+    await ctx.loop.idle(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm3', text: 'alone' })
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(read, [['m1', 'm2'], undefined])
+  } finally { cleanup() }
+})

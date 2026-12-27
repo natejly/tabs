@@ -60,6 +60,11 @@ export interface Issue {
   messageId?: string
   /** A plugin wrote the message on the owner's behalf: a retry never gives it the rights of typed words. */
   scripted?: boolean
+  /**
+   * The owner's message in this chat that has no answer yet. It stays when a background turn fails on top of it. `after`: only a message of theirs from this place in the
+   * transcript on settles it. No id: the message was picked up after a restart.
+   */
+  asked?: { messageId?: string; after: number; scripted?: true }
   // task / coding
   taskId?: string
   taskTitle?: string

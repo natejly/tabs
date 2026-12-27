@@ -20,6 +20,8 @@ export interface SessionFacts {
   gone: boolean
   /** Continued on another engine or moved to another computer: the work goes on in the other session, and this one can never be started again. */
   handedOn: boolean
+  /** That other session, when it is on this computer. */
+  handedTo?: string
   /** Why its last start failed before anything ran. Tabs' own words: what the session itself said is never told here. */
   startError?: string
   /** The owner stopped it, or pressed Stop on it after it had failed. */
@@ -41,7 +43,7 @@ const failedOn = (s: Rec): boolean => s.state === 'failed' || (s.state === 'idle
 
 export function sessionFacts(ctx: Ctx, id: string): SessionFacts | undefined {
   const s = sessions(ctx).get(id), noStart = s && startError(s)
-  return s && { id: s.id, state: pausing(s) ? 'running' : isStarting(id) ? 'queued' : failedOn(s) ? 'failed' : s.state, gone: gone(s), handedOn: !!s.continuedOn, ...(noStart ? { startError: noStart } : {}), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
+  return s && { id: s.id, state: pausing(s) ? 'running' : isStarting(id) ? 'queued' : failedOn(s) ? 'failed' : s.state, gone: gone(s), handedOn: !!s.continuedOn, ...(s.continuedOn && !s.continuedOn.machine ? { handedTo: s.continuedOn.sessionId } : {}), ...(noStart ? { startError: noStart } : {}), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
 }
 
 /** The owner's Stop on a session that had already failed or is only being started: nothing is running to stop, but something is, or may be, about to carry it on. */

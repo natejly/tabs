@@ -372,6 +372,8 @@ export interface TurnDone {
   /** The message that started the turn. */
   messageId: string
   messageText: string
+  /** Every message the turn read, when there were more than that one: those waiting with it, and those the owner typed into it while it ran. */
+  read?: string[]
   mentions?: MentionChip[]
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
