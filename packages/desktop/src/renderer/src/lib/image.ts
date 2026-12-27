@@ -1,9 +1,24 @@
-import type { ImageInput } from '@boathouse/protocol'
+import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type ImageInput } from '@boathouse/protocol'
 
 export const MAX_EDGE = 2048
 export const MAX_BYTES = 4.5 * 1024 * 1024
 /** Resize images off keeps an original up to this size. */
 export const KEEP_ORIGINAL_BYTES = 10 * 1024 * 1024
+
+const bytesOf = (im: ImageInput): number => im.dataBase64.length * 0.75
+/** The most one picture inside a message can weigh (the server refuses a bigger one). */
+const ONE_MAX = 5 * 1024 * 1024
+/** Which prepared pictures still fit in the message next to `have`; the rest go along as files, so none is dropped or refuses the send. */
+export function splitForMessage<T extends { image: ImageInput }>(have: ImageInput[], add: T[]): { inline: T[]; files: T[] } {
+  let n = have.length, bytes = have.reduce((s, im) => s + bytesOf(im), 0)
+  const inline: T[] = [], files: T[] = []
+  for (const x of add) {
+    const size = bytesOf(x.image)
+    if (n >= MESSAGE_IMAGES || size > ONE_MAX || bytes + size > MESSAGE_IMAGE_BYTES) { files.push(x); continue }
+    n++; bytes += size; inline.push(x)
+  }
+  return { inline, files }
+}
 
 /** Target size with the long edge capped at `max` (never upscales). */
 export function fitSize(w: number, h: number, max = MAX_EDGE): { w: number; h: number } {

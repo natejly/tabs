@@ -5509,6 +5509,7 @@
     "one": "{n} more did not fit. It comes up next.",
     "other": "{n} more did not fit. They come up next."
   },
+  "{n} more files are in this folder but not listed. The list holds up to 5,000.": "{n} more files are in this folder but not listed. The list holds up to 5,000.",
   "{n} ms": "{n} ms",
   "{n} new logins in {file}": {
     "one": "{n} new login in {file}",

@@ -31,16 +31,27 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
   const t0 = Date.now()
   let finish!: (r: RecResult | { ok: false; error: string }) => void
   const done = new Promise<RecResult | { ok: false; error: string }>((r) => { finish = r })
+  let writing = Promise.resolve(), refused = false // pieces go to main's file in order; once one is refused the rest would leave a hole
+  const halt = () => { if (mr.state === 'recording') { truncated = true; live = false; mr.stop() } }
   mr.ondataavailable = (e) => {
-    if (e.data.size) { chunks.push(e.data); bytes += e.data.size }
-    if (bytes >= REC_MAX_BYTES * 0.95 && mr.state === 'recording') { truncated = true; live = false; mr.stop() }
+    const piece = e.data
+    if (piece.size) {
+      writing = writing.then(async () => {
+        if (refused) return
+        if (await d.recWrite(guest, new Uint8Array(await piece.arrayBuffer()), fmt.ext).catch(() => false)) { chunks.push(piece); bytes += piece.size } else { refused = true; halt() }
+      })
+    }
+    if (bytes >= REC_MAX_BYTES * 0.95) halt()
   }
   mr.onstop = () => {
-    live = false; runs.delete(guest); void d.recEnd(guest)
+    live = false; runs.delete(guest)
+    const secs = Math.round((Date.now() - t0) / 1000)
     void (async () => {
-      const buf = new Uint8Array(await new Blob(chunks).arrayBuffer())
-      const path = await d.recSave(buf, fmt.ext, o.keepDays)
-      finish(path ? { ok: true, path, bytes: buf.length, secs: Math.round((Date.now() - t0) / 1000), truncated, file: new File([buf], path.split('/').pop() ?? `recording.${fmt.ext}`, { type: fmt.mime.split(';')[0] }) } : { ok: false, error: 'The recording could not be saved' })
+      await writing
+      void d.recEnd(guest)
+      const path = await d.recSave(guest, o.keepDays).catch(() => null)
+      // The File wraps the pieces the browser already keeps (on disk when they are big): nothing is copied.
+      finish(path ? { ok: true, path, bytes, secs, truncated: truncated || refused, file: new File(chunks, path.split('/').pop() ?? `recording.${fmt.ext}`, { type: fmt.mime.split(';')[0] }) } : { ok: false, error: refused ? 'The recording could not be saved: the disk is nearly full' : 'The recording could not be saved' })
     })()
   }
   // Cursor (glides to each press), ripple on a press, key chips.
