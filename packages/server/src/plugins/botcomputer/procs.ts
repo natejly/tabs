@@ -7,7 +7,8 @@ import { redactSecrets } from '../../redact.js'
 import { uid } from '../../util.js'
 import { real } from '../claude-code/realpath.js'
 import { secretRoots, under } from '../claude-code/secretpaths.js'
-import { botRoot, homeOf, logsOf, scrubbedEnv } from './home.js'
+import { botRoot, homeOf, notInPlace, resolveIn, scrubbedEnv } from './home.js'
+import { createLog, readTail, trimLog } from './logfile.js'
 
 /** One process a Bot started on its computer. Spawned detached in its own process group, so closing the app, another session or a server restart never kills it; only Stop, Wipe or its own timeout does. */
 export interface ProcRec {
@@ -41,15 +42,16 @@ function toolchainBinds(ownerHome: string): string[] {
   return [...new Set(out)]
 }
 
-/** argv that runs `command` in a sandbox around the Bot's own folder, or undefined when there is none. */
-export function sandboxArgv(ctx: Ctx, agentId: string, command: string, cwd: string): string[] | undefined {
+/** argv that runs `command` (a shell line, or an argv with no shell) in a sandbox where the Bot's home is the only part of the data folder there is, or undefined when there is no sandbox. */
+export function sandboxArgv(ctx: Ctx, agentId: string, command: string | string[], cwd: string): string[] | undefined {
   if (!sandboxAvailable()) return undefined
-  const ownerHome = real(os.homedir()), data = real(ctx.cfg.dataRoot), root = real(botRoot(ctx, agentId))
+  const ownerHome = real(os.homedir()), data = real(ctx.cfg.dataRoot), home = path.join(real(botRoot(ctx, agentId)), 'home')
+  notInPlace(home) // bwrap would follow a link here
   const hide = [ownerHome, data].filter((p) => p !== '/')
   const a = ['--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp']
   for (const h of hide) a.push('--tmpfs', h)
   for (const b of toolchainBinds(ownerHome)) a.push('--ro-bind', b, b)
-  a.push('--bind', root, root, '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL', '--chdir', cwd, '--', '/bin/sh', '-c', command)
+  a.push('--bind', home, home, '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL', '--chdir', real(cwd), '--', ...(typeof command === 'string' ? ['/bin/sh', '-c', command] : command))
   return ['bwrap', ...a]
 }
 
@@ -62,10 +64,10 @@ export function signalGroup(pid: number, sig: NodeJS.Signals): void {
   } catch { /* already gone */ }
 }
 
-/** `noSandbox`: trusted server-built commands (a clone from a path the owner named). `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
+/** `noSandbox`: the server's own clone, as `argv`; only one from a path the owner named outside the home really leaves the sandbox. `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
 export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean; id?: string; argv?: string[] }
 
-// ---- the one command that may run outside the sandbox: a clone, as argv, with no shell ----
+// ---- the one command that may run outside the sandbox: a clone of a path outside the home, as argv, with no shell ----
 const CLONE_HEAD = ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', 'clone', '--quiet', '--']
 const CLONE_URL = /^(?:https?|ssh|git):\/\/[A-Za-z0-9][^\s\x00-\x1f'"`\\]*$/
 const CLONE_NAME = /^\w[\w.-]{0,59}$/
@@ -83,19 +85,16 @@ export function isCloneArgv(argv: unknown, local: boolean): argv is string[] {
   if (/(?:\/\/|@)-/.test(src)) return false
   return CLONE_URL.test(src) || (local && /^\/[^\x00-\x1f]*$/.test(src))
 }
+/** A clone source that the sandbox can reach: a web address, or a path in the Bot's home. */
+const inHome = (home: string, source: string): boolean => !path.isAbsolute(source) || under(path.resolve(source), home) || under(real(source), real(home))
 export interface RunResult { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
 
 export function tailOf(file: string, bytes = LIMITS.tailBytes): string {
-  try {
-    const fd = fs.openSync(file, 'r')
-    try {
-      const size = fs.fstatSync(fd).size, n = Math.min(size, bytes), buf = Buffer.alloc(n)
-      fs.readSync(fd, buf, 0, n, size - n)
-      return redactSecrets((size > n ? '[earlier output cut]\n' : '') + buf.toString('utf8'))
-    } finally { fs.closeSync(fd) }
-  } catch { return '' }
+  const t = readTail(file, bytes)
+  return t ? redactSecrets((t.cut ? '[earlier output cut]\n' : '') + t.text) : ''
 }
-export const logFile = (ctx: Ctx, rec: ProcRec): string => path.join(logsOf(ctx, rec.agentId), `${rec.id}.log`)
+/** Where a process's output is kept. The log folder sits beside the Bot's home, spelled here without links (logfile.ts opens nothing else). */
+export const logFile = (ctx: Ctx, rec: Pick<ProcRec, 'id' | 'agentId'>): string => path.join(real(botRoot(ctx, rec.agentId)), 'logs', `${rec.id}.log`)
 
 /** Set by remote.ts: where a Bot whose computer lives on another linked computer runs and stops things. Absent means every Bot is local. */
 export const remote: { via?: (ctx: Ctx, agentId: string) => string | undefined; run?: (ctx: Ctx, host: string, o: RunOpts, signal?: AbortSignal) => Promise<RunResult>; stop?: (ctx: Ctx, rec: ProcRec, why: string) => boolean } = {}
@@ -105,14 +104,15 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const host = remote.via?.(ctx, o.agentId)
   if (host && remote.run) return remote.run(ctx, host, o, signal)
   const home = homeOf(ctx, o.agentId)
+  const direct = o.noSandbox ? o.argv : undefined // argv, no shell: nothing after the clone's own words can run
+  if (direct) resolveIn(home, path.resolve(o.cwd, direct.at(-1)!)) // where the clone lands
+  const argv = o.ownerEnv || (direct && !inHome(home, direct.at(-2)!)) ? undefined : sandboxArgv(ctx, o.agentId, direct ?? o.command, o.cwd)
   const id = o.id ?? uid() // a linked origin names the id so its Stop can reach the process before the call returns
-  const logPath = path.join(logsOf(ctx, o.agentId), `${id}.log`)
-  const fd = fs.openSync(logPath, 'a', 0o600)
-  const argv = o.noSandbox || o.ownerEnv ? undefined : sandboxArgv(ctx, o.agentId, o.command, o.cwd)
-  const env = o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
+  const logPath = logFile(ctx, { id, agentId: o.agentId })
+  const fd = createLog(logPath)
+  const env = direct && !argv ? { ...scrubbedEnv(home), GIT_CONFIG_GLOBAL: os.devNull } : o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
   const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
-  const direct = o.noSandbox ? o.argv : undefined // argv, no shell: nothing after the clone's own words can run
   const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : direct ? spawn(direct[0]!, direct.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
   fs.closeSync(fd)
   const rec: ProcRec = { id, agentId: o.agentId, pid: child.pid ?? 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: argv ? 'bwrap' : 'none' }
@@ -161,8 +161,7 @@ export function reconcile(ctx: Ctx): void {
   for (const r of procsOf(ctx).list()) {
     if (r.host) continue // its pid is on another computer; remote.ts syncs it
     if (r.status === 'running' && !alive(r.pid)) procsOf(ctx).put({ ...r, status: 'exited', endedAt: r.endedAt ?? Date.now() })
-    const f = logFile(ctx, r)
-    try { if (fs.statSync(f).size > LIMITS.logBytes) fs.truncateSync(f, 0) } catch { /* no log */ }
+    trimLog(logFile(ctx, r), LIMITS.logBytes)
   }
 }
 function prune(ctx: Ctx, agentId: string): void {

@@ -97,8 +97,8 @@ export async function decideAction(ctx: Ctx, id: string, decision: 'approve' | '
   logActivity(ctx, a.agentId, 'approved', `You approved: ${a.title}`, true)
   ctx.inbox.retract(`botaction:${a.id}`)
   try {
-    ensureHome(ctx, a.agentId, ctx.agents.get(a.agentId)?.name)
-    const cwd = fs.existsSync(a.cwd) ? a.cwd : homeOf(ctx, a.agentId)
+    const home = ensureHome(ctx, a.agentId, ctx.agents.get(a.agentId)?.name)
+    const cwd = fs.existsSync(a.cwd) ? resolveIn(home, a.cwd) : home // the folder may have changed since it was asked for
     const r = await run(ctx, { agentId: a.agentId, command: a.command, cwd, timeoutMs: 300_000, ownerEnv: true })
     const ok = r.exitCode === 0
     const done = actionsOf(ctx).put({ ...actionsOf(ctx).get(id)!, status: ok ? 'done' : 'failed', result: r.output.slice(-600) })
@@ -152,10 +152,10 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
   if (!remote) {
     const abs = path.resolve(src)
     const owners = (s.cloneSources ?? []).map((p) => path.resolve(p))
-    let inHome = false
-    try { resolveIn(home, abs); inHome = true } catch { /* not in the home */ }
-    if (!inHome && !owners.includes(abs)) throw new Error('That path is not on your computer. Ask the owner to add it as a repository source.')
-    source = abs
+    let own: string | undefined
+    try { own = resolveIn(home, abs) } catch { /* not in the home */ }
+    if (!own && !owners.includes(abs)) throw new Error('That path is not on your computer. Ask the owner to add it as a repository source.')
+    source = own ?? abs
   } else if (s.autonomy === 'workspace' && i.tainted) {
     const q = queueAction(ctx, { agentId: i.agentId, kind: 'shell', command: `git clone ${shq(src)}`, cwd: home, risk: 'network', why: 'Cloning a new remote after reading untrusted content could carry data out', title: `Clone ${src.slice(0, 80)}`, tainted: true })
     return `Not cloned yet: queued for the owner (request ${q.id.slice(0, 8)}).`

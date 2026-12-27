@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
@@ -9,6 +8,7 @@ import { redactSecrets } from '../../redact.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { peerForMachine, relayJson, type PeerRow } from '../claude-code/peers.js'
 import { diskUsage, ensureHome, homeOf, resolveIn, wipeHome } from './home.js'
+import { writeLog } from './logfile.js'
 import { isCloneArgv, logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
 import { settingsOf } from './state.js'
 
@@ -61,7 +61,7 @@ remote.run = async (ctx, hostId, o: RunOpts, signal): Promise<RunResult> => {
   const stopped = procsOf(ctx).get(id)?.status === 'stopped'
   const rec: ProcRec = { ...r.rec, id, agentId: o.agentId, host: p.id, cwd: o.cwd, ...(stopped ? { status: 'stopped' as const } : {}) }
   procsOf(ctx).put(rec)
-  try { fs.mkdirSync(path.dirname(logFile(ctx, rec)), { recursive: true }); fs.writeFileSync(logFile(ctx, rec), r.output ?? '') } catch { /* the tail is a convenience */ }
+  try { writeLog(logFile(ctx, rec), r.output ?? '') } catch { /* the tail is a convenience */ }
   return { rec, output: r.output ?? '', exitCode: r.exitCode, timedOut: r.timedOut }
 }
 remote.stop = (ctx, rec) => {
@@ -87,7 +87,7 @@ export async function syncRemote(ctx: Ctx, agentId: string): Promise<void> {
       const cur = procsOf(ctx).get(rp.id)
       if (!cur || cur.host !== p.id) continue
       procsOf(ctx).put({ ...cur, status: cur.status === 'stopped' && rp.status === 'running' ? 'stopped' : rp.status, exitCode: rp.exitCode, endedAt: rp.endedAt })
-      try { fs.writeFileSync(logFile(ctx, cur), rp.tail ?? '') } catch { /* no log */ }
+      try { writeLog(logFile(ctx, cur), rp.tail ?? '') } catch { /* no log */ }
     }
   } catch (e) { infos.set(agentId, { ...(infos.get(agentId) ?? { host: p.name, home: '', diskMb: 0, isolation: 'policy' as const }), at: Date.now(), error: errMsg(e).slice(0, 160) }) }
 }
@@ -118,7 +118,7 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
     const b = z.object({ key: z.string(), command: z.string().min(1).max(8000), cwd: z.string().max(500).default('.'), bg: z.boolean().default(false), timeoutMs: z.number().int().min(1000).max(540_000).optional(), noSandbox: z.boolean().default(false), argv: z.array(z.string().max(2000)).max(20).optional(), ownerEnv: z.boolean().default(false), id: z.string().regex(KEY).optional() }).parse(await c.req.json())
     const h = home(b.key)
     if (b.id && procsOf(ctx).get(b.id)) throw new HttpError(409, 'Process id in use')
-    // Only the origin's own clone step runs outside the sandbox, as exactly that argv (a URL source, no shell): nothing else rides along with it.
+    // `noSandbox` is only for the origin's own clone step, as exactly that argv (a URL source, no shell): nothing else rides along with it.
     if (b.noSandbox && !isCloneArgv(b.argv, false)) throw new HttpError(400, 'Only a clone may run unsandboxed')
     if (!b.noSandbox && !sandboxAvailable() && !acceptsUnsandboxed(ctx)) return c.json({ error: 'not_sandboxed', message: 'This computer has no sandbox (bubblewrap) for Bot computers, so it will not run a linked computer\'s commands. Its owner can allow that with the unsandboxed switch.' }, 403)
     const r = await run(ctx, { agentId: h.id, command: b.noSandbox ? b.argv!.join(' ') : b.command, argv: b.noSandbox ? b.argv : undefined, cwd: resolveIn(h.home, b.cwd), bg: b.bg, timeoutMs: b.timeoutMs, noSandbox: b.noSandbox, id: b.id }) // never ownerEnv: a linked computer's request must not get the host owner's HOME and git/gh sign-in
