@@ -1,6 +1,8 @@
 // Failure follow-up: safe retries with a cap, no repeated side effects, duplicate events, restart, the owner's buttons, and the lines it never crosses.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import type { Entry, Task } from '@boathouse/protocol'
 import { guardTiming, type BetaMessage, type StreamHandlers, type TurnRequest } from '../../claude.js'
@@ -11,8 +13,9 @@ import { createApp } from '../../http.js'
 import { ProviderError } from '../../providers/wire.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { done, init, installFake, newRec, say, setup } from '../claude-code/fakesdk.js'
-import { resume, timing } from '../claude-code/runner.js'
+import { endSession } from '../claude-code/endsession.js'
+import { done, init, installFake, newRec, say, setup, type FakeQuery, type Step } from '../claude-code/fakesdk.js'
+import { ownerSend, resume, stop, timing } from '../claude-code/runner.js'
 import { sessions } from '../claude-code/store.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
 import { act, env, mayAuto, POLICY, pushOf, tick, type CodeState } from './engine.js'
@@ -269,6 +272,53 @@ t('an owner message picked up after a restart that then fails is still the owner
   await idle(x.ctx, x.main)
   assert.equal(x.claude.calls.at(-1)!.source, 'task')
   assert.equal(get(x)!.source, 'user')
+})
+
+t('a message a plugin wrote keeps its limits when it is run again: what would have asked still asks', async (x) => {
+  x.ctx.agents.update(x.main, { allowTools: ['host_shell'] } as never) // "Always allow", for words the owner typed
+  x.ctx.bridge.hello('m1', { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' } as never)
+  let ran = 0
+  x.ctx.bridge.request = (async () => (ran++, { type: 'control', exitCode: 0 })) as never
+  const asks = () => x.ctx.tx.page(x.main, undefined, 500).flatMap((e) => (e.body.kind === 'approval' && e.body.status === 'pending' ? [e.body] : []))
+  /** The answer to the message calls host_shell: does it ask first? */
+  const answered = async (go: () => unknown): Promise<boolean> => {
+    x.st.fail = undefined
+    x.st.script = [[toolUse(`h${ran}${Math.random()}`, 'host_shell', { command: 'cat notes.txt' })], [text('done')]]
+    const before = ran
+    await go()
+    await waitFor(() => asks().length > 0 || ran > before)
+    const asked = asks().length > 0
+    for (const a of asks()) x.ctx.approvals.resolve(a.approvalId, 'deny')
+    await idle(x.ctx, x.main)
+    assert.equal(ran - before, asked ? 0 : 1)
+    return asked
+  }
+  const send = (messageId: string, scripted: boolean) => x.ctx.loop.sendPrompt({ agentId: x.main, messageId, text: 'Tidy my notes', initiator: 'user', queue: true, ...(scripted ? { scripted: true } : {}) })
+  const fails = async (go: () => unknown): Promise<void> => {
+    x.st.fail = overloaded()
+    const n = get(x)?.status === 'open' || get(x)?.status === 'retrying' ? get(x)!.failures : 0
+    await go()
+    await waitFor(() => get(x)?.status === 'open' && get(x)!.failures > n)
+    await idle(x.ctx, x.main)
+  }
+  const tryAgain = () => act(x.ctx, turnId(x.main, x.sid), 'retry')
+  // Words the owner typed run on the grant, at once and on Try again. This is what the others are measured against.
+  await fails(() => send('m0', false))
+  assert.equal(await answered(tryAgain), false)
+  assert.equal(await answered(() => send('m1', true)), true)
+  await fails(() => send('m2', true))
+  assert.equal(await answered(tryAgain), true)
+  // Through a retry that failed too.
+  on(x)
+  await fails(() => send('m3', true))
+  await fails(() => retryNow(x))
+  assert.equal(await answered(tryAgain), true)
+  // And when the app went down in the middle of the turn.
+  await send('m4', true).then(() => idle(x.ctx, x.main))
+  x.ctx.msgs.append(x.sid, { role: 'user', content: [{ type: 'text', text: 'Tidy my notes' }] })
+  kvSet(x.ctx.db, `inflight:${x.main}`, JSON.stringify({ session: x.sid, source: 'user', scripted: true }))
+  await fails(() => x.ctx.loop.resume())
+  assert.equal(await answered(tryAgain), true)
 })
 
 // ---- what is never retried ----
@@ -531,6 +581,24 @@ t('a failed command\'s card says what it printed last, not a guess about the mod
   assert.doesNotMatch(x.pushes[0]!.message, /provider|sign.?in|401/i)
 })
 
+t('a job on this computer that ends with only an exit code: the card says the last line of its log', async (x) => {
+  const run = async (name: string, log: string) => {
+    const p = spawn('true'), file = path.join(x.root, `${name}.log`)
+    await new Promise((ok) => p.once('exit', ok))
+    fs.writeFileSync(file, log)
+    fs.writeFileSync(`${file}.exit`, '1\n')
+    const { task } = x.ctx.tasks.start(x.main, 'cli', `Terminal ${name}`, undefined, { handle: `tmux:${name}`, pid: p.pid!, logPath: file, where: 'host', watchPid: true })
+    await x.ctx.tasks.tick()
+    await tick(x.ctx, x.clock.t + POLICY.taskGraceMs)
+    const id = taskId(task)
+    return [get(x, id)!.message, (cards(x, id)[0]!.body as { data: { summary: string } }).data.summary] as const
+  }
+  const [last, card] = await run('dev', 'starting dev server\r\n\x1b[31mError: listen EADDRINUSE: address already in use :::3000\x1b[0m\r\n\x1b[?2004l\r\n')
+  assert.equal(last, 'Error: listen EADDRINUSE: address already in use :::3000')
+  assert.match(card, /exit code 1.*Last report: Error: listen EADDRINUSE/)
+  assert.deepEqual(await run('silent', '').then(([m, c]) => [m, /Last report/.test(c)]), ['', false]) // it printed nothing, so the card quotes nothing
+})
+
 // ---- coding sessions ----
 
 t('a coding session whose provider kept failing is resumed with a cap; a limit, a stop or Stop all never is', async (x) => {
@@ -755,6 +823,104 @@ t('the real runner, switch off: a second failed run adds to the open card instea
     assert.deepEqual(openCards(x), [cardId(i!.id)])
     assert.match((cards(x, i!.id).at(-1)!.body as { data: { summary: string } }).data.summary, /Failed 2 times/)
     assert.equal(x.ctx.db.prepare("SELECT count(*) n FROM audit WHERE kind='failure_closed'").pluck().get(), 0)
+  })
+})
+
+/** A session's process that stays up and answers each message with the next of `answers`: an error text (a turn that ends in it), or undefined (a good turn). */
+function staysUp(at: () => FakeQuery | undefined, answers: (string | undefined)[]): Step[] {
+  const heard = (n: number): Step => ({ get wait() { return new Promise<void>((ok) => { const h = setInterval(() => { const f = at(); if ((f?.pushed.length ?? 0) < n) return; clearInterval(h); (f as unknown as { queue: unknown[] }).queue.length = 0 /* between turns the CLI takes a message at once */; ok() }, 2); h.unref() }) } })
+  return [init('sdk-1'), ...answers.flatMap((a, k) => [heard(k + 1), (a ? { ...done(), is_error: true, result: a } : done()) as Step])]
+}
+const DOWN = 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
+/** One session on the real runner. `next` waits for the end of the turn that is running. */
+async function running(x: X, scripts: Step[][] | ((at: (k: number) => () => FakeQuery | undefined) => Step[][]), fn: (o: { sid: string; fakes: FakeQuery[]; rests(): Promise<void>; send(words: string): Promise<unknown> }) => Promise<void>): Promise<void> {
+  setup(x.ctx, x.root)
+  const scale = timing.retryScale
+  timing.retryScale = 0.0005
+  const list: Step[][] = []
+  const fake = installFake(list)
+  list.push(...(typeof scripts === 'function' ? scripts((k) => () => fake.fakes[k]) : scripts))
+  const rec = newRec(x.main, x.root, { state: 'idle', origin: 'user', sdkSessionId: '11111111-2222-3333-4444-555555555555' })
+  sessions(x.ctx).put(rec)
+  const state = () => sessions(x.ctx).get(rec.id)?.state
+  try {
+    await fn({ sid: rec.id, fakes: fake.fakes, rests: () => waitFor(() => state() === 'idle' || state() === 'failed', 15_000), send: (words) => ownerSend(x.ctx, rec.id, words, false) })
+  } finally {
+    await stop(x.ctx, rec.id).catch(() => {})
+    timing.retryScale = scale; fake.restore(); await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+t('the real runner: a turn that ends in an error with its process still up is a failure too, carried on three times in all and then the owner\'s', async (x) => {
+  on(x)
+  // The runner itself asks five more times before it gives a turn up; after that each continuation is one turn.
+  await running(x, (at) => [staysUp(at(0), [...Array<string>(9).fill(DOWN), undefined])], async ({ sid, fakes, rests, send }) => {
+    await send('go on')
+    await rests()
+    const id = issues(x.ctx).list()[0]!.id // its first failure of this kind has an issue
+    assert.deepEqual([get(x, id)!.kind, get(x, id)!.cause, get(x, id)!.ref], ['coding', 'transient', sid])
+    for (let k = 1; k <= POLICY.codingRetryMs.length; k++) {
+      await tick(x.ctx, x.clock.t)
+      assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, get(x, id)!.retries, get(x, id)!.retryAt! - x.clock.t], ['open', k, k - 1, POLICY.codingRetryMs[k - 1]!])
+      await retryCoding(x, id)
+      assert.equal(get(x, id)!.status, 'retrying')
+      await rests()
+    }
+    await tick(x.ctx, x.clock.t)
+    assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, get(x, id)!.retries, get(x, id)!.retryAt], ['open', 4, 3, undefined])
+    assert.deepEqual(openCards(x), [cardId(id)])
+    await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+    assert.deepEqual(x.pushes.map((p) => p.title), ['A coding session failed']) // the reminder
+    assert.equal(issues(x.ctx).list().length, 1)
+    // The owner's Try again goes to the same process, and this time the turn ends well.
+    await act(x.ctx, id, 'retry')
+    await rests()
+    await tick(x.ctx, x.clock.t)
+    assert.equal(get(x, id)!.status, 'resolved')
+    assert.deepEqual(openCards(x), [])
+    assert.equal(fakes.length, 1)
+    assert.equal(fakes[0]!.pushed.length, 10)
+  })
+})
+
+t('the real runner, switch off: Try again that ends in an error with the process still up does not close the card', async (x) => {
+  const dies = (): Step[] => [init('sdk-1'), { throw: new Error('API Error: 529 overloaded_error') }]
+  await running(x, (at) => [...Array.from({ length: 6 }, dies), staysUp(at(6), Array<string>(6).fill(DOWN))], async ({ sid, fakes, rests, send }) => {
+    await send('go on')
+    await waitFor(() => sessions(x.ctx).get(sid)?.state === 'failed', 15_000)
+    await tick(x.ctx, x.clock.t)
+    const id = issues(x.ctx).list()[0]!.id
+    await act(x.ctx, id, 'retry')
+    await waitFor(() => fakes.length === 7)
+    await rests()
+    assert.equal(sessions(x.ctx).get(sid)!.state, 'idle')
+    await tick(x.ctx, x.clock.t)
+    assert.deepEqual([get(x, id)!.status, get(x, id)!.failures], ['open', 2])
+    assert.deepEqual(openCards(x), [cardId(id)])
+    await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+    assert.equal(get(x, id)!.followUps, 1) // and it goes on reminding
+  })
+})
+
+t('the real runner: a rejected sign-in in a session that stays up gets its card; the owner\'s next message that works closes it, Stop ends it', async (x) => {
+  const bad = 'API Error: 401 authentication_error: invalid x-api-key'
+  await running(x, (at) => [staysUp(at(0), [bad, undefined, bad])], async ({ sid, rests, send }) => {
+    await send('go on')
+    await rests()
+    await tick(x.ctx, x.clock.t)
+    const [i] = issues(x.ctx).list()
+    assert.deepEqual([i!.cause, i!.status, openCards(x)], ['auth', 'open', [cardId(i!.id)]])
+    await send('signed in again, go on')
+    await rests()
+    await tick(x.ctx, x.clock.t)
+    assert.deepEqual([get(x, i!.id)!.status, openCards(x)], ['resolved', []])
+    await send('and now this')
+    await rests()
+    await tick(x.ctx, x.clock.t)
+    assert.deepEqual([get(x, i!.id)!.status, get(x, i!.id)!.failures], ['open', 1]) // a new problem
+    await endSession(x.ctx, sid, { by: 'owner' })
+    await tick(x.ctx, x.clock.t)
+    assert.deepEqual([get(x, i!.id)!.status, openCards(x)], ['cancelled', []])
   })
 })
 

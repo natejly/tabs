@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import { assertAttended } from './attended.js'
 import { notifyMode } from './codenotify.js'
 import { planOpen } from './plan.js'
-import { resume } from './runner.js'
+import { isStarting, liveQuery, resume, steer } from './runner.js'
 import { modeLevel, skipOn } from './startmode.js'
 import { sessions, type Rec } from './store.js'
 
@@ -14,6 +14,7 @@ import { sessions, type Rec } from './store.js'
  */
 export interface SessionFacts {
   id: string
+  /** Its own state, read for someone who waits for it: `failed` also when its last turn ended in an error and its process stayed up, `queued` while it is being started. */
   state: Rec['state']
   /** Deleted, archived or put away: nobody waits for it. */
   gone: boolean
@@ -31,15 +32,18 @@ const gone = (s: Rec): boolean => !!(s.archivedAt || s.discardedAt || s.settledA
 /** `waiting` for a usage limit to lift or a computer to come back: it goes on by itself, so its turn is still running and nobody has been asked anything. A snoozed limit waits for the owner. */
 const pausing = (s: Rec): boolean => s.state === 'waiting' && ((!!s.limitWait && !s.limitWait.snooze) || s.notice?.kind === 'offline')
 
+/** Its last turn ended in an error: the process is gone (`failed`), or it stayed up (or was closed later) with the error kept. The next turn clears that. */
+const failedOn = (s: Rec): boolean => s.state === 'failed' || (s.state === 'idle' && !!s.error)
+
 export function sessionFacts(ctx: Ctx, id: string): SessionFacts | undefined {
   const s = sessions(ctx).get(id)
-  return s && { id: s.id, state: pausing(s) ? 'running' : s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
+  return s && { id: s.id, state: pausing(s) ? 'running' : isStarting(id) ? 'queued' : failedOn(s) ? 'failed' : s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
 }
 
-/** The owner's Stop on a session that had already failed: nothing is running to stop, but something may be about to carry it on. */
+/** The owner's Stop on a session that had already failed or is only being started: nothing is running to stop, but something is, or may be, about to carry it on. */
 export function noteStop(ctx: Ctx, id: string): void {
   const s = sessions(ctx).get(id)
-  if (s?.state === 'failed' && !s.stopAsked) { s.stopAsked = true; sessions(ctx).put(s) }
+  if (s && !s.stopAsked && (failedOn(s) || isStarting(id))) { s.stopAsked = true; sessions(ctx).put(s) }
 }
 
 /** The continuation is ours, not the caller's: it is sent as the server's own words, so nothing in the log reads as the owner's. */
@@ -65,7 +69,7 @@ export async function continueSession(ctx: Ctx, id: string, by?: 'owner'): Promi
   const failed = (): Rec => {
     const s = sessions(ctx).get(id)
     if (!s || gone(s)) throw new HttpError(409, 'That session is gone')
-    if (s.state !== 'failed' || !s.sdkSessionId) throw new HttpError(409, 'That session cannot be continued. Open it to see why.')
+    if (!failedOn(s) || !s.sdkSessionId) throw new HttpError(409, 'That session cannot be continued. Open it to see why.')
     if (planOpen(ctx, s)) throw new HttpError(409, 'Answer the plan in that session first.')
     return s
   }
@@ -80,5 +84,7 @@ export async function continueSession(ctx: Ctx, id: string, by?: 'owner'): Promi
     try { await assertAttended(ctx, 'task', s) } catch { throw new HttpError(409, 'Not continued: only you can send work to its coding agent.') }
     allowed() // again: reading the sign-in takes time, and a Stop or a new permission mode in between counts
   }
+  // The process is still up: the words are its next turn (`wait`: never typed into a terminal line the owner is in the middle of). A closed session is started again.
+  if (liveQuery(ctx, id)) return steer(ctx, id, CONTINUE_AFTER_FAILURE, 'next', undefined, undefined, { from: 'system', quiet: true, wait: true })
   if (await resume(ctx, id, CONTINUE_AFTER_FAILURE, false, undefined, { from: 'system', quiet: true })) throw new HttpError(409, 'Memory is low. Try again once some is free.')
 }

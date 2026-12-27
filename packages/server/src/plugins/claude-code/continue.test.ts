@@ -1,13 +1,18 @@
 // Carrying on a failed coding session for another plugin: what an unattended continuation may never do, and what the owner's own request still may.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { secretRefText } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { store as codeMcps } from '../code-mcp/model.js'
+import { addProvider } from '../secrets/providers.js'
+import { deps } from '../vault/secure.js'
 import { CONTINUE_AFTER_FAILURE, type SessionFacts } from './continue.js'
 import { endSession } from './endsession.js'
+import { writeLaunch } from './enginelaunch.js'
 import { registerEngine } from './engines.js'
 import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
-import { resume, settled as measured, stop } from './runner.js'
+import { closeIdle, interrupt, isStarting, liveQuery, ownerSend, resume, settled as measured, startSession, stop } from './runner.js'
 import { pub, sessions, type Rec } from './store.js'
 
 /** Reading the Codex sign-in: only the owner may use it, at once, unless a test says otherwise. */
@@ -153,6 +158,154 @@ t('a Stop while the session is being made ready to start is not lost either; an 
   assert.equal(x.fakes.length, 1)
   await settled(x, s.id)
   assert.equal((await x.facts(s.id))!.stopped, false)
+})
+
+t('Stop all while a session is being made ready ends the start, whoever asked for it', async (x) => {
+  for (const by of [undefined, 'owner'] as const) {
+    const s = x.failed()
+    const run = x.go(s.id, by).then(() => 'started', (e: Error) => e.message)
+    for (let k = 0; k < 200 && !isStarting(s.id); k++) await Promise.resolve() // past its checks, waiting for its folder and its tools
+    assert.ok(isStarting(s.id))
+    x.ctx.settings.setHalted(true)
+    assert.match(await run, /Tabs is stopped/)
+    assert.equal(sessions(x.ctx).get(s.id)!.state, 'failed')
+    x.ctx.settings.setHalted(false)
+  }
+  const fresh = newRec(x.main, x.failed().cwd)
+  const start = startSession(x.ctx, fresh)
+  x.ctx.settings.setHalted(true)
+  await assert.rejects(start, /Tabs is stopped/)
+  assert.equal(sessions(x.ctx).get(fresh.id), undefined) // refused, so no queued record stays behind
+  x.ctx.settings.setHalted(false)
+  assert.equal(x.fakes.length, 0)
+})
+
+/** A password manager that answers only when told to; every start needs a value nobody has read yet. `where`: a session variable, or one of a shared MCP server. */
+async function reading(x: X, where: 'variable' | 'shared server', fn: (pm: { fresh(): void; asked(): boolean; answer(v?: string): void }) => Promise<void>): Promise<void> {
+  const orig = deps.op, name = `pm${Math.random().toString(36).slice(2, 8)}`
+  let n = 0, waiting: ((v?: string) => void)[] = []
+  deps.op = (() => new Promise<string>((ok, no) => waiting.push((v) => (v ? ok(v) : no(new Error('locked')))))) as never
+  addProvider(x.ctx, { name, mode: 'desktop' })
+  if (where === 'shared server') x.ctx.settings.put({ plugins: { 'code-mcp': { share: true } } }, 'owner')
+  try {
+    await fn({
+      fresh() {
+        const ref = secretRefText(name, `op://v/item/${name}${n++}`)
+        if (where === 'variable') writeLaunch(x.ctx, 'claude-code', undefined, { env: [{ key: 'MY_TOKEN', value: ref }] })
+        else codeMcps(x.ctx).put({ id: 'cm-a', name: 'a', type: 'stdio', command: 'true', args: [], env: { MY_TOKEN: { value: ref } }, enabled: true, projects: [] } as never)
+      },
+      asked: () => waiting.length > 0,
+      answer(v) { const now = waiting; waiting = []; for (const w of now) w(v) },
+    })
+  } finally { deps.op = orig }
+}
+const over = (id: string) => waitFor(() => !isStarting(id))
+
+for (const where of ['variable', 'shared server'] as const) t(`a Stop or Stop all while the password manager is read for a ${where} ends the start; without one it goes on`, async (x) => {
+  await reading(x, where, async (pm) => {
+    const during: [string, number, (s: Rec) => unknown][] = [
+      ['Stop', 0, (s) => endSession(x.ctx, s.id, { by: 'owner' })],
+      ['Stop all', 0, () => x.ctx.settings.setHalted(true)],
+      ['nothing', 1, () => {}],
+    ]
+    for (const [name, starts, act] of during) {
+      const s = x.failed(), before = x.fakes.length
+      pm.fresh()
+      await x.go(s.id)
+      await waitFor(pm.asked)
+      assert.equal((await x.facts(s.id))!.state, 'queued', name) // being started: not failed again, not running yet
+      await assert.rejects(x.go(s.id, 'owner'), /already running/, name) // one start at a time
+      await act(s)
+      pm.answer('secret-value-123')
+      await over(s.id)
+      assert.equal(x.fakes.length - before, starts, name)
+      assert.equal((await x.facts(s.id))!.stopped, name === 'Stop', name)
+      if (starts) await settled(x, s.id)
+      else assert.equal(sessions(x.ctx).get(s.id)!.state, 'failed', name)
+      x.ctx.settings.setHalted(false)
+    }
+  })
+})
+
+t('words sent while a start waits for the password manager: they follow the first turn, or wait for Resume when the start is called off', async (x) => {
+  await reading(x, 'variable', async (pm) => {
+    const send = (id: string, text: string) => ownerSend(x.ctx, id, text, false)
+    const said = (k: number) => JSON.stringify(x.fakes[k]!.pushed)
+    const s = x.failed({ state: 'idle' })
+    pm.fresh()
+    await send(s.id, 'first words')
+    await waitFor(pm.asked)
+    await send(s.id, 'second words') // not a second start
+    pm.answer('secret-value-123')
+    await over(s.id)
+    await waitFor(() => x.fakes[0]!.pushed.length === 2)
+    assert.match(said(0), /first words.*second words/)
+    assert.equal(x.fakes.length, 1)
+    for (const [name, end] of [['Stop all', () => { x.ctx.settings.setHalted(true); pm.answer('secret-value-123') }], ['locked', () => pm.answer()]] as const) {
+      const c = x.failed({ state: 'idle' })
+      pm.fresh()
+      await send(c.id, `words before ${name}`)
+      await waitFor(pm.asked)
+      end()
+      await over(c.id)
+      const now = sessions(x.ctx).get(c.id)!
+      assert.deepEqual([now.held?.map((m) => m.text), now.queuePaused], [[`words before ${name}`], true], name)
+      x.ctx.settings.setHalted(false)
+    }
+    // A new session is not left waiting for a start that will not come.
+    const fresh = newRec(x.main, s.cwd)
+    pm.fresh()
+    await startSession(x.ctx, fresh)
+    await waitFor(pm.asked)
+    x.ctx.settings.setHalted(true)
+    pm.answer('secret-value-123')
+    await over(fresh.id)
+    assert.equal(sessions(x.ctx).get(fresh.id)!.state, 'failed')
+    assert.equal(x.fakes.length, 1)
+    x.ctx.settings.setHalted(false)
+    // Ended meanwhile by a Bot, not the owner: that ends the start as well.
+    const ended = newRec(x.main, s.cwd)
+    pm.fresh()
+    await startSession(x.ctx, ended)
+    await waitFor(pm.asked)
+    await stop(x.ctx, ended.id)
+    pm.answer('secret-value-123')
+    await over(ended.id)
+    assert.equal(sessions(x.ctx).get(ended.id)!.state, 'stopped')
+    assert.equal(x.fakes.length, 1)
+  })
+})
+
+t('a turn that ended in an error with the process still up counts as failed: it is carried on in that process, or started again once that is closed', async (x) => {
+  const s = x.failed({ state: 'idle', origin: 'user' }) // the owner's own session: its process stays up between turns
+  const words = (k: number) => x.fakes[k]!.pushed.map((m) => JSON.stringify(m.message.content))
+  await resume(x.ctx, s.id, 'go on', undefined, undefined, { from: 'owner' })
+  await settled(x, s.id)
+  assert.equal((await x.facts(s.id))!.state, 'idle')
+  await assert.rejects(x.go(s.id, 'owner'), /cannot be continued/) // its turn ended well
+  const err = () => { const l = liveQuery(x.ctx, s.id)?.rec ?? sessions(x.ctx).get(s.id)!; l.error = 'API Error: 529 overloaded'; sessions(x.ctx).put(l) }
+  err()
+  assert.equal((await x.facts(s.id))!.state, 'failed')
+  await x.go(s.id)
+  assert.equal(x.fakes.length, 1)
+  await waitFor(() => words(0).length === 2)
+  assert.ok(words(0)[1]!.includes(CONTINUE_AFTER_FAILURE))
+  assert.equal(sessions(x.ctx).get(s.id)!.error, undefined) // a new turn: the last one's error is over
+  assert.equal((await x.facts(s.id))!.state, 'running')
+  await interrupt(x.ctx, s.id)
+  err()
+  assert.equal(closeIdle(x.ctx, s.id), true) // put to rest after a while: still a failure, now without a process
+  assert.equal((await x.facts(s.id))!.state, 'failed')
+  await x.go(s.id)
+  assert.equal(x.fakes.length, 2)
+  assert.ok(words(1)[0]!.includes(CONTINUE_AFTER_FAILURE))
+  await settled(x, s.id)
+  err()
+  await stop(x.ctx, s.id)
+  const closed = x.failed({ state: 'idle', error: 'API Error: 529 overloaded' })
+  await endSession(x.ctx, closed.id, { by: 'owner' })
+  assert.equal((await x.facts(closed.id))!.stopped, true)
+  await assert.rejects(x.go(closed.id), /you stopped it/)
 })
 
 t('a session waiting for a limit to lift or its computer to come back is still running: only one that waits for the owner is `waiting`', async (x) => {

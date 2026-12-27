@@ -1,9 +1,8 @@
-import type { Task } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
-import type { PluginManifest, TurnDone, TurnFailed } from '../types.js'
+import type { PluginManifest, TaskEvent, TurnDone, TurnFailed } from '../types.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
 import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, POLICY, record, resolve, running, summaryOf, tick, titleOf } from './engine.js'
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
@@ -19,7 +18,7 @@ function turnFailed(ctx: Ctx, e: TurnFailed): void {
   record(ctx, {
     id, agentId: e.agentId, kind: 'turn', subject: `${agent.name}'s reply`, diag: diagnoseTurn(e.code, e.message), message: e.message, ...(e.code ? { code: e.code } : {}),
     eventId: `${e.messageId ?? ''}:${e.history}:${e.code ?? ''}`,
-    extra: { sessionId: e.sessionId, own: e.own, source: e.source, history: e.history, unanswered, ...(e.messageId ? { messageId: e.messageId } : {}) },
+    extra: { sessionId: e.sessionId, own: e.own, source: e.source, history: e.history, unanswered, ...(e.messageId ? { messageId: e.messageId } : {}), ...(e.scripted ? { scripted: true } : {}) },
   })
 }
 
@@ -38,7 +37,11 @@ function turnDone(ctx: Ctx, e: TurnDone): void {
 
 const REPEAT = (n: number): string => `[Tabs] This job has now failed ${n} times. Do not start it again unchanged. Find the cause first, and check what it already did before repeating any step that sends or changes something. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
 
-function taskEvent(ctx: Ctx, { event, task, told }: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task; told?: true }): string | void {
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g // a terminal's log is what its screen got, colours included
+const lastLine = (s: string): string => s.replace(ANSI, '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).pop() ?? ''
+
+function taskEvent(ctx: Ctx, { event, task, told, turn, printed }: TaskEvent): string | void {
   if (event === 'stalled') return
   const id = taskId(task)
   const cur = issues(ctx).get(id)
@@ -52,7 +55,7 @@ function taskEvent(ctx: Ctx, { event, task, told }: { event: 'started' | 'finish
   const diag = diagnoseTask(task.result, task.exitCode, coding ? 'coding' : task.kind === 'subagent' ? 'subagent' : 'job')
   const i = record(ctx, {
     id, agentId: task.agentId, kind: coding ? 'coding' : 'task', subject: `${coding ? 'Coding session' : task.kind === 'subagent' ? 'Subagent' : 'Job'} "${task.title}"`, diag,
-    message: (task.result ?? '').split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '', eventId: `${task.id}:failed`,
+    message: lastLine(printed ?? task.result ?? ''), eventId: `${task.id}:${turn ?? 'failed'}`,
     // A job's Bot is woken with the failure and gets first go; a coding session's Bots are told by its own plugin, so its card is not held back.
     grace: !coding && wakeRuns(ctx, task.agentId, 'task') ? POLICY.taskGraceMs : 0,
     extra: { taskId: task.id, taskTitle: task.title, redo: !!task.retryable && !!task.retry, ...(ctx.tasks.sourcesOf(task.id).length ? { sources: ctx.tasks.sourcesOf(task.id) } : {}), ...(task.sessionId ? { sessionId: task.sessionId } : {}), ...(coding ? { ref: task.handle!.slice(CODING.length) } : {}) },

@@ -56,7 +56,7 @@ export interface Failure {
   code?: string
   /** How long the owner's card waits (someone else is already dealing with it). */
   grace?: number
-  extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'taskId' | 'taskTitle' | 'redo' | 'sources' | 'ref'>>
+  extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'scripted' | 'taskId' | 'taskTitle' | 'redo' | 'sources' | 'ref'>>
 }
 
 const snoozed = (i: Issue, now: number): boolean => i.snoozedUntil !== undefined && now < i.snoozedUntil
@@ -223,7 +223,7 @@ function settleTurn(ctx: Ctx, id: string): void {
 }
 
 function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
-  const done = ctx.loop.retryUnanswered({ agentId: i.agentId, sessionId: i.sessionId!, source: i.source ?? 'task', history: i.history!, ...(by ? { by } : {}) })
+  const done = ctx.loop.retryUnanswered({ agentId: i.agentId, sessionId: i.sessionId!, source: i.source ?? 'task', history: i.history!, ...(i.scripted ? { scripted: true } : {}), ...(by ? { by } : {}) })
   if (!done) return false
   if (!by) i.retries++
   delete i.history // used: only a new failure report makes it runnable again

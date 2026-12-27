@@ -58,6 +58,8 @@ export interface Issue {
   history?: number
   unanswered?: boolean
   messageId?: string
+  /** A plugin wrote the message on the owner's behalf: a retry never gives it the rights of typed words. */
+  scripted?: boolean
   // task / coding
   taskId?: string
   taskTitle?: string

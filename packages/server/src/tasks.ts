@@ -2,12 +2,13 @@ import { wakeAt, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
-import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
+import type { Agent, Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
 import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
 import { log } from './log.js'
+import type { TaskEvent } from './plugins/types.js'
 import { errMsg, uid } from './util.js'
 
 export interface JobBind {
@@ -112,6 +113,13 @@ export class Tasks {
   finishHandle(handle: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
     const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
     if (task) this.finish(task.id, status, result, notify)
+  }
+
+  /** One turn of the job behind `handle` ended in an error and the job goes on (a coding session whose process stays up). Its row does not change; plugins hear `failed`, once per `turn`. */
+  turnFailed(handle: string, result: string, turn: string): void {
+    const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
+    const a = task && this.ctx.agents.get(task.agentId)
+    if (a) this.tellPlugins(a, { event: 'failed', task: { ...task, result }, told: true, turn })
   }
 
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
@@ -268,7 +276,7 @@ export class Tasks {
     this.ctrls.delete(task.id)
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
-    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled', !notify)
+    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled', { ...(notify ? {} : { told: true as const }), ...(result === undefined ? { printed: logTail } : {}) })
     if (notify && status !== 'cancelled') this.send(task, note ? `${text}\n${note}` : text, result)
   }
 
@@ -324,16 +332,20 @@ export class Tasks {
   }
 
   /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */
-  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled', told = false): string | undefined {
+  private event(task: Task, event: TaskEvent['event'], more: Pick<TaskEvent, 'told' | 'printed'> = {}): string | undefined {
     const a = this.ctx.agents.get(task.agentId)
     if (!a) return undefined
     if (!(task.quietEnd && event !== 'started')) this.ctx.tx.add(a.id, a.currentSessionId, {
       kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
       ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
     })
+    return this.tellPlugins(a, { event, task, ...more })
+  }
+
+  private tellPlugins(a: Agent, e: TaskEvent): string | undefined {
     const notes: string[] = []
     for (const m of this.ctx.plugins.activeFor(a)) {
-      try { const n = m.taskEvent?.(this.ctx, { event, task, ...(told ? { told: true as const } : {}) }); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
+      try { const n = m.taskEvent?.(this.ctx, e); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
     }
     return notes.join('\n') || undefined
   }

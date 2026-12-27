@@ -259,9 +259,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /**
    * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
    * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
-   * `told`: no such message follows. Whoever started the task already has this result (a worker the Bot waited for), or the task's own plugin reports it.
    */
-  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task; told?: true }): string | void
+  taskEvent?(ctx: Ctx, e: TaskEvent): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
@@ -363,6 +362,16 @@ export interface TurnDone {
   /** Names of the tool calls that finished OK this turn, in order; absent for plain chat. */
   tools?: string[]
 }
+export interface TaskEvent {
+  event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'
+  task: Task
+  /** No wake message follows. Whoever started the task already has this result (a worker the Bot waited for), or the task's own plugin reports it. */
+  told?: true
+  /** `failed` only: just this turn of the task failed and the task goes on (`task.status` is still 'running', its result is this turn's). Each turn is reported once. */
+  turn?: string
+  /** The end of the task's log, when the task ended with no result of its own (`task.result` is then the wake message's text). */
+  printed?: string
+}
 export interface TurnFailed {
   /** The chat the error card was posted in. */
   agentId: string
@@ -376,6 +385,8 @@ export interface TurnFailed {
   code?: string
   /** The message that started the turn; absent on a resumed turn. */
   messageId?: string
+  /** A plugin wrote the message on the owner's behalf: it never gets the rights of words the owner typed, also when it is run again (`retryUnanswered`). */
+  scripted?: true
   /** Messages in the model history when it failed: `retryUnanswered` runs only while this is unchanged. */
   history: number
 }
