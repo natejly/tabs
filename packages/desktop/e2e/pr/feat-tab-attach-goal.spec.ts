@@ -6,7 +6,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
-// Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER): uploads, the caps, the @file list, /goal and the engine's own `active_goal` report are the production paths.
+// Real server and routes, fake engine (TABS_FAKE_PROVIDER): uploads, the caps, the @file list, /goal and the engine's own `active_goal` report are the production paths.
 // The fake engine echoes what it was sent ("Fake session got: ... [attached: image]"), which is how the test sees that the blocks reached it.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/feat-tab-attach-goal'
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-att-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }

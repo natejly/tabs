@@ -1,4 +1,4 @@
-import type { RetrievalHit } from '@boathouse/protocol'
+import type { RetrievalHit } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'

@@ -47,7 +47,7 @@ const shot = async (page: any, name: string, info: any) => { if (SHOTS) await pa
 const task = (id: string, sub: string, d: string, model?: string): Ev => ({ kind: 'tool_use', id, name: 'Task', input: { subagent_type: sub, description: d, prompt: `Do: ${d}`, ...(model ? { model } : {}) } })
 const kid = (id: string, parent: string, sub: string, model: string | undefined, input: Record<string, unknown>): Ev[] => [{ kind: 'tool_use', id, name: 'Read', input, agent: sub, parent, ...(model ? { model } : {}) }, { kind: 'tool_result', toolUseId: id, tail: '', isError: false }]
 
-test('two subagents on different models, a provisional label, an inherited one, in the card, its body and the running pill', async ({ page, env }, info) => {
+test('two subagents on different models, a provisional label, an inherited one, in the card and its body', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   const events: Ev[] = [
     { kind: 'note', text: 'Owner: review and summarise in parallel', from: 'owner', first: true },
@@ -69,7 +69,6 @@ test('two subagents on different models, a provisional label, an inherited one, 
   await card('Review the diff model').locator('.tl-agent-head').click({ modifiers: ['ControlOrMeta'] })
   await expect(card('Review the diff model').locator('.tl-agent-body')).toBeVisible()
   await expect(card('Review the diff model').locator('.tl-agent-body').getByTestId('tl-agent-model')).toHaveCount(0) // the row already says it
-  await expect(page.getByTestId('ct-agents').locator('.ct-todos-head')).toHaveAttribute('title', /Review the diff model.*Sonnet 5\.5/s)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/models-${info.project.name}.png` })
 })
 
@@ -79,4 +78,14 @@ test('a subagent that names no model is labelled as the main session\'s', async 
   const m = tab.locator('.ct-scroll').getByTestId('tl-agent').getByTestId('tl-agent-model')
   await expect(m).toHaveAttribute('data-source', 'inherited', { timeout: 15_000 })
   await expect(m).toContainText('(inherited)')
+})
+
+test('Details of the waiting row names the model each background subagent runs on', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  const launched = (id: string): Ev => ({ kind: 'tool_result', toolUseId: id, tail: 'Async agent launched successfully.\nagentId: x', isError: false })
+  const tab = await boot(page, env, { events: [{ kind: 'note', text: 'go', from: 'owner', first: true }, task('A', 'reviewer', 'Review the diff model', 'opus'), launched('A'), task('B', 'researcher', 'Research the approval card'), launched('B'), ...kid('a1', 'A', 'reviewer', 'claude-sonnet-5-5', { file_path: '/repo/a.ts' })], state: 'running' })
+  await tab.getByTestId('bgwork-details').click({ timeout: 15_000 })
+  const item = (n: string) => page.getByTestId('bgwork-item').filter({ hasText: n })
+  await expect(item('Review the diff model')).toContainText('Sonnet 5.5')
+  await expect(item('Research the approval card')).toContainText('(inherited)')
 })

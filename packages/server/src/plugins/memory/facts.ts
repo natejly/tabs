@@ -1,4 +1,4 @@
-import type { Agent, Entry } from '@boathouse/protocol'
+import type { Agent, Entry } from '@tabs/protocol'
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

@@ -1,4 +1,4 @@
-import { codeChecklistCalls, type CodeEvent } from '@boathouse/protocol'
+import { codeChecklistCalls, type CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /**

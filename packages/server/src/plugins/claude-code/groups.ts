@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { CodeGroup } from '@boathouse/protocol'
+import type { CodeGroup } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { liveRec } from './runner.js'

@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import type { CredentialResponse } from '@boathouse/protocol'
+import type { CredentialResponse } from '@tabs/protocol'
 import { describeError } from './errors.js'
 import { writePrivateText } from './state.js'
 
-/** A server this computer joined as a computer (`boathouse-daemon join`): its address and this computer's own device token there. */
+/** A server this computer joined as a computer (`tabs-daemon join`): its address and this computer's own device token there. */
 /** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. */
 export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop' }
 

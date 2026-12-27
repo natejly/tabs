@@ -8,14 +8,14 @@ import { browserTool } from './tool.js'
 import { control, disposeView, feedFor, viewing, viewState } from './view.js'
 import { disposePeek, peekFor } from './peek.js'
 import { stepText } from './browsing.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
 const settle = () => new Promise<void>((r) => setTimeout(r, 0))
 
 function mk() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const calls: { method: string; params: Record<string, unknown>; sid?: string }[] = []
@@ -134,7 +134,7 @@ test('steps are plain words and page-derived text stays one bounded line', () =>
   const s = viewState(t.ctx, t.bot.id).steps
   assert.equal(s.length, 1)
   assert.ok(!/[<>\n]/.test(s[0]!.text) && s[0]!.text.length < 80)
-  assert.ok(boathouseBrowser.untrusted?.includes('boathouse_browser'), 'page reads stay tainted')
+  assert.ok(tabsBrowser.untrusted?.includes('boathouse_browser'), 'page reads stay tainted')
 })
 
 test('peek: read-only watcher gets frames, is not a viewer, never holds or touches the Bot', async () => {

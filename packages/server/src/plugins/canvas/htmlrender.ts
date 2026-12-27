@@ -1,4 +1,3 @@
-const IMG_MAX = 10 * 1_048_576
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }
 const REMOTE = /^([a-z][a-z0-9+.-]*:|\/\/|#)/i
 const JOINED = /["']\s*\+|\+\s*["']/ // a script's '<img src="' + name + '">': code, not a name
@@ -13,17 +12,18 @@ const SRCSET = /[\d.]+[wxh](?=[\s,]|$)|[^\s,]\S*/gi // a size ("2x") or an addre
 export type ImageLoader = (path: string) => { mime: string; bytes: Buffer } | undefined
 export const mimeOf = (name: string): string | undefined => MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()]
 
-/** Replaces every relative image reference with a data: URI of that file (the page runs sandboxed with no way to fetch files). Unresolved or oversized ones stay and are listed. */
-export function embedImages(html: string, load: ImageLoader): { html: string; embedded: number; missing: string[] } {
+/** Replaces every relative image reference with a data: URI of that file (the page runs sandboxed with no way to fetch files). Unresolved ones, and those that would take the page past `max` bytes, stay and are listed. */
+export function embedImages(html: string, load: ImageLoader, max = Infinity): { html: string; embedded: number; missing: string[] } {
   const missing: string[] = []
-  let embedded = 0
+  let embedded = 0, size = Buffer.byteLength(html)
   const put = (raw: string): string => {
     const p = raw.trim()
     if (!p || REMOTE.test(p) || JOINED.test(p)) return raw
     let img: ReturnType<ImageLoader>
     try { img = load(p) } catch { img = undefined }
-    if (!img || img.bytes.length > IMG_MAX) { missing.push(p); return raw }
-    embedded++
+    const more = img ? Math.ceil(img.bytes.length / 3) * 4 + 40 : 0 // as data:, once per place that shows it
+    if (!img || size + more > max) { missing.push(p); return raw }
+    embedded++; size += more
     return `data:${img.mime};base64,${img.bytes.toString('base64')}`
   }
   const refs = (s: string) => s.replace(REF, (_, pre, q, quoted, open, bare) => (pre ? pre + q + put(quoted) + q : open + put(bare)))

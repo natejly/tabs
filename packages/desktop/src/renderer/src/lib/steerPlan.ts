@@ -1,4 +1,4 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { CALLS, runWord } from './bean'
 
 export type StepStatus = 'done' | 'running' | 'needs' | 'next' | 'skipped' | 'failed' | 'stopped'

@@ -4,7 +4,7 @@
  *   focus stays on the trigger while the listbox is open, arrows/Home/End/Enter/Escape, typeahead jumps; the editable variant filters as you type
  *   packages/core/src/Typeahead/BaseTypeahead.tsx   filtering input + listbox wiring (aria-autocomplete=list, aria-controls, active option follows the query)
  * Changes: React 18, single value only, no async/loading/multi/virtualised rows or bottom sheet, option model is `{ value, label, disabled }`, list is a Popover (flip and shift in position.ts),
- * a value outside the options reads "Unknown (value)" and can never be typed in (Boathouse rule), skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.
+ * a value outside the options reads "Unknown (value)" and can never be typed in (Tabs rule), skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon } from '../components/icons'

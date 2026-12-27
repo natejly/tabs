@@ -1,4 +1,4 @@
-# Claude Code: Boathouse runs Nate's coding sessions
+# Claude Code: Tabs runs Nate's coding sessions
 
 > Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
 
@@ -8,13 +8,13 @@ Size: large, about 28 files and 3.5-4k lines including tests (server ~1.4k, prot
 
 ## Why
 
-Nate runs several Claude Code sessions a day from terminals. Boathouse already has the pieces a coding session needs around it: a chat that reaches the phone, an approval gate with audit, ntfy, cost accounting, and a Bot that can act on his behalf. Running the sessions through the Claude Agent SDK lets Boathouse show what each session is doing, answer its permission prompts from the chat or the phone, keep the Mac from being overcommitted, and take finished work through QA and a merge without Nate babysitting a terminal.
+Nate runs several Claude Code sessions a day from terminals. Tabs already has the pieces a coding session needs around it: a chat that reaches the phone, an approval gate with audit, ntfy, cost accounting, and a Bot that can act on his behalf. Running the sessions through the Claude Agent SDK lets Tabs show what each session is doing, answer its permission prompts from the chat or the phone, keep the Mac from being overcommitted, and take finished work through QA and a merge without Nate babysitting a terminal.
 
 ## Goals
 
 - **A `claude-code` plugin** (`packages/server/src/plugins/claude-code/`), toggleable like meetings and voice: `defaultEnabled: true`, off in Settings turns everything off, per-Bot toggle in Apps.
 - **Sessions through `@anthropic-ai/claude-agent-sdk`** (TypeScript): start in a chosen repo or worktree (or a new worktree off the repo's base branch), stream events, interrupt, steer, stop, and resume by session id, including a session id from a terminal run.
-- **Permissions go through Boathouse's approval flow.** Every SDK permission prompt becomes an approval card in the owning Bot's chat, an inbox item, and an ntfy ping. `bypassPermissions` is never used; the code refuses it.
+- **Permissions go through Tabs' approval flow.** Every SDK permission prompt becomes an approval card in the owning Bot's chat, an inbox item, and an ntfy ping. `bypassPermissions` is never used; the code refuses it.
 - **Cost** per session (USD, turns, tokens by model) shown live and recorded in Usage.
 - **Low-memory confirmation:** below 20% free memory a start (or resume) is not performed until the owner confirms in a dialog that shows the percentage. It never blocks silently and never auto-starts. There is no cap on concurrent sessions.
 - **QA-and-merge queue:** one job at a time. Run the repo's QA command on the session's branch, merge it into the target checkout, and push only on a click. Never `--force`, never `reset --hard`.
@@ -24,8 +24,8 @@ Nate runs several Claude Code sessions a day from terminals. Boathouse already h
 
 ## Non-goals
 
-- Replacing the terminal. Nate's own `claude` runs are untouched; Boathouse only starts sessions it is asked to start, and can adopt one by session id.
-- A second permission policy. The SDK's own rules in `~/.claude/settings.json` and the repo's `.claude/settings.json` still apply first (they decide what prompts at all); Boathouse decides only what the SDK would have asked a human.
+- Replacing the terminal. Nate's own `claude` runs are untouched; Tabs only starts sessions it is asked to start, and can adopt one by session id.
+- A second permission policy. The SDK's own rules in `~/.claude/settings.json` and the repo's `.claude/settings.json` still apply first (they decide what prompts at all); Tabs decides only what the SDK would have asked a human.
 - Editing files from the UI, a code editor, or a terminal pane.
 - Multi-repo sessions, remote machines, Docker boxes. Sessions run on the Mac in the repo path.
 - Automatic merging or pushing. Push is always a click (or an inbox action), and nothing merges without passing QA.
@@ -39,7 +39,7 @@ Nate runs several Claude Code sessions a day from terminals. Boathouse already h
 - Two merge jobs running at once, or a merge left half done (a `MERGE_HEAD` in the target after the worker stops).
 - A session spawning while memory is below 20% free without an explicit owner confirmation, from the panel, the Bot tool or the card.
 - Secrets in the event log, the card or the audit: API keys, OAuth tokens, `.env` contents. Tool inputs and outputs stored by the plugin are capped and pass through the vault scrubber when it exists.
-- The SDK subprocess inheriting Boathouse's `ANTHROPIC_API_KEY` by accident: auth is an explicit setting.
+- The SDK subprocess inheriting Tabs' `ANTHROPIC_API_KEY` by accident: auth is an explicit setting.
 
 ## Constraints
 
@@ -93,7 +93,7 @@ CodeSession = {
 
 Private bookkeeping stays on the stored record (`cardId`, `stderrTail`), stripped by `pub()` like meetings.
 
-**Events** (`claude_code_events`, one row per compact event, `seq` per session, `GET .../events?after=`): `{ seq, at, kind: 'text' | 'tool_use' | 'tool_result' | 'result' | 'status' | 'note', ... }`. `tool_use` is `{ id, name, input }` with input capped at 2 KB; `tool_result` is `{ toolUseId, tail, isError }` with a 2 KB tail; `text` is the final assistant text of a message (not partial deltas); `result` is `{ costUsd, turns, durationMs, subtype }`; `status` is a state change; `note` is a Boathouse line ("Waiting for approval: Bash", "Waiting for the owner"). Rows are trimmed to the newest 5000 per session. Events are what the session page renders; the SDK's own transcript under `~/.claude/projects` stays the source for resume. Everything stored passes through `ctx.vault?.scrubAll` when present.
+**Events** (`claude_code_events`, one row per compact event, `seq` per session, `GET .../events?after=`): `{ seq, at, kind: 'text' | 'tool_use' | 'tool_result' | 'result' | 'status' | 'note', ... }`. `tool_use` is `{ id, name, input }` with input capped at 2 KB; `tool_result` is `{ toolUseId, tail, isError }` with a 2 KB tail; `text` is the final assistant text of a message (not partial deltas); `result` is `{ costUsd, turns, durationMs, subtype }`; `status` is a state change; `note` is a Tabs line ("Waiting for approval: Bash", "Waiting for the owner"). Rows are trimmed to the newest 5000 per session. Events are what the session page renders; the SDK's own transcript under `~/.claude/projects` stays the source for resume. Everything stored passes through `ctx.vault?.scrubAll` when present.
 
 **Runner** (`runner.ts`). One in-memory `Live` per attached session: `{ query, input: PushQueue<SDKUserMessage>, abort: AbortController }`.
 
@@ -144,7 +144,7 @@ Helpers: `worktrees(repo)` (`git worktree list --porcelain` → `{ path, branch,
 One worker, a module-level promise chain, so jobs run strictly one at a time in creation order. A job's steps:
 
 1. `isClean(cwd)` must be true, else `failed`: "Uncommitted changes on <branch>; steer the session to commit first".
-2. QA: `repo.qa`, else detected from `package.json` scripts (`pnpm typecheck && pnpm test` when both exist, one of them when one exists), else `failed`: "No QA command for this repo". Runs with `sh -c`, 20 min timeout, `cwd`, output tail 20 KB kept, `PORT`/`BOATHOUSE_DATA_ROOT` not set by the worker (the repo's own tests pick theirs). Non-zero exit → `failed`. `mode: 'qa'` ends here with `passed`.
+2. QA: `repo.qa`, else detected from `package.json` scripts (`pnpm typecheck && pnpm test` when both exist, one of them when one exists), else `failed`: "No QA command for this repo". Runs with `sh -c`, 20 min timeout, `cwd`, output tail 20 KB kept, `PORT`/`TABS_DATA_ROOT` not set by the worker (the repo's own tests pick theirs). Non-zero exit → `failed`. `mode: 'qa'` ends here with `passed`.
 3. Merge: `repo.mergeInto` required (else `failed`: "Set a merge target for this repo"). The target must be clean and on a branch (`rev-parse --abbrev-ref HEAD` not `HEAD`). `git -C <target> merge --no-ff --no-edit <branch>`. Conflict → `git merge --abort`, state `conflict` with the conflicting paths from `git diff --name-only --diff-filter=U` captured before the abort. Success → `merged`, `mergedInto` = the target's branch; an inbox item (`kind: 'result'`, actionable, action `push`) and an ntfy ping.
 4. Push: only `POST /merges/:id/push` or the inbox action. `git -C <target> push` with no other arguments. `pushed` on success, else `error` with the tail of stderr and the state stays `merged`.
 
@@ -195,7 +195,7 @@ The phone renders `widget` entries as their `fallback` text, approval cards nati
 
 ## Tests
 
-Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts`, each runnable alone with `pnpm --filter @boathouse/server exec tsx --test <file>`):
+Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts`, each runnable alone with `pnpm --filter @tabs/server exec tsx --test <file>`):
 
 - **Fake SDK seam.** `env.query` replaced by a fake that records the options it got, exposes the pushed input messages, and yields a scripted `SDKMessage[]` (init, assistant with tool_use, user with tool_result, result) with awaitable pauses. `env.memoryLevel` and `env.now` are seams too.
 - Runner: start posts a card and an init event; `sdkSessionId` and state follow the script; `files` collects edit paths; `costUsd`, `turns` and `ctx.usage` rows follow `result`; steer pushes a user message; stop aborts and marks `stopped`; resume passes `resume: <sdkSessionId>` and the same cwd; generator error → `failed` with the stderr tail; options never contain `bypassPermissions` or `allowDangerouslySkipPermissions` (and the runner throws if asked to); `auth: 'cli'` strips the key variables from `env`, `auth: 'apiKey'` sets it.
@@ -208,7 +208,7 @@ Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts
 
 Desktop (pure logic, no component harness): `codeCommand` cases; `events.ts` mapping (a `tool_use` + `tool_result` pair becomes one `tool_call` entry with `done`, an unanswered `tool_use` is `running`, text becomes `assistant_text`); the summary store's poll interval switching.
 
-Manual checklist (dev run with its own `PORT` and `BOATHOUSE_DATA_ROOT`):
+Manual checklist (dev run with its own `PORT` and `TABS_DATA_ROOT`):
 
 1. Apps shows Claude Code with the hint; Open → Repos; add this repo with base `origin/build` and merge target the `build` worktree.
 2. `/code add a hello route` → New session prefilled; Start → the Coding card appears in chat, the pill shows "1 coding", the session page streams tool folds.
@@ -222,7 +222,7 @@ Manual checklist (dev run with its own `PORT` and `BOATHOUSE_DATA_ROOT`):
 
 ## Decided by Claude (owner may override)
 
-- `auth: 'cli'` by default (owner decision): sessions use the logged-in Claude CLI credentials, the owner's subscription, through the Agent SDK. No API key is passed (the key variables are stripped from the SDK's env). `auth: 'apiKey'` stays as an optional alternative in settings and uses the Anthropic key Boathouse resolves.
+- `auth: 'cli'` by default (owner decision): sessions use the logged-in Claude CLI credentials, the owner's subscription, through the Agent SDK. No API key is passed (the key variables are stripped from the SDK's env). `auth: 'apiKey'` stays as an optional alternative in settings and uses the Anthropic key Tabs resolves.
 - `permissionMode: 'default'` always; the owner's per-Bot surface modes decide what prompts need a click. No `acceptEdits`, no `plan`, no `auto`.
 - SDK settings sources `user`, `project`, `local` are loaded, so Nate's CLAUDE.md, hooks, skills and permission rules apply like in the terminal.
 - No partial-message streaming; the activity stream updates per message and per tool call.

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { CODE_ENGINE_LABELS, codeBotsOf } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, codeBotsOf } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { postInstead } from '../../errors.js'
 import { HttpError } from '../../util.js'

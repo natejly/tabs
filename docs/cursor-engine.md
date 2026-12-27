@@ -20,25 +20,25 @@ Tests: `cursor.test.ts` (scripted SDK), `cursor-stage.test.mjs`. Under the owner
 
 ## Channel: `@cursor/sdk` 1.4.1, not ACP
 
-Boathouse drives Cursor through the official `@cursor/sdk` local-agent runtime, not through Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group), so Stop can SIGKILL it and the shells it started, and the agent's shell gets a scrubbed env. Telemetry: the SDK sends its own analytics (Statsig) and has no opt-out variable; Boathouse cannot turn it off. It stays on 1.4.1; 1.4.2 is only worth taking if its changes are needed.
+Tabs drives Cursor through the official `@cursor/sdk` local-agent runtime, not through Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group), so Stop can SIGKILL it and the shells it started, and the agent's shell gets a scrubbed env. Telemetry: the SDK sends its own analytics (Statsig) and has no opt-out variable; Tabs cannot turn it off. It stays on 1.4.1; 1.4.2 is only worth taking if its changes are needed.
 
 ## Approvals: the hook gate (and why `enforcesAsk` is still false)
 
-The SDK has no callback, but it runs `preToolUse` and `beforeShellExecution` **hooks** (command hooks from `hooks.json`; permission `allow` / `deny` / `ask`; `failClosed: true` blocks the tool when the hook fails; several hooks merge with deny winning, so a repo or team hook cannot re-allow). Boathouse uses them:
+The SDK has no callback, but it runs `preToolUse` and `beforeShellExecution` **hooks** (command hooks from `hooks.json`; permission `allow` / `deny` / `ask`; `failClosed: true` blocks the tool when the hook fails; several hooks merge with deny winning, so a repo or team hook cannot re-allow). Tabs uses them:
 
 1. Per session, `hooks.ts` makes a private HOME (`<data>/cursor/sessions/<id>/home`) whose `~/.cursor/hooks.json` is the SDK's "user" layer, with both hooks pointing at `hook.mjs`, `failClosed: true`. `~/.cursor/sdk` is a symlink (made, never read) to the real sign-in. The owner's real `~/.cursor` hooks, MCP servers and `~/.claude` settings are never loaded; `settingSources` is `['user','team','mdm']` (never `project` or `plugins`).
-2. `hook.mjs` asks a private unix socket (0700 directory, random token) held by the engine. Every shell command and file write/delete goes to `options.canUseTool`, the same gate, policy, floors and cards as Claude Code. A hook that cannot reach Boathouse, gets a bad answer or loses the connection **denies** (exit 2). An unknown tool is treated as a write; a write with no path asks about `/`.
+2. `hook.mjs` asks a private unix socket (0700 directory, random token) held by the engine. Every shell command and file write/delete goes to `options.canUseTool`, the same gate, policy, floors and cards as Claude Code. A hook that cannot reach Tabs, gets a bad answer or loses the connection **denies** (exit 2). An unknown tool is treated as a write; a write with no path asks about `/`.
 3. `tools` is restricted to `shell, read, edit, grep, glob, ls, readLints, updateTodos, readTodos`: no sub-agents (`task`), MCP, `applyAgentDiff`, web fetch or computer use. `local.fs` was considered and rejected: it removes the shell.
 
-`enforcesAsk` stays **false**, because none of the following can be proven from the SDK's types and its minified code, and Boathouse cannot run the real SDK here:
+`enforcesAsk` stays **false**, because none of the following can be proven from the SDK's types and its minified code, and Tabs cannot run the real SDK here:
 
 - that the `user` settings source really loads our `hooks.json` (the file layout is read from the SDK's code, never exercised);
 - that every mutating path runs `preToolUse`: the shell, the `edit` tool group (Write, StrReplace, ...) and anything the SDK adds later; a tool in the `edit` group that bypasses the generic tool pipeline would be ungated;
 - that a sub-process Cursor starts (a shell that runs `git`, an editor, a package script) is covered: the hook gates the command line, not what it does.
 
-Ungated paths, listed plainly: any mutating tool call that does not pass `preToolUse`/`beforeShellExecution` (unknown); every side effect of an approved shell command; the sandbox (`sandboxOptions.enabled` is requested, but 1.4.1 has no `readBoundary` and nothing confirms it started, so it is not claimed to protect anything, including the Boathouse data dir and the parent `.env`: a command that reads them goes through the gate as a shell command).
+Ungated paths, listed plainly: any mutating tool call that does not pass `preToolUse`/`beforeShellExecution` (unknown); every side effect of an approved shell command; the sandbox (`sandboxOptions.enabled` is requested, but 1.4.1 has no `readBoundary` and nothing confirms it started, so it is not claimed to protect anything, including the Tabs data dir and the parent `.env`: a command that reads them goes through the gate as a shell command).
 
-So, because it is false: every session starts with a card (`mcp__cursor__start_session`, never auto-allowed, every mode) saying Boathouse cannot prove every path is gated; a session with `rec.tainted` is refused at boot; the settings and the engine selects show the "Agent decides what to ask" chip.
+So, because it is false: every session starts with a card (`mcp__cursor__start_session`, never auto-allowed, every mode) saying Tabs cannot prove every path is gated; a session with `rec.tainted` is refused at boot; the settings and the engine selects show the "Agent decides what to ask" chip.
 
 ### Hardening of the gate itself
 
@@ -55,7 +55,7 @@ So, because it is false: every session starts with a card (`mcp__cursor__start_s
 
 ## Install and sign-in
 
-- "Not installed" = the SDK cannot be resolved from the worker's own folder, no worker beside the bundle, or no Node 22.13+ (the packaged app's RunAsNode fuse is off, so a real Node is looked up like other CLIs). "Not signed in" = `Cursor.auth.status()` says logged-out. Status, models and sign-out go through the SDK in a one-shot worker; Boathouse never reads `~/.cursor`.
+- "Not installed" = the SDK cannot be resolved from the worker's own folder, no worker beside the bundle, or no Node 22.13+ (the packaged app's RunAsNode fuse is off, so a real Node is looked up like other CLIs). "Not signed in" = `Cursor.auth.status()` says logged-out. Status, models and sign-out go through the SDK in a one-shot worker; Tabs never reads `~/.cursor`.
 - Sign in without a Terminal: `Cursor.auth.login({ openBrowser: false })`; only an https `cursor.com` link is shown. The SDK stores its own login.
 - Cursor runs on the owner's sign-in (a subscription): `rec.source !== 'user'` fails before anything starts with `NeedsUnattendedModel` (`needs_unattended_model`). Per-turn checks (a routine's `code message` to an owner-started session) wait on the shared guard and `CodeEngine.attendedOnly` from #1046; a `test.todo` marks the test to add then.
 

@@ -1,4 +1,4 @@
-// Landing page for "Open in Chrome" from the Boathouse app. Chrome only opens a side panel from a click, so this page asks for one,
+// Landing page for "Open in Chrome" from the Tabs app. Chrome only opens a side panel from a click, so this page asks for one,
 // then opens the panel on the same Bot and carries on to the page.
 const h = bhParseHandoff(location.search);
 const go = document.getElementById('go');

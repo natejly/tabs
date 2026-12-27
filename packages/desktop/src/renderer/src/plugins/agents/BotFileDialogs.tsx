@@ -1,4 +1,4 @@
-import { BOT_FILE_MAX, CODE_ENGINE_LABELS, type Agent, type BotCopyInfo, type BotFileExport, type BotFileRoutine, type BotFileView } from '@boathouse/protocol'
+import { BOT_FILE_MAX, CODE_ENGINE_LABELS, type Agent, type BotCopyInfo, type BotFileExport, type BotFileRoutine, type BotFileView } from '@tabs/protocol'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { t } from '../../../../shared/i18n'
 import { errText } from '../../api'

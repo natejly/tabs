@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { readEnv, repoExecPairs, repoExecPairsSync } from './gitenv.js'
-import type { Task, TaskKind } from '@boathouse/protocol'
+import type { Task, TaskKind } from '@tabs/protocol'
 import type { ExecOpts, Sandbox } from './slots.js'
 
 export const DEFAULT_STALL_MIN = 10

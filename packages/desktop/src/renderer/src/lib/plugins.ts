@@ -1,11 +1,11 @@
-import type { AppRow, IntegrationItem, PackageDiff, PackageOrigin, PackagePreview, RecommendedItem, StageResponse } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem, PackageDiff, PackageOrigin, PackagePreview, RecommendedItem, StageResponse } from '@tabs/protocol'
 import { integrationTarget } from './nav'
 
 export const kindLabel = (r: AppRow): 'Built in' | 'Package' | 'MCP' => (r.package || r.id.startsWith('pkg:') ? 'Package' : r.kind === 'mcp' ? 'MCP' : 'Built in')
 
 const match = (r: AppRow, q: string) => !q || `${r.name} ${r.description} ${r.id}`.toLowerCase().includes(q.toLowerCase().trim())
 
-/** Plugin groups: Boathouse features (built in) and installed packages. Accounts and MCP servers live under Settings > Apps. */
+/** Plugin groups: Tabs features (built in) and installed packages. Accounts and MCP servers live under Settings > Apps. */
 export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; packages: AppRow[] } {
   const out = { builtin: [] as AppRow[], packages: [] as AppRow[] }
   for (const r of rows) {

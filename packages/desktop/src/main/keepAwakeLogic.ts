@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 
 /** A coding session or worker doing a turn right now. Shells (a dev server) never hold the Mac awake, and a task waiting on the owner, idle between turns or being stopped does not either. */
 export const isBusyTask = (t: Pick<Task, 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt' | 'stoppingAt'>): boolean => t.status === 'running' && t.kind !== 'shell' && !t.idleAt && !t.waitingAt && !t.stalledAt && !t.stoppingAt

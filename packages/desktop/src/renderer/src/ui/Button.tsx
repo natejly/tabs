@@ -37,7 +37,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       {...rest} ref={ref} type={type} disabled={disabled}
       className={cx('ui-btn', variant, size === 'sm' && 'sm', iconOnly && 'icon', className)}
-      aria-busy={loading || undefined} aria-disabled={loading || undefined}
+      aria-busy={loading || undefined} aria-disabled={loading || rest['aria-disabled']}
       onClick={(e: MouseEvent<HTMLButtonElement>) => { if (dead) { e.preventDefault(); e.stopPropagation(); return } onClick?.(e) }}
       onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => { if (loading && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); onKeyDown?.(e) }}
     >

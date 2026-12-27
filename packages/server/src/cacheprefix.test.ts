@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { PluginManifest } from './plugins/types.js'
 import { contextLine, systemBlocks } from './prompt.js'
 import { mem } from './plugins/optmem/optmem.js'
@@ -9,7 +9,7 @@ import { loadMemo, saveMemo } from './feel.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 test('stable persona blocks are reused when only the tail changes', () => {
-  const agent = { name: 'Boathouse', instructions: 'be brief' } as Agent
+  const agent = { name: 'Tabs', instructions: 'be brief' } as Agent
   const skills = [{ name: 's', description: 'd' }]
   const a = systemBlocks(agent, { skills })
   const b = systemBlocks(agent, { skills, context: ['clock moved'] })

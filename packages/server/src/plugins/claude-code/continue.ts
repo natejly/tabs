@@ -1,4 +1,4 @@
-import { codeBotsOf, codeNoteAllowed } from '@boathouse/protocol'
+import { codeBotsOf, codeNoteAllowed } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { assertAttended } from './attended.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { createDockerBox } from './docker.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
@@ -11,9 +11,9 @@ import { deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
 import { diskFiles } from '../files/disk.js'
 
-// Needs a running Docker and the image: BOATHOUSE_DOCKER_TESTS=1 [BOATHOUSE_BOX_IMAGE=node:20-bookworm] pnpm test
-test('real Docker box: a PDF and a PNG made in the box are delivered byte for byte; symlinks and outside paths are refused; the scan sees new files', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 180_000 }, async () => {
-  const box = createDockerBox(process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm', { lazyStart: true })
+// Needs a running Docker and the image: TABS_DOCKER_TESTS=1 [TABS_BOX_IMAGE=node:20-bookworm] pnpm test
+test('real Docker box: a PDF and a PNG made in the box are delivered byte for byte; symlinks and outside paths are refused; the scan sees new files', { skip: !process.env.TABS_DOCKER_TESTS, timeout: 180_000 }, async () => {
+  const box = createDockerBox(process.env.TABS_BOX_IMAGE ?? 'node:20-bookworm', { lazyStart: true })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
   const main = ctx.agents.ensureMain()
   try {

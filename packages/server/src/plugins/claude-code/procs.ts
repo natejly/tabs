@@ -62,7 +62,7 @@ export function claudeForeground(root: number | undefined, t: Proc[] = procEnv.t
 export interface ExternalClaude { pid: number; cwd: string; /** From `--resume`/`--session-id` when the command line names it. */ sessionId?: string }
 const ID_ARG = /(?:--resume|--session-id|\s-r)[ =]([0-9a-f]{8}-[0-9a-f-]{27})/i
 
-/** Running `claude` processes outside Boathouse: not under this server and not under the given pty roots (tmux panes live outside it). Needs the folder to be readable. */
+/** Running `claude` processes outside Tabs: not under this server and not under the given pty roots (tmux panes live outside it). Needs the folder to be readable. */
 export function externalClaudes(skipRoots: number[] = [], t: Proc[] = procEnv.table()): ExternalClaude[] {
   const ours = new Set<number>()
   for (const r of [process.pid, ...skipRoots]) for (const p of below(t, r)) ours.add(p)

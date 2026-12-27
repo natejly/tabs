@@ -1,4 +1,4 @@
-import type { BladePattern as Pattern } from '@boathouse/protocol'
+import type { BladePattern as Pattern } from '@tabs/protocol'
 import type { ReactNode } from 'react'
 
 const CELLS = [...Array(8).keys()]

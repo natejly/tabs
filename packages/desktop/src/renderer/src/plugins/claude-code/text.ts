@@ -1,4 +1,4 @@
-import type { CodeSession, CodeSessionState } from '@boathouse/protocol'
+import type { CodeSession, CodeSessionState } from '@tabs/protocol'
 import { PHASE_VOCAB } from './cardModel'
 
 type S = Pick<CodeSession, 'state'>

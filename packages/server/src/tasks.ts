@@ -2,7 +2,7 @@ import { wakeAt, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
-import { fillMsg, msgOf, type Agent, type Task, type TaskKind, type TaskStatus } from '@boathouse/protocol'
+import { fillMsg, msgOf, type Agent, type Task, type TaskKind, type TaskStatus } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
@@ -24,6 +24,8 @@ export interface JobBind {
   homeAgentId?: string
   /** Bot-to-Bot chain length of the starting turn (the finish wake carries it). */
   chain?: number
+  /** See Task.foreground. */
+  foreground?: true
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
   /** See Task.quietEnd. */

@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { statusOf, type StatusSrc } from '../status'
 import { watching } from './model'
 

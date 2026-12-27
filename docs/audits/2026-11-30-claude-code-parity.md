@@ -1,6 +1,6 @@
 # Claude Code parity audit (2026-11-30)
 
-How much of Claude Code's own actions, surfaces and controls a Boathouse coding session exposes. Read-only audit; no product code was changed.
+How much of Claude Code's own actions, surfaces and controls a Tabs coding session exposes. Read-only audit; no product code was changed.
 
 ## Summary
 
@@ -21,12 +21,12 @@ The basics work: start (by the Bot), steer, stop, resume, approvals, AskUserQues
 
 Two session modes matter for every row:
 
-- **Live TUI (the default** when auth is the Claude login, `cc/store.ts:24`, `cc/runner.ts:510`). This is the real `claude` in a pty. Boathouse learns about it through 8 injected hooks, and the owner can type into it from the Terminal view. Anything the TUI does is reachable there by typing, but Boathouse itself sees very little: no tool events, no cost.
-- **Headless SDK.** Used when auth is the API key, when the live terminal is off, or when the pty can't launch. Boathouse drives `query()` from `@anthropic-ai/claude-agent-sdk` 0.3.307 and sees every SDK message it handles.
+- **Live TUI (the default** when auth is the Claude login, `cc/store.ts:24`, `cc/runner.ts:510`). This is the real `claude` in a pty. Tabs learns about it through 8 injected hooks, and the owner can type into it from the Terminal view. Anything the TUI does is reachable there by typing, but Tabs itself sees very little: no tool events, no cost.
+- **Headless SDK.** Used when auth is the API key, when the live terminal is off, or when the pty can't launch. Tabs drives `query()` from `@anthropic-ai/claude-agent-sdk` 0.3.307 and sees every SDK message it handles.
 
 ### Status legend
 
-- **Full**: Boathouse offers it natively (route, Bot tool or UI), and it works on the default path.
+- **Full**: Tabs offers it natively (route, Bot tool or UI), and it works on the default path.
 - **Partial**: it exists but is limited. That covers a missing UI, one mode only, Dev mode only, the Bot only, or typing it into the live terminal by hand ("typed" below).
 - **Missing**: no way to do or see it, beyond what the raw TUI might show.
 - **N/A**: does not apply to an embedded host. The reason is given in the row.
@@ -45,13 +45,13 @@ Two session modes matter for every row:
 - **CLI.** `claude --help` plus `--help` for `mcp`, `update`, `doctor`, `agents`, `plugin`, `install`, `setup-token`, `auth`, and the `mcp`/`plugin`/`auth` subcommands. `claude config` and `claude migrate-installer` are not subcommands in 2.1.332: both fall through to the top-level help.
 - **SDK.** `Options` (`sdk.d.ts:1554-2493`), the `Query` control methods (`sdk.d.ts:2899-3300`), the `SDKMessage` union (`sdk.d.ts:5556`), `PermissionMode` (`sdk.d.ts:2532`), `HOOK_EVENTS` (`sdk.d.ts:977`, 33 events) and the session functions (`listSessions`, `forkSession`, `renameSession`, `deleteSession`, ...).
 - **Slash commands.** Taken from `init`. TUI-only commands that are not in the `init` list (for example a rewind or memory command) were not verified for 2.1.332, so this audit does not rely on them.
-- **Boathouse.** Read the whole `cc/` plugin (runner, interactive, prompts, perms, policy, tools, routes, termroutes, store, watch, cli, index) and the desktop `ui/coding/` and `ui/claude-code/`. The daemon has no Claude Code role. It only blocks agent reads of `~/.claude/.credentials` and `~/.claude.json` (`packages/daemon/src/deny.ts:19,21`). iOS draws the session and pick-repo cards (`ios/BoathouseKit/Sources/BoathouseKit/WidgetCards.swift:161,173`) and is otherwise out of scope.
+- **Tabs.** Read the whole `cc/` plugin (runner, interactive, prompts, perms, policy, tools, routes, termroutes, store, watch, cli, index) and the desktop `ui/coding/` and `ui/claude-code/`. The daemon has no Claude Code role. It only blocks agent reads of `~/.claude/.credentials` and `~/.claude.json` (`packages/daemon/src/deny.ts:19,21`). iOS draws the session and pick-repo cards (`ios/TabsKit/Sources/TabsKit/WidgetCards.swift:161,173`) and is otherwise out of scope.
 
 ## Traceability table
 
 ### Actions
 
-| # | Category | Claude Code item | Source of truth | Boathouse location | Status | Notes |
+| # | Category | Claude Code item | Source of truth | Tabs location | Status | Notes |
 |---|---|---|---|---|---|---|
 | A01 | Actions | Start a session with a prompt | help `[prompt]`; `sdk.d.ts:3305` `query()` | `cc/tools.ts:46-84`; `cc/runner.ts:721-754`; `cc/pickrepo.ts:37` | Partial | Only the Bot starts sessions (tool, or the Choose-repo card). There is no owner "New session" UI and no create route; `ui/claude-code/CodeAppView.tsx:28` says "Your Bot starts Claude Code sessions from chat". |
 | A02 | Actions | Send a message mid-turn / wake an idle session | `sdk.d.ts:3273` `streamInput`, `SDKUserMessage` | `cc/runner.ts:762-790`; `cc/routes.sessions.ts:85-91`; `ui/coding/CodeSessionPage.tsx:151-157,181`; `cc/tools.ts:109-131` | Full | Headless pushes into the open input queue (`cc/runner.ts:779-781`). The live TUI types the text, then Enter (`cc/runner.ts:773-777`). |
@@ -64,49 +64,49 @@ Two session modes matter for every row:
 | A09 | Actions | Fork a session | help `--fork-session`; `sdk.d.ts:1743`, `:856` `forkSession()` | — | Missing | |
 | A10 | Actions | Rewind / restore a file checkpoint | `sdk.d.ts:1727` `enableFileCheckpointing`, `:3188` `rewindFiles()` | — | Missing | Checkpointing is not enabled on the headless path. In the live TUI, the double-Esc rewind can't be pressed (Esc is captured, see A04). |
 | A11 | Actions | Compact the conversation | init `compact`; `sdk.d.ts:3819` `SDKCompactBoundaryMessage` | typed: `cc/runner.ts:773-777,781` | Partial | Text is forwarded as typed, so `/compact` reaches Claude Code (not exercised in this audit). There is no button, and `compact_boundary` is not handled in `cc/runner.ts:226-264`. |
-| A12 | Actions | Clear the conversation | init `clear`; `sdk.d.ts:5343` `SDKConversationResetMessage` | typed | Partial | Same as A11. `conversation_reset` is not handled, so Boathouse's activity log keeps the old turns. |
+| A12 | Actions | Clear the conversation | init `clear`; `sdk.d.ts:5343` `SDKConversationResetMessage` | typed | Partial | Same as A11. `conversation_reset` is not handled, so Tabs' activity log keeps the old turns. |
 | A13 | Actions | Switch model mid-session | init `model`; `sdk.d.ts:2949` `setModel()` | `cc/tools.ts:56` (at start only) | Partial | The model is fixed at start. Changing it means typing `/model`. |
 | A14 | Actions | Switch permission mode mid-session | `sdk.d.ts:2920` `setPermissionMode()`; TUI Shift+Tab | — | Missing | The mode is global config, applied at spawn (`cc/runner.ts:518`, `cc/interactive.ts:15`). |
 | A15 | Actions | Accept / reject a plan (ExitPlanMode) | `sdk-tools.d.ts:14` `ExitPlanModeInput` | `cc/prompts.ts:195,234-242,262,268`; `cc/perms.ts:43`; `cc/policy.ts:368-371` | Partial | Approve/Deny card showing the plan (capped at 4 KB). There is no "approve and auto-accept edits" choice. A chat reply denies the plan but its text is not passed to Claude (`cc/prompts.ts:298`). |
 | A17 | Actions | Add working directories | help `--add-dir`; `sdk.d.ts:1564` `additionalDirectories` | `cc/runner.ts:497,517,846`; `cc/interactive.ts:15` | Partial | Only crash recovery passes extra dirs. Neither the owner nor the Bot can add one. |
 | A18 | Actions | Answer AskUserQuestion | `sdk-tools.d.ts:31` | `cc/prompts.ts:99-148,316-361`; `ui/claude-code/widgets.tsx:57` | Full | Multi-select and free-text "other". The Bot auto-answers at high autonomy. The card survives a restart. |
 | A19 | Actions | Approve / deny a tool call | `sdk.d.ts:1622` `canUseTool`; `PermissionRequest` hook | `cc/prompts.ts:186-299`; `cc/policy.ts:357-375`; `ui/coding/CodeSessionPage.tsx:46-66`; `cc/index.ts:74-75` | Full | |
-| A20 | Actions | "Always allow" (persist a rule) | `canUseTool` suggestions / `updatedPermissions` | `cc/prompts.ts:39-53,269,291`; `ui/coding/CodeSessionPage.tsx:61` | Partial | Boathouse remembers it for this session only, and only as program-level keys. It is never written to Claude Code's settings, and the SDK's permission suggestions are ignored. |
+| A20 | Actions | "Always allow" (persist a rule) | `canUseTool` suggestions / `updatedPermissions` | `cc/prompts.ts:39-53,269,291`; `ui/coding/CodeSessionPage.tsx:61` | Partial | Tabs remembers it for this session only, and only as program-level keys. It is never written to Claude Code's settings, and the SDK's permission suggestions are ignored. |
 | A21 | Actions | Deny with feedback | `canUseTool` deny `message` | `cc/prompts.ts:296-298` | Partial | Claude gets the gate's reason. A chat reply is not forwarded as feedback. |
 | A22 | Actions | `/init` (write CLAUDE.md) | init `init` | typed | Partial | |
-| A23 | Actions | View / edit memory (CLAUDE.md) | init field `memory_paths` | — | Missing | No Boathouse view of the session's memory files. |
-| A24 | Actions | Code review (`/code-review`, `/security-review`, `/ultrareview`, `claude ultrareview`) | init; help `ultrareview` | typed; `cc/merge.ts:93,180`; `cc/tools.ts:245-265` | Partial | Only by typing it. Boathouse's QA-and-merge job runs the repo's QA command; that is not a review. |
+| A23 | Actions | View / edit memory (CLAUDE.md) | init field `memory_paths` | — | Missing | No Tabs view of the session's memory files. |
+| A24 | Actions | Code review (`/code-review`, `/security-review`, `/ultrareview`, `claude ultrareview`) | init; help `ultrareview` | typed; `cc/merge.ts:93,180`; `cc/tools.ts:245-265` | Partial | Only by typing it. Tabs' QA-and-merge job runs the repo's QA command; that is not a review. |
 | A25 | Actions | Background tasks / background Bash, stop a task | `sdk.d.ts:3293` `backgroundTasks()`, `:3278` `stopTask()`, `:6319` `SDKTaskStartedMessage` | `cc/runner.ts:502-503` | Missing | On for every session. A turn that ends with background tasks running keeps the session open until their notifications and the CLI's follow-up turn finish (`turnEnded`). |
 | A26 | Actions | Custom subagents / pick an agent | help `--agents`, `--agent`; `sdk.d.ts:1593,1609` | — | Missing | The built-in Agent tool works (approval surface `subagent`, `cc/perms.ts:20`). There is no way to define or select agents. |
 | A27 | Actions | MCP management (add/list/get/remove/enable, reconnect, status) | help `mcp add/add-json/list/get/remove/reset-project-choices/serve`; `sdk.d.ts:3078` `mcpServerStatus`, `:3216`, `:3224`, `:3266` | — | Missing | Every `mcp__` tool call asks the owner (`cc/prompts.ts:219`). |
 | A28 | Actions | MCP OAuth login / logout | help `mcp login`, `mcp logout` | — | Missing | |
-| A29 | Actions | Hooks (view / configure; 33 events) | `sdk.d.ts:977` `HOOK_EVENTS`, `:1764` `hooks` | `cc/runner.ts:552,636`; `cc/runner.ts:462-469,508` | Partial | Boathouse injects 8 hooks (SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure) for its own tracking. Repo hooks still run and add a warning note. Hooks can't be viewed or edited. |
+| A29 | Actions | Hooks (view / configure; 33 events) | `sdk.d.ts:977` `HOOK_EVENTS`, `:1764` `hooks` | `cc/runner.ts:552,636`; `cc/runner.ts:462-469,508` | Partial | Tabs injects 8 hooks (SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure) for its own tracking. Repo hooks still run and add a warning note. Hooks can't be viewed or edited. |
 | A30 | Actions | Plugins (install/enable/disable/update/marketplace, reload) | help `plugin install/list/enable/disable/uninstall/update/marketplace/configure/details/prune`; `sdk.d.ts:2069` `plugins`, `:3154` `reloadPlugins()` | — | Missing | Installed plugins presumably load through `settingSources` (not verified). |
-| A31 | Actions | Edit Claude Code permission rules | settings `permissions`; help `--allowedTools/--disallowedTools` | `ui/claude-code/ReposSettings.tsx:128-144`; `cc/runner.ts:459` | Partial | Boathouse has its own modes and allow list. Claude Code's own allow/deny rules are neither shown nor edited. |
-| A33 | Actions | Discover slash commands (list / autocomplete) | `sdk.d.ts:3060` `supportedCommands()`; init `slash_commands` | `ui/coding/command.ts:10-12` | Missing | Boathouse's `/code` only opens the Coding pane. |
+| A31 | Actions | Edit Claude Code permission rules | settings `permissions`; help `--allowedTools/--disallowedTools` | `ui/claude-code/ReposSettings.tsx:128-144`; `cc/runner.ts:459` | Partial | Tabs has its own modes and allow list. Claude Code's own allow/deny rules are neither shown nor edited. |
+| A33 | Actions | Discover slash commands (list / autocomplete) | `sdk.d.ts:3060` `supportedCommands()`; init `slash_commands` | `ui/coding/command.ts:10-12` | Missing | Tabs' `/code` only opens the Coding pane. |
 | A34 | Actions | Rename a session | help `-n/--name`; `sdk.d.ts:3316` `renameSession()`; init `rename` | `cc/runner.ts:729` | Partial | The title is set once at start, can't be edited, and is not passed as `--name`. |
-| A35 | Actions | Delete a session / purge its data | `sdk.d.ts:690` `deleteSession()`; help `purge` | `cc/routes.sessions.ts:105-111` | Partial | The route deletes the Boathouse record and events only. There is no UI for it (`ui/claude-code/api.ts` has no delete), and the Claude Code transcript stays on disk. |
+| A35 | Actions | Delete a session / purge its data | `sdk.d.ts:690` `deleteSession()`; help `purge` | `cc/routes.sessions.ts:105-111` | Partial | The route deletes the Tabs record and events only. There is no UI for it (`ui/claude-code/api.ts` has no delete), and the Claude Code transcript stays on disk. |
 | A36 | Actions | Attach images / files to a prompt | `SDKUserMessage` content blocks | `cc/routes.sessions.ts:32`; `cc/runner.ts:128` | Missing | Steer takes plain text only, up to 4000 chars. |
-| A37 | Actions | `@`-mention files | control `file_suggestions` (`sdk.d.ts:4008`) | typed (live TUI) | Partial | No suggestions in the Boathouse input. |
+| A37 | Actions | `@`-mention files | control `file_suggestions` (`sdk.d.ts:4008`) | typed (live TUI) | Partial | No suggestions in the Tabs input. |
 | A38 | Actions | Bash mode (`!` prefix) | TUI input | typed (live TUI) | Partial | |
-| A39 | Actions | Run in a git worktree | help `-w/--worktree` | `cc/runner.ts:730-747`; `cc/tools.ts:54-55` | Full | Boathouse creates its own worktree (a new one by default) instead of using the flag. |
-| A40 | Actions | Health check (`doctor`) | help `doctor`; init `doctor` (terminal-only) | `cc/runner.ts:46-48,649-650`; `cc/cli.ts:29-45` | Partial | Boathouse only detects a missing CLI or a signed-out session. |
+| A39 | Actions | Run in a git worktree | help `-w/--worktree` | `cc/runner.ts:730-747`; `cc/tools.ts:54-55` | Full | Tabs creates its own worktree (a new one by default) instead of using the flag. |
+| A40 | Actions | Health check (`doctor`) | help `doctor`; init `doctor` (terminal-only) | `cc/runner.ts:46-48,649-650`; `cc/cli.ts:29-45` | Partial | Tabs only detects a missing CLI or a signed-out session. |
 | A41 | Actions | Sign in / out / status, long-lived token | help `auth login/logout/status`, `setup-token` | `ui/claude-code/ReposSettings.tsx:58-59`; `cc/runner.ts:187-195,650`; `cc/index.ts:81-84` | Partial | The owner can choose the Claude login or an API key. A signed-out session tells the owner to run `claude` in Terminal; there is no in-app sign-in. |
-| A42 | Actions | Update / install the CLI | help `update`, `install` | `cc/cli.ts:41-44` | N/A | Boathouse prefers the SDK's bundled binary, which ships with the app. |
-| A43 | Actions | Background sessions (`--bg`, `agents`, `attach`, `logs`, `stop`, `rm`, `respawn`) | help | `cc/watch.ts:11-23`; `cc/termroutes.ts:61-107`; `cc/tools.ts:219-244` | Partial | Boathouse's own sessions run in the background and have attach (Terminal view), logs and stop equivalents. It reads `claude agents --json` only to watch its own sessions, and can't see sessions started elsewhere. |
-| A44 | Actions | Cloud, teleport, remote control, desktop, IDE, Chrome | help `--cloud`, `--teleport`, `--environment`, `--remote-control`, `--desktop`, `--ide`, `--chrome` | — | N/A | These hand the session to another host; Boathouse is the host. |
+| A42 | Actions | Update / install the CLI | help `update`, `install` | `cc/cli.ts:41-44` | N/A | Tabs prefers the SDK's bundled binary, which ships with the app. |
+| A43 | Actions | Background sessions (`--bg`, `agents`, `attach`, `logs`, `stop`, `rm`, `respawn`) | help | `cc/watch.ts:11-23`; `cc/termroutes.ts:61-107`; `cc/tools.ts:219-244` | Partial | Tabs' own sessions run in the background and have attach (Terminal view), logs and stop equivalents. It reads `claude agents --json` only to watch its own sessions, and can't see sessions started elsewhere. |
+| A44 | Actions | Cloud, teleport, remote control, desktop, IDE, Chrome | help `--cloud`, `--teleport`, `--environment`, `--remote-control`, `--desktop`, `--ide`, `--chrome` | — | N/A | These hand the session to another host; Tabs is the host. |
 | A45 | Actions | `import`, `gateway`, `auto-mode`, plugin authoring (`plugin init/eval/tag/test/validate`) | help | — | N/A | Setup and authoring tools, not part of a coding session. |
 
 (A16 "enter plan mode" is tracked as control C03. A32 "skills" is tracked as slash row SL06.)
 
 ### Built-in slash commands
 
-Every `init` command can be typed into the live terminal, or sent as message text. On the headless path, Boathouse drops `local_command_output` (`sdk.d.ts:5496`), so local commands give no visible reply there (see S25). `/model`, `/rename`, `/init`, `/doctor`, `/compact`, `/clear` and the review commands have their own rows above.
+Every `init` command can be typed into the live terminal, or sent as message text. On the headless path, Tabs drops `local_command_output` (`sdk.d.ts:5496`), so local commands give no visible reply there (see S25). `/model`, `/rename`, `/init`, `/doctor`, `/compact`, `/clear` and the review commands have their own rows above.
 
-| # | Category | Claude Code item | Source of truth | Boathouse location | Status | Notes |
+| # | Category | Claude Code item | Source of truth | Tabs location | Status | Notes |
 |---|---|---|---|---|---|---|
 | SL01 | Slash | `/context`, `/usage`, `/extra-usage`, `/usage-credits`, `/insights`, `/recap` (reports) | init | typed | Partial | No native equivalents (S12-S15). |
-| SL02 | Slash | `/config`, `/output-style`, `/autocompact`, `/effort`, `/fast` (session settings) | init | typed | Partial | No Boathouse controls (C12, C22, C30). |
+| SL02 | Slash | `/config`, `/output-style`, `/autocompact`, `/effort`, `/fast` (session settings) | init | typed | Partial | No Tabs controls (C12, C22, C30). |
 | SL03 | Slash | `/mcp`, `/agents`, `/list-agents`, `/reload-plugins`, `/reload-skills`, `/skill-doctor` | init (`reload-plugins` is terminal-only) | typed | Partial | |
 | SL04 | Slash | `/goal`, `/advisor`, `/team-onboarding`, `/import`, `/auto-mode-setup` | init | typed | Partial | |
 | SL05 | Slash | `/color`, `/focus`, `/heapdump` | init (`color`, `focus` are terminal-only) | — | N/A | Terminal cosmetics and diagnostics. |
@@ -114,7 +114,7 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 
 ### Surfaces
 
-| # | Category | Claude Code item | Source of truth | Boathouse location | Status | Notes |
+| # | Category | Claude Code item | Source of truth | Tabs location | Status | Notes |
 |---|---|---|---|---|---|---|
 | S01 | Surfaces | Token streaming | help `--include-partial-messages`; `sdk.d.ts:1896` | `cc/runner.ts:518` (`includePartialMessages: false`); `ui/coding/hooks.ts:44-69` | Partial | The summary view updates once per finished message, polled every 1.5 s. Only the live terminal streams. |
 | S02 | Surfaces | Assistant text | `SDKAssistantMessage` | `cc/runner.ts:239-241,598-601`; `ui/claude-code/events.ts:16`; `ui/coding/ActivityStream.tsx:36-41` | Full | On the live TUI path only the last message of each turn is recorded (Stop hook). |
@@ -131,7 +131,7 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 | S13 | Surfaces | Token usage | `ModelUsage` | `cc/runner.ts:267-306` | Partial | Recorded for usage and the budget, but not shown in the session UI. |
 | S14 | Surfaces | Context window % | `sdk.d.ts:3089` `getContextUsage()`; init `context` | — | Missing | |
 | S15 | Surfaces | Rate limits / plan usage | `sdk.d.ts:5870` `SDKRateLimitEvent`; init `usage` | `cc/runner.ts:603-608` | Partial | On the live TUI, a StopFailure becomes "Claude usage limit reached". The SDK's `rate_limit_event` is ignored, and there is no usage meter. |
-| S16 | Surfaces | Status line | `statusLine` setting | `cc/runner.ts:204-212`; `ui/claude-code/widgets.tsx:22`; `ui/coding/CodeDockHost.tsx:4-8` | Partial | Boathouse shows its own step text. Claude Code's statusLine shows only in the Terminal view. The dock is deliberately cleared. |
+| S16 | Surfaces | Status line | `statusLine` setting | `cc/runner.ts:204-212`; `ui/claude-code/widgets.tsx:22`; `ui/coding/CodeDockHost.tsx:4-8` | Partial | Tabs shows its own step text. Claude Code's statusLine shows only in the Terminal view. The dock is deliberately cleared. |
 | S17 | Surfaces | Notifications | `sdk.d.ts:5701` `SDKNotificationMessage`; `Notification` hook | `cc/runner.ts:589-594`; `cc/prompts.ts:77-81`; `cc/runner.ts:333-336` | Partial | Only `permission_prompt` notifications are acted on. |
 | S18 | Surfaces | Turn errors | result error subtypes; `StopFailure` | `cc/runner.ts:371-377,412-416,603-614`; `ui/coding/CodeSessionPage.tsx:171` | Full | |
 | S19 | Surfaces | API retry status | `sdk.d.ts:3649` `SDKAPIRetryMessage` | — | Missing | Retries look like silence, and the watchdog may then fail the session as stalled (`cc/watch.ts:71`). |
@@ -142,7 +142,7 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 | S24 | Surfaces | Compaction marker | `sdk.d.ts:3819` | — | Missing | |
 | S25 | Surfaces | Local slash-command output | `sdk.d.ts:5496` `SDKLocalCommandOutputMessage` | — | Missing | On the headless path, typed `/context`, `/usage` and similar commands return nothing visible. |
 | S26 | Surfaces | Prompt suggestions | help `--prompt-suggestions`; `sdk.d.ts:2106,5860` | — | Missing | |
-| S27 | Surfaces | Permission denied by Claude Code (rules, auto mode) | `sdk.d.ts:5753` | — | Missing | Only Boathouse's own denials are noted (`cc/prompts.ts:206,296`). |
+| S27 | Surfaces | Permission denied by Claude Code (rules, auto mode) | `sdk.d.ts:5753` | — | Missing | Only Tabs' own denials are noted (`cc/prompts.ts:206,296`). |
 | S28 | Surfaces | Model refusal / fallback | `sdk.d.ts:5648` | — | Missing | |
 | S29 | Surfaces | The TUI itself | interactive `claude` | `cc/runner.ts:623-710`; `cc/termroutes.ts:61-107`; `ui/coding/TermView.tsx:13-139` | Full | xterm over a websocket. Only the owner can type. Headless sessions get a read-only scrollback instead. |
 | S30 | Surfaces | Session list and states | `/resume` list, `claude agents` | `cc/routes.sessions.ts:83-84`; `ui/coding/BotCoding.tsx:24-58`; `ui/coding/rows.ts:67-93` | Full | |
@@ -154,29 +154,29 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 
 ### Controls
 
-| # | Category | Claude Code item | Source of truth | Boathouse location | Status | Notes |
+| # | Category | Claude Code item | Source of truth | Tabs location | Status | Notes |
 |---|---|---|---|---|---|---|
 | C01 | Controls | Permission mode `default` | help `--permission-mode`; `sdk.d.ts:2532` | `cc/interactive.ts:7`; `cc/runner.ts:518` | Full | The "Ask" setting maps to `default`. |
 | C02 | Controls | Permission mode `acceptEdits` | `sdk.d.ts:2532` | `cc/interactive.ts:7`; `cc/perms.ts:87`; `ui/claude-code/permissions.ts:5` | Full | "Auto" maps to `acceptEdits` in the TUI. Headless keeps `default` and auto-allows edits inside the session folder. |
 | C03 | Controls | Permission mode `plan` / enter plan mode | help `--permission-mode plan`; `sdk-tools.d.ts:35` | `cc/interactive.ts:7`; `cc/runner.ts:518` | Missing | Modes map only to default and acceptEdits. Claude can still call EnterPlanMode on its own. |
 | C04 | Controls | `bypassPermissions`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` | help; `sdk.d.ts:2040` | `cc/runner.ts:174-178`; `cc/interactive.ts:21-24` | N/A | Forbidden by design. The Bot's Skip permissions covers attended sessions instead (`cc/prompts.ts:157-160`). |
 | C05 | Controls | Permission mode `dontAsk` | `sdk.d.ts:2532` | — | Missing | |
-| C06 | Controls | Permission mode `auto` (classifier) | help `--permission-mode auto`, `auto-mode` | `cc/prompts.ts:227-259` | Partial | Never passed to Claude Code. Boathouse's own autonomy judge plays that role. |
-| C07 | Controls | Allowed tools | help `--allowedTools`; `sdk.d.ts:1617` | `cc/perms.ts:82-93`; `ui/claude-code/ReposSettings.tsx:134-144`; `cc/runner.ts:177` | Partial | Boathouse keeps its own allow list. The SDK option is refused because it bypasses `canUseTool`, and the list doesn't use Claude Code's rule syntax (`Bash(git *)`). |
+| C06 | Controls | Permission mode `auto` (classifier) | help `--permission-mode auto`, `auto-mode` | `cc/prompts.ts:227-259` | Partial | Never passed to Claude Code. Tabs' own autonomy judge plays that role. |
+| C07 | Controls | Allowed tools | help `--allowedTools`; `sdk.d.ts:1617` | `cc/perms.ts:82-93`; `ui/claude-code/ReposSettings.tsx:134-144`; `cc/runner.ts:177` | Partial | Tabs keeps its own allow list. The SDK option is refused because it bypasses `canUseTool`, and the list doesn't use Claude Code's rule syntax (`Bash(git *)`). |
 | C08 | Controls | Disallowed tools | help `--disallowedTools`; `sdk.d.ts:1637` | `cc/runner.ts:459,518,636` | Partial | A fixed deny list (force push, hard reset, mail, Stripe) that can't be configured. |
 | C09 | Controls | Built-in tool set | help `--tools`; `sdk.d.ts:1674` | — | Missing | |
 | C10 | Controls | Model | help `--model`; `sdk.d.ts:1996`, `:3066` `supportedModels()` | `cc/store.ts:30,45`; `cc/tools.ts:56`; `cc/runner.ts:509,517`; `cc/interactive.ts:15` | Partial | Not on the desktop Claude Code page (`cc/store.ts:36`; `ReposSettings.tsx` has no model field). The schema field is free text, which breaks the "known set means select" UI rule. No model list. |
 | C11 | Controls | Fallback model | help `--fallback-model`; `sdk.d.ts:1718` | — | Missing | |
 | C12 | Controls | Effort | help `--effort`; `sdk.d.ts:1947`; init `effort` | — | Missing | |
 | C13 | Controls | Thinking budget / display | `sdk.d.ts:1940,1956,2976` | — | Missing | |
-| C14 | Controls | Max turns | `sdk.d.ts:1961` | `cc/store.ts:42`; `cc/watch.ts:70` | Partial | Boathouse caps minutes per turn, not the number of turns. |
-| C15 | Controls | Max budget (USD) | help `--max-budget-usd` (print only); `sdk.d.ts:1966` | `cc/runner.ts:518,372,489-494`; `ui/claude-code/ReposSettings.tsx:51` | Partial | Enforced only on the headless path. The live TUI (the default) gets no budget flag, only Boathouse's usage check when a session starts or resumes. |
-| C16 | Controls | Append to the system prompt | help `--append-system-prompt`; `sdk.d.ts:2451` | `cc/interactive.ts:10,15`; `cc/runner.ts:515` | Partial | Only Boathouse's fixed CARD_HINT. Headless sends it in the first message instead. |
+| C14 | Controls | Max turns | `sdk.d.ts:1961` | `cc/store.ts:42`; `cc/watch.ts:70` | Partial | Tabs caps minutes per turn, not the number of turns. |
+| C15 | Controls | Max budget (USD) | help `--max-budget-usd` (print only); `sdk.d.ts:1966` | `cc/runner.ts:518,372,489-494`; `ui/claude-code/ReposSettings.tsx:51` | Partial | Enforced only on the headless path. The live TUI (the default) gets no budget flag, only Tabs' usage check when a session starts or resumes. |
+| C16 | Controls | Append to the system prompt | help `--append-system-prompt`; `sdk.d.ts:2451` | `cc/interactive.ts:10,15`; `cc/runner.ts:515` | Partial | Only Tabs' fixed CARD_HINT. Headless sends it in the first message instead. |
 | C17 | Controls | Replace the system prompt | help `--system-prompt` | — | Missing | |
 | C18 | Controls | Setting sources | help `--setting-sources`; `sdk.d.ts:2300` | `cc/runner.ts:520` | Partial | Always user + project + local; not configurable. |
 | C19 | Controls | MCP servers from the owner's config | `settingSources`; `mcp list` | `cc/runner.ts:520`; `cc/prompts.ts:219` | Partial | *Corrected in the spot-check, was Full.* The cited line only sets `settingSources`. Whether user and `.mcp.json` servers actually connect (including project approval) was not verified, and no status is shown. |
 | C20 | Controls | MCP config / strict MCP | help `--mcp-config`, `--strict-mcp-config`; `sdk.d.ts:1991,2349` | — | Missing | |
-| C21 | Controls | Extra settings file | help `--settings`; `sdk.d.ts:2260` | `cc/runner.ts:625,636,640` | Partial | Used only for Boathouse's own hooks and deny list. |
+| C21 | Controls | Extra settings file | help `--settings`; `sdk.d.ts:2260` | `cc/runner.ts:625,636,640` | Partial | Used only for Tabs' own hooks and deny list. |
 | C22 | Controls | Output style | init `output-style` | typed | Partial | |
 | C24 | Controls | Environment variables | `sdk.d.ts:1694` | `cc/runner.ts:187-195,503` | Partial | The env has credentials stripped. The owner can't add variables. |
 | C25 | Controls | Working directory | `sdk.d.ts:1631` | `cc/runner.ts:517,642,731-744` | Full | |
@@ -186,14 +186,14 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 | C29 | Controls | Verbose / debug | help `--verbose`, `-d/--debug`, `--debug-file`; `sdk.d.ts:2331,2336` | `cc/runner.ts:519` | Partial | The stderr tail is kept and shown in the log. There is no verbose or debug switch. |
 | C30 | Controls | Autocompact window | help `--autocompact`; init `autocompact` | — | Missing | |
 | C31 | Controls | Sandbox | `sdk.d.ts:2242` | — | Missing | |
-| C32 | Controls | `--bare`, `--safe-mode`, `--restricted` | help | — | Missing | `--restricted` fits Boathouse's safety stance (code-running tools off by default, file tools confined to the working dirs). |
-| C33 | Controls | Session persistence / fixed session id | help `--no-session-persistence`, `--session-id` | — | N/A | Boathouse needs persisted sessions in order to resume them. |
-| C34 | Controls | Scripting formats | help `--json-schema`, `--output-format`, `--input-format`, `--replay-user-messages`; `sdk.d.ts:2009` | — | N/A | Scripting interfaces; Boathouse drives the SDK directly. |
+| C32 | Controls | `--bare`, `--safe-mode`, `--restricted` | help | — | Missing | `--restricted` fits Tabs' safety stance (code-running tools off by default, file tools confined to the working dirs). |
+| C33 | Controls | Session persistence / fixed session id | help `--no-session-persistence`, `--session-id` | — | N/A | Tabs needs persisted sessions in order to resume them. |
+| C34 | Controls | Scripting formats | help `--json-schema`, `--output-format`, `--input-format`, `--replay-user-messages`; `sdk.d.ts:2009` | — | N/A | Scripting interfaces; Tabs drives the SDK directly. |
 | C35 | Controls | Cache, accessibility and host flags | help `--exclude-dynamic-system-prompt-sections`, `--system-prompt-snapshot`, `--ax-screen-reader`, `--betas`, `--file`, `--tmux` | — | N/A | Prompt-cache tuning, screen-reader rendering, cloud file download and tmux layout don't apply to an embedded host. |
 | C36 | Controls | Disable slash commands | help `--disable-slash-commands` | — | Missing | |
 | C37 | Controls | Per-session plugin dir / URL | help `--plugin-dir`, `--plugin-url` | — | Missing | |
 | C38 | Controls | SendUserMessage tool | help `--brief` | — | Missing | |
-| C39 | Controls | Run mode: live TUI vs headless (`-p`) | help `-p/--print` | `cc/runner.ts:510,623-710`; `cc/store.ts:24`; `ui/claude-code/ReposSettings.tsx:61-62` | Full | The setting's hint is out of date for Claude Code: it says approvals happen in the terminal and the Bot only hears back when the CLI exits. In fact PermissionRequest goes to Boathouse cards and each Stop reports a turn. |
+| C39 | Controls | Run mode: live TUI vs headless (`-p`) | help `-p/--print` | `cc/runner.ts:510,623-710`; `cc/store.ts:24`; `ui/claude-code/ReposSettings.tsx:61-62` | Full | The setting's hint is out of date for Claude Code: it says approvals happen in the terminal and the Bot only hears back when the CLI exits. In fact PermissionRequest goes to Tabs cards and each Stop reports a turn. |
 
 (C23 "worktree" is tracked as action A39.)
 
@@ -221,13 +221,13 @@ Also worth noting:
 16 of the 24 rows first marked Full were picked at random (Python `random.sample`, seed 20261130): A02, A05, A06, A18, A19, A39, C02, C19, C25, C26, C27, S10, S11, S18, S30, S35. Their cited lines were re-opened and checked against the claim.
 
 - **15 confirmed** as cited.
-- **1 corrected:** C19, "MCP servers from config", went from Full to Partial. `cc/runner.ts:520` shows that `settingSources` is set, not that MCP servers connect, and nothing in Boathouse shows their status.
+- **1 corrected:** C19, "MCP servers from config", went from Full to Partial. `cc/runner.ts:520` shows that `settingSources` is set, not that MCP servers connect, and nothing in Tabs shows their status.
 - S35's citation was tightened from `rows.ts` to `cc/runner.ts:161-170` plus `CodeSessionPage.tsx:169`. Its status did not change.
 - After the check, one Full row was added (C39). The final count is 24 Full rows.
 
 ## Limits of this audit
 
-- **Not run:** no Boathouse server, Electron app or session was started. Statuses come from reading the code.
+- **Not run:** no Tabs server, Electron app or session was started. Statuses come from reading the code.
 - **Typed slash commands on the headless path:** said to reach Claude Code because steer forwards text verbatim, but not exercised.
 - **TUI-only commands:** commands outside the `init` list (rewind, memory, permissions, hooks UIs) were not checked against 2.1.332.
 - **Other CLI agents:** Cursor and Codex sessions share the session page but were not audited.
@@ -297,7 +297,7 @@ What is left, and why:
 | A28 | Missing | Missing | **Full** | `parity A28` (parity.test.ts:409); codeSettingsParity.test.ts; claude mcp login/logout from Settings, followed to the end; URL elicitation in the tab |
 | A30 | Missing | Missing | **Full** | `parity A30` (parity.test.ts:432); codeSettingsParity.test.ts; plugins and marketplaces in Settings; Reload plugins in the tab; per-session plugin folders |
 | A42 | N/A | N/A | **N/A** | `parity A42` (parity.test.ts:548); the SDK's binary ships with the app |
-| A44 | N/A | N/A | **N/A** | `parity A44` (parity.test.ts:565); cloud, teleport, remote control, IDE and Chrome hand the session to another host; Boathouse is the host |
+| A44 | N/A | N/A | **N/A** | `parity A44` (parity.test.ts:565); cloud, teleport, remote control, IDE and Chrome hand the session to another host; Tabs is the host |
 | A45 | N/A | N/A | **N/A** | `parity A45` (parity.test.ts:569); setup and authoring tools, not a coding session |
 | SL05 | N/A | N/A | **N/A** | `parity SL05` (parity.test.ts:606); terminal cosmetics and diagnostics |
 | C04 | N/A | N/A | **N/A** | `parity C04` (parity.test.ts:981); kept refused (the owner's call): it approves without Tabs's gate. Skip permissions covers attended sessions |
@@ -382,7 +382,7 @@ What is left, and why:
 
 ## Feature summary
 
-| Feature | Boathouse now |
+| Feature | Tabs now |
 |---|---|
 | Token and thinking streaming | Streaming over the event stream; thinking rows (build) |
 | `api_retry` items, `rate_limit_event` windows | Notes and chips |

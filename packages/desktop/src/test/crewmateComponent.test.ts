@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MATE_SHAPES } from '@boathouse/protocol'
+import { MATE_SHAPES } from '@tabs/protocol'
 import { BotCrewmate } from '../renderer/src/components/crewmate/BotCrewmate'
 import { Crewmate } from '../renderer/src/components/crewmate/Crewmate'
 

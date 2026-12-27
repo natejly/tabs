@@ -1,6 +1,6 @@
-import { SECRET_ENV_NAME as SECRET } from '@boathouse/protocol'
+import { SECRET_ENV_NAME as SECRET } from '@tabs/protocol'
 
-/** Copy of `env` without secret-looking variables (and BOATHOUSE_UC_CREDENTIAL). Used for every spawned shell. */
+/** Copy of `env` without secret-looking variables (and TABS_UC_CREDENTIAL). Used for every spawned shell. */
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(env)) if (!SECRET.test(k)) out[k] = v

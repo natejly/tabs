@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 /** The words a Bot's own finished voice_speak call asks to read aloud, or null: not that Bot's, not voice_speak, an author agent's, older than the mount (a replay), or already played. Marks the entry played. */
 export function spokenText(e: Entry, botId: string | undefined, mountedAt: number, done: Set<string>): string | null {

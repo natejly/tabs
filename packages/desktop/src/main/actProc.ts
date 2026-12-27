@@ -1,5 +1,5 @@
 // JSON-lines client for the boathouse-act helper. Only commands.ts / commandsPlugin.ts import this: no renderer or IPC path reaches it.
-import { MEDIA_KEYS, WINDOW_POSITIONS, type MediaKey, type WindowPosition } from '@boathouse/protocol'
+import { MEDIA_KEYS, WINDOW_POSITIONS, type MediaKey, type WindowPosition } from '@tabs/protocol'
 
 export type ActOp =
   | { op: 'apps' }

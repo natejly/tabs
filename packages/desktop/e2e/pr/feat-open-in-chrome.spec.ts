@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { OPEN_LOG as LOG, resetOpenLog } from '../openInChromeStub'
 
-// Open in Chrome on an owner tab: the opener is stubbed (BOATHOUSE_OPEN_IN_CHROME_STUB logs the target), so no real Chrome is touched.
+// Open in Chrome on an owner tab: the opener is stubbed (TABS_OPEN_IN_CHROME_STUB logs the target), so no real Chrome is touched.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-open-in-chrome'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''

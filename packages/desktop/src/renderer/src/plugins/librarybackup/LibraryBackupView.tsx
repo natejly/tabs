@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type AppRow } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type AppRow } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText, req } from '../../api'
 import { NeedGoogle } from '../../components/apps/NeedGoogle'

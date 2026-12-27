@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import type { ClaudePlanStatus, ClaudePlanWindow } from '@boathouse/protocol'
+import type { ClaudePlanStatus, ClaudePlanWindow } from '@tabs/protocol'
 import { tmpdir } from 'node:os'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

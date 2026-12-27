@@ -1,4 +1,4 @@
-import { CODE_ENGINES } from '@boathouse/protocol'
+import { CODE_ENGINES } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'

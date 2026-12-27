@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { spokenText } from '../renderer/src/plugins/voice/spoken'
 
 const R = join(import.meta.dirname, '../renderer/src')

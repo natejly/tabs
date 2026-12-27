@@ -12,7 +12,7 @@
 .ab-drop .ntp-head h3 { font-size: var(--t-13); color: var(--text-3); }
 .ntp-acts { margin-left: auto; margin-right: -4px; display: flex; gap: var(--s-1); }
 
-/* The Bot's computer: a small button under its face. */
+/* The Bot's computer: a small button under its face. While its screen is on, the button holds a still of it above its name (`shot`). */
 .ntp-tiles { display: flex; justify-content: center; }
 .ntp-sec[data-id='computer'] { margin-top: var(--s-3); }
 .ntp-tile { height: 32px; display: inline-flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text-2); font: inherit; font-size: var(--t-13); }
@@ -20,6 +20,8 @@
 .ntp-tile.sel { background: var(--hl-fill); }
 .ntp-tile:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ntp-tile .ntp-live { margin-right: 0; }
+.ntp-tile.shot { flex-wrap: wrap; justify-content: center; width: 240px; max-width: 100%; height: auto; padding: var(--s-2); border-radius: var(--radius-lg); }
+.ntp-shot { flex: none; width: 100%; height: auto; box-sizing: border-box; border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
 
 /* A coding session: its status dot, its name over the project and computer, then the state and how long ago. */
 .ntp-row.ntp-session { height: 52px; border-radius: var(--radius-md); }
@@ -76,6 +78,7 @@
   .ntp-face { height: 64px; }
   .ntp-face > * { zoom: 0.62; }
   .ntp-sec { margin-top: var(--s-4); }
+  .ntp-tile.shot { width: 176px; }
 }
 
 /* The page's last thing, in the corner; a longer page scrolls to it, so it never lies over a file. */

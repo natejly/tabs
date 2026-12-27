@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { keyedCache, type KeyedCache } from '../../../lib/keyedCache'
 
 // What a coding tab last read from the server, so a tab shown again (closed and reopened, a view beside it, Details opening) paints at once and refreshes behind.

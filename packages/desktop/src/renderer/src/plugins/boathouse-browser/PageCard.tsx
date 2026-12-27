@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BrowserAsk } from '@boathouse/protocol'
+import type { BrowserAsk } from '@tabs/protocol'
 import { useApp } from '../../context'
 import { errText } from '../../api'
 import { answerAsk, askFor } from './asks'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_ROW_LAYOUT } from '@boathouse/protocol'
+import { DEFAULT_ROW_LAYOUT } from '@tabs/protocol'
 import { moveItem } from '../renderer/src/plugins/claude-code/RowLayoutSettings'
 
 test('row layout editor: move between lines, within a line, and the title cannot hide', () => {

@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { codeApi } from '../api'
 
 /** The link "Copy link" puts on the clipboard: chips in Markdown, opens from another app (main/links.ts), and becomes an @mention when pasted into a session. */

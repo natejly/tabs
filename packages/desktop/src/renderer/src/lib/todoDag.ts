@@ -1,4 +1,4 @@
-import type { PlanItem } from '@boathouse/protocol'
+import type { PlanItem } from '@tabs/protocol'
 
 /** Older cards omit `state`. Pending with an unfinished dependency is Waiting. A stored `blocked` whose reason is "waiting on …" is Waiting too. */
 export function shown(t: PlanItem, todos: PlanItem[]): string {

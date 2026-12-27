@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession } from '@tabs/protocol'
 
 /** A side chat's opening: the server logs the whole briefing it gave the agent. The tab shows the owner's question as theirs and keeps the briefing folded; nothing the agent got changes. */
 export interface SideBrief { seq: number; title: string; text: string }

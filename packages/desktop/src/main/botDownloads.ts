@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { downloadName } from './webGuard'
 import { BLOCKED, BotNotes, downloadNote } from '../shared/botNotes'
 import { serverToken, serverUrl } from './server'
-import { MAX_PENDING_PROMPTS, addBotDownload, capBotDownload, botDownloadPrompt, botDownloadRefusal, type BotDownload } from '../shared/botDownloads'
+import { hasRoom } from './saveStream'
+import { MAX_PENDING_PROMPTS, addBotDownload, capBotDownload, botDownloadPrompt, type BotDownload } from '../shared/botDownloads'
 import { t } from '../shared/i18n'
 
 /**
@@ -43,7 +44,7 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
   let host = ''
   try { host = new URL(url).host } catch { /* blob: or odd address: the prompt says "A page" */ }
   const total = Math.max(0, item.getTotalBytes())
-  const refused = botDownloadRefusal(total) ? BLOCKED.size : asking >= MAX_PENDING_PROMPTS ? BLOCKED.busy : !/^(https?|blob):/i.test(url) ? BLOCKED.scheme : ''
+  const refused = !hasRoom(app.getPath('userData'), total) ? BLOCKED.disk : asking >= MAX_PENDING_PROMPTS ? BLOCKED.busy : !/^(https?|blob):/i.test(url) ? BLOCKED.scheme : ''
   if (refused) { botNotes.push(agentId, downloadNote('blocked', item.getFilename(), refused)); return item.cancel() }
   const name = item.getFilename()
   const temp = join(holding(), randomUUID())
@@ -51,7 +52,8 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
   // Listened for now, not after the yes: a finished download says so once, often before the owner has read the card.
   const finished = new Promise<string>((ok) => item.once('done', (_e, state) => ok(state)))
   item.pause()
-  capBotDownload(item) // the advertised size can be 0 or a lie: count the bytes
+  let why = ''
+  capBotDownload(item, total, () => hasRoom(app.getPath('userData')), (w) => { why = BLOCKED[w] }) // the advertised size can be 0 or a lie: count the bytes
   asking++
   const entry: Live = { name, waiting: true, cancelled: false }
   ;(live.get(agentId) ?? live.set(agentId, new Map()).get(agentId)!).set(item, entry)
@@ -74,7 +76,7 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
       done.set(agentId, addBotDownload(botDownloadsOf(agentId), { name: path.split(/[/\\]/).pop() ?? 'file', path, size: item.getReceivedBytes(), host, at: Date.now() }))
       botNotes.push(agentId, downloadNote('saved', name))
     } catch {
-      botNotes.push(agentId, downloadNote('failed', name))
+      botNotes.push(agentId, downloadNote('failed', name, why))
     } finally {
       rmSync(temp, { force: true }) // gone already when it was moved
     }

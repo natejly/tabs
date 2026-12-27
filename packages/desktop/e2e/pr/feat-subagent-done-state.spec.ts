@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// A finished subagent reads as finished: green check avatar, "Done · steps · time", live group counts, and the running pill drops away.
+// A finished subagent reads as finished: green check avatar, "Done · steps · time", live group counts, and the row above the message box goes away.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
 const SHOTS = process.env.SHOT_DIR
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -50,14 +50,14 @@ const kid = (id: string, parent: string): Ev[] => [{ kind: 'tool_use', id, name:
 const push = (page: any, e: Ev) => page.evaluate((x: Ev) => (window as any).__push(x), e)
 const base: Ev[] = [{ kind: 'note', text: 'go', from: 'owner', first: true }, task('A', 'First job'), task('B', 'Second job'), task('C', 'Third job'), ...kid('a1', 'A'), ...kid('a2', 'A'), ...kid('b1', 'B')]
 
-test('finishing is visible live: check avatars, "Done" lines, header counts, and the pill counts only running agents', async ({ page, env }, info) => {
+test('finishing is visible live: check avatars, "Done" lines, header counts, and agents the turn waits for are not background work', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: base, state: 'running' })
   const scroll = tab.locator('.ct-scroll')
   const group = scroll.getByTestId('tl-agentgroup')
-  const pill = tab.getByTestId('ct-agents')
+  const waiting = tab.getByTestId('bgwork-row')
   await expect(group.getByTestId('tl-group-status')).toHaveText('3 working', { timeout: 15_000 })
-  await expect(pill).toContainText('3 agents running')
+  await expect(waiting).toHaveCount(0)
   await group.locator('.tl-agent-head').click()
   const row = (t: string) => scroll.getByTestId('tl-agent').filter({ hasText: t })
   await push(page, { kind: 'tool_result', toolUseId: 'A', tail: 'ok', isError: false })
@@ -66,16 +66,14 @@ test('finishing is visible live: check avatars, "Done" lines, header counts, and
   await expect(row('First job').locator('.tl-avatar.done .tl-icon, .tl-avatar.done svg')).toHaveCount(1)
   await expect(row('First job').locator('.tl-agent-sub')).toHaveText(/^Done · 2 steps · \d+s$/)
   await expect(row('Second job').locator('.tl-avatar')).toHaveAttribute('data-state', 'running')
-  await expect(pill).toContainText('2 agents running')
   expect(await row('First job').locator('.tl-avatar').evaluate((el) => getComputedStyle(el).color)).not.toBe(await row('Second job').locator('.tl-avatar').evaluate((el) => getComputedStyle(el).color))
   await push(page, { kind: 'tool_result', toolUseId: 'B', tail: 'boom: the file is missing', isError: true })
   await expect(row('Second job').locator('.tl-agent-sub')).toHaveText('Failed: boom: the file is missing', { timeout: 15_000 })
   await expect(row('Second job').locator('.tl-avatar')).toHaveAttribute('data-state', 'error')
-  await expect(pill).toContainText('1 agent running')
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/done-mixed-${info.project.name}.png` })
   await push(page, { kind: 'tool_result', toolUseId: 'C', tail: 'ok', isError: false })
   await expect(group.getByTestId('tl-group-status')).toHaveText('2 done, 1 failed', { timeout: 15_000 })
-  await expect(pill).toHaveCount(0)
+  await expect(waiting).toHaveCount(0)
 })
 
 test('all finished: the header says all done with a check, and every avatar is a check', async ({ page, env }, info) => {
@@ -88,7 +86,7 @@ test('all finished: the header says all done with a check, and every avatar is a
   await expect(group.getByTestId('tl-group-status')).toHaveText('all done', { timeout: 15_000 })
   await expect(group.getByTestId('tl-group-status').locator('svg')).toHaveCount(1)
   await expect(group.locator('.tl-avatars .tl-avatar.done')).toHaveCount(3)
-  await expect(tab.getByTestId('ct-agents')).toHaveCount(0)
+  await expect(tab.getByTestId('bgwork-row')).toHaveCount(0)
   expect(await group.locator('.tl-avatars .tl-avatar.pop').count()).toBe(0) // a settled transcript does not replay the pop
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/done-all-${info.project.name}.png` })
 })

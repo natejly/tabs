@@ -1,11 +1,11 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { CODE_ENGINE_LABELS, CODE_ENGINES, OUTSIDE_CLIENTS, type OutsidePairCode, OUTSIDE_DEFAULT_SCOPES, OUTSIDE_START_MODES, type CodeEngineId, type CodeEvent, type OutsideAgent, type OutsideScopes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_ENGINES, OUTSIDE_CLIENTS, type OutsidePairCode, OUTSIDE_DEFAULT_SCOPES, OUTSIDE_START_MODES, type CodeEngineId, type CodeEvent, type OutsideAgent, type OutsideScopes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clientKey, denyNonOwner, isLoopback } from '../../auth.js'
 import { postInstead } from '../../errors.js'
@@ -28,7 +28,7 @@ import { assemble } from './attachmap.js'
 import { MORE_NAMES, MORE_READS, MORE_TOOLS, runMore } from './outsidetools.js'
 
 /**
- * Outside agents over MCP (row 42): Claude Code, Codex or Cursor running in the owner's own terminal reach Boathouse's loopback `/mcp` with a token the owner made in Settings,
+ * Outside agents over MCP (row 42): Claude Code, Codex or Cursor running in the owner's own terminal reach Tabs' loopback `/mcp` with a token the owner made in Settings,
  * and start, message, finish, stop and watch coding sessions. Each token is an untrusted participant with its own name ("<name> (outside agent)"): never the owner,
  * never source 'user'. Its sessions run tainted (every Bash asks, nothing pre-approved to push), and what it gets back from a worker is marked untrusted.
  */

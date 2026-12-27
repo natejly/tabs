@@ -1,4 +1,4 @@
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { clock, dayText } from './timeFormat'
 
 /** Plain-words schedules for "Keep this updated". Anything else goes through the custom picker (lib/routines buildCron). */

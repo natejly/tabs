@@ -1,4 +1,4 @@
-import type { ProviderUpdateRow } from '@boathouse/protocol'
+import type { ProviderUpdateRow } from '@tabs/protocol'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { useProviderUpdates } from '../lib/updates'

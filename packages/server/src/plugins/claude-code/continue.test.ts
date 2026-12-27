@@ -1,7 +1,7 @@
 // Carrying on a failed coding session for another plugin: what an unattended continuation may never do, and what the owner's own request still may.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { secretRefText } from '@boathouse/protocol'
+import { secretRefText } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { store as codeMcps } from '../code-mcp/model.js'

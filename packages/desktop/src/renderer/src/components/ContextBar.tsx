@@ -1,4 +1,4 @@
-import type { ContextResponse } from '@boathouse/protocol'
+import type { ContextResponse } from '@tabs/protocol'
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

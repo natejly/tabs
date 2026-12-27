@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { backgroundClick } from '../lib/openClick'

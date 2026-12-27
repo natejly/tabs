@@ -1,4 +1,4 @@
-import { STEP_MODE_LABEL, type Mission, type MissionNeed, type MissionStep } from '@boathouse/protocol'
+import { STEP_MODE_LABEL, type Mission, type MissionNeed, type MissionStep } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { WidgetAction, WidgetType } from '../types.js'

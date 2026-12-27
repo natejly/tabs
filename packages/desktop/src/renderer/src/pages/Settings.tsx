@@ -1,6 +1,6 @@
 import {
   DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch, type Settings as SettingsT,
-} from '@boathouse/protocol'
+} from '@tabs/protocol'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'

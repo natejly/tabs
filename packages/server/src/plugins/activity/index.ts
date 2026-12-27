@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { CtxWeakMap } from '../../rawctx.js'
 import type { PluginManifest } from '../types.js'
 import { cleanLine, Narrator, SCHEMA, SYSTEM } from './narrator.js'

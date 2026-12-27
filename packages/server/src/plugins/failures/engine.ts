@@ -1,5 +1,5 @@
 // The life of a failure: recorded once, retried only when the owner switched that on and it is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
-import { stripNoReply, type Entry, type InboxAction, type InboxPublish, type Task } from '@boathouse/protocol'
+import { stripNoReply, type Entry, type InboxAction, type InboxPublish, type Task } from '@tabs/protocol'
 import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'

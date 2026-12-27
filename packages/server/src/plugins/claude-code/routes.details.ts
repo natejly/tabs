@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { CodeLineageItem, CodeLineageRes } from '@boathouse/protocol'
+import type { CodeLineageItem, CodeLineageRes } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'

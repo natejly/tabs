@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'

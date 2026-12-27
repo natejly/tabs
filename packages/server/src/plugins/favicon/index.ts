@@ -9,7 +9,7 @@ export function knownSite(ctx: Pick<Ctx, 'settings' | 'plugins'>, domain: string
   return domainTrusted(domain, ctx.settings.get().trustedDomains) || domainTrusted(domain, apps)
 }
 
-/** Site icons for chat links, fetched only for sites the owner knows (trusted, a connected app, or visited). `BOATHOUSE_FAVICON_DDG=1` tries DuckDuckGo when a site has none. Off unless that is set. No settings switch. */
+/** Site icons for chat links, fetched only for sites the owner knows (trusted, a connected app, or visited). `TABS_FAVICON_DDG=1` tries DuckDuckGo when a site has none. Off unless that is set. No settings switch. */
 const favicon: PluginManifest = {
   id: 'favicon',
   name: 'Link icons',
@@ -22,6 +22,6 @@ const favicon: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
-  routes: (app, ctx) => mountFavicon(app, ctx.cfg.dataRoot, realNet(), process.env.BOATHOUSE_FAVICON_DDG === '1', (domain) => knownSite(ctx, domain)),
+  routes: (app, ctx) => mountFavicon(app, ctx.cfg.dataRoot, realNet(), process.env.TABS_FAVICON_DDG === '1', (domain) => knownSite(ctx, domain)),
 }
 export default favicon

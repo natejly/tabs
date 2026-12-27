@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { REVIEWER_MODEL } from '@boathouse/protocol'
+import { REVIEWER_MODEL } from '@tabs/protocol'
 import { alwaysHuman, autoReview } from './approvals.js'
 import { QUICK_SURE, triage, triageChoice } from './decisions.js'
 import { FakeClaude, makeCtx } from './testutil.js'

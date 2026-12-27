@@ -1,6 +1,6 @@
 // The harness of the failure tests: a real loop on a scripted model, with a clock and a phone push of its own.
 import { test } from 'node:test'
-import type { Entry, Task } from '@boathouse/protocol'
+import type { Entry, Task } from '@tabs/protocol'
 import { guardTiming, type BetaMessage, type StreamHandlers, type TurnRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { ProviderError } from '../../providers/wire.js'

@@ -1,4 +1,4 @@
-import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef, type CodeSession } from '@boathouse/protocol'
+import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef, type CodeSession } from '@tabs/protocol'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'

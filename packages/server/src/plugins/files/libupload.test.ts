@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { png } from '../../uploads/fixtures/make-fixtures.js'
@@ -47,11 +47,10 @@ test('library allow-list: accept by extension and sniffed type, reject fakes, ar
   } finally { cleanup() }
 })
 
-test('library size cap: protocol check rejects over the limit with a clear reason', async () => {
-  const { libraryUploadError, LIBRARY_UPLOAD_MAX } = await import('@boathouse/protocol')
-  assert.equal(libraryUploadError('big.mp4', LIBRARY_UPLOAD_MAX), undefined)
-  assert.match(libraryUploadError('big.mp4', LIBRARY_UPLOAD_MAX + 1)!, /the limit is 1 GB/)
-  assert.match(libraryUploadError('a.zip', 1)!, /Archives/)
+test('library uploads: refused by type, never by size', async () => {
+  const { libraryUploadError } = await import('@tabs/protocol')
+  assert.equal(libraryUploadError('big.mp4'), undefined)
+  assert.match(libraryUploadError('a.zip')!, /Archives/)
 })
 
 test('SVG is stored as a download: never inline, never with a renderable type, sandboxed', async () => {

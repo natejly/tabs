@@ -7,7 +7,7 @@ import { expect, test } from '../fixtures'
 import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openSessions } from '../stage'
 
-// The Cursor engine's desktop surfaces against the scripted fake CLI (server/src/plugins/cursor-cli/fakecursor.mjs; BOATHOUSE_CURSOR_BIN is set in e2e/fixtures.ts): no `cursor-agent` and no Cursor account is ever touched.
+// The Cursor engine's desktop surfaces against the scripted fake CLI (server/src/plugins/cursor-cli/fakecursor.mjs; TABS_CURSOR_BIN is set in e2e/fixtures.ts): no `cursor-agent` and no Cursor account is ever touched.
 test.use({ keys: false })
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })

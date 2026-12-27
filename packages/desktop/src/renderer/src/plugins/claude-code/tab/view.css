@@ -25,6 +25,12 @@
 .fv-sub { padding: var(--s-1) var(--s-3); font-size: var(--t-12); }
 .fv-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .fv-empty { justify-content: center; }
+/* A linked file over the chat: a fixed height, so the frame does not jump when the text comes in. The file scrolls, not the dialog. */
+.ui-dialog.fv-dialog { width: min(1024px, 100%); height: min(85vh, 900px); max-height: none; padding: 0; gap: 0; }
+.fv-dialog > .ui-dialog-head { flex: none; gap: var(--s-1); padding: var(--s-3) var(--s-3) var(--s-2) var(--s-4); }
+.fv-dialog > .ui-dialog-head > h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-dialog > .ui-dialog-body { flex: 1; margin: 0; padding: 0; overflow: hidden; }
+.fv-dialog-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fv-head { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3); border-bottom: var(--hairline) solid var(--border); min-width: 0; }
 .fv-path { flex: 1; min-width: 0; font: var(--t-12)/var(--lh-1) var(--mono); color: var(--text-2); }
 .fv-back { display: none; }
@@ -65,8 +71,9 @@
 
 /* File viewers: wrap, line hit, media, markdown, notebook (FileViews.tsx) */
 .fr-code { position: relative; }
+.fr-code:focus-visible { outline-offset: -3px; } /* inside: it fills its frame, which would cut the ring off */
 .fr-code[data-wrap] .fr-src { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.fr-hit { position: absolute; left: 0; right: 0; height: 1.5em; background: var(--accent-soft, var(--surface-hover)); pointer-events: none; opacity: 0.6; }
+.fr-hit { position: absolute; left: 0; right: 0; height: 1.5em; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
 .fv-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-bottom: var(--hairline) solid var(--border); }
 .fv-image { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fv-canvas { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: var(--s-3); background: var(--surface); }
@@ -87,7 +94,7 @@
 .fv-wave > span[data-played] { background: var(--accent); }
 .fv-nb-html { width: 100%; height: 240px; border: var(--hairline) solid var(--border); background: var(--white); resize: vertical; }
 .fr-large { flex-direction: column; flex: 1; }
-.fr-lblock { display: flex; flex: none; }
+.fr-lblock { position: relative; display: flex; flex: none; }
 .fr-lblock > .fr-gutter { align-self: stretch; }
 .fr-lend { flex: none; height: 1px; }
 .fv-nb { flex: 1; min-height: 0; overflow: auto; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow, IntegrationItem, RecommendedItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem, RecommendedItem } from '@tabs/protocol'
 import { connectionApp, openCodingServerDialog, registerCodingServerDialog, splitConnections, suggestions } from '../renderer/src/lib/plugins'
 import { MOVED_APP_VIEWS } from '../renderer/src/components/apps/viewsLib'
 import { resolvePage } from '../renderer/src/lib/nav'

@@ -7,8 +7,8 @@ import { test } from 'node:test'
 /** The menu bar pill (notch) was cut. An app that updates over one with the pill saved still has `notch` in its local settings.json. */
 test('a saved notch setting loads cleanly, other keys survive, and the next write drops it', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cutnotch-'))
-  const prev = process.env.BOATHOUSE_DATA_ROOT
-  process.env.BOATHOUSE_DATA_ROOT = root
+  const prev = process.env.TABS_DATA_ROOT
+  process.env.TABS_DATA_ROOT = root
   try {
     const file = path.join(root, 'settings.json')
     fs.writeFileSync(file, JSON.stringify({ localToolPermission: 'always', halted: true, notch: { on: true, hideFullscreen: false, fallback: true, display: '3' } }))
@@ -22,7 +22,7 @@ test('a saved notch setting loads cleanly, other keys survive, and the next writ
     ls.setDevMode(false) // idempotent: a second write changes nothing else
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).localToolPermission, 'always')
   } finally {
-    if (prev === undefined) delete process.env.BOATHOUSE_DATA_ROOT; else process.env.BOATHOUSE_DATA_ROOT = prev
+    if (prev === undefined) delete process.env.TABS_DATA_ROOT; else process.env.TABS_DATA_ROOT = prev
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

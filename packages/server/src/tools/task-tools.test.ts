@@ -452,3 +452,33 @@ test('task via agent: model applies to the run only, never to the other Bot', as
     assert.equal(r.ctx.agents.get(other.id)!.model, before)
   } finally { r.cleanup() }
 })
+
+test('a worker the turn waits for is marked foreground; a background one is not, and an owner message that leaves it running clears the mark', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    let end!: () => void
+    const held = new Promise<void>((r) => (end = r))
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown }
+    loop.runConversation = async (o: { t: { mSessionId: string } }) => {
+      await held
+      ctx.msgs.append(o.t.mSessionId, { role: 'assistant', content: [{ type: 'tool_use', id: 'u1', name: 'host_shell', input: {} }] })
+      ctx.msgs.append(o.t.mSessionId, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok' }] })
+      return 'done'
+    }
+    loop.takeSources = () => []
+    const steer = new AbortController()
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal, steerSignal: steer.signal } as unknown as ToolCtx)
+    const task = taskTools.find((t) => t.name === 'task')!
+    const waited = task.run({ description: 'waited for', prompt: 'p', background: false }, c())
+    await task.run({ description: 'left running', prompt: 'p', background: true }, c())
+    const marks = () => Object.fromEntries(ctx.tasks.list(agent.id).map((t) => [t.title, t.foreground]))
+    await waitFor(() => ctx.tasks.list(agent.id).length === 2)
+    assert.deepEqual(marks(), { 'waited for': true, 'left running': undefined })
+    steer.abort()
+    assert.match(String(await waited), /keeps running in the background/)
+    assert.deepEqual(marks(), { 'waited for': undefined, 'left running': undefined })
+    end()
+    await waitFor(() => ctx.tasks.list(agent.id).every((t) => t.status !== 'running'))
+  } finally { cleanup() }
+})

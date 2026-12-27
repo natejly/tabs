@@ -1,6 +1,6 @@
-# Boathouse RAM / performance report (2026-10-25)
+# Tabs RAM / performance report (2026-10-25)
 
-Machine: 16 GB M2 Pro MacBook Pro, macOS 26.6.2. Boathouse 1 packaged in /Applications. Measured without restarting the app.
+Machine: 16 GB M2 Pro MacBook Pro, macOS 26.6.2. Tabs 1 packaged in /Applications. Measured without restarting the app.
 
 ## What crashed the Mac
 
@@ -16,12 +16,12 @@ The 11:27 crash was a kernel **watchdog panic** (`no checkins from watchdogd in 
 | Cursor | 1.4 GB | 12 |
 | Claude.app | 1.3 GB | 15 |
 | Boathouse.app (old copy of this app, still running) | 1.1 GB | 8 |
-| **Boathouse** (all Electron processes) | **0.46 GB** | 6 |
+| **Tabs** (all Electron processes) | **0.46 GB** | 6 |
 
 Memory state at the panic: about 14 MB free, 3.3 GB wired, and the compressor holding about 11 GB.
 
 The VMs:
-- **7.1 GB is almost certainly Colima.** Its `default` profile is set to 8 GiB with `vmType: vz`. Boathouse's runtime setup starts it with a bare `colima start` when Docker is the selected backend.
+- **7.1 GB is almost certainly Colima.** Its `default` profile is set to 8 GiB with `vmType: vz`. Tabs' runtime setup starts it with a bare `colima start` when Docker is the selected backend.
 - The **four 0.6–2.2 GB VMs match the four `boathouse-box-*` Apple containers.** Each is created with `--memory 2g`, and today they all sit in the stopped state.
 
 Contributing factor: **the disk is 97% full, with 14 GB free.** macOS creates swap files on demand, and `vm.swapusage` shows 0 MB of swap. So once RAM and the compressor fill up, there is nowhere left to page to, and the watchdog panic follows. Measured disk use:
@@ -29,11 +29,11 @@ Contributing factor: **the disk is 97% full, with 14 GB free.** macOS creates sw
 - Apple container data: **17 GB**
 - Colima disk: **8 GB**
 
-## Boathouse itself (10-minute RSS sample, 30 s interval, normal idle use)
+## Tabs itself (10-minute RSS sample, 30 s interval, normal idle use)
 
 | Process | RSS first → last (max) | Avg CPU |
 |---|---|---:|
-| Main (`Boathouse`) | 128 → 73 (132) MB | 0.0% |
+| Main (`Tabs`) | 128 → 73 (132) MB | 0.0% |
 | Renderer | 123 → 84 (124) MB | **8.3%** |
 | GPU | 58 → 45 (58) MB | **6.7%** |
 | Server utility (node) | 71 → 54 (77) MB | 0.2% |
@@ -75,7 +75,7 @@ These are ordered by RAM freed on this machine.
 
 1. **Box VMs** (up to 12 GB): the idle stop, the RAM-sized cap, and working eviction. *Done in this PR.*
 2. **Claude Code sessions outside the app** (about 19 GB at the panic): every session spawns `npx rea-agents mcp` and `npx task-master-ai`, roughly 400–600 MB each. Disable those MCP servers globally, or limit them to the projects that use them, and cap the number of parallel background jobs. *Owner action.*
-3. **Colima's 8 GB profile** (7.1 GB): if Apple containers are the backend, run `colima stop`, or reduce the profile with `colima start --memory 4`. Boathouse should not start Colima unless Docker is the selected backend. *Owner action; worth a follow-up so `startRuntime` passes `--memory`.*
+3. **Colima's 8 GB profile** (7.1 GB): if Apple containers are the backend, run `colima stop`, or reduce the profile with `colima start --memory 4`. Tabs should not start Colima unless Docker is the selected backend. *Owner action; worth a follow-up so `startRuntime` passes `--memory`.*
 4. **Disk space** (makes swap possible again): prune merged worktrees with `pnpm wt:prune` (a dry run; it keeps locked worktrees, which are the app's session folders, and branches that never had a commit). Never `git worktree remove --force` or unlock a locked one: it holds a session's uncommitted work and delete the stopped Apple box containers that are no longer needed (`container rm`). *Owner action.*
 5. **Quit Boathouse.app** (0.7–1.1 GB): it is the old build, still running in parallel. *Owner action.*
 6. **Model servers idle stop** (0.3–1.5 GB when voice or RAG were used). *Done.*

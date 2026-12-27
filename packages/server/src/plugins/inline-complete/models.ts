@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { isCliChat, splitModel } from '../../providers/models.js'
 import { customProvider } from '../../providers/registry.js'

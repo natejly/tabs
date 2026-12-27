@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Banner } from '../../../ui'
 import { clampDock, ensureShell, trackShell } from './dock'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { t } from '../../../../../shared/i18n'
 
 const Term = lazy(() => import('./Terminal'))

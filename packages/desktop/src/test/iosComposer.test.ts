@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-const file = readFileSync(path.join(import.meta.dirname, '../../../../ios/Boathouse/Views/Composer/ComposerView.swift'), 'utf8')
+const file = readFileSync(path.join(import.meta.dirname, '../../../../ios/Tabs/Views/Composer/ComposerView.swift'), 'utf8')
 
 // Read from the source, like iosMotion.test.ts: these are SwiftUI views, which only build on a Mac.
 test('iPhone: the full-screen editor warns that Send skips a waiting card, as the composer does', () => {

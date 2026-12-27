@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'

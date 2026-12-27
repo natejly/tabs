@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { boxPath, COPY_CALL_MAX, PrivatePathError } from './docker.js'
+import { boxPath, COPY_CALL_MAX, COPY_FILE_MAX, PrivatePathError } from './docker.js'
+import { parseScan } from './detect.js'
+import { assertRoomFor } from '../../uploads/blobs.js'
+import { cleanName } from '../../uploads/detect.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
@@ -22,6 +26,14 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
  */
 export const expandScript = (paths: string[]): string =>
   `printf '\\0'; for p in ${paths.map(sq).join(' ')}; do if [ -L "$p" ]; then printf 'L%s\\0' "$p"; elif [ -d "$p" ]; then { find -P "$p" \\( -name node_modules -o -name .git \\) -prune -o -type f -printf 'F%p\\0' || printf 'X%s\\0' "$p"; } 2>/dev/null | head -z -n ${MAX_FOLDER_FILES + 1}; elif [ -f "$p" ]; then printf 'F%s\\0' "$p"; else printf 'M%s\\0' "$p"; fi; done`
+
+/** Size and path of those over COPY_FILE_MAX, too big to pass through this server's memory (read with parseScan). */
+export const bigScript = (paths: string[]): string => `printf '\\0'; find -P ${paths.map(sq).join(' ')} -maxdepth 0 -type f -size +${COPY_FILE_MAX}c -printf '%s\\t%p\\0' 2>/dev/null; true`
+/** Copy one of them inside the box into ~/files, which is the Bot's folder on this computer. Whole or not at all, and never through a link. */
+export const placeScript = (from: string, name: string, size: number): string => {
+  const to = `${BOX_FILES}/${name}`, tmp = `${BOX_FILES}/.${randomUUID()}.part`
+  return `p=${sq(from)}; t=${sq(tmp)}; trap 'rm -f -- "$t"' EXIT; [ "$(readlink -f -- "$p")" = "$p" ] && [ -f "$p" ] || { echo 'it is a symlink or sits behind one'; exit 3; }; cp -- "$p" "$t" && { [ "$(stat -c %s -- "$t")" = ${size} ] || { echo 'it changed while it was copied'; exit 4; }; } && mv -Tf -- "$t" ${sq(to)}`
+}
 
 const GARBLED = 'Those files could not be listed (something else in your computer printed into the list, or ended the shell), so nothing was delivered. Check ~/.profile, then try again'
 export interface Expanded { files: string[]; folders: boolean }
@@ -89,12 +101,13 @@ export const deliverTool: ToolDef = {
     const { ctx, t } = c
     if (!ctx.plugins.idsFor(t.agent).includes('files')) throw new Error('Delivering needs the Files plugin (it holds delivered files). Ask the owner to turn it on.')
     if (!Array.isArray(i.paths) || !i.paths.length || i.paths.length > MAX_PATHS) throw new Error(`"paths" must list 1-${MAX_PATHS} paths`)
-    const requested = i.paths.map((p) => {
+    const inBox = (p: unknown): string => {
       try { return boxPath(str(p, 'paths')) } catch (e) {
         if (e instanceof PrivatePathError) ctx.audit.log('chrome_exfil_blocked', t.agent.id, { agentId: t.agent.id, tool: 'deliver', path: String(p) }) // tool and path only
         throw e
       }
-    })
+    }
+    const requested = i.paths.map(inBox)
     // An owner click on a card may carry the taint of the turn that made the files; the model cannot set it.
     const source = c.authorizedBy === 'owner' && typeof i._source === 'string' && i._source ? i._source : [...c.turn.sources][0]
     const zip = i.zip === true
@@ -136,9 +149,8 @@ export const deliverTool: ToolDef = {
     }
     if (!sb.copyOut) throw new Error('This sandbox cannot copy files out')
     const copyOut = (p: string) => sb.copyOut!(t.agent.id, p, { signal: c.signal })
-    const over = () => `Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`
-    let total = 0
     if (zip) {
+      let total = 0
       const base = (p: string) => path.posix.dirname(requested.find((r) => p === r || p.startsWith(`${r}/`)) ?? p)
       const names = uniqueNames(files.map((p) => path.posix.relative(base(p), p)))
       const first = path.posix.basename(requested[0]!)
@@ -147,18 +159,33 @@ export const deliverTool: ToolDef = {
       for (const [k, p] of files.entries()) {
         const data = await copyOut(p)
         total += data.length
-        if (total > COPY_CALL_MAX) throw new Error(over())
+        if (total > COPY_CALL_MAX) throw new Error(`Over ${COPY_CALL_MAX / 1_048_576} MB in one zip. Deliver the big files without zip, or zip them in your computer first and deliver that`)
         z.add(names[k]!, data)
       }
       await keep(zipName, z.finish(), files)
     } else {
       const names = uniqueNames(files.map((p) => path.posix.basename(p)))
+      const there = (p: string) => p.startsWith(`${BOX_FILES}/`), away = files.filter((p) => !there(p)).map(inBox)
+      const big = new Map(away.length ? parseScan((await sb.exec(t.agent.id, bigScript(away), { timeoutSec: 30, signal: c.signal, maxOutput: LISTING_CHARS })).output).map((f) => [f.path, f.size]) : [])
+      /** Over COPY_FILE_MAX: it never passes through memory. The box puts it in ~/files itself and it is registered there. */
+      const place = async (p: string, name: string, size: number) => {
+        const placed = cleanName(name)
+        assertRoomFor(ctx.cfg.dataRoot, size)
+        const r = await sb.exec(t.agent.id, placeScript(p, placed, size), { timeoutSec: 3600, signal: c.signal })
+        if (r.exitCode !== 0) throw new Error(`it could not be copied (${r.output.split('\n').filter((l) => l.trim() && !l.startsWith('[notice')).at(-1)?.slice(0, 200) ?? `exit code ${r.exitCode}`})`)
+        await adopt(`${BOX_FILES}/${placed}`)
+        done.get(c.turn)?.add(p)
+      }
       for (const [k, p] of files.entries()) {
-        if (p.startsWith(`${BOX_FILES}/`)) { await adopt(p); continue }
-        const data = await copyOut(p)
-        total += data.length
-        if (total > COPY_CALL_MAX) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
-        await keep(names[k]!, data, [p])
+        if (there(p)) { await adopt(p); continue }
+        try {
+          const size = big.get(p)
+          if (size) await place(p, names[k]!, size)
+          else await keep(names[k]!, await copyOut(p), [p])
+        } catch (e) { // the other files still go
+          if (c.signal.aborted || e instanceof PrivatePathError) throw e
+          problems.push(`${path.posix.basename(p)}: ${(e as Error).message}`)
+        }
       }
     }
     if (!stored.length) throw new Error(`Could not deliver: ${problems.join('; ')}`)

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Crewmate } from '../renderer/src/components/crewmate/Crewmate'
 
-// F27: the sleep "z" glyph must never become part of a Bot's accessible name ("zzBoathouse").
+// F27: the sleep "z" glyph must never become part of a Bot's accessible name ("zzTabs").
 test('Crewmate: decorative glyph text is aria-hidden and the SVG carries the label', () => {
   const html = renderToStaticMarkup(createElement(Crewmate, { shape: 'circle', color: 'violet', mood: 'sleepy', label: 'Tabs, sleeping' }))
   assert.match(html, /<svg[^>]*role="img"[^>]*aria-label="Tabs, sleeping"/)

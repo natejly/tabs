@@ -40,7 +40,7 @@
  "--provider anthropic --model claude-x": "--provider anthropic --model claude-x",
  "-y\nsome-mcp-server": "-y\nsome-mcp-server",
  ". Then reopen this file.": ". 그런 다음 이 파일을 다시 여세요.",
- "./bin/boathouse-daemon install-cli": "./bin/boathouse-daemon install-cli",
+ "./bin/tabs-daemon install-cli": "./bin/tabs-daemon install-cli",
  ".dark [data-slot] { }": ".dark [data-slot] { }",
  "/Users/you/skills/my-skill": "/Users/you/skills/my-skill",
  "/absolute/path/mcp.json": "/absolute/path/mcp.json",
@@ -2933,7 +2933,6 @@
  "Run without sandbox on this Mac": "이 Mac에서 샌드박스 없이 실행",
  "Run work on": "작업 실행 위치",
  "Running": "실행 중",
- "Running agents": "실행 중인 에이전트",
  "Running in a terminal": "터미널에서 실행 중",
  "Running now": "지금 실행 중",
  "Running…": "실행 중…",
@@ -4143,7 +4142,7 @@
  "background": "백그라운드",
  "before the latest commits": "최신 커밋 이전",
  "beside": "나란히",
- "boathouse-daemon status": "boathouse-daemon status",
+ "tabs-daemon status": "tabs-daemon status",
  "body.action or headers.x-github-event or body.items[].name": "body.action or headers.x-github-event or body.items[].name",
  "body.pull_request.number": "body.pull_request.number",
  "bot": "Bot",
@@ -4381,7 +4380,6 @@
  "{n} that look like secrets are left out": {
   "other": "비밀로 보이는 {n}개는 제외됩니다"
  },
- "{n} {v1} running": "{v1} {n}개 실행 중",
  "{n}h": "{n}시간",
  "{n}h ago": "{n}시간 전",
  "{n}m": "{n}분",

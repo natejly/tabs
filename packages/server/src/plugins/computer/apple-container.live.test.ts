@@ -11,13 +11,13 @@ import { exec } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 
 // Needs a Mac with Apple's `container` running and the display image built there (Settings > Computer, or `container build -t boathouse-box-display:4 docker/box-display`):
-//   BOATHOUSE_APPLE_CONTAINER_TESTS=1 [BOATHOUSE_LIVE_SHOTS=<folder>] tsx --test src/plugins/computer/apple-container.live.test.ts
+//   TABS_APPLE_CONTAINER_TESTS=1 [TABS_LIVE_SHOTS=<folder>] tsx --test src/plugins/computer/apple-container.live.test.ts
 // It starts one real Bot computer under a fresh Bot id through the sandbox slot and the HTTP routes, and removes it at the end.
 const cli = (args: string[]) => exec('container', args, { timeoutMs: 30_000 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const jpeg = (b: Buffer) => b.length > 1000 && b[0] === 0xff && b[1] === 0xd8
 
-test('real Apple container: the full Bot image starts, the screen is read and driven through the routes, and stop and reset leave nothing behind', { skip: !process.env.BOATHOUSE_APPLE_CONTAINER_TESTS, timeout: 600_000 }, async (t) => {
+test('real Apple container: the full Bot image starts, the screen is read and driven through the routes, and stop and reset leave nothing behind', { skip: !process.env.TABS_APPLE_CONTAINER_TESTS, timeout: 600_000 }, async (t) => {
   assert.equal((await cli(['system', 'status'])).code, 0, 'the container system service is not running (container system start)')
   assert.equal((await cli(['image', 'inspect', DISPLAY_BOX_IMAGE])).code, 0, `${DISPLAY_BOX_IMAGE} is not in Apple's image store; build it first`)
   const names = async () => (JSON.parse((await cli(['list', '--all', '--format', 'json'])).stdout || '[]') as { configuration?: { id?: string }; id?: string }[]).map((r) => r.configuration?.id ?? r.id ?? '')
@@ -25,7 +25,7 @@ test('real Apple container: the full Bot image starts, the screen is read and dr
   const networks = async () => (await cli(['network', 'list', '--quiet'])).stdout.split('\n').map((l) => l.trim()).filter(Boolean).sort()
   const before = { names: await names(), volumes: await volumes(), networks: await networks() }
 
-  const shots = process.env.BOATHOUSE_LIVE_SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'apple-container-live-'))
+  const shots = process.env.TABS_LIVE_SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'apple-container-live-'))
   fs.mkdirSync(shots, { recursive: true })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')

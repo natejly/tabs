@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { assertRoomFor, diskError, roomWatch } from '../../uploads/blobs.js'
 
 /**
  * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
@@ -162,14 +163,15 @@ export function sameBytes(abs: string, ours: string, root?: string): boolean {
     return true
   } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
 }
-/** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time. Throws when it cannot be read. */
-export function copyFileSafe(abs: string, dest: string, root: string): void {
-  const f = openFileSafe(abs, root)
+/** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time and with the free space checked. Throws when it cannot be read or does not fit; nothing half-written stays. */
+export function copyFileSafe(abs: string, dest: string, root?: string): void {
+  const f = openFileSafe(abs, root), dir = path.dirname(dest)
   if (!f) throw new Error('That file could not be read')
   let out: number | undefined
   try {
+    assertRoomFor(dir, f.size)
     out = fs.openSync(dest, 'wx')
-    const b = Buffer.allocUnsafe(CHUNK)
-    for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) fs.writeFileSync(out, b.subarray(0, n)) // on a descriptor this appends, and never writes short
-  } catch (e) { if (out !== undefined) fs.rmSync(dest, { force: true }); throw e } finally { fs.closeSync(f.fd); if (out !== undefined) fs.closeSync(out) }
+    const b = Buffer.allocUnsafe(CHUNK), room = roomWatch(dir) // it may still grow while it is read
+    for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) { room(n); fs.writeFileSync(out, b.subarray(0, n)) } // on a descriptor this appends, and never writes short
+  } catch (e) { if (out !== undefined) fs.rmSync(dest, { force: true }); throw diskError(e, dir) } finally { fs.closeSync(f.fd); if (out !== undefined) fs.closeSync(out) }
 }

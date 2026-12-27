@@ -1,4 +1,4 @@
-import { OUTCOME_NOISE, type Entry } from '@boathouse/protocol'
+import { OUTCOME_NOISE, type Entry } from '@tabs/protocol'
 
 export type FailedChat = { sessionId: string; seq: number }
 

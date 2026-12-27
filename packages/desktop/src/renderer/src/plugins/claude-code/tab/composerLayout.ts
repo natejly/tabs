@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** The composer's secondary controls fold into a "More composer controls" menu below this width. */
 export const COMPACT_COMPOSER_PX = 620

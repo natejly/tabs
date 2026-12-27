@@ -2,7 +2,7 @@ import { redact } from '../../redact.js'
 import { denyNonOwner } from '../../auth.js'
 import { notifyFailure, recordError } from '../../errors.js'
 import { log } from '../../log.js';
-import type { InboxPublish } from '@boathouse/protocol'
+import type { InboxPublish } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'

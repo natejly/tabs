@@ -16,7 +16,7 @@
 | `prompt.ts` | 153 LOC and imports nothing from plugins. Prompts are already plugin-contributed (24 plugins set `guide`, 4 set `context`) |
 | Kernel leaks | **~15 hardcoded tool-name literals** (`host_*`, `box_*`, `host_session_*`) in `approvals.ts`, `feel.ts`, `automode.ts` and `loop.ts`, plus imports of voice, vault, codex/cursor and computer in `loop.ts` |
 | Desktop renderer | 37.0k LOC plus 10.8k test LOC and 122 e2e specs. About **10k LOC is feature-specific**, spread over **4 separate extension seams**: `widgets/<id>/` glob (1,569 LOC, 9 folders), `components/apps/views.ts` `appViews` map (8 plugins), `lib/pluginHost.ts` (5 plugins), and hand-written `pages/Settings*.tsx` (2,325 LOC) |
-| iOS | 14.3k LOC app/kit plus 2.6k test LOC. Cards are a **hardcoded `switch` on widget type** (`BoathouseKit/WidgetCards.swift`, 178 LOC) plus special cases in `EntryRow.swift` (863 LOC), `ChatView.swift` and `Phone.swift` |
+| iOS | 14.3k LOC app/kit plus 2.6k test LOC. Cards are a **hardcoded `switch` on widget type** (`TabsKit/WidgetCards.swift`, 178 LOC) plus special cases in `EntryRow.swift` (863 LOC), `ChatView.swift` and `Phone.swift` |
 | Settings | One global `Settings` interface (`protocol/src/index.ts`, 38 fields). About 10 of them belong to a single feature. There is no settings schema per plugin |
 
 **Estimated work for the full target** (one plugin module per feature on server, desktop and iOS; the kernel owns only loop, gate, taint and Stop all; `Ctx` scoped by capability):
@@ -148,7 +148,7 @@ export default {
 
 ## 4. Safety: the gate stays in the kernel
 
-The difference from DeepSeek Harness is deliberate. There, approval policy and the sandbox are plugins, and `cordis.patch.yml` can set the policy to `never`. In Boathouse, **plugins describe risk and the kernel decides.**
+The difference from DeepSeek Harness is deliberate. There, approval policy and the sandbox are plugins, and `cordis.patch.yml` can set the policy to `never`. In Tabs, **plugins describe risk and the kernel decides.**
 
 The kernel keeps (and plugins may not import or override):
 - `gateDecision` (`toolpipeline.ts:25`) and `Approvals.gate`/`alwaysHuman` (`approvals.ts:101`)

@@ -55,7 +55,7 @@ We are on 45.3.4, which has both modes, so the version question does not block u
 
 All **Sourced** from the Electron docs page.
 
-The catch for platform passkeys: Apple only lets an app use a site's passkeys if the **site lists the app** in its `apple-app-site-association` file under `webcredentials`. Boathouse is not going to be listed by arbitrary sites. This means "use my existing Google or GitHub passkey inside the Boathouse browser" will likely not work for the owner's sites, and Boathouse would not see them. That is my inference from the Electron docs requirement ("the domain must serve a valid `apple-app-site-association` file") and from how Apple's associated domains work. **Unverified for third-party sites; this is the biggest open question and needs a signed build to settle.**
+The catch for platform passkeys: Apple only lets an app use a site's passkeys if the **site lists the app** in its `apple-app-site-association` file under `webcredentials`. Tabs is not going to be listed by arbitrary sites. This means "use my existing Google or GitHub passkey inside the Tabs browser" will likely not work for the owner's sites, and Tabs would not see them. That is my inference from the Electron docs requirement ("the domain must serve a valid `apple-app-site-association` file") and from how Apple's associated domains work. **Unverified for third-party sites; this is the biggest open question and needs a signed build to settle.**
 
 ## (b) Entitlements and signing
 
@@ -79,7 +79,7 @@ A keychain access group is normally `<TeamID>.<bundle id>` style, so it needs a 
 
 ### What the repo does today (read from the code)
 
-- `packages/desktop/electron-builder.config.mjs`: `appId: com.natejly.boathouse`, hardened runtime **off** when `BOATHOUSE_LOCAL_SIGN` is set (the self-signed identity has no Team ID, so library validation would kill the helpers), on for real identities. The comment says it is unsigned by default and signs with `CSC_LINK` or a keychain identity otherwise. Notarization is on only when Apple credentials are in the environment.
+- `packages/desktop/electron-builder.config.mjs`: `appId: com.natejly.boathouse`, hardened runtime **off** when `TABS_LOCAL_SIGN` is set (the self-signed identity has no Team ID, so library validation would kill the helpers), on for real identities. The comment says it is unsigned by default and signs with `CSC_LINK` or a keychain identity otherwise. Notarization is on only when Apple credentials are in the environment.
 - `packages/desktop/build/entitlements.mac.plist` (used for the app and every helper): only `allow-jit`, `audio-input` and `apple-events`. The file says to keep it minimal. No `keychain-access-groups`, no associated domains, no `application-identifier`. No `embedded.provisionprofile` is configured anywhere I looked (not in `electron-builder.config.mjs`).
 - `scripts/package.mjs` at the repo root: signs with `CSC_*` if given, else the local "Grain Local Signing" identity, else ad-hoc. That identity is self-signed, so it has **no Team ID**.
 

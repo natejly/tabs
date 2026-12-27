@@ -131,7 +131,7 @@ test('a position saved by the five-step flow still loads on the one-page one; on
 })
 
 test('every section of the page can be saved, and an existing install still never sees it', async () => {
-  const { ONBOARDING_STEPS } = await import('@boathouse/protocol')
+  const { ONBOARDING_STEPS } = await import('@tabs/protocol')
   assert.deepEqual([...ONBOARDING_STEPS], ['welcome', 'model', 'look', 'browser', 'projects', 'apps', 'phone', 'bot'])
   const a = mk()
   for (const step of ['model', 'look', 'browser', 'projects', 'apps', 'phone', 'bot']) {

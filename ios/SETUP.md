@@ -1,12 +1,12 @@
-# Boathouse on your iPhone: setup
+# Tabs on your iPhone: setup
 
-Everything here runs on your Mac, in `ios/` of your checkout. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Boathouse server running on the Mac.
+Everything here runs on your Mac, in `ios/` of your checkout. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Tabs server running on the Mac.
 
 ## 1. One-time: Xcode and your free Apple ID
 
 1. Open Xcode › Settings › Accounts, click **+**, then **Apple ID**, and sign in. A "Personal Team" appears under your name.
-2. Open `ios/Boathouse.xcodeproj` in Xcode once. Select the **Boathouse** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
-3. If Xcode says the bundle id is taken, change it to something unique such as `com.<yourname>.boathouse`. Use the same value as `BUNDLE_ID` below (install.sh passes it as `BOATHOUSE_BUNDLE_ID`).
+2. Open `ios/Tabs.xcodeproj` in Xcode once. Select the **Tabs** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
+3. If Xcode says the bundle id is taken, change it to something unique such as `com.<yourname>.boathouse`. Use the same value as `BUNDLE_ID` below (install.sh passes it as `TABS_BUNDLE_ID`).
 4. Find your Team ID, the 10-character `OU` value:
    ```sh
    security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
@@ -47,7 +47,7 @@ Tailscale must be on and signed in to the same account on both. No certificate i
    TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
    curl -s http://127.0.0.1:4000/api/devices/phone -H "Authorization: Bearer $TOKEN"
    ```
-   In the ntfy app, tap **+**, keep the server as `ntfy.sh`, and paste the `topic` value. Every notification just says "Check Boathouse". Tapping it opens the card in the app, and the details load over Tailscale.
+   In the ntfy app, tap **+**, keep the server as `ntfy.sh`, and paste the `topic` value. Every notification just says "Check Tabs". Tapping it opens the card in the app, and the details load over Tailscale.
 
 ## 5. Day to day
 
@@ -65,13 +65,13 @@ Tailscale must be on and signed in to the same account on both. No certificate i
 - **The app won't open after a week:** the build expired, so re-run `install.sh`.
 - **`No profiles for 'com.…' were found`:** you are signed out of Xcode, or the bundle id is taken. Redo step 1 with a new `BUNDLE_ID`.
 - **"This phone was unpaired":** the device was revoked. Pair again with a fresh code.
-- **For developers:** `cd BoathouseKit && swift test` runs the logic tests on the Mac. The app UI tests need an iOS simulator runtime: `xcodebuild -downloadPlatform iOS`.
+- **For developers:** `cd TabsKit && swift test` runs the logic tests on the Mac. The app UI tests need an iOS simulator runtime: `xcodebuild -downloadPlatform iOS`.
 
 ## Live Activity push (paid team only, unverified)
 
 Apple push for Live Activities needs the `aps-environment` entitlement, which a free Apple ID cannot sign. Build with
-`BOATHOUSE_ENTITLEMENTS=Boathouse/Resources/Boathouse.entitlements BOATHOUSE_LIVE_ACTIVITY_PUSH=YES`. Without the second setting the app starts
-Live Activities that update only while it runs, and never asks Apple for a push token. The entitlement's environment is `BOATHOUSE_APS_ENVIRONMENT`: `development` in Debug, `production` in Release (App Store and TestFlight need production). The signed path is unverified.
+`TABS_ENTITLEMENTS=Tabs/Resources/Tabs.entitlements TABS_LIVE_ACTIVITY_PUSH=YES`. Without the second setting the app starts
+Live Activities that update only while it runs, and never asks Apple for a push token. The entitlement's environment is `TABS_APS_ENVIRONMENT`: `development` in Debug, `production` in Release (App Store and TestFlight need production). The signed path is unverified.
 
 ## Network rules
 

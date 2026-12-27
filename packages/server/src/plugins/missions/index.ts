@@ -1,4 +1,4 @@
-import { MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@boathouse/protocol'
+import { MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@tabs/protocol'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { denyNonApp } from '../../auth.js'

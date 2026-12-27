@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, CODE_ENGINES, overrideCount, projectEngineOn, type CodeProjectDefaults } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_ENGINES, overrideCount, projectEngineOn, type CodeProjectDefaults } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

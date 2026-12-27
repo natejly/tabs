@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
 import { offline } from '../../offline.js'

@@ -1,4 +1,4 @@
-import { SPOKEN_CODE } from '@boathouse/protocol'
+import { SPOKEN_CODE } from '@tabs/protocol'
 
 export interface ChunkerOpts {
   minChars?: number

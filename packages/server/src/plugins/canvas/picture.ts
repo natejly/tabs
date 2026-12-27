@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'

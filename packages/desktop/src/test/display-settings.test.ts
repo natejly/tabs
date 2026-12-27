@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { themeById } from '@boathouse/protocol'
+import { themeById } from '@tabs/protocol'
 import { appearanceVars, typographyVars } from '../renderer/src/lib/appearance'
 import { envLabel } from '../renderer/src/lib/envLabel'
 import { isMonospace } from '../renderer/src/lib/fonts'

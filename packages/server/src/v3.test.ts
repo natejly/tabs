@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS, type Entry, type LibraryDocument } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, type Entry, type LibraryDocument } from '@tabs/protocol'
 import { legacy, mem } from './plugins/optmem/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
@@ -682,7 +682,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     const groupSug = sugg.find((s) => s.kind === 'crew')!
     const r = await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })
     assert.equal(r.status, 200)
-    const room = ctx.store<import('@boathouse/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
+    const room = ctx.store<import('@tabs/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
     const chef = ctx.agents.list().find((a) => a.name === 'Chef')!
     assert.ok(chef && chef.kind === 'bot' && chef.plugins)
     assert.deepEqual(room.memberIds, [chef.id, sous.id])

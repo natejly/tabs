@@ -14,7 +14,7 @@ const free = (): Promise<number> => new Promise((res) => { const s = net.createS
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 interface Srv { port: number; root: string; url: string; token: string }
 async function boot(name: string, s: { port: number; root: string }, extra: Record<string, string> = {}): Promise<Srv> {
-  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(s.port), BOATHOUSE_DATA_ROOT: s.root, HOME: s.root, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_INSTANCE_NAME: name, ...extra } })
+  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: { ...process.env, PORT: String(s.port), TABS_DATA_ROOT: s.root, HOME: s.root, TABS_FAKE_PROVIDER: '1', TABS_INSTANCE_NAME: name, ...extra } })
   kids.set(name, child)
   const url = `http://127.0.0.1:${s.port}`
   for (let i = 0; i < 150; i++) { try { if ((await fetch(`${url}/health`)).ok) break } catch { /* not up yet */ } await sleep(200) }
@@ -43,7 +43,7 @@ describe('a Bot whose computer lives on a linked computer', { timeout: 240_000 }
     const alias = path.join(roots[0]!, 'alias')
     fs.mkdirSync(origin)
     fs.symlinkSync(origin, alias, 'junction')
-    const A = await boot('A', { port: pa, root: alias }, { BOATHOUSE_FAKE_SCRIPT: script })
+    const A = await boot('A', { port: pa, root: alias }, { TABS_FAKE_SCRIPT: script })
 
     const code = (await api(B, 'POST', '/api/devices/pair/start', { url: B.url, grant: 'owner', scope: 'code' })).body.code as string
     assert.equal((await api(A, 'POST', '/api/claude-code/peers', { code, url: B.url, name: 'Linux box' })).status, 200)

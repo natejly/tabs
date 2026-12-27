@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { InboxPublish } from '@boathouse/protocol'
+import type { InboxPublish } from '@tabs/protocol'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'

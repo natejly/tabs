@@ -1,4 +1,4 @@
-import { hostMatches, type ChromeCookie } from '@boathouse/protocol'
+import { hostMatches, type ChromeCookie } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { CdpClient } from '../../slots.js'
 import { toCdp } from './cookies.js'

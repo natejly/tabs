@@ -1,4 +1,4 @@
-import { WORKFLOW_TERMINAL, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunRow, type WorkflowRunStatus } from '@boathouse/protocol'
+import { WORKFLOW_TERMINAL, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunRow, type WorkflowRunStatus } from '@tabs/protocol'
 
 // Pure logic of the Workflows page (P84): what needs the owner, the filters, the keyboard map. Tested without a DOM.
 

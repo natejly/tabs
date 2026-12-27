@@ -1,6 +1,6 @@
-import { resolveTimezone } from '@boathouse/protocol'
+import { resolveTimezone } from '@tabs/protocol'
 import { dayText } from './timeFormat'
-import type { UsageFeature, UsageRange, UsageRangeResponse } from '@boathouse/protocol'
+import type { UsageFeature, UsageRange, UsageRangeResponse } from '@tabs/protocol'
 
 export const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: 'today', label: 'Today' }, { value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: 'month', label: 'This month' }, { value: '90d', label: '90 days' },

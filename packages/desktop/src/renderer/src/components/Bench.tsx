@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { archiveSummary, plural, unusedDays } from '../lib/crew'

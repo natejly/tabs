@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { Initiator, Task } from '@boathouse/protocol'
+import type { Initiator, Task } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Cause, RetryRule } from './classify.js'
 

@@ -1,4 +1,4 @@
-import type { ModelCapsInfo, ModelOverride, ProviderInfo } from '@boathouse/protocol'
+import type { ModelCapsInfo, ModelOverride, ProviderInfo } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -26,7 +26,7 @@ const TRI_FIELDS: { key: TriKey; label: () => string }[] = [
 ]
 const yn = (v: boolean) => (v ? t('yes') : t('no'))
 
-/** Dev mode: correct what Boathouse believes about one model (context window, abilities). "Detected" = use what it detected. */
+/** Dev mode: correct what Tabs believes about one model (context window, abilities). "Detected" = use what it detected. */
 export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save: Save }) {
   const { settings, devMode } = useApp()
   const [open, setOpen] = useState(false)
