@@ -3083,7 +3083,9 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 
 /* A card just answered or acknowledged leaves the chat: collapse the row, fade the card (lib/leavingCards.ts). Grid rows is the one height animation the motion rules allow. */
 .entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-enter) var(--ease-out) forwards; pointer-events: none; }
-.entry-leave-in { min-height: 0; overflow: hidden; }
+.transcript-col > .entry-leave { margin-bottom: calc(-1 * var(--chat-gap, var(--s-4))); }
+.transcript-col > .entry-leave > .entry-leave-in::after { content: ''; display: block; height: var(--chat-gap, var(--s-4)); } /* the list's gap folds with the card; left behind, it would close in one jump at the end */
+.entry-leave > .entry-leave-in { min-height: 0; overflow: hidden; } /* the wrapper is there from the start (Chat.tsx), so the card that folds is the one on screen; it clips only while it leaves */
 @keyframes entry-leave { to { grid-template-rows: 0fr; opacity: 0; } }
 
 /* office: exact slides (PDF) over the approximate layer, presenter mode, shared toolbar */

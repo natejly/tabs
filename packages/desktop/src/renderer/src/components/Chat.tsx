@@ -18,7 +18,7 @@ import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { useLeavingCards } from '../lib/leavingCards'
+import { isWaitingCard, useLeavingCards } from '../lib/leavingCards'
 import { promptHistory } from '../lib/composerPrefs'
 import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries, toolCalls } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
@@ -477,15 +477,18 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
+            const held = leaving.get(it.entry.entryId) // just answered: this same card folds away, still in its waiting look
+            const row = (
+              <ErrorBoundary fallback={(e) => <div className="sysline" role="status">{t('This item could not be shown.{v0}', { v0: devMode && ` ${redact(e.message)}` })}</div>}>
+                <EntryView entry={held ? { ...it.entry, body: held } : it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
+              </ErrorBoundary>
+            )
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
-                <ErrorBoundary fallback={(e) => <div className="sysline" role="status">{t('This item could not be shown.{v0}', { v0: devMode && ` ${redact(e.message)}` })}</div>}>
-                  <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
-                </ErrorBoundary>
+              <div key={wrapped ? undefined : it.entry.entryId} {...(held ? { inert: '' } as object : {})} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : '', held ? 'entry-leave' : ''].filter(Boolean).join(' ') || undefined}>
+                {isWaitingCard(it.entry.body) ? <div className="entry-leave-in">{row}</div> : row} {/* there from the start: added at the fold, it would rebuild the card */}
               </div>
             )
-            const shell = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
-            const out = leaving.has(it.entry.entryId) ? <div key={`l-${it.entry.entryId}`} className="entry-leave"><div className="entry-leave-in">{shell}</div></div> : shell
+            const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out

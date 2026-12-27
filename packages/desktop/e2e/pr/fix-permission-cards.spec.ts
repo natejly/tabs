@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
+import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 import { openBotEditor } from '../settingsNav'
 import { showChat } from '../stage'
@@ -96,8 +97,11 @@ test('two cards at once, one from a routine: both wait, and Stop ends them witho
   await expect(cards).toHaveCount(2, { timeout: 20_000 })
   await shot(page, 'two-cards')
   await api(env, '/api/interrupt', 'POST', { agentId: id })
+  await expect(cards).toHaveCount(0) // both fold away, still in their waiting look; Dev mode keeps each one's result line
+  await devOn(page)
   await expect(page.locator('.approval.resolved .approval-line', { hasText: 'Stopped' })).toHaveCount(2)
   await expect(page.locator('.approval.resolved .approval-line', { hasText: 'Denied' })).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   await api(env, `/api/routines/${r.id}`, 'DELETE')
 })
 

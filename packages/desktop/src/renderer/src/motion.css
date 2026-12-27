@@ -72,7 +72,6 @@ html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --vi
 /* Messages that arrived with this view. History is not .enter, so opening a chat does not replay it. */
 .transcript-col > .enter > * { animation: msg-rise var(--dur-enter) var(--ease-out) backwards; }
 .approval.pending { animation: card-rise var(--dur-enter) var(--ease-out); }
-.approval.resolved { animation: fade var(--dur-enter) var(--ease-out); }
 
 /* No hover lift. Hover is a fill: controls --hv-fill, rows and cards --hv-card (ui/hover.css); no border change on inputs (NM-030). */
 .btn, .chip, .card.interactive {

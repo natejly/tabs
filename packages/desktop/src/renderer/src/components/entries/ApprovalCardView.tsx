@@ -246,6 +246,9 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
   )
 }
 
+/** A card that still wants an answer: one just answered keeps its waiting look for a moment, but the next key belongs to the card before it. */
+const WAITING = '.approval.pending:not([aria-busy])'
+
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
 export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
@@ -257,7 +260,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const engineWho = splitEngineTitle(engineTitle)?.who.concat(via ? ` (${via})` : '')
   const context = [engineWho, approval.context].filter(Boolean).join(' · ')
   const [busy, setBusy] = useState(false)
-  const [guess, setGuess] = useState<Approval['status'] | null>(null) // the owner's own answer, shown before the server's entry update lands; rolled back on error
+  const [guess, setGuess] = useState<Approval['status'] | null>(null) // the owner's own answer, shown before the server's entry update lands (fullPreview); rolled back on error
   const [open, setOpen] = useState(false)
   const [undone, setUndone] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -276,7 +279,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const now = useNow(1000, expiring)
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // The server is authoritative: it settles an expired card and updates the entry. The client clock may be skewed (remote backend), so a pending card keeps its buttons until that update lands.
-  const status: Approval['status'] = approval.status === 'pending' ? (guess ?? 'pending') : approval.status
+  // In the chat an answered card folds away (lib/leavingCards.ts), so until the answer lands it keeps its waiting look with the buttons off: a jump to one line first moved everything below it twice. With room to stay (fullPreview) it shows the result at once.
+  const status: Approval['status'] = approval.status === 'pending' && fullPreview ? (guess ?? 'pending') : approval.status
   // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
@@ -354,7 +358,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       const t = e.target as HTMLElement
       const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
       if (t !== document.body && !inComposer) return
-      if (lastShown(document.querySelectorAll('.approval.pending')) !== ref.current) return
+      if (lastShown(document.querySelectorAll(WAITING)) !== ref.current) return
       e.preventDefault()
       void resolveRef.current('allow-once')
     }
@@ -376,7 +380,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
       const t = e.target as HTMLElement
       if (!(t.tagName === 'TEXTAREA' && t.closest('.composer, .ct-composer') && (t as HTMLTextAreaElement).value === '')) return
-      if (lastShown((t.closest('.ct-frame') ?? document).querySelectorAll('.approval.pending')) !== ref.current) return // a coding tab's composer jumps to its own card, not another tab's
+      if (lastShown((t.closest('.ct-frame') ?? document).querySelectorAll(WAITING)) !== ref.current) return // a coding tab's composer jumps to its own card, not another tab's
       e.preventDefault()
       ref.current?.focus()
     }
@@ -418,7 +422,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const line = resolved ? resolvedLine(approval, status, botName) : ''
   return (
     <div
-      ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`} aria-busy={busy || undefined}
       onKeyDown={onKeyDown}
     >
       {resolved && (

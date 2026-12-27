@@ -48,3 +48,11 @@ test('lastShown skips elements inside a hidden (kept-alive or parked) view', asy
   assert.equal(lastShown([c]), undefined)
   assert.equal(lastShown([]), undefined)
 })
+
+test('lastShown skips a card that is folding away, so the next key goes to the one before it', async () => {
+  const { lastShown } = await import('../renderer/src/lib/choiceKeys')
+  const el = (inert: boolean) => ({ closest: (s: string) => (inert && s === '[inert]' ? {} : null) })
+  const [waiting, answered] = [el(false), el(true)]
+  assert.equal(lastShown([waiting, answered]), waiting)
+  assert.equal(lastShown([answered]), undefined)
+})
