@@ -8,7 +8,7 @@ import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { describeModel, isBuiltin, splitModel } from './providers/models.js'
 import { loadConfig, type Config } from './config.js'
-import { COLLS, Coll, openDb, type DB } from './db.js'
+import { COLLS, Coll, damagedError, isDamaged, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
@@ -86,7 +86,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   initErrors(cfg.dataRoot)
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
-  const db = openDb(cfg.dataRoot, decl)
+  const db = openDb(cfg.dataRoot, decl, { required: cfg.requireData, stopOnDamage: cfg.dbCorrupt === 'stop' })
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
@@ -138,6 +138,11 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   return ctx
 }
 
+/** BOATHOUSE_DB_CORRUPT=stop: damage found after the database opened ends the start too, instead of being logged and lived with. */
+function stopIfDamaged(ctx: Ctx, e: unknown): void {
+  if (ctx.cfg.dbCorrupt === 'stop' && isDamaged(e)) throw damagedError(ctx.cfg.dataRoot, e)
+}
+
 /** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. */
 export async function recover(ctx: Ctx): Promise<void> {
   // A side turn that died with the process leaves ~p rows nobody will fold back: drop them and tell the chat.
@@ -148,7 +153,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   }
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
   // Each step guarded: one bad row (a disk-full day) must not crash-loop the server before it can serve /health.
-  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
+  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { stopIfDamaged(ctx, e); log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
   step('closeStreaming', () => ctx.tx.closeStreaming())
   step('approvals', () => ctx.approvals.recover())
   const openResumes = ctx.loop.holdResumes()
@@ -168,6 +173,7 @@ export async function recover(ctx: Ctx): Promise<void> {
         await Promise.race([p.migrate?.(ctx), new Promise<void>((_, no) => { timer = setTimeout(() => no(new Error(`timed out after ${MIGRATE_TIMEOUT_MS}ms`)), MIGRATE_TIMEOUT_MS) })])
       } finally { clearTimeout(timer) }
     } catch (e) {
+      stopIfDamaged(ctx, e)
       log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }
   }

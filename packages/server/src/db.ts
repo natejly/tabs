@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 // agents, routines, tasks, machines, approvals: JSON docs via Coll.
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
-const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+/** SQLite says the file itself is damaged. */
+export const isDamaged = (e: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
 const hasBytes = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).size > 0
 const diskFull = (e: unknown) => ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((e as { code?: string })?.code ?? '')
 
@@ -94,14 +95,56 @@ function restoreFromBackup(dataRoot: string, cause?: unknown): void {
   log.error('db', `[db] server.db was ${kept ? 'damaged' : 'missing'}${cause ? ` (${errMsg(cause)})` : ''}. Restored from backups/${used.n}; changes since that backup are lost.${kept ? ` The damaged file is kept at ${kept}.` : ''}`)
 }
 
+/** For a server nobody is watching: stop, where the desktop app starts empty or puts a copy in place by itself. Both off by default. */
+export interface OpenRules {
+  /** A folder without a database is a mistake (a wrong folder, a disk that is not mounted), never a first run. */
+  required?: boolean
+  /** A damaged database ends the start with every file as it was. */
+  stopOnDamage?: boolean
+}
+const putBack = (dataRoot: string): string => {
+  const n = dbCopies(dataRoot).sort((a, b) => madeAt(b) - madeAt(a))[0]
+  return n ? `The newest copy is ${path.join(dataRoot, 'backups', n)}. To use it, move every file whose name starts with server.db out of ${dataRoot}, save the copy as ${path.join(dataRoot, 'server.db')}, and start Tabs again.` : `If you have a good copy, save it as ${path.join(dataRoot, 'server.db')} and start Tabs again.`
+}
+export const damagedError = (dataRoot: string, cause: unknown): Error =>
+  new Error(`Tabs did not start: its database is damaged (${typeof cause === 'string' ? cause : errMsg(cause)}), and this server is set to stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop). No file was moved or replaced. ${putBack(dataRoot)}`, typeof cause === 'string' ? undefined : { cause })
+const missingError = (dataRoot: string, why: string): Error =>
+  new Error(`Tabs did not start: there is no database in ${dataRoot}, and this server is set to ${why}. Nothing was changed. Check that this is the right folder and that its disk is mounted. ${putBack(dataRoot)}`)
+
+/** Reads the whole database before anything writes to it. Read-only: a connection that may write folds the -wal into the damaged file when it closes. */
+function refuseDamaged(dataRoot: string): void {
+  const file = path.join(dataRoot, 'server.db'), wal = `${file}-wal`, hadWal = fs.existsSync(wal)
+  let db: DB | undefined
+  let damage: Error | undefined
+  try {
+    db = new Database(file, { readonly: true })
+    const found = db.pragma('quick_check(1)', { simple: true }) as string
+    if (found !== 'ok') damage = damagedError(dataRoot, found.replace(/^\*\*\* in database \w+ \*\*\*/, '').replace(/\s+/g, ' ').trim())
+  } catch (e) {
+    if (isDamaged(e)) damage = damagedError(dataRoot, e)
+    else log.warn('db', '[db] could not check the database before opening it:', { extra: errMsg(e) }) // busy, or a journal only a writer may replay: opening it will tell
+  } finally { db?.close() }
+  if (!hadWal && !hasBytes(wal)) for (const x of [wal, `${file}-shm`]) fs.rmSync(x, { force: true }) // a read-only connection makes both and leaves them
+  if (damage) throw damage
+}
+
 /** Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. */
-export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
+export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, rules: OpenRules = {}): DB {
   if (dataRoot === ':memory:') return openDbOnce(dataRoot, extra)
-  if (!hasBytes(path.join(dataRoot, 'server.db')) && (damagedDbs(dataRoot).length || dbCopies(dataRoot).length)) restoreFromBackup(dataRoot)
+  if (!hasBytes(path.join(dataRoot, 'server.db'))) {
+    if (rules.required) throw missingError(dataRoot, 'never start with an empty one (BOATHOUSE_REQUIRE_DATA=1)')
+    if (damagedDbs(dataRoot).length || dbCopies(dataRoot).length) {
+      if (rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop)')
+      restoreFromBackup(dataRoot)
+    }
+  } else if (rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false
   try {
-    return openDbOnce(dataRoot, extra, (e) => { if (corrupt(e)) { restoreFromBackup(dataRoot, e); restored = true } })
-  } catch (e) { if (!restored) throw e }
+    return openDbOnce(dataRoot, extra, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
+  } catch (e) {
+    if (rules.stopOnDamage && isDamaged(e)) throw damagedError(dataRoot, e)
+    if (!restored) throw e
+  }
   return openDbOnce(dataRoot, extra)
 }
 
