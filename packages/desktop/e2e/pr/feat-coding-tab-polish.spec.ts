@@ -162,7 +162,7 @@ for (const state of ['idle', 'running'] as const) {
     const panel = page.getByTestId('code-details')
     if (size.width >= 1100) {
       await expect(panel).toBeVisible()
-      await expect(page.getByTestId('dp-machine')).toContainText('MacBook Pro')
+      await expect(page.getByTestId('ct-host')).toContainText('MacBook Pro') // the header names the computer; the panel doesn't repeat it
       await expect(page.getByRole('button', { name: 'Show the folder in Finder' })).toHaveCount(await page.getByRole('button', { name: 'Show the folder in Finder' }).count()) // present only when the desktop shell offers it
       await expect(page.getByTestId('dp-open-in')).toHaveCount(0)
       await expect(panel).not.toContainText('Open in')

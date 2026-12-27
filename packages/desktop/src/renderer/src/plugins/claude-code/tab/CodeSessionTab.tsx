@@ -508,18 +508,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <DockTerm session={s} open={dock} onClose={() => setDock(false)} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
-    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }}>
-        <div className="ct-row">
-          <span className="dp-state truncate" data-testid="dp-state">{stat.label}</span>
-          {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
+    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} views={<>
+        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : v.id === 'guide' ? 'file' : 'branch'} aria-label={v.label} tip={v.id === 'diff' || v.id === 'files' || v.id === 'terminal' ? keyHint(v.label, v.id) : v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
         </div>
+        {s.pages && <div className="ct-row"><Pages pages={s.pages} agentId={s.agentId} /></div>}
+      </>}>
+        <div className="ct-row"><span className="dp-state truncate" data-testid="dp-state">{stat.label}</span></div>
         <div className="ct-row">
-          {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
+          {envs.machines.length > 1 && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
-        </div>
-        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : v.id === 'guide' ? 'file' : 'branch'} aria-label={v.label} tip={v.id === 'diff' || v.id === 'files' || v.id === 'terminal' ? keyHint(v.label, v.id) : v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}

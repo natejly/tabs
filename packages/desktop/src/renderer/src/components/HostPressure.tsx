@@ -102,13 +102,13 @@ export function useHeavySessions(): Set<string> {
 }
 
 /** The Details panel row, only while this session's computer is in trouble: what is wrong, how loaded it is, and the heaviest sessions on it. */
-export function MachineLoad({ machineId, sessionId }: { machineId?: string; sessionId: string }) {
+export function MachineLoad({ machineId, sessionId, className = '' }: { machineId?: string; sessionId: string; className?: string }) {
   const { data, refresh } = useHostPressure()
   const m = data?.machines.find((x) => (machineId ? x.machineId === machineId : x.local))
   if (!m?.issues.length) return null
   const heavy = m.heaviest.some((a) => a.sessionId === sessionId)
   return (
-    <div className="hp-detail" data-testid="dp-machine-load">
+    <div className={`hp-detail ${className}`} data-testid="dp-machine-load">
       <div className="hp-detail-row">
         <Icon name="warn" size={14} />
         <span className="hp-title truncate">{m.issues.map((i) => i.label).join(' · ')}</span>
