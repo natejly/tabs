@@ -57,7 +57,7 @@ struct CrewDetailsView: View {
                     }
                     if !crewRoutines.isEmpty {
                         Section("Routines") {
-                            ForEach(crewRoutines) { r in RoutineCard(routine: r, changed: { crewRoutines = (try? await state.api?.routines(agentId: id)) ?? crewRoutines }) }
+                            ForEach(crewRoutines) { r in RoutineCard(routine: r, changed: { await loadRoutines() }) }
                         }
                     }
                 }
@@ -66,6 +66,7 @@ struct CrewDetailsView: View {
             }
         }
         .parityChrome(crew?.name ?? "Crew")
+        .reloadsRoutines(crewRoutines) { await loadRoutines() }
         .task(id: id) {
             guard let c = crew else { return }
             async let routines = state.api?.routines(agentId: c.id)
@@ -74,4 +75,6 @@ struct CrewDetailsView: View {
             crewFiles = (try? await files)?.files ?? []
         }
     }
+
+    private func loadRoutines() async { crewRoutines = (try? await state.api?.routines(agentId: id)) ?? crewRoutines }
 }
