@@ -16,10 +16,10 @@ test('composer border is neutral in every state', () => {
   assert.doesNotMatch(css, /\.composer\.mode-(plan|skip)[^{]*\{[^}]*border-color/)
 })
 
-test('input focus has no accent halo; one global focus ring: the accent at 50 percent, 3px (NM-006)', () => {
+test('input focus has no accent halo; one global focus ring: the accent at 90 percent, 3px, so it keeps 3:1 on the light and the dark frame (NM-006)', () => {
   for (const r of rules(css).filter((r) => /^(input|select|textarea)[^,]*:focus/.test(r.sel))) assert.doesNotMatch(r.body, /box-shadow:[^;]*accent/, r.sel)
   assert.match(css, /^:focus-visible, input:focus, textarea:focus, select:focus \{ outline: 3px solid var\(--focus-ring-color\); outline-offset: 0; \}/m)
-  assert.match(css, /--focus-ring-color:\s*color-mix\(in srgb, var\(--accent-sys, #007aff\) 50%, transparent\)/)
+  assert.match(css, /--focus-ring-color:\s*color-mix\(in srgb, var\(--accent-sys, #007aff\) 90%, transparent\)/)
 })
 
 test('mode labels use theme tokens, no raw orange', () => {

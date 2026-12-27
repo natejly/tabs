@@ -36,6 +36,7 @@ import { BotWebHost } from './components/BotWebHost'
 import { titleWithStatus, useThreadStatus } from './lib/screenReader'
 import { EnvBadge } from './components/EnvBadge'
 import { ThemePickerHost } from './components/appearance/ThemePicker'
+import { PasskeyPrompt } from './components/PasskeyPrompt'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 import { t } from '../../shared/i18n'
 import { inactiveLook } from './lib/windowState'
@@ -174,6 +175,7 @@ export function App() {
   return (
     <AppProvider>
       <PluginSyncGate><Shell /></PluginSyncGate>
+      <PasskeyPrompt />
       <ConfirmHost />
       <ThemePickerHost />
     </AppProvider>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parseCodeLink, parsePairLink } from '../main/remote'
 import { computers, parsePeers, parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -41,13 +41,16 @@ test('phone pairing copy does not assume Tailscale or a terminal', () => {
   ]
   for (const ts of states) {
     const g = pairGate(ts, plain)
-    assert.doesNotMatch(`${g.text} ${g.command ?? ''}`, /tailscale|tailnet|terminal/i, g.text)
+    assert.doesNotMatch(g.text, /tailscale|tailnet|terminal/i, g.text)
   }
-  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, plain).action, 'serve')
-  assert.equal(pairGate({ installed: true, connected: true, funnel: false, serveUrl: 'https://mac.example' }, plain).action, 'code')
-  const dev = { ...plain, dev: true }
-  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...dev, port: '5123' }).command, 'tailscale serve --bg 5123')
-  assert.doesNotMatch(pairGate({ installed: true, connected: true, funnel: false }, dev).command ?? '', /4000/)
+  const up = { installed: true, connected: true, funnel: false }
+  assert.equal(pairGate(up, plain).action, 'open')
+  assert.equal(pairGate(up, { ...plain, at: 'http://100.64.1.2:4000' }).action, 'code')
+  // A code needs no https: the private-network listener is enough. An https address already published still wins.
+  assert.equal(phoneReach(up as never, { hosts: ['127.0.0.1', '100.64.1.2'], tailnetIp: '100.64.1.2' }, '5123'), 'http://100.64.1.2:5123')
+  assert.equal(phoneReach({ serveUrl: 'https://mac.example' }, { hosts: ['127.0.0.1', '100.64.1.2'], tailnetIp: '100.64.1.2' }, '5123'), 'https://mac.example')
+  assert.equal(phoneReach(up as never, { hosts: ['127.0.0.1'], tailnetIp: '100.64.1.2', restartRequired: true }, '5123'), undefined) // saved, not listening yet
+  assert.equal(phoneReach(null, null, '5123'), undefined)
   assert.equal(portOf('http://127.0.0.1:5123'), '5123')
   assert.equal(portOf('nonsense'), '')
 })

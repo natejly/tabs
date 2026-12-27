@@ -68,7 +68,7 @@ struct PermissionsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                LimitedNote()
+                if state.limited { Section { LimitedNote(what: "change what a Bot may do without asking") } }
                 Section {
                     ForEach(PermissionSteps.steps, id: \.id) { l in
                         Button { set(l.id) } label: { row(l.label, l.desc, Self.icon(l.id), selected: step == l.id) }
@@ -140,12 +140,12 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                LimitedNote()
                 if let loadError {
                     Section { Text("Couldn't load the models. \(loadError)").font(.footnote).foregroundStyle(Theme.warn) }
                 } else if groups.isEmpty {
                     Section { Text("No models are available yet. Sign in to a plan or add a key in Settings > Models on the desktop app.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
+                if state.limited { Section { LimitedNote(what: "change this chat's model or effort") } }
                 Section {
                     row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }.needsFullControl(state.limited)
                 } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }

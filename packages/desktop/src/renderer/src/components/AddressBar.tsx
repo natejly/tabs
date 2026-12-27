@@ -5,6 +5,7 @@ import { addrParts } from '../lib/browserTab'
 import { Icon } from './icons'
 import { Button, Menu, type MenuEntry } from '../ui'
 import { SiteInfoButton } from './SiteInfo'
+import type { SiteTrouble } from '../../../shared/siteInfo'
 import { t } from '../../../shared/i18n'
 import './addressbar.css'
 
@@ -19,7 +20,7 @@ export const tabsPlaceholder = (engine?: SearchEngineId): string => engine === '
  * `page` is the address of the page on show: while the field is idle it reads as a lock and the host in bold with the rest dimmed; focusing it selects the whole address.
  * What Enter means (go to the address or search) is the caller's, through lib/webUrl webTarget.
  */
-export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, siteInfo, prompt, chip, fullUrls, onPasteGo, onToggleFull, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className, trailing }: {
+export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, siteInfo, trouble, prompt, chip, fullUrls, onPasteGo, onToggleFull, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className, trailing }: {
   value: string
   onChange?(v: string, e: InputEvent): void
   onKeyDown?(e: KeyboardEvent<HTMLInputElement>): void
@@ -30,6 +31,8 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   page?: string
   /** The icon opens the site-information bubble (the owner's web tab). */
   siteInfo?: boolean
+  /** The page did not load, or its certificate is not trusted: the icon and its bubble say so. */
+  trouble?: SiteTrouble
   /** A pending site-permission request, drawn in a card under the lock (SiteInfoButton). */
   prompt?: ReactNode
   /** Keyword search mode (AddressSuggest): "Search Wikipedia" before the field; Backspace in the empty field or the chip's x leaves it. */
@@ -78,7 +81,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   return (
     <div className={`ab${focus ? ' focus' : ''}${className ? ` ${className}` : ''}`} data-testid="omnibox" data-idle={idle || undefined} data-open={!!dropdown || undefined} data-dirty={(!focus && !!page && value !== '' && value !== page) || undefined}>
       {siteInfo && page && parts && !focus
-        ? <span className="ab-drag" draggable onDragStart={dragUrl}><SiteInfoButton url={page} {...(prompt ? { prompt } : {})} /></span>
+        ? <span className="ab-drag" draggable onDragStart={dragUrl}><SiteInfoButton url={page} {...(trouble ? { trouble } : {})} {...(prompt ? { prompt } : {})} /></span>
         : <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`} draggable={!!page && !!parts && !focus} onDragStart={dragUrl}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>}
       {chip && <span className="ab-chip" data-testid="omnibox-chip">{chip.label}<Button variant="ghost" tabIndex={-1} aria-label={t('Leave search mode')} onMouseDown={(e) => e.preventDefault()} onClick={chip.onExit}><Icon name="x" size={12} /></Button></span>}
       <div className="ab-field">

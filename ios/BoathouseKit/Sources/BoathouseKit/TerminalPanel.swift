@@ -64,9 +64,8 @@ public struct TerminalScreen: View {
     @State private var model = TerminalModel()
     @State private var err: String?
 
-    /// `limited`: the server refuses this phone's typing, so the terminal is watch only.
+    /// The server lists every terminal as watch only for a phone with limited access: say that, not that the session has no terminal.
     let limited: Bool
-    private var canType: Bool { terminal.canType && !limited }
 
     public init(terminal: CodingTerminal, source: TerminalSource, limited: Bool = false) { self.terminal = terminal; self.source = source; self.limited = limited }
 
@@ -76,8 +75,8 @@ public struct TerminalScreen: View {
                 .accessibilityIdentifier("terminalWeb")
                 .background(Color(red: 0.055, green: 0.059, blue: 0.067))
             if let err { Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(.vertical, 4) }
-            if !canType {
-                Text(terminal.canType ? .init("Watch only. Typing needs full control. Run `\(OwnerOnly.command)` on the server, then pair this phone again with that code.") : terminal.live ? "Watch only: this session has no interactive terminal." : "This session has ended.")
+            if !terminal.canType {
+                Text(!terminal.live ? "This session has ended." : limited ? .init("Watch only. " + OwnerOnly.limited("type in terminals")) : "Watch only: this session has no interactive terminal.")
                     .font(.footnote).foregroundStyle(.secondary).padding(8)
             }
         }
@@ -86,7 +85,7 @@ public struct TerminalScreen: View {
         .toolbarBackground(Color(red: 0.055, green: 0.059, blue: 0.067), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .onAppear { model.configure(terminal: terminal, source: source, canType: canType) { err = $0 } }
+        .onAppear { model.configure(terminal: terminal, source: source) { err = $0 } }
         .onChange(of: scene) { _, s in s == .active ? model.connect() : model.disconnect() }
         .onDisappear { model.disconnect() }
     }
@@ -119,15 +118,14 @@ final class TerminalModel {
     @ObservationIgnored var writer: TermWriter?
     @ObservationIgnored private var terminal: CodingTerminal?
     @ObservationIgnored private var source: TerminalSource?
-    @ObservationIgnored private var canType = false
     @ObservationIgnored private var report: (String?) -> Void = { _ in }
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var lastSize: TermSize?
     @ObservationIgnored private var backlog: [(Bool, String)] = []
 
-    func configure(terminal: CodingTerminal, source: TerminalSource, canType: Bool, report: @escaping (String?) -> Void) {
-        self.terminal = terminal; self.source = source; self.canType = canType; self.report = report
-        writer = canType ? TermWriter { [weak self, source, id = terminal.id] data in
+    func configure(terminal: CodingTerminal, source: TerminalSource, report: @escaping (String?) -> Void) {
+        self.terminal = terminal; self.source = source; self.report = report
+        writer = terminal.canType ? TermWriter { [weak self, source, id = terminal.id] data in
             if let sock = await self?.liveSocket { try await sock.send(TermFrame.input(data)) } else { try await source.terminalInput(id, data) }
         } : nil
         writer?.onError = { report($0) }
@@ -147,7 +145,7 @@ final class TerminalModel {
             switch f {
             case .hello(let pty):
                 self?.fixEol = !pty
-                if let s = self?.lastSize, self?.canType == true { Task { try? await self?.socket?.send(TermFrame.resize(s)) } }
+                if let s = self?.lastSize, terminal.canType { Task { try? await self?.socket?.send(TermFrame.resize(s)) } }
             case .out(let d): self?.draw(false, self?.fixEol == true ? TermFrame.fixEol(d) : d)
             case .exit: break
             }
@@ -166,7 +164,7 @@ final class TerminalModel {
     func attached(_ w: WKWebView) { web = w }
     func pageReady() {
         ready = true
-        js("bh.stdin(\(canType))")
+        js("bh.stdin(\(terminal?.canType == true))")
         let b = backlog; backlog = []
         for (r, t) in b { draw(r, t) }
     }
@@ -182,7 +180,7 @@ final class TerminalModel {
     func jsError(_ d: String) { report("Terminal: \(d)") }
 
     func resized(_ size: TermSize) {
-        guard size != lastSize, let terminal, canType, let source else { return }
+        guard size != lastSize, let terminal, terminal.canType, let source else { return }
         lastSize = size
         if let sock = liveSocket { Task { try? await sock.send(TermFrame.resize(size)) }; return }
         Task { try? await source.terminalResize(terminal.id, size) }

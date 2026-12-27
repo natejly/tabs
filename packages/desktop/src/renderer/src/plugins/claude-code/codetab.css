@@ -11,9 +11,14 @@
 .ss[data-rail] > .ss-list { flex: 1 1 0; min-height: 0; max-width: none; margin: 0; padding: 0 var(--s-2) var(--s-2); gap: var(--s-1); overflow-y: auto; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
 .ss[data-rail] > .ss-pages { max-width: none; margin: 0; padding: var(--s-2); justify-content: flex-start; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
 .ss-pages > .ui-btn { color: var(--text-3); }
-.ss-railhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-2) var(--s-2); background: var(--bg); color: var(--text-3); }
-.ss-railhead .ss-search:not(#x) { flex: 1; min-width: 0; width: auto; margin: 0; }
+.ss-railhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) 0; background: var(--bg); color: var(--text-3); }
+.ss-find { flex: 1; min-width: 0; display: flex; align-items: center; padding-left: var(--s-2); border-radius: var(--radius-sm); }
+.ss-find > svg { flex: none; }
+.ss-find:hover, .ss-find:focus-within { background: var(--surface); }
+.ss-find:has(:focus-visible) { outline: 3px solid var(--focus-ring-color); } /* around the glass too: the sign and the words are one field */
+.ss-railhead .ss-search:not(#x):not(#y) { flex: 1; min-width: 0; width: auto; margin: 0; background: none; outline-color: transparent; }
 .ss-railhead > .ui-btn { flex: none; color: var(--text-3); }
+.ss .ss-list .ss-hits-n { padding-left: 10px; } /* the rows' own */
 .ss .ss-list .ss-group { gap: 2px; }
 .ss .ss-list .list.compact:not(#x) { display: flex; flex-direction: column; gap: 2px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
 .ss .ss-list .ss-tile:not(#x) { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; }
@@ -46,7 +51,7 @@
 .ss[data-rail='page'] > .ss-hero { grid-area: 1 / 2 / -1 / 2; }
 .ss[data-rail='page'] > .ss-hero, .ss[data-rail='page']:not([data-empty]) > .ss-hero { max-width: none; min-height: 0; padding: var(--s-6); justify-content: center; box-sizing: border-box; overflow-y: auto; }
 .ss[data-wide] > .ss-hero > .ncs { max-width: 672px; margin: 0 auto; }
-.ss > .ss-railtoggle:not(#x) { position: absolute; top: var(--s-2); left: var(--s-2); z-index: 2; width: auto; margin: 0; color: var(--text-3); }
+.ss > .ss-railtoggle:not(#x) { position: absolute; top: var(--s-2); left: var(--s-2); z-index: 2; width: 24px; height: 24px; margin: 0; color: var(--text-3); }
 .ss[data-rail='page'] > .ss-railtoggle:not(#x) { left: calc(256px + var(--s-2)); }
 .ncs-headline { margin: 0 0 var(--s-4); font-size: var(--t-26); line-height: 34px; font-weight: 400; text-align: center; color: var(--text); text-wrap: balance; overflow-wrap: anywhere; }
 .ss[data-rail='page'] .ncs-context { order: 2; }
@@ -72,5 +77,6 @@
 html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) { background: var(--glass-accent); color: var(--glass-on-accent); }
 html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) a { color: var(--glass-on-accent); text-decoration: underline; }
 html.glass .ct .ct-bubble { padding: 8px 16px; border-radius: var(--gr-bubble); }
-html.glass .ct .ct-text { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
+html.glass .ct .ct-text { align-self: stretch; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
+html.glass .ct .ct-plan .ct-text { padding: 0; background: none; border-radius: 0; } /* a card is no reply: no bubble inside it */
 html.glass .ct .ct-text .codeblock { margin-inline: 0; }

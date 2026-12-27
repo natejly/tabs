@@ -93,6 +93,11 @@ const expandable = (w: Work): boolean =>
   w.tone === 'thought' ? !!w.text : w.tone === 'command' ? !!w.command : w.tone === 'edit' ? !!w.file : w.tone === 'read' ? !!w.paths?.length || (w.status === 'error' && !!w.output) : !!(w.output?.trim() || (w.input && Object.keys(w.input).length))
 
 /** One entry: a single collapsed line that opens to its body, in a group or alone. */
+/** A subagent's words or final result, as markdown (the same renderer as the main replies). */
+export function SubagentReply({ text, testid }: { text: string; testid?: string }) {
+  return <div className="tl-md tl-reply" data-testid={testid}><PlainMarkdown text={visible(capped(text, 20_000))} /></div>
+}
+
 export function WorkRow({ w }: { w: Work }) {
   const [open, setOpen] = useState(false)
   const sid = useContext(RowSession)
@@ -103,6 +108,7 @@ export function WorkRow({ w }: { w: Work }) {
   const took = w.end !== undefined && w.at && w.end - w.at >= 1000 ? duration(w.end - w.at) : undefined
   const lp = { verb: w.verb, target: w.target, range: w.range, took }
   const tip = [w.file ?? w.paths?.[0], ...(w.audit ?? [])].filter(Boolean).map((x) => visible(x!)).join('\n') || undefined // the whole path (a long name is cut in the middle) and the auto-approval audit
+  if (w.reply && w.text?.trim()) return <div className={`tl-entry ${w.status}`} data-testid="tl-reply"><SubagentReply text={w.text} /></div>
   return (
     <div className={`tl-entry ${w.status}`}>
       {can
@@ -231,7 +237,7 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
         {w.status === 'running' && took ? <span className="tl-agent-time tnum">{took}</span> : null}
         <Chev open={open} />
       </Button>
-      <Collapse open={open} lazy><div className="tl-agent-body">{children?.(buildGroups(kids))}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-agent-body">{children?.(buildGroups(kids))}{w.output?.trim() && w.status !== 'running' && w.status !== 'error' && <SubagentReply text={w.output} testid="tl-agent-result" />}</div></Collapse>
     </div>
   )
 }

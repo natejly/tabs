@@ -134,7 +134,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
 function routes(app: Hono, ctx: Ctx): void {
   const gate = (c: Parameters<typeof ownerDirect>[0]) => {
     if (!ownerDirect(c)) throw new HttpError(403, 'Only the owner on this computer can use SSH environments')
-    if (!enabled(ctx)) throw new HttpError(409, 'Turn on SSH environments in Settings > Connections first.')
+    if (!enabled(ctx)) throw new HttpError(409, 'Turn on SSH environments in Settings > Serving first.')
   }
   const view = (e: Env) => { const s = st(ctx).status.get(e.id); return { ...e, ...(s ?? { stage: 'ready', busy: false }), forwards: [...st(ctx).fwds.values()].filter((f) => f.envId === e.id).map(({ id, remotePort, localPort }) => ({ id, remotePort, localPort })) } }
   const find = (id: string) => envs(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such environment') })()

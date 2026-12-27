@@ -53,7 +53,7 @@ test('canvas delete: Bot canvas_delete -> Trash -> Restore; owner Move to Trash 
   await expect(lib(page).getByText('Blank Canvas')).toBeVisible()
   await lib(page).getByRole('button', { name: 'Restore' }).first().click()
   await expect(lib(page).getByText('The Trash is empty.')).toBeVisible()
-  await lib(page).getByRole('button', { name: 'Files', exact: true }).click()
+  await lib(page).getByRole('button', { name: 'Back to files', exact: true }).click()
   await expect(tile(page, 'Blank Canvas')).toBeVisible()
   expect((await call('GET', `/api/canvases/${blank}`)).html).toBe(TSX)
 

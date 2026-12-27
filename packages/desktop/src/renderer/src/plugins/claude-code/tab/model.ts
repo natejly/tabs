@@ -40,7 +40,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
 }
 
 export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** The subagent's own model, as its messages reported it. */ model?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
-export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string; model?: string }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; /** A subagent's spoken message (a text event), not its thinking: shown open, as markdown. */ reply?: true; agent?: string; parent?: string; model?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
@@ -161,7 +161,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string; /** The own
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, reply: true, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text, at: e.at }) // one event is one message: gluing two replies together ran their words into each other
         break
       }

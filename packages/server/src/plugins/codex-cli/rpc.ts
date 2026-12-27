@@ -37,12 +37,13 @@ export class Rpc {
     }
   }
 
-  request<T = any>(method: string, params: unknown, ms = 30_000): Promise<T> {
+  /** `onOk` runs as the reply line is read, before any later line of the same chunk; the promise's `then` runs after them all. */
+  request<T = any>(method: string, params: unknown, ms = 30_000, onOk?: () => void): Promise<T> {
     const id = this.next++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new RpcError(-32001, `Codex did not answer ${method} within ${Math.round(ms / 1000)}s`)) }, ms)
       timer.unref()
-      this.pending.set(id, { resolve, reject, timer })
+      this.pending.set(id, { resolve: onOk ? (v) => { onOk(); resolve(v) } : resolve, reject, timer })
       this.server.write(JSON.stringify({ id, method, params }))
     })
   }

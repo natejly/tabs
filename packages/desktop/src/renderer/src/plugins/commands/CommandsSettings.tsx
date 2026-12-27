@@ -25,7 +25,7 @@ export function CommandsSettings() {
         {s.on && ax === false && <Button size="sm" variant="ghost" onClick={() => void window.desktop.commands?.openAccessibility()}>{t('Allow Accessibility')}</Button>}
       </SettingRow>
       {s.on && (
-        <SettingRow setting="voice.commands-search" label={t('Instant command search')} desc={t('For "search for ...".')}>
+        <SettingRow setting="voice.commands-search" label={t('Instant command search')} desc={t('Which engine "search for…" uses.')}>
           <Select label={t('Instant command search')} value={s.search} onChange={(v) => save({ search: v as CommandPrefs['search'] })} options={[{ value: 'off', label: t('Off') }, ...COMMAND_SEARCH_ENGINES.map((e) => ({ value: e.id, label: e.label }))]} />
         </SettingRow>
       )}

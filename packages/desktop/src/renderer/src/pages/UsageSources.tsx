@@ -49,7 +49,7 @@ function AddDialog({ onSaved, onClose }: { onSaved(): void; onClose(): void }) {
   )
 }
 
-/** Usage > Limits, outside sources: an HTTP endpoint or a CLIProxyAPI-style hub that reports plan windows. Off until the switch is on; built against fake servers and not checked against a real one. */
+/** Usage > More, outside sources: an HTTP endpoint or a CLIProxyAPI-style hub that reports plan windows. Off until the switch is on; built against fake servers and not checked against a real one. */
 export function UsageSources() {
   const { settings, patchSettings } = useApp()
   const cfg = settings.usageSources
@@ -60,12 +60,12 @@ export function UsageSources() {
   useEffect(() => { if (cfg.enabled) load(); else setList(null) }, [cfg.enabled, load])
   const remove = async (s: UsageSourceView) => { if (await askConfirm({ title: `Remove ${s.label}?`, body: 'Its sealed key is deleted. The source itself is not touched.', confirmLabel: t('Remove'), danger: true })) void api.usageSourceRemove(s.id).then((r) => setList(r.sources), notifyError) }
   return (
-    <Sec title={t('Outside quota sources')}>
-      <SettingRow setting="usage.sources" label={t('Outside quota sources')} desc={t('Read plan limits from your own HTTP endpoint or a CLIProxyAPI hub. Unverified: built against test servers.')}>
-        <Switch checked={cfg.enabled} label={t('Outside quota sources')} onChange={(v) => void patchSettings({ usageSources: { ...cfg, enabled: v } }).catch(notifyError)} />
+    <Sec title={t('Other sources')}>
+      <SettingRow setting="usage.sources" label={t('Limits from another service')} desc={t('Read plan limits from your own web address or a CLIProxyAPI hub.')}>
+        <Switch checked={cfg.enabled} label={t('Limits from another service')} onChange={(v) => void patchSettings({ usageSources: { ...cfg, enabled: v } }).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="usage.reset-credits" label={t('Reset credits')} desc={t('Show banked Claude and Codex resets on Limits, with Use reset. Claude resets read the CLI\'s sign-in file. Unverified.')}>
-        <Switch checked={cfg.resetCredits} label={t('Reset credits')} onChange={(v) => void patchSettings({ usageSources: { ...cfg, resetCredits: v } }).catch(notifyError)} />
+      <SettingRow setting="usage.reset-credits" label={t('Show saved plan resets')} desc={t('List banked Claude and Codex resets under Limits. Reads Claude\'s sign-in file.')}>
+        <Switch checked={cfg.resetCredits} label={t('Show saved plan resets')} onChange={(v) => void patchSettings({ usageSources: { ...cfg, resetCredits: v } }).catch(notifyError)} />
       </SettingRow>
       {cfg.enabled && (
         <>

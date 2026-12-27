@@ -22,13 +22,14 @@ function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => voi
         <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('Hide') : t('Show')}</Button>
         <strong className="wg-title truncate">{m.title}</strong><Chip tone={s.tone}>{s.label}</Chip>
       </Row>
-      <Meta>{t('{v0} · {v1} of {v2} (today {v3} of {v4})', { v0: progress(m), v1: usd(m.spentUsd), v2: usd(m.budget.totalUsd), v3: usd(m.spentTodayUsd), v4: usd(m.budget.dailyUsd) })}</Meta>
+      <Meta>{t('{v0} · {v1} used ({v2} today)', { v0: progress(m), v1: usd(m.spentUsd), v2: usd(m.spentTodayUsd) })}</Meta>
       {m.need && (
         <>
           <Meta>{m.need.text}</Meta>
           {asking && <textarea className="input" rows={2} maxLength={1000} aria-label={t('What should change')} value={note} onChange={(e) => setNote(e.target.value)} />}
           <div className="wg-actions">
-            {NEED_ACTIONS[m.need.kind].map((a, i) => a.note
+            {/* an older server may still send a need this app has no buttons for */}
+            {(NEED_ACTIONS[m.need.kind] ?? []).map((a, i) => a.note
               ? <Button key={a.id} type="button" size="sm" disabled={asking && !note.trim()} onClick={() => { if (!asking) return setAsking(true); answer(a.id, { note: note.trim() }); setAsking(false); setNote('') }}>{asking ? t('Send') : a.label}</Button>
               : <ActionButton key={a.id} label={a.label} confirm={a.confirm} primary={i === 0} onClick={() => answer(a.id)} />)}
           </div>

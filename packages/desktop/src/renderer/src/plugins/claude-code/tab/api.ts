@@ -33,6 +33,8 @@ export const tabApi = {
   /** Is the folder still there? (Check again.) */
   folder: (id: string) => req<{ gone: boolean; cwd: string }>('GET', `${B}/${encodeURIComponent(id)}/folder`),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
+  /** Give the session to another Bot: it joins and becomes the home, the sender leaves. */
+  rehome: (id: string, botId: string, from: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/rehome`, { botId, from }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
   /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
   plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),
@@ -40,7 +42,7 @@ export const tabApi = {
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
   setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
-  /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
+  /** Owner only: change the mode a session runs at (its `startMode`), whoever started it. */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras, clientId?: string) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { ...(clientId ? { clientId } : {}), text, ...(steer ? { steer } : {}), ...(extras?.hold ? { hold: true } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
   /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */

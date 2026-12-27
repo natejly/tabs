@@ -38,6 +38,9 @@ test('model words: aliases and ids pass, another engine\'s ids pass, a Claude al
   assert.equal(r({ model: 'opus' }).model, 'opus')
   assert.equal(r({ model: 'use Sonnet 5' }).model, 'sonnet')
   assert.equal(r({ model: 'claude-opus-5-5' }).model, 'claude-opus-5-5')
+  assert.equal(r({ model: 'Opus 5.6' }).model, 'claude-opus-5-6')
+  assert.equal(r({ model: 'opus 5.5' }).model, 'claude-opus-5-5') // the alias is the newest Opus, which is not what was asked for
+  assert.equal(r({ model: 'sonnet 3.5' }).model, 'sonnet')
   assert.equal(r({ model: 'default' }).model, undefined)
   assert.equal(r({ model: 'fable' }).model, 'fable')
   assert.equal(r({ model: 'Fable 5.2' }).model, 'claude-fable-5-2')

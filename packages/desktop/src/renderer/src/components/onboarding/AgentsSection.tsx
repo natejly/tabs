@@ -193,6 +193,8 @@ export function AgentsSection({ agent, onReady, onSettings }: { agent?: AgentId;
     )
   }
 
+  // Until one agent is ready, the first in the list is the thing to do; then Start is.
+  const lead = !count && !route && !queue.length && main.every((id) => phase(id) !== 'wait') ? main[0] : undefined
   const TITLE: Record<StepKind, string> = { install: t('Install'), signIn: t('Sign in'), paste: t('Paste the code') }
   const agentRow = (id: AgentId) => {
     const p = phase(id), open = openId === id
@@ -202,7 +204,7 @@ export function AgentsSection({ agent, onReady, onSettings }: { agent?: AgentId;
       <li key={id} className="setup-item" data-agent={id}>
         <Line title={AGENT_LABEL[id]} detail={detail(id)}>
           {forBot && <Button size="sm" variant={route ? 'ghost' : 'primary'} aria-label={t('Use {v0} for Bots', { v0: AGENT_LABEL[id] })} onClick={() => void (id === 'claude' ? guard(id, a.useClaude) : useChatGpt())}>{t('Use for Bots')}</Button>}
-          {p === 'done' ? <Ready /> : !open && p !== 'wait' && <Button size="sm" aria-label={t('Set up {v0}', { v0: AGENT_LABEL[id] })} disabled={queue.includes(id) && installing(id)} onClick={() => setUp([id], true)}>{t('Set up')}</Button>}
+          {p === 'done' ? <Ready /> : !open && p !== 'wait' && <Button size="sm" variant={id === lead ? 'primary' : 'secondary'} aria-label={t('Set up {v0}', { v0: AGENT_LABEL[id] })} disabled={queue.includes(id) && installing(id)} onClick={() => setUp([id], true)}>{t('Set up')}</Button>}
         </Line>
         {errors[id] && !(open && p === 'install') && <p className="setup-bad setup-inset" role="alert">{errors[id]}</p>}
         {open && p !== 'wait' && (

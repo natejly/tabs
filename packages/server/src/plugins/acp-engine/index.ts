@@ -12,7 +12,7 @@ import { acpQuery } from './query.js'
 import { cachedModels } from './options.js'
 import { browse } from './registry.js'
 
-/** Any Agent Client Protocol agent as a coding engine ("Other agents", Settings > Models). The agent decides which actions it asks about (enforcesAsk false); the leak detector ends an Ask first session that skips a request. */
+/** Any Agent Client Protocol agent as a coding engine ("Other agents", Settings > Coding). The agent decides which actions it asks about (enforcesAsk false); the leak detector ends an Ask first session that skips a request. */
 registerEngine({
   id: 'acp' as CodeEngineId,
   enforcesAsk: false,
@@ -21,7 +21,7 @@ registerEngine({
   admit(ctx) {
     if (ctx.plugins.isOff('acp-engine')) throw new HttpError(409, 'Other agents are off. Turn them on from the Plugins page, or change the coding engine.')
     const on = readAgents(ctx).filter((a) => a.enabled)
-    if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Models > Other agents, or change the coding engine.')
+    if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Coding > Other agents, or change the coding engine.')
     if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Tabs never installs agents.`)
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },

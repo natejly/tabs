@@ -151,10 +151,7 @@
       "models.terminal-confirm-close",
       "models.terminal-font-size",
       "models.terminal-screen-reader",
-      "usage.cap-per-bot",
-      "usage.cap-total",
-      "usage.details",
-      "usage.hard-stop"
+      "usage.details"
     ],
     "Tools": [
       "tools.found",
@@ -460,10 +457,7 @@
       "models.terminal-confirm-close",
       "models.terminal-font-size",
       "models.terminal-screen-reader",
-      "usage.cap-per-bot",
-      "usage.cap-total",
-      "usage.details",
-      "usage.hard-stop"
+      "usage.details"
     ],
     "Tools": [
       "tools.found",
@@ -572,9 +566,7 @@
       "context.tree",
       "limits.concierge",
       "limits.persistence",
-      "memory.summaries",
-      "usage.cap-feature",
-      "usage.cap-provider"
+      "memory.summaries"
     ],
     "Engines & plugins": [
       "apps.catalog",

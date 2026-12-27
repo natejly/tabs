@@ -6,13 +6,13 @@ export function OverlapDialog({ name, role, onUse, onAdd, onCreate, onClose }: {
   return (
     <Modal title={t('Similar Bot found')} onClose={onClose} footer={
       <>
-        <Button type="button" onClick={onUse}>{t('Use it instead')}</Button>
-        <Button type="button" onClick={onAdd}>{t('Add this job to it')}</Button>
+        <Button type="button" onClick={onCreate}>{t('Create anyway')}</Button>
         <span className="spacer" />
-        <Button type="button" onClick={onCreate} variant="primary">{t('Create anyway')}</Button>
+        <Button type="button" onClick={onAdd}>{t('Add this job to it')}</Button>
+        <Button type="button" onClick={onUse} variant="primary">{t('Use it instead')}</Button>
       </>
     }>
-      <p>{t('{name}{v1} may already do this job. Use it instead, add this job to it, or create anyway?', { name, v1: role ? ` (${role})` : '' })}</p>
+      <p>{t('{name}{v1} may already do this job.', { name, v1: role ? ` (${role})` : '' })}</p>
     </Modal>
   )
 }

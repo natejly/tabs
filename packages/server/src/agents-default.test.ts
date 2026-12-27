@@ -22,6 +22,23 @@ test('per-Bot agentBox: create/update persist, null or empty clears to the globa
   assert.equal(ctx.agents.update(a.id, { agentBox: '' }).agentBox, undefined)
 })
 
+test('a permission level saved from Bot settings (lasting) survives New chat and Start fresh; a chat pick does not', () => {
+  const { ctx } = makeCtx(new FakeClaude([]))
+  const a = ctx.agents.create({ name: 'P' })
+  const now = () => [ctx.agents.get(a.id)!.autonomy, ctx.agents.get(a.id)!.autoMode]
+  ctx.agents.update(a.id, { autonomy: 'careful', autoMode: false, skipPermissions: false, lasting: true })
+  ctx.agents.fresh(a.id)
+  assert.deepEqual(now(), ['careful', false])
+  ctx.agents.update(a.id, { autonomy: 'high', autoMode: false, skipPermissions: false }) // the chip: this chat only
+  assert.equal(ctx.agents.get(a.id)!.autonomy, 'high')
+  ctx.agents.resetModes(a.id)
+  assert.deepEqual(now(), ['careful', false])
+  ctx.agents.update(a.id, { autonomy: 'balanced', autoMode: true, skipPermissions: false, lasting: true })
+  ctx.agents.update(a.id, { autonomy: 'careful', autoMode: false, skipPermissions: false })
+  ctx.agents.fresh(a.id)
+  assert.deepEqual(now(), ['balanced', true])
+})
+
 test('P11: a Bot from before autoMode existed gets Auto once; an explicit Normal survives New chat and reboot', () => {
   const { ctx } = makeCtx(new FakeClaude([]))
   const old = ctx.agents.create({ name: 'Old', autoMode: false })

@@ -1,14 +1,22 @@
+// Spending limits were removed: no amount of money stops, pauses or warns anywhere. These tests hold that, and that data and clients from before still work.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { BetaMessage, ClaudeClient, TurnRequest } from './claude.js'
+import { loadConfig } from './config.js'
+import { createCtx, recover } from './ctx.js'
+import { kvGet, kvSet } from './db.js'
 import { net, resetPushLimits, saveConfig } from './plugins/notify/push.js'
-import { makeCtx as baseCtx, priceModel } from './testutil.js'
+import { FakeClaude, makeCtx, priceModel, text } from './testutil.js'
 
 const SONNET = 'claude-cli:claude-sonnet-5-5'
-/** makeCtx with the stand-in model metered at $2 per 1M input tokens: only a metered call can reach a dollar cap now. */
-const makeCtx: typeof baseCtx = (...a) => { const r = baseCtx(...a); priceModel(r.ctx, SONNET, 2, 10); return r }
-
-/** Every call reports 1M input tokens = $2.00 on sonnet and on gpt-6.1-sol. */
+/** Every setting a limit could have, as an older version stored it, set to a cent. */
+const OLD = {
+  budget: { dailyUsdPerBot: 0.01, dailyUsdTotal: 0.01, perProvider: { 'claude-cli': 0.01, openai: 0.01 }, perFeature: { chat: 0.01, routines: 0.01, heartbeat: 0.01, tasks: 0.01, agents: 0.01, 'claude-code': 0.01, background: 0.01 }, hardStop: true, ntfy: false },
+  crew: { costCapUsd: 0.01, botHourlyUsd: 0.01, botGlobalHourlyUsd: 0.01, concierge: 'off' },
+}
+/** Every call reports 1M input tokens. */
 class Metered implements ClaudeClient {
   calls = 0
   async stream(req: TurnRequest) {
@@ -17,209 +25,96 @@ class Metered implements ClaudeClient {
   }
   async review() { return { verdict: 'allow', reason: '' } as never }
 }
-const req = (agentId: string, model: string, source: TurnRequest['source'] = 'user'): TurnRequest => ({ model, system: [], messages: [], tools: [], effort: 'low', agentId, source })
-const h = { handlers: { start() {}, delta() {} } }
-const SOL = 'openai:gpt-6.1-sol'
-/** Record `n` dollars (at $2 per 1M input tokens). */
-const spend = (ctx: ReturnType<typeof makeCtx>['ctx'], n: number, model = SONNET, source = 'user') =>
-  ctx.usage.record({ agentId: '', source, model, tokens: { input: (n / 2) * 1e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+const h = { start() {}, delta() {} }
+const req = (agentId: string, source: TurnRequest['source']): TurnRequest => ({ model: SONNET, system: [], messages: [], tools: [], effort: 'low', agentId, source })
 
 const real = net.fetch
-let calls: { url: string; init: RequestInit }[] = []
-beforeEach(() => { calls = []; resetPushLimits(); net.fetch = async (url, init) => { calls.push({ url: String(url), init: init ?? {} }); return new Response('ok') } })
+let pushes = 0
+beforeEach(() => { pushes = 0; resetPushLimits(); net.fetch = async () => { pushes++; return new Response('ok') } })
 afterEach(() => { net.fetch = real })
-const flush = () => new Promise((r) => setTimeout(r, 20))
 
-test('provider bucket: an openai cap refuses openai, the Claude plan model still runs', async () => {
+test('no amount spent stops a call or tells the owner, whatever the source', async () => {
   const inner = new Metered()
   const { ctx, cleanup } = makeCtx(inner)
   try {
-    const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 100, perProvider: { openai: 3 }, ntfy: false } }, 'owner')
-    await ctx.claude.stream(req(a.id, SOL), h.handlers)
-    await ctx.claude.stream(req(a.id, SOL), h.handlers) // $4 of $3: check is before the call
-    assert.equal(ctx.usage.spentToday().perProvider.openai, 4)
-    await assert.rejects(ctx.claude.stream(req(a.id, SOL), h.handlers), /Daily openai spend limit reached \(\$4\.00 of \$3\.00\)/)
-    await ctx.claude.stream(req(a.id, SONNET), h.handlers)
-    assert.equal(inner.calls, 3)
-    assert.equal(ctx.usage.isPaused(a.id), false) // provider refusals never pause a Bot
-    assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_refusal' && e.data.scope === 'provider' && e.data.key === 'provider:openai'))
+    priceModel(ctx, SONNET, 1000, 1000)
+    saveConfig(ctx, { topic: 'limits-test-topic' })
+    const a = ctx.agents.ensureMain().id
+    ctx.settings.put(OLD as never, 'owner')
+    ctx.settings.put({ budget: { ntfy: true } }, 'owner')
+    const sources = ['user', 'routine', 'task', 'heartbeat', 'agent', 'claude-code', 'other'] as TurnRequest['source'][]
+    for (const s of sources) await ctx.claude.stream(req(a, s), h)
+    assert.equal(inner.calls, sources.length)
+    assert.equal(ctx.usage.spentToday().total, 1000 * sources.length)
+    assert.equal(ctx.usage.isPaused(a), false)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(ctx.audit.list().filter((e) => /budget/.test(e.kind)), [])
+    assert.deepEqual([ctx.inbox.list().filter((i) => /budget|spend/i.test(`${i.id} ${i.title}`)).length, pushes], [0, 0])
   } finally { cleanup() }
 })
 
-test('feature bucket: claude-code spend lands in its feature and a cap refuses it', () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
+test('a data folder with a limit that was already reached: after the update the Bot answers, and its routine and check-in run', async () => {
+  const claude = new FakeClaude(Array.from({ length: 6 }, () => [text('Here I am.')]))
+  const first = makeCtx(claude)
+  const id = first.ctx.agents.ensureMain().id
+  const routine = first.ctx.scheduler.create(id, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' }).id
+  priceModel(first.ctx, SONNET, 2, 10)
+  first.ctx.usage.record({ agentId: id, source: 'user', model: SONNET, tokens: { input: 50_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  // what the older version left: the limits in the settings, and "paused for today" flags for this Bot and for all of them
+  kvSet(first.ctx.db, 'settings', JSON.stringify({ ...JSON.parse(kvGet(first.ctx.db, 'settings')!), ...OLD }))
+  const day = first.ctx.usage.today()
+  kvSet(first.ctx.db, 'budgetPaused', JSON.stringify({ [id]: `${day}|daily`, '': `${day}|daily` }))
+  first.ctx.tasks.stop(); first.ctx.plugins.stop(); first.ctx.scheduler.stop(); first.ctx.db.close()
+
+  const ctx = createCtx({ claude, cfg: loadConfig({}, first.root), plugins: [], slotDefaults: { retrieval: 'keyword' } as never })
   try {
-    const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdTotal: 100, perFeature: { 'claude-code': 3 }, ntfy: false } }, 'owner')
-    spend(ctx, 4, SONNET, 'claude-code')
-    assert.equal(ctx.usage.spentToday().perFeature['claude-code'], 4)
-    assert.equal(ctx.usage.check(a.id, { source: 'user', model: SONNET }), undefined)
-    const over = ctx.usage.check(a.id, { source: 'claude-code', model: SONNET })
-    assert.equal(over?.scope, 'feature')
-    assert.equal(over?.key, 'feature:claude-code')
-  } finally { cleanup() }
+    await recover(ctx)
+    assert.ok(ctx.usage.spentToday().total >= 100, 'what was spent is still counted')
+    assert.deepEqual([ctx.settings.get().budget, ctx.settings.get().crew], [{ ntfy: false }, { concierge: 'off' }])
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'are you there?' })
+    await ctx.loop.idle(id)
+    assert.ok(ctx.tx.page(id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Here I am.'))
+    await ctx.triggers.fireRoutine(routine)
+    assert.equal(ctx.scheduler.get(routine)!.runs, 1)
+    assert.doesNotMatch(ctx.scheduler.get(routine)!.lastResult?.text ?? '', /skipped/)
+    const n = claude.calls.length
+    await ctx.loop.heartbeat(id)
+    await ctx.loop.idle(id)
+    assert.ok(claude.calls.length > n)
+    // a write from the new version drops the old members for good
+    ctx.settings.put({ theme: 'dark' }, 'owner')
+    assert.doesNotMatch(kvGet(ctx.db, 'settings')!, /dailyUsd|hardStop|costCapUsd|botHourlyUsd|botGlobalHourlyUsd/)
+  } finally { ctx.tasks.stop(); ctx.plugins.stop(); ctx.scheduler.stop(); first.cleanup() }
 })
 
-test('hardStop off: check never refuses but alerts still reach 100', () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
+test('an organization profile that still names limits: they are ignored and lock nothing; its phone alerts switch still counts', () => {
+  const env = process.env.BOATHOUSE_MANAGED_PLIST
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const file = path.join(root, 'managed.json')
+  const boot = (v: object) => {
+    fs.writeFileSync(file, JSON.stringify(v))
+    process.env.BOATHOUSE_MANAGED_PLIST = file
+    return createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, path.join(root, `r${Math.random()}`)), plugins: [], slotDefaults: { retrieval: 'keyword' } as never })
+  }
   try {
-    ctx.usage.onRecord = undefined // alerts() polled by hand
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, hardStop: false } }, 'owner')
-    spend(ctx, 12)
-    assert.equal(ctx.usage.check(ctx.agents.ensureMain().id, { source: 'user', model: SONNET }), undefined)
-    assert.deepEqual(ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct), [100])
-  } finally { cleanup() }
-})
-
-test('alerts: 50 / 80 / 100 fire once each, the highest crossed per call', () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    ctx.usage.onRecord = undefined // alerts() polled by hand
-    ctx.settings.put({ budget: { dailyUsdTotal: 10 } }, 'owner')
-    const pcts = () => ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct)
-    spend(ctx, 4); assert.deepEqual(pcts(), [])
-    spend(ctx, 1); assert.deepEqual(pcts(), [50])
-    assert.deepEqual(pcts(), [])
-    spend(ctx, 4); assert.deepEqual(pcts(), [80])
-    spend(ctx, 3); assert.deepEqual(pcts(), [100])
-    assert.deepEqual(pcts(), [])
-  } finally { cleanup() }
-})
-
-test('wireBudgetAlerts: audit + inbox + one ntfy push; none when ntfy is off', async () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    saveConfig(ctx, { topic: 'budget-test-topic' })
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000 } }, 'owner')
-    spend(ctx, 5)
-    await flush()
-    assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_alert' && e.data.key === 'total' && e.data.pct === 50))
-    const item = ctx.inbox.list().find((i) => i.id.startsWith('budget:total:'))
-    assert.match(item!.summary, /50%/)
-    assert.equal(calls.length, 1)
-    assert.ok(calls[0]!.url.endsWith('/budget-test-topic'))
-    assert.match(String(calls[0]!.init.body), /50%/)
-
-    ctx.settings.put({ budget: { ntfy: false } }, 'owner')
-    spend(ctx, 3) // 80%
-    await flush()
-    assert.equal(calls.length, 1)
-    assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_alert' && e.data.pct === 80))
-  } finally { cleanup() }
-})
-
-const sw = (ctx: ReturnType<typeof makeCtx>['ctx']) => ({ agentId: ctx.agents.ensureMain().id, opts: { source: 'user', model: SONNET } })
-
-test('a cap of 0 means off for total and per-bot', () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    const { agentId, opts } = sw(ctx)
-    ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0 } }, 'owner')
-    ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
-    assert.equal(ctx.usage.check(agentId, opts), undefined)
-    ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
-    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
-  } finally { cleanup() }
-})
-
-test('check order total, bot, provider, feature; only total/bot pause routines', async () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    const { agentId, opts } = sw(ctx)
-    spend(ctx, 10) // anonymous spend: total, provider and feature all over
-    ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // $10 for the Bot
-    const caps = (b: object) => ctx.settings.put({ budget: b }, 'owner')
-    caps({ dailyUsdTotal: 5, dailyUsdPerBot: 5, perProvider: { 'claude-cli': 5 }, perFeature: { chat: 5 } })
-    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
-    caps({ dailyUsdTotal: 0 })
-    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'bot')
-    caps({ dailyUsdPerBot: 0 })
-    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'provider')
-    caps({ perProvider: {} })
-    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'feature')
-    // pausing: provider/feature refusals through the real client never pause
-    const inner = new Metered()
-    const c2 = makeCtx(inner)
-    try {
-      const a = c2.ctx.agents.ensureMain()
-      c2.ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0, perFeature: { routines: 1 } } }, 'owner')
-      spend(c2.ctx, 2, SONNET, 'routine')
-      await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /routines spend limit/)
-      assert.equal(c2.ctx.usage.isPaused(a.id), false)
-      c2.ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
-      await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /Daily spend limit/)
-      assert.equal(c2.ctx.usage.isPaused(a.id), true)
-    } finally { c2.cleanup() }
-  } finally { cleanup() }
-})
-
-test('a budget refusal pauses no routine; the next day runs and a reminder is never blocked (A12)', async () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    const a = ctx.agents.ensureMain()
-    const cron = ctx.scheduler.create(a.id, { name: 'Morning brief', prompt: 'brief me', cron: '0 9 * * *' })
-    const rem = ctx.scheduler.create(a.id, { name: 'Reminder: pills', prompt: 'Reminder', reminder: 'Take pills', cron: '0 21 * * *' })
-    ctx.settings.put({ budget: { dailyUsdTotal: 1, ntfy: false } }, 'owner')
-    spend(ctx, 2)
-    await assert.rejects(ctx.claude.stream(req(a.id, SONNET), h.handlers), /Daily spend limit/)
-    assert.equal(ctx.scheduler.get(cron.id)!.state, 'active')
-    assert.equal(ctx.scheduler.get(rem.id)!.state, 'active')
-    // still paused today: the run is skipped and recorded, the reminder still fires
-    await ctx.triggers.fireRoutine(cron.id)
-    assert.equal(ctx.scheduler.get(cron.id)!.lastResult?.text, 'skipped (budget)')
-    await ctx.triggers.fireRoutine(rem.id)
-    assert.equal(ctx.scheduler.get(rem.id)!.lastResult?.text, 'Take pills')
-    // next day
-    ctx.usage.clearPauses()
-    ctx.settings.put({ budget: { dailyUsdTotal: 1000, ntfy: false } }, 'owner')
-    await ctx.triggers.fireRoutine(cron.id)
-    assert.equal(ctx.scheduler.get(cron.id)!.runs, 1)
-  } finally { cleanup() }
+    const only = boot({ budget: { dailyUsdTotal: 1, hardStop: true }, crew: { costCapUsd: 1 } })
+    assert.deepEqual(Object.keys(only.settings.managed.values), [])
+    only.settings.put({ budget: { ntfy: false }, crew: { concierge: 'auto' } }, 'owner')
+    assert.deepEqual([only.settings.get().budget, only.settings.get().crew], [{ ntfy: false }, { concierge: 'auto' }])
+    only.db.close()
+    const both = boot({ budget: { dailyUsdTotal: 1, ntfy: false } })
+    assert.deepEqual(both.settings.managed.values, { budget: { ntfy: false } })
+    assert.throws(() => both.settings.put({ budget: { ntfy: true } }, 'owner'))
+    both.db.close()
+  } finally {
+    if (env === undefined) delete process.env.BOATHOUSE_MANAGED_PLIST
+    else process.env.BOATHOUSE_MANAGED_PLIST = env
+    void ctx; cleanup()
+  }
 })
 
 test('featureOf source map', async () => {
   const { featureOf } = await import('@boathouse/protocol')
   const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-floor': 'agents', 'crew-novelty': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
-})
-
-test('crossing 100% posts a fresh budget notice with the new percentage', async () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000, ntfy: false } }, 'owner')
-    const find = () => ctx.inbox.list().filter((i) => i.id.startsWith('budget:total:'))
-    spend(ctx, 5)
-    await flush()
-    assert.match(find()[0]!.summary, /50%/)
-    spend(ctx, 6)
-    await flush()
-    assert.equal(find().length, 1)
-    assert.match(find()[0]!.summary, /100%/)
-  } finally { cleanup() }
-})
-
-test('raising a cap mid-day lets alerts fire again', () => {
-  const { ctx, cleanup } = makeCtx(new Metered())
-  try {
-    ctx.usage.onRecord = undefined
-    ctx.settings.put({ budget: { dailyUsdTotal: 10 } }, 'owner')
-    const pcts = () => ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct)
-    spend(ctx, 10); assert.deepEqual(pcts(), [100])
-    ctx.settings.put({ budget: { dailyUsdTotal: 20 } }, 'owner')
-    assert.deepEqual(pcts(), [50])
-  } finally { cleanup() }
-})
-
-test('A7: a heartbeat is skipped while a cap is reached', async () => {
-  const inner = new Metered()
-  const { ctx, cleanup } = makeCtx(inner)
-  try {
-    const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 3, ntfy: false } }, 'owner')
-    spend(ctx, 4)
-    await ctx.loop.heartbeat(a.id)
-    assert.equal(inner.calls, 0)
-    assert.ok(ctx.audit.list().some((e) => e.kind === 'heartbeat' && e.data.result === 'skipped_budget'))
-  } finally { cleanup() }
 })

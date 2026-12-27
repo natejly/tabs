@@ -20,8 +20,6 @@ const ids = BUILTIN.map((m) => m.id)
 
 /** file (relative to src/) -> its current import specifiers, one entry per import statement. */
 const IMPORTS: Record<string, string[]> = {
-  // needs: the ntfy push behind a hook (a `notifyOwner`-style hook; owner: notify). Out of the 2-hook budget of the first burn-down.
-  'budget.ts': ['./plugins/notify/push.js'],
   // needs: the no-Inbox shim posts core.notice cards; core -> core, but the ratchet scans plugins/core as a plugin. Move the shim next to the notice card when inbox.ts goes.
   'inbox.ts': ['./plugins/core/notice.js', './plugins/core/widgets.js'],
   // needs: another worker owns these files this round.
@@ -62,7 +60,7 @@ const IDS: Record<string, Record<string, number>> = {
   'snapshot.ts': { 'agents': 1, 'local': 2 },
   'suggestions.ts': { 'core': 1, 'crew': 3 },
   'toolpipeline.ts': { 'mac': 1 },
-  'usage.ts': { 'claude-code': 1, 'local': 3 },
+  'usage.ts': { 'claude-code': 1, 'local': 2 },
 }
 
 const skipDir = new Set(['node_modules', 'eval', 'chaos', 'fixtures'])

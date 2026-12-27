@@ -26,7 +26,6 @@ export const CcOptionsSchema = z.object({
   addDirs: z.array(abs).max(10).optional(),
   env: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/), z.string().max(4000).regex(/^[^\0]*$/)).optional(),
   maxTurns: z.number().int().min(1).max(1000).optional(),
-  maxBudgetUsd: z.number().min(0).max(1000).optional(),
   debug: z.boolean().optional(), sandbox: z.boolean().optional(), bare: z.boolean().optional(), restricted: z.boolean().optional(), safeMode: z.boolean().optional(),
   disableSlashCommands: z.boolean().optional(), brief: z.boolean().optional(), strictMcp: z.boolean().optional(), promptSuggestions: z.boolean().optional(), forwardSubagentText: z.boolean().optional(), continueLatest: z.boolean().optional(),
   pluginDirs: z.array(abs).max(10).optional(),
@@ -36,8 +35,8 @@ export const CcOptionsSchema = z.object({
   autocompact: z.union([z.literal('auto'), z.number().int().min(1000).max(2_000_000)]).optional(),
 }).strict()
 
-/** What a Bot may set: each only narrows (fewer tools, more denies, a cap, a mode that asks more), never adds code, folders, env or prompt text. */
-export const BOT_OK = new Set<keyof CodeCcOptions>(['mode', 'thinking', 'fallbackModel', 'tools', 'disallowedTools', 'maxTurns', 'maxBudgetUsd', 'sandbox', 'restricted', 'safeMode', 'disableSlashCommands', 'outputStyle', 'forwardSubagentText', 'autocompact'])
+/** What a Bot may set: each only narrows (fewer tools, more denies, fewer turns, a mode that asks more), never adds code, folders, env or prompt text. */
+export const BOT_OK = new Set<keyof CodeCcOptions>(['mode', 'thinking', 'fallbackModel', 'tools', 'disallowedTools', 'maxTurns', 'sandbox', 'restricted', 'safeMode', 'disableSlashCommands', 'outputStyle', 'forwardSubagentText', 'autocompact'])
 /** Env names that would reach credentials or steer Tabs's own wiring: the owner puts secrets in the vault, not in a session's env. */
 const ENV_REFUSED = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION)/
 const ENV_RESERVED = /^(BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS$|ANTHROPIC_|PATH$|HOME$|NODE_OPTIONS$|LD_|DYLD_)/
@@ -45,7 +44,8 @@ const ENV_RESERVED = /^(BOATHOUSE_|CLAUDE_CONFIG_DIR$|CLAUDE_CODE_DISABLE_BACKGR
 /** Parse and check options for a session start (or a stored default). `who` decides which ones are allowed; paths must exist and stay out of the secret folders. */
 export function validateCc(raw: unknown, who: 'owner' | 'bot', dataRoot?: string): CodeCcOptions | undefined {
   if (raw === undefined || raw === null) return undefined
-  const p = CcOptionsSchema.safeParse(raw)
+  const { maxBudgetUsd: _gone, ...now } = typeof raw === 'object' ? (raw as Record<string, unknown>) : {} // the dollar cap was removed: an older app or a stored default may still send it
+  const p = CcOptionsSchema.safeParse(typeof raw === 'object' && !Array.isArray(raw) ? now : raw)
   if (!p.success) throw new HttpError(400, `Claude Code options: ${p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
   const o = p.data as CodeCcOptions
   const keys = (Object.keys(o) as (keyof CodeCcOptions)[]).filter((k) => o[k] !== undefined)

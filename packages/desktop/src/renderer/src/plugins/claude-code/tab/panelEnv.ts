@@ -30,7 +30,7 @@ async function devUrl(id: string): Promise<string | undefined> {
   return port ? `http://localhost:${port}` : undefined
 }
 
-/** What the "+" and the launcher open with. Everything lands beside the session (the Stage split). */
+/** What the panel launcher opens with. Everything lands beside the session (the Stage split). */
 export function usePanelEnv(s: CodeSession, agents: Agents): SurfaceEnv {
   const { devMode, toast } = useApp()
   const here = useFilesHere(s.machineId)

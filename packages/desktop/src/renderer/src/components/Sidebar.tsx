@@ -25,6 +25,7 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { dropDraft } from '../lib/composerDrafts'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -130,7 +131,7 @@ try { for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWi
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats, settings } = useApp()
   const confirmDelete = (copy: Parameters<typeof askConfirm>[0]): Promise<boolean> => settings?.confirmDelete === false ? Promise.resolve(true) : askConfirm({ ...copy, danger: true }) // Settings > General > Confirm before deleting
-  const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
+  const names: boolean = false // icons only: a `showBotNames` stored by an older build is ignored
   const glass = useGlass()
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })
@@ -367,7 +368,7 @@ export function Sidebar() {
     const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
+    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { dropDraft(a.id); if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       details,
       edit,
@@ -419,7 +420,7 @@ export function Sidebar() {
     const n = m.files ?? 0
     // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete crew deletes them, after a second click that states the count.
     const ungroup: MenuItem = {
-      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      label: n ? `Ungroup (${n} ${n === 1 ? 'file moves' : 'files move'} to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
         void confirmDelete(crewDeleteCopy(c.name, n, false)).then((ok) => { if (!ok) return
           api.deleteCrew(c.id).then((r) => {
@@ -511,7 +512,7 @@ export function Sidebar() {
         )}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
-            <span className="bench-n tnum">{unlisted.length}</span>
+            <span className="bench-n tnum">+{unlisted.length}</span>
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}

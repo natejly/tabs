@@ -55,7 +55,7 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
   useLayoutEffect(() => { const s = scrim.current, p = panel.current; return () => { if (s && p) fadeAway(s, p) } }, [])
   return createPortal(
     <div ref={scrim} className={cx('ui-scrim', scrimClassName)} onPointerDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
-      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
+      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size !== 'md' && size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
         {bare ? children : <>
         {title && (
           <div className="ui-dialog-head">

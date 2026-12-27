@@ -58,7 +58,7 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 | Command palette | Fade and scale from 0.98 (pointer only) | 160ms |
 | Settings, setup | Fade (Settings also scales from 0.985) | 200ms |
 | Tab opens / closes / reorders | New chip rises 8px; closed one fades and shrinks; neighbours slide (FLIP, `lib/stripMotion.ts`) | 160ms |
-| Tab page, chat, page | Fade | 160 to 200ms |
+| Tab page, chat, page | Fade the first time it shows; going back to one that stayed mounted is instant | 160 to 200ms |
 | Sidebar, Stage | Slide and fade | 200ms in, 150ms out |
 | Sent or arriving message | Rises 6px and fades in | 200ms |
 | Approval card | Rises 6px in; folds away when answered | 200ms |

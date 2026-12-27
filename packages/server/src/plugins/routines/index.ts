@@ -9,7 +9,7 @@ import { redactSecrets } from '../../redact.js'
 import { Tombstones } from '../../tombstone.js'
 import type { PluginManifest } from '../types.js'
 import { repoOf } from '../claude-code/store.js'
-import { actOn, clearFailures, liveItems } from './failures.js'
+import { actOn, clearFailures, liveItems, releaseBudgetHolds } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
 import { hookRoutes } from './hookroute.js'
@@ -62,7 +62,7 @@ const routines: PluginManifest = {
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
   onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id); ctx.store('routinehold').delByAgent(id) },
   onRoutineRemove: (ctx, id) => { ctx.store('routinehold').del(id); clearFailures(ctx, id); ctx.store('routineruns').del(id); ctx.store('routinehooks').del(id) },
-  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx) },
+  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx); releaseBudgetHolds(ctx) },
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   publicRoutes: hookRoutes, // POST /hooks/:id: gated by its own secret and a Settings switch

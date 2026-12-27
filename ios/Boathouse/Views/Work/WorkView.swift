@@ -28,7 +28,6 @@ struct WorkView: View {
         List {
             // A search shows only what it searches.
             if !searching {
-                LimitedNote()
                 terminalsSection
                 toolsSection
             }
@@ -87,7 +86,10 @@ struct WorkView: View {
     @ViewBuilder private var codingSection: some View {
         let sections = SessionOrder.sections(sessions, query: query, nowMs: Date().timeIntervalSince1970 * 1000)
         Section {
-            if !searching { Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }.needsFullControl(state.limited) }
+            if !searching {
+                if state.limited { LimitedNote(what: "start, stop or sort coding sessions") }
+                else { Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") } }
+            }
             if let codeNote { Text(codeNote).font(.footnote).foregroundStyle(Theme.warn) }
             if searching && sections.isEmpty { Text("No sessions match.").font(.footnote).foregroundStyle(Theme.text3) }
         } header: { Text("Coding sessions") }
@@ -100,15 +102,14 @@ struct WorkView: View {
 
     private func sessionLink(_ s: CodeSessionRow) -> some View {
         NavigationLink { CodeSessionView(id: s.id, onChange: { Task { await load() } }) } label: { SessionRow(s: s) }
-            // A linked server's session takes none of these through this server, and a limited phone none at all.
             .swipeActions(edge: .leading) {
-                if s.peer == nil, !state.limited {
+                if sortable(s) {
                     if s.settledAt == nil { pinButton(s).tint(Theme.info) }
                     unreadButton(s)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if s.peer == nil, !state.limited {
+                if sortable(s) {
                     if s.isActive { Button("Stop", role: .destructive) { stop(s) } }
                     if !s.live { settleButton(s) }
                     if s.settledAt == nil {
@@ -117,9 +118,12 @@ struct WorkView: View {
                 }
             }
             .contextMenu {
-                if s.peer == nil, !state.limited { sessionMenu(s) }
+                if sortable(s) { sessionMenu(s) }
             }
     }
+
+    /// Stop, pin, snooze, rename and settle: not on a linked server's session (none of them go through this server), nor from a phone with limited access.
+    private func sortable(_ s: CodeSessionRow) -> Bool { s.peer == nil && !state.limited }
 
     @ViewBuilder private func sessionMenu(_ s: CodeSessionRow) -> some View {
         if s.settledAt == nil {

@@ -1,5 +1,7 @@
 # Cost budget: per-provider and per-feature spend limits
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Date: 2026-10-21. Branch `cost-budget` (off `build`). Extends the existing daily caps (H1) instead of replacing them.
 
 ## What exists

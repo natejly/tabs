@@ -1,5 +1,7 @@
 # Event triggers and Watch (routines that wake on events)
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Status: design, 2026-10-22. Owner request: "let me know when something happens". Builds on the `routines` plugin and the Google plugin from the apps spec.
 
 Size: large, about 25-35 files and 2,500-3,500 lines including tests. Server (triggers.ts, hooks.ts, thin scheduler/loop plumbing, routine_report, notify plugin, Gmail poller, migration) about 1,500 lines plus 13 test groups; protocol and desktop (Routines UI, add form, report card, notify onboarding, settings toggle) about 600-800 lines. Blocked on the swarm/apps merge (start hook, secrets.ts, tool policy), so plan one to two swarm waves after it lands.

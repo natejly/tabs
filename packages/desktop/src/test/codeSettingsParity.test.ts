@@ -5,7 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeConfig, CodeSummary } from '@boathouse/protocol'
 import { StaticAppProvider } from '../renderer/src/context'
 import { CodeAppPage, codeAppStatus } from '../renderer/src/plugins/claude-code/CodeAppView'
-import { DENY_RULES_MAX, parseDenyRules, ReposSettingsForm, SESSION_TERMINALS } from '../renderer/src/plugins/claude-code/ReposSettings'
+import { DENY_RULES_MAX, EngineSetupList, parseDenyRules, PermissionList, ProjectList, putRepo, SESSION_TERMINALS } from '../renderer/src/plugins/claude-code/ReposSettings'
+import { ALERT_STYLES, splitAlert } from '../renderer/src/plugins/claude-code/NotifySettings'
+import { VIEW_PREF_KEYS, onViewSetting, viewSettingChanged } from '../renderer/src/plugins/claude-code/viewPrefs'
 import {
   AgentsView, argError, AuthView, authFacts, checkMcpConfig, ClaudeSetupCard, CliOutput, HealthView, McpView, mcpNameError, mcpRows, PluginsView,
   pluginScope, readAgents, readAuth, readMarketplaces, readPlugins, removeScope, safeLink,
@@ -19,10 +21,12 @@ const no = async () => false
 const CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: false, denyRules: ['Bash(rm -rf *)', 'Read(./.env)'] }
 const SUMMARY = { active: 2, queued: 1, waiting: 1 } as CodeSummary
 
-test('the page shows the settings and Claude Code setup outside Dev mode; Dev mode changes only the status line', () => {
+const save = async () => true
+const rows = (config: CodeConfig) => html(createElement(PermissionList, { config, save })) + html(createElement(EngineSetupList, { config, save }))
+
+test('the app page is a status line and a link to the Coding page; Dev mode changes only the status line', () => {
   const plain = html(createElement(CodeAppPage, { devMode: false, summary: SUMMARY }))
-  assert.match(plain, /role="status" aria-label="Loading…"/, 'ReposSettings is mounted (loading its config)')
-  assert.match(plain, /aria-label="Claude Code setup"/)
+  assert.match(plain, />Coding settings</)
   assert.match(plain, /Your Bot starts Claude Code sessions from chat\./)
   assert.doesNotMatch(plain, /2 running/)
   const dev = html(createElement(CodeAppPage, { devMode: true, summary: SUMMARY }), { devMode: true })
@@ -31,21 +35,59 @@ test('the page shows the settings and Claude Code setup outside Dev mode; Dev mo
   assert.equal(codeAppStatus(true, null), 'Your Bot starts Claude Code sessions from chat.')
 })
 
-test('the settings form outside Dev mode: Session terminal, budget, CLI path and the deny rules all show', () => {
-  const out = html(createElement(ReposSettingsForm, { config: CONFIG, reload: async () => {} }))
-  for (const label of ['Session terminal', 'Claude CLI path', 'Sign in with', 'Codex tools', 'Default Bot for sessions started here', 'Extra deny rules', 'When a session wants to act']) assert.ok(out.includes(`>${label}</label>`), label)
+test('permission and engine rows outside Dev mode: no one-option sign-in, no Save button, deny rules shown', () => {
+  const out = rows(CONFIG)
+  for (const label of ['Session terminal', 'Claude CLI path', 'Codex tools', 'Default Bot for sessions', 'Extra deny rules', 'When a session wants to act', 'Terminal approvals', 'Allow bypass-permissions coding sessions']) assert.ok(out.includes(`>${label}</`), label)
+  assert.doesNotMatch(out, /Sign in with/)
+  assert.doesNotMatch(out, />Save</)
   assert.match(out, /<option value="headless" selected="">Structured<\/option><option value="live">Live CLI<\/option>/)
   assert.doesNotMatch(out, /\(Dev mode\)/)
   assert.match(out, /<textarea[^>]*>Bash\(rm -rf \*\)\nRead\(\.\/\.env\)<\/textarea>/)
-  const live = html(createElement(ReposSettingsForm, { config: { ...CONFIG, interactive: true }, reload: async () => {} }))
-  assert.match(live, /<option value="live" selected="">Live CLI<\/option>/)
+  assert.match(rows({ ...CONFIG, interactive: true }), /<option value="live" selected="">Live CLI<\/option>/)
 })
 
-test('the Session terminal hint says what each choice does', () => {
+test('the Session terminal hint says what the chosen one does', () => {
   assert.deepEqual(SESSION_TERMINALS.map((t) => [t.value, t.label]), [['headless', 'Structured'], ['live', 'Live CLI']])
-  const out = html(createElement(ReposSettingsForm, { config: CONFIG, reload: async () => {} }))
-  assert.ok(out.includes('Structured: Tabs drives Claude Code directly and shows its output in the session tab.'))
-  assert.ok(out.includes('Live CLI: the real claude TUI in a terminal you can watch and type into. Claude Code approvals still come to your Tabs cards, and each finished turn reports.'))
+  assert.ok(rows(CONFIG).includes(SESSION_TERMINALS[0]!.hint))
+  assert.ok(rows({ ...CONFIG, interactive: true }).includes(SESSION_TERMINALS[1]!.hint))
+})
+
+test('the project list keeps the main fields open and the rest under Project options', () => {
+  const config: CodeConfig = { ...CONFIG, repos: [{ id: 'r1', path: '/src/app', label: 'App', base: 'origin/main' }] }
+  const out = html(createElement(ProjectList, { config, save }))
+  assert.match(out, /<summary>Project options<\/summary>/)
+  assert.ok(out.indexOf('>Base branch<') < out.indexOf('Project options') && out.indexOf('Project options') < out.indexOf('>Trust this project<'))
+})
+
+test('saving one project keeps what other controls own, and adds a new one', () => {
+  const stored: CodeConfig = { ...CONFIG, repos: [{ id: 'r1', path: '/a', label: 'A', base: 'origin/main', worktreeDir: '/w', defaults: { autoPull: true } }] }
+  const out = putRepo(stored, { id: 'r1', path: ' /a ', label: '', base: 'origin/dev' })
+  assert.deepEqual(out.repos, [{ id: 'r1', path: '/a', label: 'a', base: 'origin/dev', worktreeDir: '/w', defaults: { autoPull: true } }])
+  assert.deepEqual(putRepo(stored, { id: 'r1', path: '/a', label: 'A', base: '', actions: [{ id: 'x', name: 'Dev', command: '' }] }).repos[0]!.actions, [], 'a half-typed action is not sent')
+  assert.equal(putRepo(stored, { id: 'r2', path: '/b', label: 'B', base: 'origin/main' }).repos.length, 2)
+})
+
+test('one alert control keeps every stored choice: the sound or banner, with or without the toast', () => {
+  assert.equal(ALERT_STYLES.length, 6)
+  for (const { value } of ALERT_STYLES) { const s = splitAlert(value); assert.equal(`${s.how}${s.toast ? '+toast' : ''}`, value) }
+  assert.deepEqual(splitAlert('sound+toast'), { how: 'sound', toast: true })
+})
+
+test('changing a diff or wrap setting drops what the view toolbar remembered', () => {
+  const store = new Map<string, string>([['boathouse.diff.wrap', 'off'], ['fv.wrap', '0'], ['boathouse.diff.layout', 'split']])
+  const g = globalThis as Record<string, unknown>
+  const was = { localStorage: g.localStorage, window: g.window }
+  g.localStorage = { removeItem: (k: string) => store.delete(k) }
+  g.window = new EventTarget()
+  try {
+    const seen: string[] = []
+    const off = onViewSetting((s) => seen.push(`${s.key}=${s.value}`))
+    viewSettingChanged('diffWrap', true); viewSettingChanged('fileWrap', true); viewSettingChanged('proactivePanels', true)
+    off()
+    assert.deepEqual([...store.keys()], ['boathouse.diff.layout'])
+    assert.deepEqual(seen, ['boathouse.diff.wrap=true', 'fv.wrap=true'])
+    assert.equal(Object.keys(VIEW_PREF_KEYS).length, 7)
+  } finally { Object.assign(g, was) }
 })
 
 test('deny rules: one per line, trimmed, blanks and repeats dropped, at most 50', () => {
@@ -58,7 +100,7 @@ test('deny rules: one per line, trimmed, blanks and repeats dropped, at most 50'
 
 test('the setup card: five collapsed parts, nothing loaded until one opens', () => {
   const out = html(createElement(ClaudeSetupCard))
-  assert.match(out, /<h3 class="code-group">Claude Code setup<\/h3>/)
+  assert.match(out, /<h2 class="sec-title">Claude Code setup<\/h2>/)
   assert.deepEqual([...out.matchAll(/<details class="card"><summary>([^<]+)<\/summary><\/details>/g)].map((m) => m[1]), ['MCP servers', 'Plugins', 'Background sessions', 'Health', 'Sign-in'])
   assert.doesNotMatch(out, /skeleton|open=""/i)
 })

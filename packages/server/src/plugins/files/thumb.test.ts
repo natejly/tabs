@@ -142,6 +142,17 @@ test('text kinds from stored bytes: markdown, csv table, code, each a faded pape
   assert.match(code.bytes.toString(), /return 1/)
 })
 
+test('a table thumbnail keeps every cell inside its own column and says when one is cut', () => {
+  const s = textSvg('m.csv', 'Mooring,Zone,Depth (m),Checked\nM01,Visitor pontoon,2.0,2026-03-03')
+  assert.match(s, />M01</)
+  assert.match(s, />Visitor po…</)
+  assert.match(s, />Depth \(m\)</)
+  for (const [, x, v] of s.matchAll(/<text x="([\d.]+)"[^>]*>([^<]*)</g)) {
+    const col = Math.round((Number(x) - 17) / (232 / 3))
+    assert.ok(Number(x) + v!.length * 6.33 <= 12 + (col + 1) * (232 / 3), `"${v}" runs past column ${col}`)
+  }
+})
+
 test('svg passes through; binary bytes under a text name are not drawn as text', async () => {
   assert.equal((await text('a.svg', '<svg/>'))!.type, 'image/svg+xml')
   const bin = await renderThumb({ name: 'x.py', bytes: Buffer.from([1, 0, 2]) })

@@ -5,6 +5,7 @@ import { pickSession } from '../claude-code/intent.js'
 import { find as findFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { isSessionView, panelTab, publishTab, sessionTab } from './open.js'
+import { tabRoutes } from './tabs.js'
 
 const WHAT = ['file', 'page', 'session', 'diff', 'terminal', 'files', 'pull_request', 'panel', 'open_tab', 'layout'] as const
 const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
@@ -56,6 +57,7 @@ const showTab: ToolDef = {
 const showtab: PluginManifest = {
   id: 'showtab', name: 'Show in a tab', icon: 'panel', version: '1.0.0',
   description: 'Lets a Bot open files, pages, coding sessions, diffs and panels as tabs beside the chat, switch between open tabs and split the screen',
+  routes: tabRoutes,
   tools: [showTab], hot: ['show_tab'], outbound: [], defaultEnabled: true, childExcluded: true,
 }
 export default showtab

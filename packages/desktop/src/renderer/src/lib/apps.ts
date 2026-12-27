@@ -13,7 +13,7 @@ export function pillOf(r: AppRow): { label: string; tone: Tone } {
   if (!r.enabledGlobally) return { label: 'Off', tone: '' }
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
-  if (r.state === 'needs_connection') return { label: 'Needs setup', tone: 'warn' }
+  if (r.state === 'needs_connection') return { label: r.account ? 'Sign-in expired' : 'Needs setup', tone: 'warn' }
   return r.usedBy.length || r.alwaysOn ? { label: 'On', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 

@@ -120,8 +120,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
-  // ponytail: a count of helpers, not a spend budget; upgrade path: charge each helper's cost to the parent's budget
-  // The limits are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
+  // The limits count helpers. They are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
   const pending = starting.get(parent.id) ?? 0
   if (kids(ctx, parent.id).length + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
   const live = liveKids(ctx, parent.id) + pending
@@ -163,7 +162,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     const profile = cur.profile && (cur.engine ?? 'claude-code') === engine ? cur.profile.id : undefined
     const s = await create(ctx, {
       agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: target.kind === 'daemon' ? target.repo.id : cur.repoId, ...(target.kind === 'daemon' ? { machineId: target.machine.id } : {}), prompt: stripForged(task) + (target.kind === 'daemon' ? awayNote(target.machine.label) : ''), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, ...(target.kind === 'daemon' ? {} : { startRef: head }), delegatedBy: cur.id,
-      ...(cur.startMode ? { startMode: cur.startMode } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
+      ...(cur.startMode ? { startMode: cur.startMode, ...(cur.ownerMode ? { ownerMode: true as const } : {}) } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
       parent: { agentId: cur.agentId, name: `session "${cur.title}"` },
     })
     if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)

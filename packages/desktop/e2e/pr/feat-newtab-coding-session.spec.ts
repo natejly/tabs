@@ -76,8 +76,9 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.getByRole('menuitemcheckbox', { name: /^Auto A reviewer/ }).click()
   await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await ncs.getByRole('button', { name: 'Add context or options' }).click() // owner-only unless a Bot is picked in the + menu
-  await expect(page.getByRole('menuitemcheckbox', { name: 'With: nobody' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await page.getByRole('menuitem', { name: 'With a Bot' }).click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Nobody' })).toBeChecked()
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
   await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
   await shot('3-chosen')
 
@@ -234,8 +235,9 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
 
   // With: another Bot
   await ncs.getByRole('button', { name: 'Add context or options' }).click()
-  const opts = page.getByRole('menuitemcheckbox')
-  expect(await opts.count()).toBeGreaterThan(1)
+  await page.getByRole('menuitem', { name: 'With a Bot' }).click()
+  const opts = page.getByRole('menu').last().getByRole('menuitemcheckbox') // Nobody, then the Bots
+  await expect(opts.nth(1)).toBeVisible()
   await opts.nth(1).click()
   await expect(ncs.getByTestId('ncs-with')).toBeVisible()
   const box = ncs.getByRole('textbox', { name: 'Coding request' })

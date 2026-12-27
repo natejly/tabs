@@ -111,6 +111,18 @@ t('take and give are gone: not an action, not a route', async (x) => {
   assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', {})).status, 404)
 })
 
+t('rehome (Send to): the receiver becomes the home, the sender leaves, other participants stay', async (x) => {
+  const s = await x.start()
+  const third = x.ctx.agents.create({ name: 'Third', emoji: 't' }).id
+  const rec = () => liveRec(x.ctx, s.id) ?? sessions(x.ctx).get(s.id)!
+  const send = async (botId: string, from: string) => assert.equal((await x.http(`/sessions/${s.id}/rehome`, 'POST', { botId, from })).status, 200)
+  await send(x.other, x.agentId)
+  assert.deepEqual([rec().agentId, rec().bots], [x.other, [x.other]])
+  await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.agentId })
+  await send(third, x.agentId) // sent from a participant that is not the home
+  assert.deepEqual([rec().agentId, rec().bots], [third, [x.other, third]])
+})
+
 t('stop after recent owner input: the stop card class (destructive, never waived, no model-supplied class); the model cannot forge it; run refuses without the approved card', async (x) => {
   const s = await x.start()
   const code = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!

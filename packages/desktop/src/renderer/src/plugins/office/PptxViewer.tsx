@@ -217,7 +217,7 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
     </>}
   </>
   const indicator = count > 0 && <>
-    <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous slide')} tip="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
+    <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous slide')} tip="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronLeft" size={14} /></Button>
     <span className="hint tnum" role="status" aria-live="polite" aria-label={`Slide ${cur + 1} of ${count}`}>{cur + 1} / {count}</span>
     <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next slide')} tip="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
   </>

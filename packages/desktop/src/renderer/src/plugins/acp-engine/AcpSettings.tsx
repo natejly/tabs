@@ -1,6 +1,7 @@
 import type { AcpAgentInput, AcpAgentView, AcpAgentsRes, AcpRegistryEntry } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
+import { useDevMode } from '../../lib/devMode'
 import { Button, Field, Select, Skeleton, Switch } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { acpApi } from './api'
@@ -15,6 +16,7 @@ const input = (a: AcpAgentView): AcpAgentInput => ({ id: a.id, ...(a.preset ? { 
  * entry takes a typed command. Boathouse never installs an agent, so a missing one reads "Not installed". The agent decides which actions it asks about.
  */
 export function AcpSettings() {
+  const dev = useDevMode()
   const [st, setSt] = useState<AcpAgentsRes | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -62,12 +64,12 @@ export function AcpSettings() {
   return (
     <div className="card" role="group" aria-label={t('Other agents')} data-setting="models.acp-agents">
       <div className="row gap"><strong className="grow">{t('Other agents')}</strong></div>
-      <p className="hint">{t('Run coding sessions on another agent that speaks ACP, in chats you are in. The agent decides which actions it asks about, and Tabs stops a session that skips a request in Ask first. Say "use gemini for this" in chat to pick one.')}</p>
+      <p className="hint">{t('Run coding sessions with other tools. They decide what to ask you about.')}</p>
       {!st && <Skeleton lines={2} />}
       {agents.map((a, i) => (
         <div key={a.id} className="row gap" data-agent={a.id}>
           <div className="grow">
-            <div className="row gap"><strong>{a.name}</strong><span className={`badge ${a.installed ? 'ok' : ''}`.trim()}>{a.installed ? t('Ready to start') : t('Not installed')}</span>{a.unverified && <span className="badge" title={t('Built against a fake agent; never run against the real one')}>{t('Unverified')}</span>}</div>
+            <div className="row gap"><strong>{a.name}</strong><span className={`badge ${a.installed ? 'ok' : ''}`.trim()}>{a.installed ? t('Ready to start') : t('Not installed')}</span>{dev && a.unverified && <span className="badge" title={t('Built against a fake agent; never run against the real one')}>{t('Unverified')}</span>}</div>
             <code className="hint">{a.command}</code>
             {a.profile && <p className="hint">{a.profile.note}{a.profile.modes.length > 0 && ` Modes: ${a.profile.modes.join(', ')}.`}{a.signIn && ` Sign-in: ${a.profile.signInMethods?.find((m) => m.id === a.signIn)?.label ?? a.signIn}.`}</p>}
           </div>
@@ -76,7 +78,7 @@ export function AcpSettings() {
         </div>
       ))}
       {st && agents.length === 0 && <p className="hint">{t('No other agent yet. Add one below. Tabs never installs agents; if one is missing, install it yourself.')}</p>}
-      {st && agents.some((a) => !a.installed) && <p className="hint">{t('An agent that is not installed is skipped until it is on this Mac\'s PATH. Sign in to an agent with its own login in Terminal.')}</p>}
+      {st && agents.some((a) => !a.installed) && <p className="hint">{t('An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.')}</p>}
       {st && (
         <div className="stack gap">
           <div className="row gap">
@@ -104,7 +106,7 @@ export function AcpSettings() {
           )}
           <Field label={t('Add an agent')}>{(id) => <Select id={id} label={t('Add an agent')} value={pick} options={options} onChange={setPick} />}</Field>
           {pick === CUSTOM && <Field label={t('Command')}>{(id) => <input id={id} className="input mono" placeholder={t('/path/to/agent --acp')} value={cmd} onChange={(e) => setCmd(e.target.value)} />}</Field>}
-          {picked && <p className="hint">{t('Unverified: built against a fake agent, never run against the real one. {note}{v1}', { note: picked.note, v1: picked.modes.length > 0 ? ` Modes: ${picked.modes.join(', ')}.` : '' })}</p>}
+          {picked && <p className="hint">{`${dev ? `${t('Unverified: built against a fake agent, never run against the real one.')} ` : ''}${picked.note}${picked.modes.length > 0 ? ` Modes: ${picked.modes.join(', ')}.` : ''}`}</p>}
           {pick === 'antigravity' && picked?.signInMethods && (
             <>
               <Field label={t('Sign-in method')}>{(id) => <Select id={id} label={t('Sign-in method')} value={signIn} options={picked.signInMethods!.map((m) => ({ value: m.id, label: m.label }))} onChange={setSignIn} />}</Field>

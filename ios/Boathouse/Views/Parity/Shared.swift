@@ -18,16 +18,6 @@ extension View {
     func needsFullControl(_ limited: Bool) -> some View { disabled(limited).opacity(limited ? 0.4 : 1) }
 }
 
-/// Says why controls on this screen are off, on a phone paired without full control. Nothing otherwise.
-struct LimitedNote: View {
-    @Environment(AppState.self) private var state
-    var body: some View {
-        if state.limited {
-            Section { Label { Text(.init(OwnerOnly.note)) } icon: { Image(systemName: "lock") }.font(.footnote).foregroundStyle(Theme.text2) }
-        }
-    }
-}
-
 /// One-tap Retry for a failed, retryable job; a failure shows as a toast, then `done` refreshes.
 struct RetryButton: View {
     @Environment(AppState.self) private var state
@@ -70,6 +60,12 @@ struct Pill: View {
     private var color: Color {
         switch tone { case .ok: return Theme.ok; case .warn: return Theme.warn; case .bad: return Theme.bad; case .info: return Theme.info; case .plain: return Theme.text3 }
     }
+}
+
+/// Why the controls beside it are off on a phone paired without an owner code.
+struct LimitedNote: View {
+    let what: String
+    var body: some View { Text(.init(OwnerOnly.limited(what))).font(.footnote).foregroundStyle(Theme.text3) } // markdown: the command shows as code
 }
 
 /// Inline load error with a retry, and an empty message.

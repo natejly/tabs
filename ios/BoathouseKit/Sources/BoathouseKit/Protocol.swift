@@ -772,8 +772,7 @@ public struct UsageRow: Codable, Equatable, Hashable, Sendable {
 }
 public struct UsageResponse: Codable, Equatable, Sendable {
     public struct Today: Codable, Equatable, Sendable { public var total: Double; public var perBot: [String: Double] }
-    public struct Budget: Codable, Equatable, Sendable { public var dailyUsdPerBot: Double; public var dailyUsdTotal: Double }
-    public var rows: [UsageRow]; public var today: Today; public var budget: Budget
+    public var rows: [UsageRow]; public var today: Today
 }
 /// `GET /api/usage/limits`: the signed-in coding plans' limit windows (percent used, resets in ms since epoch).
 public struct UsageLimitsResponse: Codable, Equatable, Sendable {

@@ -44,17 +44,18 @@ struct BotEditorView: View {
                             }
                         }
                     }
-                        LimitedNote()
                         Section {
                             Picker("Run work on", selection: Binding(get: { RunOnChoice(stored: agent.runOn) }, set: setRunOn)) {
                                 ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) }
                             }
-                        } header: { Text("Where it runs") } footer: { Text("Auto uses \(state.serverName.isEmpty ? "the server" : state.serverName) unless a task needs the computer you are using.") }.needsFullControl(state.limited)
-                    Section("Permissions") {
+                        } header: { Text("Where it runs") } footer: { Text("Auto uses \(state.serverName.isEmpty ? "the server" : state.serverName) unless a task needs the computer you are using.") }
+                        .disabled(state.limited)
+                    Section {
                         Picker("Permission level", selection: Binding(get: { PermissionSteps.chatStep(agent, global: state.autonomy) }, set: setPermission)) {
                             ForEach(PermissionSteps.steps, id: \.id) { Text($0.label).tag($0.id) }
                         }
-                    }.needsFullControl(state.limited)
+                    } header: { Text("Permissions") } footer: { if state.limited { LimitedNote(what: "change where a Bot runs or what it may do without asking") } }
+                    .disabled(state.limited)
                     lookSection(agent)
                 }
             } else {

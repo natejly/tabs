@@ -20,7 +20,7 @@ export function TabSearch() {
   const listId = useId()
   useEffect(() => on('tab-search', () => { setQ(''); setIdx(0); setOpen(true) }), [])
   const bot = currentItem(st)?.botId
-  const rows = useMemo(() => (open ? searchTabs(st.items.filter((i) => i.botId === bot && i.kind !== 'pane'), q, (t) => (t.kind === 'web' ? webUrlOf(t.ref) : '')) : []), [open, st.items, bot, q])
+  const rows = useMemo(() => (open ? searchTabs(st.items.filter((i) => i.botId === bot), q, (t) => (t.kind === 'web' ? webUrlOf(t.ref) : '')) : []), [open, st.items, bot, q])
   useEffect(() => setIdx(0), [q])
   if (!open) return null
   const pick = (id: string | undefined) => { setOpen(false); if (id) stageDispatch({ t: 'focus', id }) }

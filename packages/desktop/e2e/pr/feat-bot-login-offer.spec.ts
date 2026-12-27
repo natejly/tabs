@@ -114,12 +114,12 @@ test('the owner is signed in on the site in their Browser tab: the card offers i
   expect(g.filter((x) => x.site === '127.0.0.1').map((x) => [x.source, x.status, x.agentName])).toEqual([['web-tab', 'active', 'Bot 05']])
   expect(JSON.stringify(g)).not.toContain(SECRET)
 
-  // it is listed where the owner can revoke it
-  await openSettingsPage(page, 'General')
+  // it is listed where the owner can sign the Bot out
+  await openSettingsPage(page, 'Browser')
   const shared = page.locator('[data-setting="general.browser-shared"]')
   await shared.scrollIntoViewIfNeeded()
   await expect(shared.getByText('Your login for 127.0.0.1')).toBeVisible()
   await shot('settings')
-  await shared.getByRole('button', { name: "Revoke Bot 05's login for 127.0.0.1" }).click()
+  await shared.getByRole('button', { name: 'Sign Bot 05 out of 127.0.0.1' }).click()
   await expect(shared.getByText('Your login for 127.0.0.1')).toHaveCount(0)
 })

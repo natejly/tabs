@@ -8,10 +8,12 @@ import { t } from '../../../shared/i18n'
 import { forPlatform } from '../../../shared/platformWords'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
-export function SettingRow({ label, desc, block, setting, children }: {
+export function SettingRow({ label, desc, block, setting, defaults = DEFAULT_SETTINGS, children }: {
   label: string
   /** Registry id (packages/protocol/src/settings-registry.ts): marks the row for search, deep links and the one-home test. */
   setting?: string
+  /** What "Reset to default" compares with and goes back to, when it is not the shipped default. */
+  defaults?: unknown
   desc?: string
   /** Control needs the full width (theme swatches). */
   block?: boolean
@@ -23,8 +25,8 @@ export function SettingRow({ label, desc, block, setting, children }: {
   const app = useAppOptional()
   const entry = setting ? settingsEntry(setting) : undefined
   // Reset to default: only while the value differs, and only for a row with a settings key and a known default (defaultsDiff decides).
-  const changed = !!app && !!entry && defaultsDiff(app.settings, DEFAULT_SETTINGS, { entries: [entry] }).length > 0
-  const reset = () => app!.patchSettings(resetPatch([entry!], app!.settings, DEFAULT_SETTINGS) as never).catch(notifyError)
+  const changed = !!app && !!entry && defaultsDiff(app.settings, defaults, { entries: [entry] }).length > 0
+  const reset = () => app!.patchSettings(resetPatch([entry!], app!.settings, defaults) as never).catch(notifyError)
   const descId = `${id}-desc`
   const fn = typeof children === 'function'
   const locked = isManaged(useManaged(), entry?.key) // an organization's profile fixes it: read-only, with a lock

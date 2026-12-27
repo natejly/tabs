@@ -34,9 +34,8 @@ test('set Full access as the default, then steer one session down and decline a 
   const repoId = (await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo() })).repoId
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Apps')
-  await page.getByRole('button', { name: /Claude Code/ }).click()
-  const sel = page.getByRole('combobox', { name: 'Permissions for new coding sessions' })
+  await openSettingsPage(page, 'Coding')
+  const sel = page.getByRole('combobox', { name: 'Permissions for new sessions' })
   await expect(sel).toHaveText('Not set')
   await sel.scrollIntoViewIfNeeded()
   await sel.click()
