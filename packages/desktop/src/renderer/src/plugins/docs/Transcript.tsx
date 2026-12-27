@@ -4,7 +4,7 @@ import { useApp } from '../../context'
 import { Banner, Button, EmptyState, Skeleton } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
-/** What is said in an attached recording, under its player: the words so far while the server's local speech to text works on it, else why there are none and the way out. */
+/** What is said in an attached recording, under its player: the words so far while the server's local speech to text works on it (the finished text while it is made again), else why there are none and the way out. */
 export function Transcript({ base }: { base: string }) {
   const { navigate } = useApp()
   const [s, setS] = useState<AttachmentTranscript | null>(null), [err, setErr] = useState<string | null>(null)
@@ -19,19 +19,16 @@ export function Transcript({ base }: { base: string }) {
     : s.state === 'failed' ? <Banner kind="error" retryLabel={t('Try again')} onRetry={() => void load(true)}>{s.message}</Banner> : null
   if (problem && s.text === undefined) return problem
   if (s.state === 'none') return <EmptyState title={t('No transcript yet')} desc={t('Made on this computer. The audio is not uploaded.')} action={<Button onClick={() => void load(true)}>{t('Transcribe')}</Button>} />
-  if (s.state === 'waiting') return <p className="hint pad">{t('Waiting for another recording to finish.')}</p>
-  if (s.state === 'running') return (
-    <>
-      <p className="hint pad">{s.totalMs ? t('Transcribing on this computer: {n}%', { n: Math.min(99, Math.floor(((s.atMs ?? 0) / s.totalMs) * 100)) }) : t('Transcribing on this computer…')}</p>
-      <div className="inspect-transcript">{s.text}</div>
-    </>
-  )
+  const busy = s.state === 'waiting' ? t('Waiting for another recording to finish.') : s.state !== 'running' ? null
+    : s.totalMs ? t('Transcribing on this computer: {n}%', { n: Math.min(99, Math.floor(((s.atMs ?? 0) / s.totalMs) * 100)) }) : t('Transcribing on this computer…')
+  const top = busy ? <p className="hint pad">{busy}</p> : problem
+  if (busy && s.model === undefined) return <>{top}{s.text && <div className="inspect-transcript">{s.text}</div>}</>
   // The text stays until the new one is done, so this needs no confirmation.
-  const again = s.state !== 'failed' && <Button size="sm" onClick={() => void load(true)}>{t('Transcribe again')}</Button>
-  if (!s.text) return <>{problem}<EmptyState title={t('No speech found in this recording')} desc={t('Speech model: {model}', { model: s.model ?? '' })} action={again} /></>
+  const again = !busy && s.state !== 'failed' && <Button size="sm" onClick={() => void load(true)}>{t('Transcribe again')}</Button>
+  if (!s.text) return <>{top}<EmptyState title={t('No speech found in this recording')} desc={t('Speech model: {model}', { model: s.model ?? '' })} action={again} /></>
   return (
     <>
-      {problem}
+      {top}
       <div className="inspect-bar"><span className="hint">{t('Transcript made on this computer with {model}. Some words may be wrong.', { model: s.model ?? '' })}</span>{again}</div>
       <div className="inspect-transcript">{s.text}</div>
     </>

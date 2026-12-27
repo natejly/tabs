@@ -213,7 +213,7 @@ export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string |
 export interface SlidesDoc { slides: { title: string; text: string[]; notes: string }[]; total: number; warnings: string[] }
 export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
-/** An attached recording's transcript (server: plugins/files/audio.ts). `none`: not started; `text` while running is the part that is done, and on `failed` or `unavailable` an older transcript that is still there; `model`: the speech model that made it. */
+/** An attached recording's transcript (server: plugins/files/audio.ts). `none`: not started. `model`: the speech model a finished text was made with; with any state but `ready` that is an older transcript that is still there. `running` without `model`: `text` is the part that is done. */
 export interface AttachmentTranscript { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; model?: string; message?: string; atMs?: number; totalMs?: number }
 
 /** Sends whose request is still in flight: a Stop names them so the server can drop one it has not seen yet (it has no run id until then). */

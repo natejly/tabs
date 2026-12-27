@@ -182,34 +182,43 @@ test('after a change of speech model: the Bot says the transcript is from the ol
   assert.doesNotMatch(out, /earnest|Transcribe again/)
 }))
 
-test('attaching the same recording again uses the model chosen now; with the same model nothing runs twice', { timeout: 30_000 }, () => withCtx(async ({ ctx, up, status, until }) => {
+test('attaching the same recording again never starts it over, also not after a change of speech model; the button does', { timeout: 30_000 }, () => withCtx(async ({ ctx, up, status, until }) => {
   const log = process.env.FAKE_WHISPER_LOG = path.join(ctx.cfg.dataRoot, 'calls.log'), runs = () => fs.readFileSync(log, 'utf8').trim().split('\n').length
   const one = await up('nota.wav', 'SPANISH')
   await until(one.id, 'ready')
   assert.equal((await status((await up('copy.wav', 'SPANISH')).id)).state, 'ready')
-  assert.equal(runs(), 1)
   choose(ctx, 'large-v3')
-  const two = await up('nota.wav', 'SPANISH')
+  const two = await up('nota.wav', 'SPANISH'), s = await status(two.id)
+  assert.deepEqual([s.state, s.model], ['ready', 'Base (English)'])
+  assert.equal(runs(), 1)
+  await status(two.id, 'POST')
   assert.match((await until(two.id, 'ready')).text!, /viernes/)
   assert.match((await status(one.id)).text!, /viernes/)
   assert.equal(runs(), 2)
 }))
 
-test('while it is made again the Bot gets the new part and not the old text; stopped, failed or with no model, the old text is still there', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, up, status, until }) => {
+test('while it is made again the viewer and the Bot keep the old text; stopped, failed or with no model, it is still there', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, app, up, status, until }) => {
   const ref = await up('nota.wav', 'SLOW SPANISH')
   await until(ref.id, 'ready')
   choose(ctx, 'large-v3')
-  await status(ref.id, 'POST')
-  await until(ref.id, 'running')
-  audioWait.ms = 50
-  const part = await read(ctx, a, { id: ref.id })
-  assert.match(part, /still being transcribed/)
-  assert.doesNotMatch(part, /earnest/)
-  audioWait.ms = 240_000
-  const waiting = read(ctx, a, { id: ref.id })
+  const other = await up('other.wav', 'SLOW')
+  await until(other.id, 'running')
+  const queued = await status(ref.id, 'POST')
+  assert.deepEqual([queued.state, queued.model, /earnest/.test(queued.text!)], ['waiting', 'Base (English)', true])
+  assert.match(await read(ctx, a, { id: ref.id }), /being transcribed again now \(waiting for another recording\).*earnest/s)
+  assert.equal((await app.request(`/api/attachments/${other.id}`, { method: 'DELETE', headers: H })).status, 200) // removed, so the second gets its turn
+  for (let i = 0; i < 200 && (await status(ref.id)).atMs !== 2000; i++) await new Promise((r) => setTimeout(r, 25)) // the new run has its first words
+  const half = await status(ref.id)
+  assert.deepEqual([half.state, half.model, half.text, half.totalMs], ['running', 'Base (English)', '[00:00] The land some and tose on the V earnest.', 75_000])
+  const tails: string[] = [], part = await read(ctx, a, { id: ref.id }, turn(), tails) // 4 minutes when it waits for the new text
+  assert.match(part, /made with the Base \(English\) speech model and being transcribed again now \(00:02 of 01:15 done\).*earnest/s)
+  assert.doesNotMatch(part, /lanzamiento|Transcribe again/)
+  assert.deepEqual(tails, [])
+  const tool = ctx.plugins.get('files')!.tools.find((x) => x.name === 'attachment_read')!, c = { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' } }
+  assert.deepEqual([(tool.poll as (i: unknown, c: unknown) => boolean)({ id: ref.id }, c), tool.watches!({ id: ref.id }, c as never)], [false, undefined], 'it does not wait, so asking again and again is a loop')
   assert.equal(await ctx.plugins.get('files')!.halt!(ctx), 1)
-  assert.match(await waiting, /earnest/)
-  assert.match((await status(ref.id)).text!, /earnest/)
+  const kept = await status(ref.id)
+  assert.deepEqual([kept.state, /earnest/.test(kept.text!)], ['ready', true])
 
   setTools({ whisper: '/bin/false', ffmpeg: null })
   await status(ref.id, 'POST')

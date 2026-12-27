@@ -80,7 +80,7 @@ test('a file that cannot be read says why and offers another try; a silent one i
   await shot(page, 'quiet')
 })
 
-test('another speech model: the old transcript says what made it, and Transcribe again replaces it when the new one is done', async ({ page, env }) => {
+test('another speech model: the old transcript says what made it, and Transcribe again keeps it on show until the new one is done', async ({ page, env }) => {
   rmSync(GO, { force: true })
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   await openBotChat(page, 'Bot 01')
@@ -93,9 +93,12 @@ test('another speech model: the old transcript says what made it, and Transcribe
   await shot(page, 'again')
   expect((await fetch(`${env.url}/api/transcription/local/link`, { method: 'POST', headers: h, body: JSON.stringify({ model: 'large-v3', path: MODEL }) })).status).toBe(200) // and it is the chosen one now
   await again.click()
-  await expect(viewer).toContainText('[00:00] El lanzamiento')
-  await expect(viewer).toContainText('Transcribing on this computer')
+  await expect(viewer).toContainText('Transcribing on this computer: 2%') // the new run has its first words
+  await expect(viewer).toContainText('Transcript made on this computer with Base (English). Some words may be wrong.')
+  await expect(viewer).toContainText('[00:00] The land some and tose on the V earnest.')
+  await expect(viewer).not.toContainText('El lanzamiento')
   await expect(again).toHaveCount(0)
+  await shot(page, 'again-running')
   writeFileSync(GO, '')
   await expect(viewer).toContainText('[00:00] El lanzamiento es el viernes.')
   await expect(viewer).toContainText('with Large v3 (multilingual)')

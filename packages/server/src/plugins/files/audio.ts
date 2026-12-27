@@ -15,7 +15,7 @@ export const AUDIO_SOURCE = 'audio'
 export const audioWait = { ms: 240_000 }
 export const isAudio = (a: { mediaType: string; blobId?: string }): boolean => !!a.blobId && a.mediaType.startsWith('audio/')
 
-/** What the viewer shows (GET /api/attachments/:id/transcript). `none`: nothing has started, and it can. `failed` and `unavailable` still carry an older text when there is one; `model`: what the finished text was made with. */
+/** What the viewer shows (GET /api/attachments/:id/transcript). `none`: nothing has started, and it can. `model`: what a finished text was made with; with any state but `ready` that is an older one, still there while it is made again or when that did not work out. `running` without `model`: `text` is the part done so far. */
 export interface TranscriptStatus { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; model?: string; message?: string; atMs?: number; totalMs?: number }
 
 interface Job extends AudioProgress { begun: boolean; error?: string; ac: AbortController; done: Promise<unknown> }
@@ -59,8 +59,8 @@ export function startTranscript(ctx: Ctx, a: Attachment, again = false): Job | u
   return job
 }
 
-/** An owner upload: get going before the message is sent. Quietly does nothing when speech to text is not set up (the Bot and the viewer say so). The same recording attached before is only done again when another speech model is chosen now. */
-export const beginTranscript = (ctx: Ctx, a: Attachment | undefined): void => { if (a && isAudio(a) && !audioProblem(ctx)) startTranscript(ctx, a, readSaved(ctx, a.blobId!)?.model !== chosenModel(ctx)) }
+/** An owner upload: get going before the message is sent. Quietly does nothing when speech to text is not set up (the Bot and the viewer say so). A recording that has a transcript keeps it, whatever model is chosen now: doing it again can take hours, so only the owner's button does. */
+export const beginTranscript = (ctx: Ctx, a: Attachment | undefined): void => { if (a && isAudio(a) && !audioProblem(ctx)) startTranscript(ctx, a) }
 /** The owner's button in the viewer: transcribe it, try again after a failure, or replace a finished transcript. */
 export function requestTranscript(ctx: Ctx, a: Attachment): TranscriptStatus {
   const message = audioProblem(ctx)
@@ -77,35 +77,40 @@ export function stopTranscripts(ctx: Ctx, kept?: Set<string | undefined>): numbe
 }
 
 export function transcriptStatus(ctx: Ctx, a: Attachment): TranscriptStatus {
-  const j = jobsOf(ctx).get(a.blobId!)
-  if (j && !j.error) return j.begun ? { state: 'running', text: j.lines.join('\n'), atMs: j.atMs, ...(j.totalMs ? { totalMs: j.totalMs } : {}) } : { state: 'waiting' }
-  const s = readSaved(ctx, a.blobId!)
-  if (s) return { ...(j?.error ? { state: 'failed', message: j.error } : { state: 'ready' }), text: s.text, model: label(s.model) }
+  const j = jobsOf(ctx).get(a.blobId!), s = readSaved(ctx, a.blobId!), old = s && { text: s.text, model: label(s.model) }
+  if (j && !j.error) return j.begun ? { state: 'running', text: j.lines.join('\n'), ...old, atMs: j.atMs, ...(j.totalMs ? { totalMs: j.totalMs } : {}) } : { state: 'waiting', ...old }
+  if (old) return { ...(j?.error ? { state: 'failed', message: j.error } : { state: 'ready' }), ...old }
   const message = audioProblem(ctx)
   return message ? { state: 'unavailable', message } : j?.error ? { state: 'failed', message: j.error } : { state: 'none' }
 }
 
-/** Whether reading it now would wait for a transcript, so asking again is a poll and not a loop. */
+/** Why attachment_read cannot give a transcript right now, for the owner; undefined = it can: one is there or being made, or can be. */
+export const transcriptProblem = (ctx: Ctx, a: Attachment): string | undefined => {
+  const j = jobsOf(ctx).get(a.blobId!)
+  return (j?.begun && !j.error) || fs.existsSync(textFile(ctx, a.blobId!)) ? undefined : audioProblem(ctx)
+}
+
+/** Whether reading it now would wait for a transcript, so asking again is a poll and not a loop. A finished one is given at once, also while it is made again. */
 export function isTranscribing(ctx: Ctx, a: Attachment): boolean {
   const j = jobsOf(ctx).get(a.blobId!)
-  return j ? !j.error : !fs.existsSync(textFile(ctx, a.blobId!)) && !audioProblem(ctx)
+  return !fs.existsSync(textFile(ctx, a.blobId!)) && (j ? !j.error : !audioProblem(ctx))
 }
 
 const far = (j: Job) => (j.begun ? `${clock(j.atMs)}${j.totalMs ? ` of ${clock(j.totalMs)}` : ''} done` : 'waiting for another recording')
 
-/** For attachment_read: the transcript's lines, made now if need be. A long recording gives the part that is done after `audioWait.ms`, or at once when the owner sends a message; Stop ends the wait and not the work. */
+/** For attachment_read: the transcript's lines, made now if need be. A finished one is given at once, also while it is made again. A long recording gives the part that is done after `audioWait.ms`, or at once when the owner sends a message; Stop ends the wait and not the work. */
 export async function readTranscript(c: ToolCtx, a: Attachment): Promise<{ lines: string[]; note: string }> {
   const { ctx } = c, id = a.blobId!
-  /** The finished text; an older one when making it again did not work out. `why`: what to say when there is none. */
+  const running = () => { const j = jobsOf(ctx).get(id); return j && !j.error ? j : undefined }
+  /** The finished text; an older one while it is made again or when that did not work out. `why`: what to say when there is none. */
   const finished = (why = ''): { lines: string[]; note: string } => {
-    const s = readSaved(ctx, id), now = chosenModel(ctx)
+    const s = readSaved(ctx, id), now = chosenModel(ctx), j = running()
     if (!s) throw new Error(`There is no transcript of "${a.name}". ${why}`)
-    const old = s.model === now ? '' : `; made with the ${label(s.model)} speech model; the owner has since chosen ${label(now)}, so if the words look wrong or are in the wrong language, tell them to open the file and press "Transcribe again"`
+    const old = j ? `; made with the ${label(s.model)} speech model and being transcribed again now (${far(j)}): this older text stays until the new one is done, so do not wait for it, and tell the owner if the words look wrong` : s.model === now ? '' : `; made with the ${label(s.model)} speech model; the owner has since chosen ${label(now)}, so if the words look wrong or are in the wrong language, tell them to open the file and press "Transcribe again"`
     return s.text.trim() ? { lines: s.text.split('\n'), note: old } : { lines: [], note: `; no speech was found in it${old}` }
   }
-  const running = () => { const j = jobsOf(ctx).get(id); return j && !j.error ? j : undefined }
-  if (!running() && readSaved(ctx, id)) return finished()
-  const problem = running()?.begun ? undefined : audioProblem(ctx)
+  if (readSaved(ctx, id)) return finished()
+  const problem = transcriptProblem(ctx, a)
   if (problem) return finished(problem)
   const job = startTranscript(ctx, a)
   if (!job) return finished()
