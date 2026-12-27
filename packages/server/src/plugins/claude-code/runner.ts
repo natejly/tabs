@@ -204,8 +204,6 @@ interface Live {
   bgWait?: boolean
   /** The tasks ended but no follow-up turn started (the CLI had nothing to say): finish then. */
   bgTimer?: NodeJS.Timeout
-  /** finish('idle') is waiting for its end checkpoint: a later finish (a stop) replaces it. */
-  sealing?: boolean
   /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
@@ -262,6 +260,9 @@ export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number }
   return l ? { cols: l.cols, rows: l.rows } : undefined
 }
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
+/** finish('idle') is waiting for its end checkpoint: out of `livesOf` but still reading `running`, so a stop has to find it here and replace that idle. */
+const sealingByCtx = new CtxWeakMap<Map<string, Live>>()
+const sealingOf = (ctx: Ctx): Map<string, Live> => sealingByCtx.get(ctx) ?? (sealingByCtx.set(ctx, new Map()), sealingByCtx.get(ctx)!)
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
 /** A new turn begins: fresh turn id, remember the brief. */
@@ -1287,8 +1288,9 @@ function denyWaiting(ctx: Ctx, s: Rec): void {
 
 /** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
 function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string, after?: () => void): void {
-  if (l.done && !(l.sealing && state === 'stopped')) return // only a stop replaces an idle that is waiting for its checkpoint (the closing process's own `failed` does not)
-  l.sealing = false
+  const sealing = sealingOf(ctx)
+  if (l.done && !(sealing.get(l.rec.id) === l && state === 'stopped')) return // only a stop replaces an idle that is waiting for its checkpoint (the closing process's own `failed` does not)
+  sealing.delete(l.rec.id)
   l.done = true
   const s = l.rec
   const cutTurn = !!s.sdkSessionId && l.ready === true && (s.state === 'running' || s.state === 'waiting')
@@ -1326,8 +1328,11 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
     after?.()
   }
   // ponytail: only a clean turn end waits for its checkpoint. A stop or a failure publishes at once (a discard may follow); their end checkpoint still comes from the status listener, so the same race stays open there.
-  if (state === 'idle') { l.sealing = true; sealThen(ctx, l, () => { if (l.sealing) (l.sealing = false, publish()) }, () => { l.sealing = false }) }
-  else publish()
+  if (state === 'idle') {
+    sealing.set(s.id, l)
+    const mine = (): boolean => sealing.get(s.id) === l && sealing.delete(s.id)
+    sealThen(ctx, l, () => { if (mine()) publish() }, mine)
+  } else publish()
 }
 /** The session ended with messages still held. They are not lost silently: a note names them and the tab marks each owner message "not delivered" with a way to send it again (after the owner's own Stop it does not offer that: Stop is the owner's choice). */
 function dropInCli(ctx: Ctx, l: Live, stopped: boolean): void {
@@ -2228,8 +2233,8 @@ export async function stopConfirmed(ctx: Ctx, id: string, ms = 20_000): Promise<
 }
 
 export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void> {
-  const s = need(ctx, id)
-  const l = livesOf(ctx).get(id)
+  const l = livesOf(ctx).get(id) ?? sealingOf(ctx).get(id)
+  const s = l?.rec ?? need(ctx, id)
   if (!l) {
     if (reconnecting.has(id)) { stopReconnecting(ctx, s); return void measure(ctx, s, true) }
     if (s.sleepingAt && !s.live && s.state !== 'stopped' && s.state !== 'failed') { // asleep (suspendIfStale): no process to stop, so End closes the record without waking it

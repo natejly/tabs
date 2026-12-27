@@ -76,8 +76,7 @@ const run: Run = (cli, args) =>
   new Promise<string>((resolve, reject) =>
     execFile(cli, args, { timeout: 3000, maxBuffer: 8_000_000, env: cliEnv() }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
 
-export async function status(exec: Run = run): Promise<TailscaleStatus> {
-  const cli = findCli()
+export async function status(exec: Run = run, cli = findCli()): Promise<TailscaleStatus> {
   if (!cli) return { installed: false, connected: false, funnel: false }
   let st: unknown
   try { st = JSON.parse(await exec(cli, ['status', '--json'])) } catch { return { installed: true, connected: false, funnel: false } }
@@ -165,7 +164,7 @@ export async function unserve(p = port(), d: ServeDeps = {}): Promise<TailscaleS
   const cli = d.cli ?? findCli()
   if (!cli) throw new Error('Tailscale is not installed')
   const r = await runServe(cli, ['serve', '--https=443', 'off'], d)
-  const st = await status(d.run)
+  const st = await status(d.run, cli)
   if (r.code !== 0 && st.serveUrl) throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
   return st
 }
