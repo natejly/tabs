@@ -22,6 +22,7 @@ const CASES: Record<string, string> = {
   spanInSend: '<button aria-label="Send"><span id=x>go</span></button>',
   shadow: '<div id=host></div>',
   frame: '<iframe id=x srcdoc="<button>Hi</button>" width=120 height=40></iframe>',
+  editorFrame: '<iframe id=x srcdoc="<body contenteditable>text</body>" width=120 height=40></iframe>',
   next: '<button id=x>Next</button>',
   link: '<a id=x href="#top">Learn more</a>',
   signin: '<button id=x>Sign in</button>',
@@ -110,6 +111,15 @@ test('clickprobe: a real Chromium page answers with the right verdict at real sc
     assert.equal(await probeFocus(cdp, 'enter'), 'send')
     await focus('formBtn')
     assert.equal(await probeFocus(cdp, 'space'), 'send')
+    // In a frame: a button there is not seen from here, an editor is a text field
+    const inFrame = (id: string, js: string) => evalIn(cdp, sid, `(() => { const f = document.querySelector('[data-case=${id}] #x'); f.focus(); f.contentDocument.${js}.focus() })()`)
+    await inFrame('frame', "querySelector('button')")
+    assert.equal(await probeFocus(cdp, 'space'), 'send')
+    await inFrame('editorFrame', 'body')
+    assert.equal(await probeFocus(cdp, 'space'), undefined)
+    assert.equal(await probeFocus(cdp, 'enter'), 'send')
+    await evalIn(cdp, sid, 'document.activeElement.blur()')
+    await focus('formBtn')
     await evalIn(cdp, sid, 'document.activeElement.blur()')
     assert.equal(await probeFocus(cdp, 'enter'), undefined)
 

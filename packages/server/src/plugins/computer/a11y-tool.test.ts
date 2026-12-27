@@ -145,6 +145,21 @@ test('a verb the element cannot do falls back to a click at its centre; a stale 
   } finally { t.cleanup() }
 })
 
+test('focus_element: when the tree cannot move the focus, the click it falls back to is judged first; a button that would be pressed is left alone', async () => {
+  const f = fake((argv) => (argv[1] === 'at' ? { output: JSON.stringify({ a11y: true, node: Number(argv[3]) > 280 ? { role: 'push button', name: 'Pay now', states: [], actions: ['click'] } : { role: 'text', name: 'Name', states: ['editable'], actions: [] } }), exitCode: 0 } : { output: '{"ok":false}', exitCode: 4 }))
+  const s = setup(f.sb)
+  try {
+    await tool.run({ action: 'screenshot' }, s.c)
+    const pay = await tool.prepare!({ action: 'focus_element', element: 7 }, s.c)
+    assert.equal(pay._sensitive, undefined) // the tree is asked to move the focus, which presses nothing
+    assert.equal(tool.summary(pay, { ctx: s.ctx, agent: s.agent }), 'Focus element [7] "Pay now" (50, 305)')
+    assert.match(await tool.run(pay, s.c), /cannot take the focus without a click/)
+    assert.deepEqual(f.inputs, [])
+    await tool.run(await tool.prepare!({ action: 'focus_element', element: 2 }, s.c), s.c)
+    assert.deepEqual(f.inputs, [{ type: 'click', x: 50, y: 105 }]) // a text field may be clicked
+  } finally { s.cleanup() }
+})
+
 test('label: an element number that now means something else is not acted on, and nothing is sent to the box', async () => {
   const f = fake()
   const s = setup(f.sb)
@@ -311,6 +326,20 @@ test('m3: key_up Shift_L releases a key_down shift (and the other way round), so
       assert.match(await tool.run({ action: 'key', text: 'Insert' }, s.c), /Done/)
     })
   } finally { s.cleanup(); forgetInput(s.agent.id) }
+})
+
+test('a key_down stopped while the password check runs puts nothing down and is not remembered as held', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  const ac = new AbortController()
+  const orig = probes.passwordGuard
+  try {
+    probes.passwordGuard = async () => (ac.abort(), 'clear')
+    await assert.rejects(tool.run({ action: 'key_down', text: 'v' }, { ...s.c, signal: ac.signal }))
+    probes.passwordGuard = async () => 'password'
+    await releaseHeldKeys(s.ctx, s.agent.id)
+    assert.deepEqual(f.inputs, [])
+  } finally { probes.passwordGuard = orig; s.cleanup() }
 })
 
 test('m2: held keys are released and forgotten at turn end and when the Bot is deleted; the window list is forgotten too', async () => {

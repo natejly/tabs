@@ -20,6 +20,8 @@ export const screenAgentTool: ToolDef = {
   required: ['task'],
   callsTools: true,
   parentOnly: true,
+  // The kernel's limit on one call would count the time the owner takes to answer the cards inside this one. A run ends by its own time, call and action limits, and by Stop.
+  noDeadline: true,
   // Off until the owner turns the plugin's switch on, and of no use to a Bot without a computer: not offered, and no prompt text.
   when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('computer'),
   whenNot: 'the screen agent is turned off in Settings > Labs, or you have no Bot computer',

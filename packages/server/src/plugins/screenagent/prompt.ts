@@ -40,7 +40,7 @@ export const ELEMENT_PROMPT = `
 Element commands (this turn lists elements on the screen as [N]):
 press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
 type #N "text"            (focus field N and type into it)
-focus #N                  (focus element N)
+focus #N                  (focus element N; on a web page this clicks it)
 - Prefer these over coordinates whenever the element you need is in the list.
 - The numbers are only good for the list you were shown. After a command that adds, removes or moves elements, end the turn: a command whose number has come to mean something else does not run.
 - When several elements read the same (a "Delete" on every row), press only one of them per reply.

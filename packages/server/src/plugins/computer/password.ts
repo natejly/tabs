@@ -35,28 +35,48 @@ export function kindOf(f: Facts, gesture: Gesture): Sensitive | undefined {
   return gesture === 'click' && f.pointer && f.composerNear ? 'send' : undefined // a div used as a send button
 }
 
-/** Enter or Space as the model's key/type text would press it. */
+const TYPING = new Set<unknown>(['type', 'type_element', 'set_text'])
+const KEYING = new Set<unknown>(['key', 'key_down', 'hold_key'])
+const ENTER_KEY = /^(return|enter|kp_enter|iso_enter|linefeed)$/
+const SPACE_KEY = /^(space|kp_space)$/
+const MOD_KEY = /^(shift|ctrl|control|alt|super|meta)(_[lr])?$/
+const keyNames = (text: unknown): string[] => (typeof text === 'string' ? text.toLowerCase().split(/[\s+]+/) : [])
+
+/** Enter or Space as the model's key/type text would press it. Typed text is real key presses: a space in it presses a focused button (in a text field it is just a space, see kindOf). */
 export function gestureOf(action: unknown, text: unknown): 'enter' | 'space' | undefined {
-  const t = typeof text === 'string' ? text : ''
-  if (action === 'type' || action === 'type_element' || action === 'set_text') return /[\n\r]/.test(t) ? 'enter' : undefined
-  if (action !== 'key') return undefined
-  const k = t.toLowerCase().split(/[\s+]+/)
-  return k.some((x) => x === 'return' || x === 'enter' || x === 'kp_enter') ? 'enter' : k.includes('space') ? 'space' : undefined
+  if (TYPING.has(action)) return typeof text !== 'string' ? undefined : /[\n\r]/.test(text) ? 'enter' : text.includes(' ') ? 'space' : undefined
+  if (!KEYING.has(action)) return undefined
+  const k = keyNames(text)
+  return k.some((x) => ENTER_KEY.test(x)) ? 'enter' : k.some((x) => SPACE_KEY.test(x)) ? 'space' : undefined
 }
+
+/** Could this call press a control nobody can ask about beforehand? Another key before Space or Enter (Tab, Escape, an arrow) may move the focus first, and a key given by number (36, 0x20, U0020) may be any key. */
+export function blindPress(action: unknown, text: unknown): boolean {
+  if (TYPING.has(action)) return typeof text === 'string' && /\t[^]*[ \n\r]/.test(text)
+  if (!KEYING.has(action)) return false
+  const k = keyNames(text)
+  return k.some((x, i) => /^(\d{2,}|0x[\da-f]+|u[\da-f]{2,})$/.test(x) || ((ENTER_KEY.test(x) || SPACE_KEY.test(x)) && k.slice(0, i).some((y) => y && !MOD_KEY.test(y))))
+}
+/** What a click with this input does to the element it lands on: the click, and the Enter or Space typed after it. */
+const clickGestures = (input: Record<string, unknown>): Gesture[] => { const g = gestureOf(input.action, input.text); return g ? ['click', g] : ['click'] }
 
 // Runs in the page. Facts for the element at viewport (x, y), or for the focused element when x is null. '' = not the visible tab.
 const FACTS = `((x, y) => {
   if (document.visibilityState !== 'visible') return '';
+  const TXT = /^(|text|search|email|url|tel|number|password)$/;
+  const isEntry = (e) => e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TXT.test(e.type)) || e.isContentEditable || e.getAttribute('role') === 'textbox';
   let el;
-  if (x === null) { el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; }
+  if (x === null) {
+    el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    // An editor that lives in a frame of the same site is a text field like any other. Anything else in a frame stays the frame.
+    for (let f = el; f && f.tagName === 'IFRAME' && f.contentDocument; ) { f = f.contentDocument.activeElement; if (f && isEntry(f) && f.type !== 'password') { el = f; break } }
+  }
   else { el = document.elementFromPoint(x, y); for (let s; el && el.shadowRoot && (s = el.shadowRoot.elementFromPoint(x, y)) && s !== el; ) el = s; }
   if (!el) return '';
-  const TXT = /^(|text|search|email|url|tel|number|password)$/;
   const control = el.closest('button, input, [role=button], summary') || el;
   const attr = (n) => control.getAttribute(n) || '';
   const inner = control === document.body || control === document.documentElement ? '' : control.innerText || ''; // the whole page's words say nothing about one click
   const own = [attr('aria-label'), attr('title'), attr('value'), inner].join('').trim();
-  const isEntry = (e) => e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TXT.test(e.type)) || e.isContentEditable || e.getAttribute('role') === 'textbox';
   const up = (a) => a.parentElement || (a.getRootNode() || {}).host;
   let composerNear = false;
   for (let a = up(control), n = 0; a && n < 6 && a !== document.body && a !== document.documentElement && !composerNear; n++, a = up(a))
@@ -109,7 +129,7 @@ const inRect = (r: [number, number, number, number] | null, x: number, y: number
  * is asked of the box, and a box that cannot answer fails closed to `send`. A point in a window with no tree (or no window) is not seen: undefined.
  */
 export async function nativeClickKind(sb: Pick<Sandbox, 'execArgv'>, id: string, input: Record<string, unknown>, ask: typeof helperCall = helperCall): Promise<Sensitive | undefined> {
-  const gestures: Gesture[] = gestureOf(input.action, input.text) ? ['click', 'enter'] : ['click']
+  const gestures = clickGestures(input)
   const worst = (n: NativeNode): Sensitive | undefined => gestures.reduce<Sensitive | undefined>((acc, g) => stricter(acc, kindOf(factsFromNode(n), g)), undefined)
   const n = typeof input.element === 'number' ? a11yEntry(id, input.element) : undefined
   if (n) return worst(n)
@@ -186,7 +206,7 @@ const verdict = (answers: string[], gestures: Gesture[]): Sensitive | undefined 
 export async function probeClick(cdp: CdpClient, input: Record<string, unknown>): Promise<Sensitive | undefined> {
   const c = input.coordinate
   if (!Array.isArray(c) || c.length !== 2 || !c.every((n) => typeof n === 'number' && Number.isInteger(n))) return undefined
-  const gestures: Gesture[] = gestureOf(input.action, input.text) ? ['click', 'enter'] : ['click']
+  const gestures = clickGestures(input)
   try { return verdict(await inPages(cdp, (o) => `${FACTS}(${(c[0] as number) - o.x}, ${(c[1] as number) - o.y})`), gestures) } catch { return 'send' }
 }
 

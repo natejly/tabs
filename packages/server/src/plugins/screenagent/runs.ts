@@ -13,7 +13,7 @@ import { controlFor } from '../computer/control.js'
 import { offerStart } from '../computer/gate.js'
 import { ComputerOff, OFF } from '../computer/off.js'
 import { sandboxFor } from '../computer/sandbox.js'
-import { movedSinceLook } from '../computer/tool.js'
+import { forgetHeldKey, movedSinceLook } from '../computer/tool.js'
 import { DEFAULT_LIMITS, RunEnd, runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
 import { VERIFY_SYSTEM, verifyPrompt } from './prompt.js'
 
@@ -44,7 +44,7 @@ export interface RunView {
   endedAt?: number
 }
 
-interface Run { view: RunView; ac: AbortController; entryId?: string; done: Promise<RunResult>; /** The owner message that asked for it (a `starting` run). */ messageId?: string }
+interface Run { view: RunView; ac: AbortController; /** Aborted by `ac` or by the turn the run lives in. */ signal: AbortSignal; entryId?: string; done: Promise<RunResult>; /** The owner message that asked for it (a `starting` run). */ messageId?: string }
 const all = new CtxWeakMap<Map<string, Run>>()
 const runs = (ctx: Ctx): Map<string, Run> => all.get(ctx) ?? (all.set(ctx, new Map()), all.get(ctx)!)
 
@@ -55,9 +55,9 @@ export const listRuns = (ctx: Ctx, agentId?: string): RunView[] => {
   return [...runs(ctx).values()].map((r) => r.view).filter((v) => !agentId || v.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
 }
 export const getRun = (ctx: Ctx, id: string): RunView | undefined => runs(ctx).get(id)?.view
-export const activeRun = (ctx: Ctx, agentId: string): RunView | undefined => listRuns(ctx, agentId).find((v) => v.status === 'running' || v.status === 'starting')
-
 const live = (v: RunView): boolean => v.status === 'running' || v.status === 'starting'
+/** The run that has the Bot's screen. One already told to stop does not count: it is only letting go, and the next one waits for that (startRun). */
+export const activeRun = (ctx: Ctx, agentId: string): RunView | undefined => listRuns(ctx, agentId).find((v) => live(v) && !runs(ctx).get(v.id)!.signal.aborted)
 
 /** A run the owner asked for that never reached the loop ends here. */
 function close(r: Run, status: RunStatus, summary: string): void {
@@ -70,7 +70,8 @@ function close(r: Run, status: RunStatus, summary: string): void {
  */
 export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: string): RunView {
   const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task: task.slice(0, MAX_TASK_CHARS), by: 'owner', status: 'starting', calls: 0, maxCalls: DEFAULT_LIMITS.maxCalls, actions: 0, steps: [], startedAt: Date.now() }
-  runs(ctx).set(view.id, { view, ac: new AbortController(), done: Promise.resolve({ status: 'stopped', summary: '', calls: 0, actions: 0 }), messageId })
+  const ac = new AbortController()
+  runs(ctx).set(view.id, { view, ac, signal: ac.signal, done: Promise.resolve({ status: 'stopped', summary: '', calls: 0, actions: 0 }), messageId })
   return view
 }
 /** The `starting` run the owner asked for with this message, for the turn that answers it. Another turn of the same Bot (a routine) never picks it up. */
@@ -177,13 +178,19 @@ async function zoom(ctx: Ctx, agent: Agent, region: { x: number; y: number; widt
   return control.epoch(agent.id) !== epoch || control.active(agent.id) ? undefined : z
 }
 
-/** Let go of keys and buttons straight on the display: releasing is always safe, and it must work after the turn (and its tool pipeline) was stopped. */
+/**
+ * Let go of keys and buttons straight on the display: it must work after the turn (and its tool pipeline) was stopped. A button comes up in the corner of the screen:
+ * where the pointer is, it would finish the click or drop that the run was stopped before. A key that came up is taken off the `computer` tool's own record as well.
+ */
 async function release(ctx: Ctx, agent: Agent, held: string[]): Promise<void> {
   let d
   try { d = sandboxFor(ctx, agent).display } catch { return }
   for (const h of held) {
     const [kind, name] = h.split(':') as [string, string]
-    await d?.input(agent.id, kind === 'mouse' ? { type: 'mouseup', button: name as 'left' | 'right' | 'middle' } : { type: 'keyup', key: name }).catch(() => undefined)
+    try {
+      await d?.input(agent.id, kind === 'mouse' ? { type: 'mouseup', button: name as 'left' | 'right' | 'middle', x: 0, y: 0 } : { type: 'keyup', key: name })
+      if (kind === 'key') forgetHeldKey(agent.id, name)
+    } catch { /* best effort; a key still on the record is released again when the turn ends */ }
   }
 }
 
@@ -302,6 +309,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const ac = new AbortController()
   const signal = o.signal ? AbortSignal.any([ac.signal, o.signal]) : ac.signal
   const maxCalls = o.limits?.maxCalls ?? DEFAULT_LIMITS.maxCalls
+  const leaving = [...runs(ctx).values()].filter((r) => r.view.agentId === agent.id && r.view.status === 'running' && r.signal.aborted).map((r) => r.done)
   // The owner's pending command becomes this run: same id (the one their client holds), their task as typed.
   const mine = expected(ctx, agent.id, o.turn.messageId)
   const view: RunView = mine ? Object.assign(mine.view, { status: 'running' as const, maxCalls }) : { id: uid(), agentId: agent.id, bot: agent.name, task: o.task.slice(0, MAX_TASK_CHARS), by: o.by, status: 'running', calls: 0, maxCalls, actions: 0, steps: [], startedAt: Date.now() }
@@ -332,11 +340,12 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   }
 
   ctx.audit.log('screenagent_run', agent.id, { agentId: agent.id, runId: view.id, by: view.by, taskChars: view.task.length, model })
-  const watch = setInterval(() => { const why = over(ctx, agent.id); if (why) ac.abort(why) }, WATCH_MS)
-  watch.unref?.()
+  const watch = setInterval(() => { const why = over(ctx, agent.id); if (why) ac.abort(why) }, WATCH_MS) // cleared when the run ends
   const done = (async (): Promise<RunResult> => {
     let result: RunResult
     try {
+      // The last thing a stopped run does is let go of keys and buttons. Not while this one holds its own.
+      if (leaving.length && !signal.aborted) await Promise.race([Promise.allSettled(leaving), new Promise((r) => signal.addEventListener('abort', r, { once: true }))])
       const d = sandboxFor(ctx, agent).display
       if (!d) throw new Error('This computer has no screen.')
       result = await runLoop({
@@ -372,7 +381,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
     for (const r of old) m.delete(r.view.id)
     return result
   })()
-  runs(ctx).set(view.id, { view, ac, ...(entryId ? { entryId } : {}), done })
+  runs(ctx).set(view.id, { view, ac, signal, ...(entryId ? { entryId } : {}), done })
   return { view, done }
 }
 

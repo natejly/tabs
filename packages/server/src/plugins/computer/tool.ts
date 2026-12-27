@@ -9,7 +9,7 @@ import { boxBrowserFor as browserFor } from './browser.js'
 import { elementCenter, elementName, forgetElements, lastElementNumber, pageMapText, rememberElements } from './pagemap.js'
 import { a11yArgs, a11yCenter, a11yEntry, forgetA11y, helperCall, nativeLook, staleLabel } from './a11y.js'
 import { checkDone, elementLines, lastShot, observe, sig, stepFeedback, type Observation } from './feedback.js'
-import { clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
+import { blindPress, clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
@@ -27,6 +27,12 @@ export const probes = {
   focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
   /** Before the Bot types: 'unknown' (a live browser could not answer) is treated as a password field. */
   passwordGuard: (ctx: ToolCtx['ctx'], id: string): Promise<'password' | 'clear' | 'unknown'> => passwordGuard(ctx, id),
+}
+
+/** Where the pointer is; undefined when the box could not say. */
+async function pointerAt(sb: Sandbox, id: string): Promise<[number, number] | undefined> {
+  const m = /X=(\d+)\s+Y=(\d+)/.exec((await sb.exec(id, 'DISPLAY=:1 xdotool getmouselocation --shell', { timeoutSec: 10 })).output)
+  return m ? [Number(m[1]), Number(m[2])] : undefined
 }
 
 /** Keys that never put text in a field: leaving it, moving in it, deleting, submitting, and bare modifiers. Anything not listed counts as text (fail closed: xdotool has hundreds of printable keysyms such as exclam, minus, eacute, KP_Add). */
@@ -65,7 +71,7 @@ type Action = (typeof ACTIONS)[number]
 /** Actions that name an element by its [n]. The accessibility verb each one tries first; click_element and type_element keep working on page-map numbers. */
 const ELEMENT_VERB = { click_element: 'press', press_element: 'press', focus_element: 'focus', select_element: 'select', type_element: 'set_text', set_text: 'set_text' } as const
 const isElementAction = (a: unknown): a is keyof typeof ELEMENT_VERB => typeof a === 'string' && Object.prototype.hasOwnProperty.call(ELEMENT_VERB, a)
-/** These act like a click on the element (or type into it), so they are classified like one. focus_element only moves focus. */
+/** These act like a click on the element (or type into it), so they are classified like one. focus_element is one of them unless the accessibility tree is to move the focus (see prepare). */
 const CLICKISH = new Set<string>(['type_element', 'press_element', 'select_element', 'set_text'])
 const SILENT = new Set<string>(['screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move', 'clipboard_read', 'done'])
 const DIRS = ['up', 'down', 'left', 'right'] as const
@@ -80,6 +86,13 @@ const NO_XCLIP = 'The clipboard tool did not run (the computer image may need a 
 export const timing = { settleMs: 400, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
 /** Keys a Bot has pressed down with key_down and not yet released, per Bot. The password guard judges a new key together with these. */
 const heldKeys = new Map<string, Set<string>>()
+/** Shift_L and shift are one key: the same name goes in and comes out. */
+const heldName = (key: string): string => MOD_ALIASES[key.toLowerCase()] ?? key.toLowerCase()
+/** This key is up again. Also for a caller that let go of it straight on the display: a key wrongly kept here turns the next letter into a shortcut for the password guard. */
+export function forgetHeldKey(agentId: string, key: string): void {
+  const set = heldKeys.get(agentId)
+  if (set?.delete(heldName(key)) && !set.size) heldKeys.delete(agentId)
+}
 /** The Bot is gone or its box restarted: forget what was held and every element number. (The keys die with the box.) */
 export function forgetInput(agentId: string): void {
   heldKeys.delete(agentId)
@@ -199,7 +212,7 @@ const label = (i: Record<string, unknown>, agentId?: string): string => {
     case 'click_element': return `Click ${el}${at}`
     case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into ${el}${at}` }
     case 'press_element': return `Press ${el}${at}`
-    case 'focus_element': return `Focus ${el}${at}`
+    case 'focus_element': return agentId && typeof i.element === 'number' && !a11yEntry(agentId, i.element) ? `Click ${el} to focus it${at}` : `Focus ${el}${at}` // only the accessibility tree focuses without a click
     case 'select_element': return `Select ${el}${at}`
     case 'set_text': { const t = String(i.text ?? ''); return `Set the text of ${el} to "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"${at}` }
     case 'key': return `Press ${String(i.text ?? '')}`
@@ -288,6 +301,9 @@ async function held(c: ToolCtx, action: string): Promise<string> {
   return OWNER_HAS_IT
 }
 
+/** Was this classified as sensitive, so that the owner was asked (or the action refused)? */
+const judged = (i: Record<string, unknown>): boolean => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send'
+
 export const computerTool: ToolDef = {
   name: 'computer',
   description:
@@ -317,21 +333,32 @@ export const computerTool: ToolDef = {
   // Login, payment and send clicks, and Enter/Space on a send-like control, still ask even when the surface is set to always-allow. Web pages are judged from the page, native windows from the accessibility tree; a window with no tree is not seen.
   prepare: async (input, c) => {
     let next = input
+    const id = c.t.agent.id
     if (isElementAction(next.action)) {
       const n = optNum(next.element)
-      const at = n !== undefined && Number.isInteger(n) ? elementCenter(c.t.agent.id, n) ?? a11yCenter(c.t.agent.id, n) : undefined
+      const at = n !== undefined && Number.isInteger(n) ? elementCenter(id, n) ?? a11yCenter(id, n) : undefined
       if (at) next = { ...next, coordinate: at }
     }
     const act = next.action
-    const id = c.t.agent.id
-    const click = CLICKISH.has(act as string) || (typeof act === 'string' && act.includes('click'))
+    const kinds: (Sensitive | undefined)[] = []
+    const button = act === 'mouse_down' || act === 'mouse_up'
+    if (button && next.coordinate === undefined) {
+      // Without a point it happens where the pointer is. Pinned there, so that what is judged is what gets pressed; a pointer nobody can find is at least a send.
+      const at = await (async () => pointerAt(sandboxFor(c.ctx, c.t.agent), id))().catch(() => undefined)
+      if (at) next = { ...next, coordinate: at }
+      else kinds.push('send')
+    }
+    const click = CLICKISH.has(act as string) || button || (typeof act === 'string' && act.includes('click')) || (act === 'focus_element' && !(typeof next.element === 'number' && a11yEntry(id, next.element)))
     const gesture = CLICKISH.has(act as string) ? undefined : gestureOf(act, next.text) // an element action's Enter is judged with its click
-    if (!click && !gesture) return next
-    const kinds = [click ? await probes.targetKind(c.ctx, id, next) : undefined, gesture ? await probes.focusKind(c.ctx, id, gesture) : undefined]
+    // A drag presses where it starts and lets go where it ends (the last point of its path when it names no other).
+    const points = act === 'left_click_drag' ? [next.start_coordinate, next.coordinate ?? (Array.isArray(next.path) ? next.path.at(-1) : undefined)] : [next.coordinate]
+    if (click) for (const coordinate of points) kinds.push(await probes.targetKind(c.ctx, id, { ...next, coordinate }))
+    if (gesture) kinds.push(await probes.focusKind(c.ctx, id, gesture))
+    if (blindPress(act, next.text)) kinds.push('send')
     const kind = kinds.find((k) => k === 'login') ?? kinds.find((k) => k === 'payment') ?? kinds.find((k) => k === 'send')
     return kind ? { ...next, _sensitive: kind } : next
   },
-  destructive: (i) => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send',
+  destructive: (i) => judged(i),
   gateWhenTainted: true,
   // Typed text and keys can be passwords: the audit log and approval rule keep the length only (`textChars`).
   auditRedact: ['text'],
@@ -384,10 +411,9 @@ export const computerTool: ToolDef = {
       return `Waited ${s}s.`
     }
     if (action === 'cursor_position') {
-      const r = await sb.exec(id, 'DISPLAY=:1 xdotool getmouselocation --shell', { timeoutSec: 10 })
-      const m = /X=(\d+)\s+Y=(\d+)/.exec(r.output)
-      if (!m) throw new Error('Could not read the cursor position')
-      return `Cursor at [${m[1]}, ${m[2]}]`
+      const at = await pointerAt(sb, id)
+      if (!at) throw new Error('Could not read the cursor position')
+      return `Cursor at [${at[0]}, ${at[1]}]`
     }
     if (action === 'zoom') {
       if (!d.zoom) throw new Error('Zoom is not available on this computer.')
@@ -451,6 +477,8 @@ export const computerTool: ToolDef = {
         // anything else (no such action, an old image): fall back to the centre click below
       }
       if (!done) {
+        // A focus the tree was to do was not judged as a click, so the click it falls back to is judged here. Nobody approved that click.
+        if (action === 'focus_element' && !judged(i) && await probes.targetKind(ctx, id, { action, coordinate: raw })) return `Element [${n}] cannot take the focus without a click, and a click would press it. Nothing was done. Use press_element if that is what you want.`
         await d.input(id, { type: 'click', x, y }, { signal: c.signal })
         // The click is what focuses the field, so judge after it.
         if (typing) {
@@ -476,20 +504,11 @@ export const computerTool: ToolDef = {
     const typesText = middlePaste || da.type === 'type' || (da.type === 'key' && keyTypesText(downKeys?.size ? da.keys.trim().split(/\s+/).map(withHeld).join(' ') : da.keys)) || ((da.type === 'keydown' || da.type === 'hold') && keyTypesText(withHeld(da.key)))
     if (typesText && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
     if (da.type === 'keydown' || da.type === 'keyup') {
+      c.signal.throwIfAborted() // stopped while it waited above: nothing goes down, so nothing is recorded
       // A keydown is recorded BEFORE the input runs: a stop or timeout after xdotool ran rejects the call, but the key is still down on the X server. A key is forgotten only after a keyup succeeds.
-      const set = heldKeys.get(id) ?? new Set<string>()
-      // Shift_L and shift are one key: the same name goes in and comes out.
-      const heldName = MOD_ALIASES[da.key.toLowerCase()] ?? da.key.toLowerCase()
-      if (da.type === 'keydown') {
-        set.add(heldName)
-        heldKeys.set(id, set)
-      }
+      if (da.type === 'keydown') heldKeys.set(id, (heldKeys.get(id) ?? new Set<string>()).add(heldName(da.key)))
       await d.input(id, da, { signal: c.signal })
-      if (da.type === 'keyup') {
-        set.delete(heldName)
-        if (set.size) heldKeys.set(id, set)
-        else heldKeys.delete(id)
-      }
+      if (da.type === 'keyup') forgetHeldKey(id, da.key)
       await timing.sleep(timing.settleMs)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT

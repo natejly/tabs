@@ -23,7 +23,7 @@ function fakeBox(over: Partial<NonNullable<Sandbox['display']>> = {}) {
   const inputs: DisplayAction[] = []
   let shots = 0
   const sb = {
-    exec: async () => ({ output: '', exitCode: 0 }),
+    exec: async () => ({ output: 'X=640\nY=400\nSCREEN=0', exitCode: 0 }), // where the pointer is
     state: async () => 'running' as const, label: () => 'fake',
     display: {
       size: { width: 1280, height: 800 }, ensure: async () => 'ready' as const, status: async () => 'ready' as const,
@@ -704,4 +704,180 @@ test('a Bot without a computer is not offered the tool, and nothing about it is 
     s.ctx.agents.update(bare.id, { plugins: [...s.ctx.plugins.idsFor(s.ctx.agents.get(bare.id)!), 'computer'] })
     assert.equal(has(bare.id), true)
   } finally { await s.end() }
+})
+
+interface PageEl { role: 'button' | 'textbox'; name: string; at: [number, number, number, number] }
+/** A web page in the computer's own Chromium: the page map, the click and focus probes and the pointer are the real code, asking a browser that answers over CDP. `focus` is the focused element (the page's own when undefined). */
+function webBox(els: PageEl[], world: { focus?: number } = {}) {
+  const box = fakeBox(moving())
+  let pointer = [0, 0]
+  const hit = (x: number, y: number): PageEl | undefined => els.find(({ at: [l, t, w, h] }) => x >= l && y >= t && x < l + w && y < t + h)
+  const facts = (e?: PageEl): string => JSON.stringify({ tag: e ? (e.role === 'button' ? 'BUTTON' : 'INPUT') : 'BODY', type: e?.role === 'textbox' ? 'text' : '', role: '', iframe: false, inForm: false, composerNear: false, pointer: false, entry: e?.role === 'textbox', named: !!e, text: e?.name ?? '' })
+  const evaluate = (js: string): string => {
+    const m = /\((?:(null)|(-?\d+), (-?\d+))\)$/.exec(js)
+    return !m ? '' : facts(m[1] ? els[world.focus ?? -1] : hit(Number(m[2]), Number(m[3]))) // '': no password field has the focus
+  }
+  const strings = ['block', 'visible', '1', '#document', 'BUTTON', 'INPUT']
+  const page: Record<string, unknown> = {
+    'Target.getTargets': { targetInfos: [{ targetId: 'p', type: 'page', title: 'Shop', url: 'https://shop.example/' }] },
+    'Target.attachToTarget': { sessionId: 's' },
+    'Browser.getWindowForTarget': { bounds: { left: 0, top: 0, width: 1280, height: 800 } },
+    'Page.getLayoutMetrics': { cssVisualViewport: { clientHeight: 800 } },
+    'Page.getFrameTree': { frameTree: { frame: { id: 'f' } } },
+    'DOM.getDocument': { root: { nodeName: '#document', nodeType: 9, backendNodeId: 1, children: els.map((e, i) => ({ nodeName: e.role === 'button' ? 'BUTTON' : 'INPUT', nodeType: 1, backendNodeId: i + 2 })) } },
+    'DOMSnapshot.captureSnapshot': { strings, documents: [{ nodes: { parentIndex: [-1, ...els.map(() => 0)], nodeName: [3, ...els.map((e) => (e.role === 'button' ? 4 : 5))], backendNodeId: [1, ...els.map((_e, i) => i + 2)], attributes: [[], ...els.map(() => [])] }, layout: { nodeIndex: els.map((_e, i) => i + 1), bounds: els.map((e) => e.at), styles: els.map(() => [0, 1, 2]), paintOrders: els.map((_e, i) => i + 1) } }] },
+    'Accessibility.getFullAXTree': { nodes: els.map((e, i) => ({ role: { value: e.role }, name: { value: e.name }, backendDOMNodeId: i + 2 })) },
+  }
+  const input = box.sb.display!.input
+  box.sb.display!.input = async (id, a, io) => { if ('x' in a && a.x !== undefined) pointer = a.type === 'drag' ? [a.toX!, a.toY!] : [a.x, a.y!]; return input(id, a, io) }
+  Object.assign(box.sb, {
+    isolated: async () => true,
+    exec: async (_i: string, cmd: string) => ({ exitCode: 0, output: cmd.includes('getwindowclassname') ? 'Chromium\nShop - Chromium' : cmd.includes('getmouselocation') ? `X=${pointer[0]}\nY=${pointer[1]}\nSCREEN=0` : '' }),
+    pipe: async () => {
+      let on = (_b: Buffer): void => {}
+      return {
+        send: (b: Buffer) => { const m = JSON.parse(b.toString().slice(0, -1)) as { id: number; method: string; params: { expression?: string } }; const result = m.method === 'Runtime.evaluate' ? { result: { value: evaluate(m.params.expression!) } } : page[m.method] ?? {}; queueMicrotask(() => on(Buffer.from(`${JSON.stringify({ id: m.id, result })}\0`))) },
+        onData: (cb: (b: Buffer) => void) => { on = cb }, onClose: () => {}, close: () => {},
+      }
+    },
+  })
+  return box
+}
+const SHOP = (name: string): PageEl[] => [{ role: 'button', name, at: [100, 95, 80, 30] }, { role: 'textbox', name: 'Notes', at: [100, 200, 200, 30] }, { role: 'button', name: 'Next', at: [100, 300, 80, 30] }]
+
+test('Skip permissions, a web page: whichever command would press Pay, the owner is asked first; a sign-in button is not pressed at all', async () => {
+  const routes: { lines: string; focus?: number }[] = [
+    { lines: 'press #1\n' }, { lines: 'focus #1\n' }, { lines: 'click 140 110\n' }, { lines: 'drag 141 111 140 110\n' },
+    { lines: 'move 140 110\nhold mouse left\nrelease mouse left\n' }, { lines: 'move 140 110\nhold mouse right\n' },
+    { lines: 'press space\n', focus: 0 }, { lines: 'type " "\n', focus: 0 }, { lines: 'type "ok then"\n', focus: 0 },
+  ]
+  for (const { lines, focus } of routes) {
+    const s = setup([RUN(), [text(lines)], [text('You said no.')]], { box: webBox(SHOP('Pay now'), { focus }) })
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent look at the shop' })
+      await waitFor(() => !!s.pending() || !activeRun(s.ctx, s.bot.id) && !!s.card())
+      assert.ok(s.pending(), `nobody was asked: ${lines}`)
+      assert.deepEqual(s.box.inputs.filter((a) => a.type !== 'move'), [], lines)
+      s.ctx.approvals.resolve(s.ctx.approvals.pending()[0]!.approvalId, 'deny')
+      await s.done()
+      assert.deepEqual([s.card()!.status, s.box.inputs.filter((a) => a.type !== 'move')], ['denied', []], lines)
+    } finally { await s.end() }
+    const l = setup([RUN(), [text(lines)], [text('say "Sign in for me, please"')], [text('It needs you.')]], { box: webBox(SHOP('Sign in'), { focus }) })
+    try {
+      await l.ctx.loop.sendPrompt({ agentId: l.bot.id, messageId: 'm1', text: '/screenagent look at the shop' })
+      await l.done()
+      assert.deepEqual([l.card()!.status, l.box.inputs.filter((a) => a.type !== 'move')], ['asked', []], lines)
+      assert.match(planText(l.plans()[1]!), /did not run: This click would log in/, lines)
+    } finally { await l.end() }
+  }
+})
+
+test('Skip permissions, a web page: the same commands on harmless controls ask nothing', async () => {
+  const s = setup([RUN(), [text('focus #2\ntype "two words"\n')], [text('focus #3\nmove 140 315\nhold mouse left\nrelease mouse left\n')], [text('done "ok"')], [text('YES')], [text('Done.')]], { box: webBox(SHOP('Pay now'), { focus: 1 }) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent look at the shop' })
+    await waitFor(() => !!s.pending() || !activeRun(s.ctx, s.bot.id) && !!s.card())
+    assert.equal(s.pending(), undefined)
+    await s.done()
+    assert.equal(s.card()!.status, 'done')
+    assert.deepEqual(s.box.inputs.map((a) => a.type), ['click', 'type', 'click', 'move', 'mousedown', 'mouseup'])
+  } finally { await s.end() }
+})
+
+test('Skip permissions, Tab or another key and then Space or Enter in one command: what it would press cannot be known, so the owner is asked', async () => {
+  for (const lines of ['type "x\\t "\n', 'press tab+space\n', 'press shift+tab+return\n', 'press escape+space\n']) {
+    const s = setup([RUN(), [text(lines)], [text('You said no.')]], { box: webBox(SHOP('Pay now'), { focus: 2 }) })
+    try {
+      await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent fill it in' })
+      await waitFor(() => !!s.pending() || !activeRun(s.ctx, s.bot.id) && !!s.card())
+      assert.ok(s.pending(), `nobody was asked: ${lines}`)
+      s.ctx.approvals.resolve(s.ctx.approvals.pending()[0]!.approvalId, 'deny')
+      await s.done()
+      assert.deepEqual(s.box.inputs, [], lines)
+    } finally { await s.end() }
+  }
+})
+
+test('without Skip, the card for a focus on a web page says it is a click', async () => {
+  const s = setup([RUN(), [text('focus #1\n')], [text('It was denied.')]], { skip: false, box: webBox(SHOP('Pay now')) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent look' })
+    await waitFor(() => !!s.pending())
+    const ap = s.pending()!
+    assert.ok(ap.kind === 'approval' && ap.summary === 'Click element [1] "Pay now" to focus it (140, 110)', JSON.stringify(ap))
+    s.ctx.approvals.resolve(ap.approvalId, 'deny')
+    await s.done()
+  } finally { await s.end() }
+})
+
+test('a No to letting go of the mouse button is not undone on the way out: the button is let go in the corner, not over the control', async () => {
+  const s = setup([RUN(), [text('move 140 315\nhold mouse left\nmove 140 110\nrelease mouse left\n')], [text('You said no.')]], { box: webBox(SHOP('Pay now')) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent drag it' })
+    await waitFor(() => !!s.pending() || !activeRun(s.ctx, s.bot.id) && !!s.card())
+    assert.ok(s.pending())
+    s.ctx.approvals.resolve(s.ctx.approvals.pending()[0]!.approvalId, 'deny')
+    await s.done()
+    assert.equal(s.card()!.status, 'denied')
+    assert.deepEqual(s.box.inputs.at(-1), { type: 'mouseup', button: 'left', x: 0, y: 0 })
+    assert.equal(s.box.inputs.filter((a) => a.type === 'mouseup').length, 1)
+  } finally { await s.end() }
+})
+
+test('time spent on an approval card does not run into the kernel\'s own limit on a tool call', async () => {
+  const s = setup([RUN(), [text('click 7 8\n')], [text('done "clicked it"')], [text('YES')], [text('Done.')]], { skip: false })
+  s.ctx.loop.toolDeadlineMs = 1000
+  const orig = s.claude.stream.bind(s.claude)
+  let plans = 0
+  s.claude.stream = async (req, h) => { if (!req.tools.length && ++plans === 2) await new Promise((r) => setTimeout(r, 700)); return orig(req, h) }
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent click' })
+    await waitFor(() => !!s.pending())
+    const ap = s.pending()!
+    await new Promise((r) => setTimeout(r, 750))
+    s.ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'allow-once')
+    await s.done()
+    assert.deepEqual([s.card()!.status, s.box.inputs], ['done', [{ type: 'click', x: 7, y: 8 }]])
+    assert.match(report(s), /^Done, and the screen confirms it\. 3 of 25 planning calls, 1 action\./)
+  } finally { await s.end() }
+})
+
+test('/screenagent typed while a routine\'s run works: the routine gives way and the owner\'s task runs', async () => {
+  const s = setup([RUN('the routine\'s task'), RUN(), [text('click 5 5\n')], [text('done "opened"')], [text('YES')], [text('It is open.')], [text('Routine done.')]])
+  const orig = s.claude.stream.bind(s.claude)
+  let parked = false
+  s.claude.stream = async (req, h) => {
+    if (req.tools.length || parked) return orig(req, h)
+    parked = true // the routine's planner holds the mouse and thinks on until it is stopped
+    h.start('text'); h.delta('text', 'hold mouse left\n')
+    await new Promise<void>((_res, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted')), { once: true }))
+    return { content: [] } as never
+  }
+  // Letting go takes a moment: the owner's run must not start before it.
+  const input = s.box.sb.display!.input
+  s.box.sb.display!.input = async (id, a, io) => { if (a.type === 'mouseup') await new Promise((r) => setTimeout(r, 200)); return input(id, a, io) }
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'r1', text: 'tidy up', initiator: 'routine' })
+    await waitFor(() => s.box.inputs.length === 1)
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent open the page' })
+    await s.done()
+    assert.doesNotMatch(JSON.stringify(s.claude.calls.map((c) => c.messages)), /cannot start|already working/)
+    const own = listRuns(s.ctx, s.bot.id).filter((r) => r.by === 'owner')
+    assert.deepEqual(own.map((r) => [r.task, r.status]), [['open the page', 'done']])
+    assert.deepEqual(s.box.inputs.map((a) => a.type), ['mousedown', 'mouseup', 'click'])
+  } finally { await s.end() }
+})
+
+test('a modifier the run let go of itself is not held for the Bot either: the next key is judged as the letter it is', async () => {
+  const guard = probes.passwordGuard
+  probes.passwordGuard = async () => 'password'
+  const s = setup([RUN(), [text('hold ctrl\n')], [text('done "held it"')], [text('YES')], [toolUse('k', 'computer', { action: 'key', text: 's' })], [text('It is a password field.')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: '/screenagent hold ctrl' })
+    await s.done()
+    assert.equal(s.card()!.status, 'done')
+    const key = s.tools().filter((b) => b.kind === 'tool_call' && b.name === 'computer').at(-1)
+    assert.match(key?.kind === 'tool_call' ? key.output ?? '' : '', /A password field is focused/)
+    assert.deepEqual(s.box.inputs, [{ type: 'keydown', key: 'ctrl' }, { type: 'keyup', key: 'ctrl' }])
+  } finally { probes.passwordGuard = guard; await s.end() }
 })
