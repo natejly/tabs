@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
+import type { ClaudeModelList } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'
@@ -77,19 +78,30 @@ let asking: Promise<void> | undefined
 /** Ask again on the next look (a sign-in ended: another plan can have other models). */
 export const forgetPlanModels = (): void => { last = undefined; asking = undefined }
 
-const stored = (ctx: Ctx): string[] => { try { const v: unknown = JSON.parse(kvGet(ctx.db, KV) || '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }
+/** `at` is missing from a row an older version wrote (a bare array). */
+function stored(ctx: Ctx): { ids: string[]; at?: number } {
+  try {
+    const v = JSON.parse(kvGet(ctx.db, KV) || '[]') as unknown
+    const { ids, at } = (Array.isArray(v) ? { ids: v } : v) as { ids?: unknown; at?: unknown }
+    return { ids: Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [], ...(typeof at === 'number' ? { at } : {}) }
+  } catch { return { ids: [] } }
+}
 
-/** The first look, and the first after the CLI changed, wait for the answer (a fraction of a second); after that the known list is served while a stale one refreshes. */
-export async function planModels(ctx: Ctx, bin: string): Promise<string[]> {
-  if (offline()) return CLAUDE_FALLBACK // sealed server: never runs the owner's claude
+/** The models to offer, and where they came from. The first look, and the first after the CLI changed, wait for the answer (a fraction of a second); after that the known list is served while a stale one refreshes. `fresh`: ask again now and wait. */
+export async function planModels(ctx: Ctx, bin: string, fresh = false): Promise<{ ids: string[]; list: ClaudeModelList }> {
+  if (offline()) return { ids: CLAUDE_FALLBACK, list: { listed: 0, builtIn: CLAUDE_FALLBACK.length } } // sealed server: never runs the owner's claude
+  if (fresh) last = undefined
   const print = printOf(bin)
   const same = last?.print === print
   if (!same || Date.now() - last!.at > (last!.ok ? TTL_MS : RETRY_MS)) {
     asking ??= ask(bin).then((ids) => {
-      if (ids.length) kvSet(ctx.db, KV, JSON.stringify(ids))
-      last = { print, at: Date.now(), ok: ids.length > 0 }
+      const at = Date.now()
+      if (ids.length) kvSet(ctx.db, KV, JSON.stringify({ ids, at }))
+      last = { print, at, ok: ids.length > 0 }
     }).catch(() => {}).finally(() => { asking = undefined })
     if (!same) await asking
   }
-  return withBuiltIn(stored(ctx))
+  const { ids: listed, at } = stored(ctx)
+  const ids = withBuiltIn(listed)
+  return { ids, list: { listed: listed.length, builtIn: ids.length - listed.length, ...(at ? { at } : {}), ...(last?.ok === false ? { failed: true as const } : {}) } }
 }

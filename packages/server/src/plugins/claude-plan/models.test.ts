@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
-import { providerInfo, setCliProvider } from '../../providers/keys.js'
+import type { ClaudePlanStatus } from '@boathouse/protocol'
+import { kvSet } from '../../db.js'
+import { createApp } from '../../http.js'
+import { onProvidersChanged, providerInfo, setCliProvider } from '../../providers/keys.js'
 import { CLAUDE_FALLBACK } from '../../providers/models.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { resetCliCache } from '../claude-code/cli.js'
 import { routeModel, setRoutes } from '../onboarding/models.js'
+import type { PluginManifest } from '../types.js'
+import claudePlan from './index.js'
 import { forgetPlanModels, parseModels, planModels, withBuiltIn } from './models.js'
-import { setPlanConfig } from './status.js'
 import { FAKE, rig } from './rig.js'
+import { resetStatus, setPlanConfig } from './status.js'
 
+const phone: PluginManifest = {
+  id: 'testdev', name: 'Test device', icon: 'terminal', version: '1.0.0', description: 'device tokens', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+  principal: (_ctx, token) => (token === 'dev-token' ? { kind: 'device', deviceId: 'phone' } : undefined),
+}
 const row = (value: string, resolvedModel?: string) => ({ value, displayName: value, ...(resolvedModel ? { resolvedModel } : {}) })
 const LIST = [row('default', 'claude-opus-5-6'), row('opus', 'claude-opus-5-6'), row('fable', 'claude-fable-5-2'), row('claude-opus-5-5', 'claude-opus-5-5')]
 
@@ -42,20 +54,75 @@ test('planModels: the CLI\'s own list with the built-in one; a failed ask keeps 
   const none = rig({ turns: [] })
   try {
     forgetPlanModels()
-    assert.deepEqual(await planModels(ctx, FAKE), CLAUDE_FALLBACK, 'a CLI that names no models')
+    assert.deepEqual(await planModels(ctx, FAKE), { ids: CLAUDE_FALLBACK, list: { listed: 0, builtIn: CLAUDE_FALLBACK.length, failed: true } }, 'a CLI that names no models')
   } finally { none.cleanup() }
   const r = rig({ turns: [], models: LIST } as never)
   try {
     forgetPlanModels()
     const ids = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-sonnet-5-5']
-    assert.deepEqual(await planModels(ctx, FAKE), ids)
+    const t0 = Date.now()
+    const got = await planModels(ctx, FAKE)
+    assert.deepEqual(got.ids, ids)
+    const { at, ...list } = got.list
+    assert.deepEqual(list, { listed: 3, builtIn: 3 })
+    assert.ok(at! >= t0 && at! <= Date.now())
     assert.deepEqual(r.of('stdin'), [], 'no prompt was sent')
     const asks = r.of('control').length
     await planModels(ctx, FAKE)
     assert.equal(r.of('control').length, asks, 'asked once, then cached')
+    await planModels(ctx, FAKE, true)
+    assert.equal(r.of('control').length, asks + 1, 'fresh asks again')
+    const kept = (await planModels(ctx, FAKE)).list.at
     forgetPlanModels()
-    assert.deepEqual(await planModels(ctx, '/nonexistent/claude'), ids, 'a failed ask keeps the last list')
+    assert.deepEqual(await planModels(ctx, '/nonexistent/claude'), { ids, list: { listed: 3, builtIn: 3, at: kept, failed: true } }, 'a failed ask keeps the last list and when it was read')
+    kvSet(ctx.db, 'claudeplan:models', JSON.stringify(['claude-opus-5-5']))
+    assert.deepEqual((await planModels(ctx, '/nonexistent/claude')).list, { listed: 1, builtIn: 5, failed: true }, 'a row from an older version is a bare list with no time')
   } finally { forgetPlanModels(); r.cleanup(); cleanup() }
+})
+
+test('Refresh models: the owner\'s app asks Claude Code again at once; a paired phone cannot; no answer keeps the list and says so', async () => {
+  resetStatus()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [phone])
+  const script = { auth: { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' }, turns: [], models: [row('opus', 'claude-opus-5-6')] }
+  const r = rig(script)
+  const say = (models: unknown[]) => fs.writeFileSync(path.join(r.dir, 'script.json'), JSON.stringify({ ...script, models }))
+  const sh = path.join(r.dir, 'sh') // the plugin finds its CLI through $SHELL: the fake, never the real one
+  fs.writeFileSync(sh, `#!/bin/sh\necho '${FAKE}'\n`, { mode: 0o755 })
+  const prev = process.env.SHELL
+  process.env.SHELL = sh
+  resetCliCache()
+  const stop = claudePlan.start!(ctx)
+  let told = 0
+  const off = onProvidersChanged(() => { told++ })
+  try {
+    const app = createApp(ctx, 'tok')
+    const call = async (method: string, to: string, token = 'tok', body?: unknown) => { const x = await app.request(`/api/claude-plan/${to}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { code: x.status, st: (await x.json()) as ClaudePlanStatus } }
+    const offered = async () => (await providerInfo(ctx, 'claude-cli')).models.map((m) => m.id)
+    assert.equal((await call('GET', 'status')).st.modelList, undefined, 'the plan is off: nothing is asked')
+    assert.equal(r.of('control').filter((e) => e.request.request.subtype === 'initialize').length, 0)
+    assert.equal((await call('PUT', 'config', 'tok', { enabled: true })).st.modelList?.listed, 1)
+
+    say([row('opus', 'claude-opus-5-7'), row('claude-opus-5-6', 'claude-opus-5-6')])
+    assert.equal((await call('GET', 'status')).st.modelList?.listed, 1, 'the known list is served until it is an hour old')
+    assert.equal((await call('POST', 'models/refresh', 'dev-token')).code, 403)
+    assert.ok(!(await offered()).includes('claude-cli:claude-opus-5-7'))
+    told = 0
+    const { code, st } = await call('POST', 'models/refresh')
+    assert.equal(code, 200)
+    assert.deepEqual([st.state, st.modelList?.listed, st.modelList?.builtIn, st.modelList?.failed], ['signed_in', 2, 5, undefined])
+    assert.equal((await offered())[0], 'claude-cli:claude-opus-5-7')
+    assert.equal(told, 1, 'whoever keeps a copy of the list looks again')
+
+    say([])
+    const bad = (await call('POST', 'models/refresh')).st.modelList
+    assert.deepEqual(bad, { ...st.modelList, failed: true })
+    assert.equal((await offered())[0], 'claude-cli:claude-opus-5-7')
+  } finally {
+    off(); stop()
+    if (prev === undefined) delete process.env.SHELL; else process.env.SHELL = prev
+    resetCliCache(); setCliProvider(async () => ({ enabled: false, state: 'not_installed' }))
+    r.cleanup(); cleanup(); resetStatus()
+  }
 })
 
 test('providerInfo: the plan offers the CLI\'s models, the newest of each family first-class and the rest as older', async () => {
@@ -77,7 +144,7 @@ test('an older Claude Code keeps the default model: its list has the built-in mo
   try {
     forgetPlanModels()
     setPlanConfig(ctx, { enabled: true })
-    const models = await planModels(ctx, FAKE)
+    const models = (await planModels(ctx, FAKE)).ids
     setCliProvider(async () => ({ enabled: true, state: 'signed_in', models }))
     const p = await providerInfo(ctx, 'claude-cli')
     assert.deepEqual(p.models.filter((m) => m.group === 'latest').map((m) => m.label), ['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2', 'Claude Haiku 5.5'])
