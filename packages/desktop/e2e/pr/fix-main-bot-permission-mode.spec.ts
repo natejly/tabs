@@ -23,7 +23,7 @@ const open = async (page: Page, env: Env) => {
   return m
 }
 
-test.beforeEach(async ({ env }) => {
+test.beforeEach(async ({ page: _page, env }) => { // page first: its fixture puts the Bots back to their defaults when a new file starts
   const m = await main(env)
   await api(env, 'PATCH', `/api/agents/${m.id}`, { autonomy: 'careful', skipPermissions: false, autoMode: false, planMode: false })
 })
