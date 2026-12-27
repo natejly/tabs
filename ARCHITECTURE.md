@@ -83,7 +83,7 @@ Settings > General > Logins for Bots > "Copy logins from my Chrome" is the only 
 
 ## Database migrations and backups
 
-Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
+Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. A daily copy is checked first (`PRAGMA integrity_check`, as in a restore, in `dbcheck.worker.ts`, a worker thread); one that fails is kept as `.bad` (the last one only), no older copy is deleted, and `lastBackupProblem` tells plugins until a later copy passes (the health plugin reports it). Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
 
 ## Where to read more
 

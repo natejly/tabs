@@ -27,7 +27,7 @@ export async function stageServer(stage, buildVersion = appVersion()) {
   try { buildCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() } catch { /* not a git checkout */ }
   const buildDefine = { 'process.env.TABS_BUILD_VERSION': JSON.stringify(buildVersion), 'process.env.TABS_BUILD_COMMIT': JSON.stringify(buildCommit) }
   await bundle({ server: 'packages/server/src/main.ts' }, `${stage}/server`, buildDefine)
-  await bundle({ 'extract.worker': 'packages/server/src/uploads/extract.worker.ts', 'inspect.worker': 'packages/server/src/plugins/files/inspect.worker.ts' }, `${stage}/server`)
+  await bundle({ 'extract.worker': 'packages/server/src/uploads/extract.worker.ts', 'inspect.worker': 'packages/server/src/plugins/files/inspect.worker.ts', 'dbcheck.worker': 'packages/server/src/dbcheck.worker.ts' }, `${stage}/server`)
   await bundle({ daemon: 'packages/daemon/src/main.ts' }, `${stage}/daemon`)
 
   // The `tabs` command (Settings > About installs a launcher that runs this on the system Node).
