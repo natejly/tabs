@@ -8,12 +8,13 @@ import { sessions, type Rec } from './store.js'
 
 /** Who ended it: the owner (End button, phone Stop) or a Bot (the `code` tool's end action). */
 export type EndBy = { by: 'owner' } | { by: 'bot'; agentId: string; name: string }
-/** What it was doing when it ended. `ended` = nothing to end: it was already history (stopped, failed, or no process and not asleep). */
-export type Was = 'running' | 'waiting' | 'idle' | 'sleeping' | 'ended'
+/** What it was doing when it ended. `finished` = its turn was over and its process closed, only the turn's checkpoint was still being saved. `ended` = nothing to end: it was already history (stopped, failed, or no process and not asleep). */
+export type Was = 'running' | 'waiting' | 'idle' | 'finished' | 'sleeping' | 'ended'
 
-/** The state End acts on: a live process, one closed at its turn's end whose checkpoint is still being saved (it reads `running` until then), or a stale-suspended (sleeping) record. Anything else is already history. */
+/** The state End acts on: a live process, one closed at its turn's end whose checkpoint is still being saved (its record reads `running` until then, but there is no turn left to cut), or a stale-suspended (sleeping) record. Anything else is already history. */
 export function wasOf(ctx: Ctx, s: Pick<Rec, 'id' | 'live' | 'state' | 'sleepingAt'>): Was {
-  if (s.live || sealingRec(ctx, s.id)) return s.state === 'running' ? 'running' : s.state === 'waiting' ? 'waiting' : 'idle'
+  if (s.live) return s.state === 'running' ? 'running' : s.state === 'waiting' ? 'waiting' : 'idle'
+  if (sealingRec(ctx, s.id)) return 'finished'
   return s.sleepingAt && s.state !== 'stopped' && s.state !== 'failed' ? 'sleeping' : 'ended'
 }
 

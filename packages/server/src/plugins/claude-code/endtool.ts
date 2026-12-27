@@ -27,7 +27,7 @@ const classify = (ctx: Ctx, botId: string, s: Rec): EndTarget => {
 
 /**
  * The sessions an end call means, or a plain question for the owner. No words: the one running (or sleeping) session of this Bot. Words: any session on this server (an owner's or another Bot's gets the card) or a linked server.
- * "all idle": this Bot's own idle and sleeping sessions, never another's, never one mid-turn or waiting on the owner (those are listed as skipped).
+ * "all idle": this Bot's own idle and sleeping sessions, never another's, never one mid-turn or waiting on the owner (those are listed as skipped). One that just finished is left alone too: it closes by itself in a moment, and ending it first would drop its report.
  */
 export async function endTargets(ctx: Ctx, botId: string, i: Record<string, unknown>): Promise<{ targets: EndTarget[]; skipped: string[] } | { ask: string }> {
   const words = endWords(i)
@@ -61,7 +61,7 @@ export function endQuestion(ts: EndTarget[]): string {
 }
 
 const KEPT = 'History is kept: the worktree, commits and transcript stay, and it moves to history.'
-const wasText: Record<Was, string> = { running: 'was mid-turn, the turn was cut', waiting: 'was waiting on an answer', idle: 'was idle', sleeping: 'was asleep, not woken', ended: 'was already ended' }
+const wasText: Record<Was, string> = { running: 'was mid-turn, the turn was cut', waiting: 'was waiting on an answer', idle: 'was idle', finished: 'its turn was already over, nothing was cut', sleeping: 'was asleep, not woken', ended: 'was already ended' }
 
 /** End the targets (`approved`: the owner's card was answered, proven by the loop, never a flag). Every one is reported; a gated one without the card is not ended. */
 export async function runEnd(ctx: Ctx, bot: { id: string; name: string }, found: { targets: EndTarget[]; skipped: string[] }, approved: boolean): Promise<string> {

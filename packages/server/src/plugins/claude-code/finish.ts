@@ -109,7 +109,7 @@ export async function refresh(ctx: Ctx, id: string): Promise<Rec> {
 /** The owner's Discard: stop it if live, mark it done, then the same safe cleanup. Never deletes unpushed commits or a dirty tree. */
 export async function discard(ctx: Ctx, id: string): Promise<Rec> {
   const sealing = sealingRec(ctx, id) // its turn's checkpoint is being saved: the idle that follows is saved from this record, so mark this one and stop it, or the session comes back
-  const s = sealing ?? cur(ctx, id)
+  const s = liveRec(ctx, id) ?? sealing ?? sessions(ctx).get(id) // the live one first, as `stop` picks: a message can wake the session while its old turn is still being saved
   if (!s) throw new Error('No such session')
   s.discardedAt ??= clock.now() // before the stop, so the stop's own save and measure keep it
   save(ctx, s, true)
