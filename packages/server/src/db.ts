@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { damagedDbs, dbCopies } from '@boathouse/protocol/dataroot'
+import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dataroot'
 import { errMsg } from './util.js'
 import { log } from './log.js'
 import { freeBytes } from './uploads/blobs.js'
@@ -66,7 +66,7 @@ function stageCopy(from: string, part: string, r: DbRestore): boolean {
     return true
   } catch (e) {
     drop()
-    if (diskFull(e)) throw new Error(`Tabs did not start: its database is damaged, and there is not enough free disk space to restore a copy of it (${Math.ceil(size / 1048576)} MB needed, ${Math.floor(freeBytes(path.dirname(part)) / 1048576)} MB free). Nothing was changed. Free some space and start Tabs again.`, { cause: e })
+    if (diskFull(e)) throw new Error(`Tabs did not start: its database ${r.kept ? 'is damaged' : 'file is missing'}, and there is not enough free disk space to restore a copy of it (${Math.ceil(size / 1048576)} MB needed, ${Math.floor(freeBytes(path.dirname(part)) / 1048576)} MB free). Nothing was changed. Free some space and start Tabs again.`, { cause: e })
     return false
   }
 }
@@ -77,10 +77,12 @@ function stageCopy(from: string, part: string, r: DbRestore): boolean {
  */
 function restoreFromBackup(dataRoot: string, cause?: unknown): void {
   const file = path.join(dataRoot, 'server.db'), part = `${file}.restoring`, aside = `${file}.corrupt-${stamp()}`
-  const old = damagedDbs(dataRoot).at(-1)
-  const kept = hasBytes(file) ? aside : old && path.join(dataRoot, old)
-  const copies = dbCopies(dataRoot).map((n) => ({ n, m: fs.statSync(path.join(dataRoot, 'backups', n)).mtimeMs })).sort((a, b) => b.m - a.m) // newest by mtime: names sort server-pre-* over server-auto-* regardless of age
-  const used = copies.find(({ n, m }) => stageCopy(path.join(dataRoot, 'backups', n), part, { at: Date.now(), backup: n, backupAt: m, ...(kept ? { kept } : {}) }))
+  const copies = dbCopies(dataRoot).map((n) => path.join(dataRoot, 'backups', n)).map((f) => ({ f, n: path.basename(f), m: fs.statSync(f).mtimeMs })).sort((a, b) => b.m - a.m) // newest by mtime: names sort server-pre-* over server-auto-* regardless of age
+  // No file here: the last damaged one is why only if no database lived after it (a later copy or -wal). Otherwise that incident is over, and this is a new one.
+  const old = damagedDbs(dataRoot).map((n) => path.join(dataRoot, n)).at(-1)
+  const lived = Math.max(writtenAt(`${file}-wal`), ...copies.map(({ f }) => madeAt(f)))
+  const kept = hasBytes(file) ? aside : old && madeAt(old) >= lived ? old : undefined
+  const used = copies.find(({ f, n, m }) => stageCopy(f, part, { at: Date.now(), backup: n, backupAt: m, ...(kept ? { kept } : {}) }))
   if (hasBytes(file)) fs.renameSync(file, aside)
   // Before the copy gets its name: SQLite would replay a leftover -wal into it.
   for (const x of ['-wal', '-shm']) if (fs.existsSync(file + x)) fs.renameSync(file + x, kept && !fs.existsSync(kept + x) ? kept + x : aside + x)

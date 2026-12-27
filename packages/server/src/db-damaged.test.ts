@@ -94,6 +94,38 @@ test('a missing or 0-byte server.db beside a copy is restored, not taken for a f
   }
 })
 
+test('a missing server.db is not blamed on an older incident that was over: neither its file nor its name is used', () => {
+  const OLD = 'server.db.corrupt-2026-10-03T08-10-00-000Z'
+  for (const usable of [true, false]) {
+    const d = folder({ copy: true }) // the copy is from after the incident, so a database lived after it
+    fs.rmSync(at(d, 'server.db'))
+    fs.writeFileSync(at(d, OLD), BAD)
+    fs.writeFileSync(at(d, 'server.db-wal'), 'new wal')
+    if (usable) opens(d, (db) => {
+      assert.equal(kvGet(db, 'owner'), 'me')
+      assert.equal(lastRestore(db)!.kept, undefined)
+    })
+    else {
+      fs.writeFileSync(at(d, 'backups', fs.readdirSync(at(d, 'backups'))[0]!), BAD)
+      for (let i = 1; i <= 2; i++) assert.throws(() => openDb(d), /its database file is missing and no copy in .* can be used\./, `start ${i}`)
+    }
+    assert.deepEqual(aside(d).filter((n) => n.startsWith(OLD)), [OLD], 'the -wal of the missing database is not paired with the old file')
+    const wal = aside(d).filter((n) => n.endsWith('-wal'))
+    assert.deepEqual(wal.map((n) => fs.readFileSync(at(d, n), 'utf8')), ['new wal'])
+  }
+})
+
+test('a -wal written after an incident says a database lived after it, even with no copy since', () => {
+  const d = folder({ copy: true })
+  const [copy] = fs.readdirSync(at(d, 'backups'))
+  fs.renameSync(at(d, 'backups', copy!), at(d, 'backups/server-auto-2026-10-01T08-10-00-000Z.db'))
+  fs.rmSync(at(d, 'server.db'))
+  fs.writeFileSync(at(d, 'server.db.corrupt-2026-10-03T08-10-00-000Z'), BAD)
+  fs.writeFileSync(at(d, 'server.db-wal'), 'new wal')
+  opens(d, (db) => assert.equal(lastRestore(db)!.kept, undefined))
+  assert.equal(fs.existsSync(at(d, 'server.db.corrupt-2026-10-03T08-10-00-000Z-wal')), false)
+})
+
 test('an empty folder and a 0-byte server.db on its own are still a first run', () => {
   for (const file of [false, true]) {
     const d = folder()
