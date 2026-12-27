@@ -128,11 +128,33 @@ export async function check(env: Env): Promise<{ problems: string[]; summary: st
   return { problems, summary: `${files} files, ${gb(bytes)}.${best ? ` Newest complete backup: ${best.set}, ${long(best.age)} old.` : ''}${Number.isNaN(drillAge) ? '' : ` Restore drill: ${long(drillAge)} ago.`}` }
 }
 
-/** Errors never name the address: it is a secret, and errors go to the log. */
+/** healthchecks.io answers 200 also when it has no such check or ignored the ping, and says so only in the text. */
+const REFUSED = /not found|rate limited/i
+
+/** The start of an answer: all that is needed, however long the rest is. */
+async function start(r: Response): Promise<string> {
+  const reader = r.body?.getReader(), utf8 = new TextDecoder()
+  let text = ''
+  while (reader && text.length < 1000) {
+    const { done, value } = await reader.read()
+    if (done) break
+    text += utf8.decode(value, { stream: true })
+  }
+  await reader?.cancel()
+  return text
+}
+
+/** Errors never name the address: it is a secret, and errors go to the log. So of the answer's text they repeat only the words looked for. */
 async function ping(url: string): Promise<void> {
-  // A redirect is not an answer from the health check, so it is not followed.
-  const r = await deps.fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => undefined)
-  if (!r?.ok) throw new Error(`All is well with the backups, but the health check could not be told: ${r ? `it answered ${r.status}` : 'no answer'}.`)
+  let why = 'no answer'
+  try {
+    // A redirect is not an answer from the health check, so it is not followed.
+    const r = await deps.fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) })
+    const refused = r.ok ? REFUSED.exec(await start(r))?.[0].toLowerCase() : undefined
+    if (r.ok && !refused) return
+    why = `it answered ${r.status}${refused ? `, "${refused}"` : ''}`
+  } catch { /* no answer, or only part of one */ }
+  throw new Error(`All is well with the backups, but the health check could not be told: ${why}.`)
 }
 
 /** No `fetch` handler: there is no page to visit. A run that throws is marked as failed in Cloudflare's log, with the reason, and has pinged nothing. */

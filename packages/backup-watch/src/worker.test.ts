@@ -7,15 +7,16 @@ const HOUR = 3_600_000, DAY = 24 * HOUR, MB = 1e6
 const NOW = Date.parse('2026-06-17T12:23:00Z')
 const PING = 'https://ping.invalid/not-a-real-check'
 const real = { ...deps }
-let pings: string[], answer: () => Promise<Response>, logs: string[]
+let pings: string[], inits: RequestInit[], answer: (init: RequestInit) => Promise<Response>, logs: string[]
 const log = console.log
 
 beforeEach(() => {
   pings = []
+  inits = []
   logs = []
   answer = async () => new Response('OK')
   deps.now = () => NOW
-  deps.fetch = (u) => { pings.push(u); return answer() }
+  deps.fetch = (u, init) => { pings.push(u); inits.push(init); return answer(init) }
   console.log = (s) => { logs.push(String(s)) }
 })
 afterEach(() => { Object.assign(deps, real); console.log = log })
@@ -319,6 +320,48 @@ test('a ping that is not accepted fails the run without naming the address', asy
     await assert.rejects(run(healthy()), (e: Error) => /could not be told/.test(e.message) && !e.message.includes('ping.invalid'))
   }
   assert.equal(pings.length, 3)
+  assert.deepEqual(logs, [])
+})
+
+test('an answer of 200 that says the ping did not count fails the run', async () => {
+  // What healthchecks.io answers for an address with a typo or of a deleted check, and for too many pings.
+  for (const said of ['not found', 'rate limited']) {
+    answer = async () => new Response(`OK (${said})`)
+    await assert.rejects(run(healthy()), (e: Error) => e.message.includes(`could not be told: it answered 200, "${said}"`) && !e.message.includes('ping.invalid'))
+  }
+  // The text can arrive in pieces, and can hold the address.
+  answer = async () => new Response(new ReadableStream({ start(c) { for (const part of [`${PING}: Not `, 'Found']) c.enqueue(new TextEncoder().encode(part)); c.close() } }))
+  await assert.rejects(run(healthy()), (e: Error) => /it answered 200, "not found"/.test(e.message) && !e.message.includes('ping.invalid'))
+  assert.equal(pings.length, 3)
+  assert.deepEqual(logs, [])
+})
+
+test('any other 200 counts, with or without text, and only the start of a long one is read', async () => {
+  let sent = 0, stopped = false
+  const endless = new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(500).fill(97)) }, cancel() { stopped = true } })
+  for (const r of [new Response('OK'), new Response(null, { status: 204 }), new Response('{"ok":true}'), new Response(endless)]) {
+    answer = async () => r
+    await run(healthy())
+  }
+  assert.equal(logs.length, 4)
+  assert.ok(sent < 10, String(sent))
+  assert.ok(stopped)
+})
+
+test('redirects are not followed, and a health check that hangs is given up on', async (t) => {
+  const limits: number[] = [], giveUp = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return giveUp.signal })
+  await run(healthy())
+  assert.equal(inits[0]!.redirect, 'manual')
+  assert.equal(inits[0]!.signal, giveUp.signal)
+  assert.deepEqual(limits, [20_000])
+  logs = []
+
+  // It stops part way through its answer: the start of it is not enough to pass.
+  answer = async ({ signal }) => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('OK')); signal!.addEventListener('abort', () => c.error(signal!.reason)) } }))
+  const hung = assert.rejects(run(healthy()), /could not be told: no answer/)
+  setTimeout(() => giveUp.abort(), 20)
+  await hung
   assert.deepEqual(logs, [])
 })
 
