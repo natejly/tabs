@@ -63,6 +63,8 @@ final class ParityTests: XCTestCase {
         XCTAssertNil(RoutineText.started(runs, known: ["old", "new"]))
         XCTAssertEqual(RoutineText.finished(runs[0]), "Failed: No plan")
         XCTAssertEqual(RoutineText.finished(runs[1]), "Done")
+        let skipped = try dec(RoutineRun.self, #"{"id":"s","startedAt":1,"status":"skipped","summary":"Skipped: Claude plan limit"}"#)
+        XCTAssertEqual(RoutineText.finished(skipped), "Skipped: Claude plan limit")
     }
 
     // MARK: lists and pages

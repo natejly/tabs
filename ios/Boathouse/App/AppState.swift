@@ -97,6 +97,8 @@ final class AppState {
     var toast: String?
     /// Routines a "Run now" tap is following. Here, not in the card: the run outlives the page it was started from.
     var runningRoutines: Set<String> = []
+    /// How the last followed run of each routine went, for whichever card shows it now.
+    var routineNotes: [String: String] = [:]
     var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.

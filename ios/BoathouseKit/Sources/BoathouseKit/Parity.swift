@@ -242,6 +242,7 @@ public enum RoutineText {
         let what: String
         switch run.status { case "ok": what = "Done"; case "queued": what = "Queued"; case "skipped": what = "Skipped"; default: what = "Failed" }
         guard let s = run.summary, !s.isEmpty else { return what }
+        if s.lowercased().hasPrefix(what.lowercased()) { return s } // the server's own "Skipped: Claude plan limit"
         return "\(what): \(s)"
     }
 }
