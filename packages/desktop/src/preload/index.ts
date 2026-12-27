@@ -17,6 +17,7 @@ const api: DesktopApi = {
   onReconnect: (cb) => sub('workspace:reconnect', cb),
   retryHomeNow: () => ipcRenderer.invoke('desktop:retryHomeNow'),
   workLocally: () => ipcRenderer.invoke('desktop:workLocally'),
+  relaunch: () => ipcRenderer.invoke('desktop:relaunch'),
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { dataRootId, FOLDER_FILE, readFolderChoice } from '@boathouse/protocol/dataroot'
 
 // The app's server supervisor (main/server.ts) against real servers on a throwaway data folder: another server may already have the folder.
 const desktopDir = fileURLToPath(new URL('../..', import.meta.url))
@@ -159,4 +160,35 @@ test('when the background service takes the folder after a crash, the app uses t
   assert.equal(service.exitCode, null)
   assert.equal(existsSync(join(root, 'server.pid')), false, 'the app keeps none of its own')
   assert.equal(serverExits().length, 1, 'only the crash itself is reported')
+})
+
+test('the app uses the folder its new server opened, also after that server crashes, and the earlier one when it could not be opened', { timeout: 150_000 }, async () => {
+  const own = root = join(home, '.boathouse'), other = join(home, 'Restored')
+  const used = async () => ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { dataRootId: string }).dataRootId
+  const ask = () => writeFileSync(join(home, FOLDER_FILE), JSON.stringify({ next: { root: other, seq: 0 } }))
+  const quit = async () => { desktop!.stopSpawnedServer(); await desktop!.serverGone(); assert.equal(await answers(port), false, 'gone means gone: the next launch cannot attach to it') }
+  delete process.env.BOATHOUSE_DATA_ROOT // as an installed app runs
+  try {
+    await (await openApp()).ensureServer()
+    await quit()
+    cpSync(own, other, { recursive: true, filter: (f) => !/server\.(lock|pid)/.test(f) })
+    writeFileSync(join(other, 'server.json'), JSON.stringify({ token: 'r'.repeat(64) }))
+    ask()
+    const app = await openApp()
+    await app.ensureServer()
+    assert.equal(await used(), dataRootId(other))
+    assert.equal(app.serverToken(), 'r'.repeat(64), 'and signs in with that folder\'s token')
+    const pid = JSON.parse(readFileSync(join(other, 'server.lock.json'), 'utf8')).pid as number
+    process.kill(pid, 'SIGKILL')
+    await until('a new server', async () => (await answers(port)) && JSON.parse(readFileSync(join(other, 'server.lock.json'), 'utf8')).pid !== pid)
+    assert.equal(await used(), dataRootId(other), 'the app started it with the same folder')
+    await quit()
+
+    rmSync(join(other, 'backups'), { recursive: true, force: true }) // with a daily copy left, the start would restore that instead
+    writeFileSync(join(other, 'server.db'), 'junk '.repeat(4000))
+    await (await openApp()).ensureServer()
+    assert.equal(await used(), dataRootId(own))
+    assert.match(readFolderChoice(home).failed!.why, /damaged/)
+    await quit()
+  } finally { for (const f of [other, join(home, FOLDER_FILE)]) rmSync(f, { recursive: true, force: true }) }
 })

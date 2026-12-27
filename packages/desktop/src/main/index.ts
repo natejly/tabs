@@ -32,7 +32,7 @@ import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHos
 import { runScreenshots } from './screenshot'
 import { dataFile, logsDir, repoRoot } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
-import { installWorkspace } from './workspaceMain'
+import { finishRestart, installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
 import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { hideWindow } from './windowLifecycleLogic'
@@ -361,27 +361,28 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     // Running Bots: ask before quitting (not on a signal or e2e, which must not hang on a dialog).
     if (!quitConfirmed && !quitState.signal && !e2e && state.runs.size > 0) {
       e.preventDefault()
-      void confirmQuitRunning(mainWindow, state.runs.size).then((ok) => { if (!ok) return void (lifecycle.isQuitting = false); quitConfirmed = true; app.quit() })
+      void confirmQuitRunning(mainWindow, state.runs.size).then((ok) => { if (!ok) return void (lifecycle.isQuitting = lifecycle.restarting = false); quitConfirmed = true; app.quit() })
       return
     }
-    if (!confirmQuit()) { lifecycle.isQuitting = false; return e.preventDefault() } // downloads running and the owner chose Cancel
+    if (!confirmQuit()) { lifecycle.isQuitting = lifecycle.restarting = false; return e.preventDefault() } // downloads running and the owner chose Cancel
     quitState.quitting = true
     lifecycle.isQuitting = true
     // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
     clearTimeout(quitTimer)
-    quitTimer = setTimeout(() => { lifecycle.isQuitting = false; quitState.quitting = false }, 10_000)
+    quitTimer = setTimeout(() => { lifecycle.isQuitting = lifecycle.restarting = false; quitState.quitting = false }, 10_000)
     quitTimer.unref()
   })
   // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { quitState.signal = true; quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig) })
-  app.on('will-quit', () => {
+  app.on('will-quit', (e) => {
     clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
     snapShot?.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
-    stopDaemon()
+    stopDaemon(lifecycle.restarting) // dev's detached daemon would otherwise keep the old data folder
     stopSpawnedServer()
+    if (lifecycle.restarting) finishRestart(e)
   })
 }

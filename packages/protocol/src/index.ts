@@ -2508,6 +2508,8 @@ export interface DesktopApi {
   retryHomeNow?(): Promise<void>
   /** Relaunch into the local workspace (the owner chose it from the outage banner). */
   workLocally?(): Promise<void>
+  /** Starts the app again, and with it the server this app runs. The owner may be asked first (Bots running). */
+  relaunch?(): Promise<void>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */

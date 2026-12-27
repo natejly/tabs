@@ -3,7 +3,7 @@ import { app, dialog, powerMonitor, type BrowserWindow } from 'electron'
 import { stopDaemon, syncDaemonServers } from './daemon'
 import { fallbackChoices } from './backends'
 import { getBackendState, removeBackend, setActiveBackend } from './local-settings'
-import { homeAnswers, probeHome, remoteServer, runsOnHome, setUnreachablePrompt, workspace } from './server'
+import { homeAnswers, probeHome, remoteServer, runsOnHome, serverGone, setUnreachablePrompt, workspace } from './server'
 import { isUnauthorized, onUnauthorizedChange, setUnauthorized, shouldShowOutage, type ProbeReason } from './probe'
 import { lifecycle } from './state'
 import { HEALTHY_BEAT_MS, WATCH_OK, relaunchArgs, tryHome, watchStep, type Watch } from './workspace'
@@ -14,6 +14,18 @@ export function relaunchInto(target: 'home' | 'local'): void {
   stopDaemon(true) // dev's detached daemon would otherwise keep talking to the server we are leaving
   app.relaunch({ args: relaunchArgs(process.argv.slice(1), target) })
   app.quit()
+}
+
+/** Starts the app again as it runs now, for a change that only a new server applies (which data folder it opens). The owner may still call it off (Bots running), so the rest is up to `finishRestart`. */
+export function relaunchHere(): void {
+  lifecycle.restarting = true
+  app.quit()
+}
+/** will-quit of such a restart: waits for this app's server to be gone, since a new launch that finds it still closing would use it. */
+export function finishRestart(e: { preventDefault(): void }): void {
+  e.preventDefault()
+  app.relaunch({ args: relaunchArgs(process.argv.slice(1), workspace().fallback ? 'local' : 'home') })
+  void serverGone().finally(() => app.exit(0))
 }
 
 /** Makes `id` the active backend and relaunches onto it. relaunchInto stops the daemon first, so the new run's daemon mints a credential against the new server and no command reaches the old one. */

@@ -20,7 +20,7 @@ import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBac
 import { toViews, cleanRoutes } from './backends'
 import { diagnose, raceRoutes } from './connection'
 import { LOCAL_URL } from './remote'
-import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
+import { relaunchHere, relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile, repoRoot } from './paths'
 import { emitState, state } from './state'
@@ -93,7 +93,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 /** `this` is the call's event: `this.sender` is the window that asked (any of the app's windows may). */
 export type IpcHandle = (channel: string, fn: (this: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:relaunch', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void; /** File > Open File…: pick an HTML file and open it as a page tab. */ openFile: () => void }
 
@@ -121,6 +121,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:tryHome', () => tryHomeAgain())
   handle('desktop:retryHomeNow', () => retryHomeNow())
   handle('desktop:workLocally', () => relaunchInto('local'))
+  handle('desktop:relaunch', () => relaunchHere())
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
   handle('desktop:setCodeUnread', (n) => { state.unreadCode = typeof n === 'number' && n > 0 ? Math.min(Math.floor(n), 999) : 0; emitState() })

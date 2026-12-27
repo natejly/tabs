@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { WorkspaceInfo } from '@boathouse/protocol'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId, lastingRoot } from '@boathouse/protocol/dataroot'
 import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
@@ -94,7 +94,7 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: lastingRoot(dataRoot()) /* the server says which folder is used in its place, also when it is started again */, BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
   // Another server has this data folder (maybe still booting): wait for it before starting one.
   if (otherServer()) void waitForOther(env)
   else supervise(env)
@@ -167,6 +167,10 @@ function supervise(env: Record<string, string>): void {
 export function stopSpawnedServer(): void {
   stopping = true
   spawned?.kill()
+}
+/** After stopSpawnedServer: resolves once that server has ended (its plugins get 3 s), or after `ms`. */
+export async function serverGone(ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; spawned && Date.now() < end;) await sleep(50)
 }
 
 export function readLocalToken(): string {
