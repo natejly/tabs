@@ -157,8 +157,8 @@ export interface ToolDef {
   noDeadline?: true
   /** This call only waits on outside work (a coding session, a worker) and returns when the owner speaks (it honors `steerSignal`). Returns the line to show while it waits ("Watching Fix login"), or undefined when this call does not wait. While every call in flight is one, the Bot reads as watching, and an owner message goes straight into the turn without triage. */
   watches?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
-  /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
-  poll?: true
+  /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). A function: only the calls it returns true for (asked before the round runs). */
+  poll?: true | ((input: Record<string, unknown>, c: { ctx: Ctx; t: Target }) => boolean)
   /** Anthropic strict mode is granted to this tool only after every other eager tool has had its turn (it adds optional params past the 24-param budget; keeps older tools strict). */
   strictLast?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */

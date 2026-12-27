@@ -1,4 +1,4 @@
-// What the packaged app needs for the Cursor engine (plugins/cursor-engine), shared by package.mjs (staging), electron-builder.config.mjs (signing) and cursor-stage.test.mjs.
+// What the packaged app needs for the Cursor engine (plugins/cursor-engine), shared by stage-server.mjs (staging), electron-builder.config.mjs (signing) and cursor-stage.test.mjs.
 // The worker runs the SDK in its own process and resolves `@cursor/sdk` from its own folder (Resources/server/node_modules), never from the repo.
 export const CURSOR_WORKER = { from: 'packages/server/src/plugins/cursor-engine/worker.mjs', to: 'server/cursor-worker.mjs' }
 /** The hook command Cursor runs before every tool call (asks Boathouse over a private socket, denies on any failure). Staged beside the worker. */

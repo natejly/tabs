@@ -234,7 +234,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.view.google', 'Google accounts', 'connections', { g: 'detail', cond: true, kw: ['gmail', 'calendar', 'oauth'], was: ['Google Workspace'] }),
   e('apps.view.imessage', 'Messages', 'connections', { g: 'detail', cond: true, kw: ['imessage', 'recipients'] }),
   e('apps.view.meetings', 'Meetings', 'connections', { g: 'detail', cond: true, kw: ['briefings', 'before meetings', 'meeting cards', 'notes', 'overlay', 'microphone', 'shortcuts'], was: ['Briefings'] }),
-  e('apps.view.vault', 'Secrets', 'safety', { g: 'detail', cond: true, kw: ['vault', 'passwords', '1password'] }),
+  e('apps.view.vault', 'Secrets', 'safety', { g: 'detail', cond: true, kw: ['vault', 'passwords', '1password', 'import logins', 'csv', 'bitwarden', 'lastpass'] }),
 
   // Devices
   e('devices.paired', 'Paired devices', 'backends', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone', 'Add a phone'] }),
@@ -329,6 +329,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Memory
   e('memory.search', 'Search memories', 'bot/memory', { scope: 'mac', cond: true }),
+  e('memory.import', 'Import from another assistant', 'bot/memory', { scope: 'bot', cond: true, kw: ['import memories', 'paste', 'chatgpt', 'migrate'] }),
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
   e('memory.shared', 'Shared with every Bot', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),

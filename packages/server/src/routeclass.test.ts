@@ -282,6 +282,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/steerplan/retry': 'owner',
   'POST /api/steerplan/skip': 'owner',
   'POST /api/vault': 'owner',
+  'POST /api/vault/import': 'owner',
+  'POST /api/vault/import/preview': 'owner',
   'DELETE /api/vault/:id': 'owner',
   'PATCH /api/vault/:id': 'owner',
   'POST /api/vault/:id/reveal': 'owner',
@@ -314,6 +316,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/attachments': 'device',
   'DELETE /api/attachments/:id': 'device',
   'POST /api/attachments/:id/save': 'device',
+  'POST /api/attachments/:id/transcript': 'device', // local speech to text of a file the caller can already read
   'POST /api/botid/append': 'device',
   'POST /api/botid/avatar/:id': 'device',
   'POST /api/botid/suggest': 'device',
@@ -388,6 +391,7 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/memories/:id': 'owner', // L5: a deletion changes what every Bot remembers; restore was already owner-only
   'PATCH /api/memories/:id': 'owner',
   'POST /api/memories/import': 'owner',
+  'POST /api/memories/import/preview': 'owner', // says which lines are already in memory
   'POST /api/memories/restore': 'owner', // Undo of a delete: the line returns with its original source
   'POST /api/routines/restore': 'owner', // Undo of a delete: re-arms the routine with its original creator and trust flags
   'POST /api/onboarding/complete': 'device',

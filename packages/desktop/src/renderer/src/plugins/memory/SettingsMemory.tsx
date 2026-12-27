@@ -8,6 +8,7 @@ import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFall
 import { Field, Button, Checkbox } from '../../ui'
 import { deleteMemoryUndoable } from '../../lib/trashActions'
 import { t } from '../../../../shared/i18n'
+import { ImportMemories } from './ImportMemories'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
@@ -57,6 +58,7 @@ export function MemoryPage({ botId }: { botId: string }) {
             </>
           )}</Field>
           <AddMemory botId={botId} onAdded={load} onError={setErr} />
+          <ImportMemories botId={botId} onAdded={load} />
           <input data-setting="memory.search" className="input" type="search" placeholder={t('Search memories')} aria-label={t('Search memories')} value={q} onChange={(e) => setQ(e.target.value)} />
           <MemoryList setting="memory.this-bot" title={corr ? t('Corrections') : t('This Bot')} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
           {!corr && <MemoryList setting="memory.shared" title={t('Shared with every Bot')} rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
