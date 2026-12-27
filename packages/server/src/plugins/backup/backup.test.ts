@@ -10,7 +10,7 @@ import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
 import { keychain, sealedKeys, seal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
-import { deps, leftOutWhy, sweepStaleTmp, tick } from './index.js'
+import { backupStale, deps, leftOutWhy, sweepStaleTmp, tick } from './index.js'
 
 disk.free = () => Infinity // a nearly-full dev machine must not skip the scheduler tests
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
@@ -488,6 +488,33 @@ test('files left out are counted and named in the run (20 at most), for the page
 
     for (const f of files) fs.chmodSync(f, 0o600)
     assert.deepEqual([(await run()).left, leftOutWhy(s.ctx)], [undefined, []])
+  } finally { s.cleanup() }
+})
+
+test('a last run dated a year ahead is due now, and its snapshot does not push the new one out', async () => {
+  const s = setup()
+  const store = s.ctx.store<any>('backup_config'), YEAR = 365 * 24 * 3600_000, dir = () => path.join(s.local, 'snapshots')
+  try {
+    await s.enable({ keep: 1 })
+    await tick(s.ctx)
+    const [made] = snapshots(s.local), ahead = new Date(Date.now() + YEAR).toISOString().replace(/:/g, '-')
+    fs.renameSync(path.join(dir(), `${made}.bin`), path.join(dir(), `${ahead}.bin`))
+    const wrong = Date.now() + YEAR
+    store.put({ id: 'runs', at: wrong, targets: { local: { ...store.get('runs').targets.local, at: wrong, fullAt: wrong } } })
+    assert.equal(backupStale(s.ctx), false, 'no false alarm in the minute until the next one')
+
+    await sleep(10)
+    await tick(s.ctx)
+    const { at, targets: { local } } = store.get('runs')
+    assert.ok(at <= Date.now() && Date.now() - at < 60_000)
+    assert.deepEqual([local.status, local.fullAt], ['ok', local.at], 'every object was checked again too')
+    assert.deepEqual(snapshots(s.local), [local.snapshot])
+    await tick(s.ctx)
+    assert.equal(store.get('runs').at, at, 'once, then at the usual pace')
+    assert.equal(backupStale(s.ctx), false)
+    assert.equal(backupStale(s.ctx, at + 3 * 24 * 3600_000), true)
+    store.put({ id: 'runs', at: wrong, targets: { local: { at: wrong, status: 'error' } } })
+    assert.equal(backupStale(s.ctx), true, 'a failed one is still a failed one')
   } finally { s.cleanup() }
 })
 

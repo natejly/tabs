@@ -50,7 +50,7 @@ const repoIdOf = (ctx: Ctx): string => {
   store(ctx).put({ ...c, repoId })
   return repoId
 }
-/** Backups are on but none has succeeded for twice the interval (or none ever did after trying). */
+/** Backups are on but none has succeeded for twice the interval (or none ever did after trying). A good one dated ahead is not reported: within a minute `tick` runs another, and its date is right. */
 export function backupStale(ctx: Ctx, now = Date.now()): boolean {
   const c = config(ctx), r = runs(ctx)
   if (!c.enabled || !r.at) return false
@@ -124,7 +124,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
         const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: keysOf(ctx), account: mid })
         const res = await backup(repo, key, ctx.cfg.dataRoot, db, files)
         const lastFull = runs(ctx).targets[t]?.fullAt
-        const full = !lastFull || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
+        const full = !lastFull || lastFull > at || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
         const v = await verify(repo, key, res.snapshot, full ? undefined : new Set(res.added))
         if (v.ok) prune(repo, key, c.keep)
         else quarantine(repo, res.snapshot, v.errors)
@@ -157,8 +157,8 @@ export async function snapshotNeeds(ctx: Ctx, repoId: string, snapshot: string):
 let lowDisk = false
 /** Scheduler step: nothing while disabled or while a run is due later. */
 export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
-  const c = config(ctx)
-  if (!c.enabled || busy || now - runs(ctx).at < c.intervalHours * 3600_000) return
+  const c = config(ctx), ago = now - runs(ctx).at // below zero: that run is dated ahead, so it is due
+  if (!c.enabled || busy || (ago >= 0 && ago < c.intervalHours * 3600_000)) return
   // Even for an external/cloud target: runBackup first writes a plaintext DB copy into dataRoot. Nothing is recorded, so it runs as soon as there is room.
   const low = freeBytes(ctx.cfg.dataRoot) < DISK_BACKUP_MIN_FREE
   if (low && !lowDisk) log.warn('backup', '[backup] skipped: under 2 GB free on the data disk')

@@ -124,8 +124,13 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
   return { snapshot, files: entries.length, newObjects: added.length, added, skipped }
 }
 
-export const snapshots = (repo: string): string[] =>
-  fs.existsSync(snapDir(repo)) ? fs.readdirSync(snapDir(repo)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4)).sort().reverse() : []
+/** Newest first. One dated over a day ahead was made while the clock was wrong: it comes last, as with the daily database copies, so it cannot pass for the newest or push a new one out. */
+export const snapshots = (repo: string): string[] => {
+  if (!fs.existsSync(snapDir(repo))) return []
+  const all = fs.readdirSync(snapDir(repo)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4)).sort().reverse()
+  const ahead = new Date(Date.now() + 24 * 3600_000).toISOString().replace(/:/g, '-')
+  return [...all.filter((id) => id <= ahead), ...all.filter((id) => id > ahead)]
+}
 
 const SNAP = /^[\w.-]+$/
 export function readSnapshot(repo: string, key: Buffer, id: string): Entry[] {
