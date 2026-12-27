@@ -14,7 +14,7 @@ import type { Entry, PairCompleteResponse } from '@boathouse/protocol'
 import { enroll } from '../../../../daemon/src/join.js'
 import { machineId } from '../../../../daemon/src/machine-id.js'
 import { checkDevice, loadServers } from '../../../../daemon/src/servers.js'
-import { RELAY_SECRET_HEADER, relaySecret } from '../../auth.js'
+import { isThisComputer, RELAY_SECRET_HEADER, relaySecret } from '../../auth.js'
 import type { RemoteSpawnOpts } from '../../bridge-spawn.js'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
@@ -213,6 +213,9 @@ test('strict: on the server itself only a runner can be paired, and a refused co
   const strictly = async (f: (r: ReturnType<typeof rig>) => Promise<void>) => { const r = rig({ strict: true }); try { await f(r) } finally { r.cleanup() } }
   os.networkInterfaces = () => ({ ...nics(), tailscale0: [{ address: OWN, netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: `${OWN}/32` }] })
   try {
+    const here = (remoteAddress?: string) => isThisComputer({ env: { incoming: { socket: { remoteAddress } } } })
+    for (const a of ['127.0.0.1', '127.0.0.2', '::1', '::ffff:127.0.0.1', OWN, `::ffff:${OWN}`, undefined]) assert.equal(here(a), true, String(a))
+    for (const a of [PEER, `::ffff:${PEER}`, '203.0.113.5']) assert.equal(here(a), false, a)
     for (const body of [{ grant: 'owner' }, {}, { grant: 'owner', scope: 'code' }, { scope: 'chat' }]) await strictly(async (r) => {
       const c = await r.code(body)
       const no = await r.redeem(c, 'm-here')

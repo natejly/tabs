@@ -80,8 +80,8 @@ const bareIp = (s: string): string => s.trim().replace(/^\[(.*)\]$/, '$1').repla
 
 /** The caller is a program on this computer: over loopback, or from one of its own addresses. Headers are ignored, so what comes through a proxy here counts too. For narrowing what such a caller may do: an unknown address counts as this computer. */
 export function isThisComputer(c: { env?: unknown }): boolean {
-  const addr = socketAddr(c)
-  return !addr || LOOPBACK.includes(addr) || Object.values(os.networkInterfaces()).some((l) => l?.some((i) => i.address === bareIp(addr)))
+  const addr = bareIp(socketAddr(c) ?? '')
+  return !addr || addr === '::1' || addr.startsWith('127.') || Object.values(os.networkInterfaces()).some((l) => l?.some((i) => i.address === addr))
 }
 
 /** Rate-limit key per client. X-Forwarded-For is read only when the TCP peer is a configured proxy, and then from the right: the entries the proxy itself added, never the client-sent front of the list, and only if they are real addresses. */
