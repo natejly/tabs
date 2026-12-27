@@ -45,7 +45,8 @@ final class TerminalTests: XCTestCase {
         let s = TermStream()
         var drawn = ""
         for _ in 0..<5 { s.start(id: "t", source: src, intervalNs: 5_000_000, draw: { _, t in drawn += t }) }
-        try await Task.sleep(nanoseconds: 150_000_000)
+        for _ in 0..<250 where drawn.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) } // a busy machine is late
+        try await Task.sleep(nanoseconds: 100_000_000) // a few more polls, so a second connection would show
         s.stop()
         XCTAssertEqual(src.maxConcurrent, 1)
         XCTAssertEqual(s.generation, 5)
@@ -57,7 +58,7 @@ final class TerminalTests: XCTestCase {
         let src = PreviewTerminalSource()
         let w = TermWriter { try await src.terminalInput("p", $0) }
         for ch in ["h", "i", "\u{1b}[Z", "\r"] { w.write(ch) }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        for _ in 0..<250 where src.inputs.joined() != "hi\u{1b}[Z\r" { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(src.inputs.joined(), "hi\u{1b}[Z\r")
         XCTAssertLessThanOrEqual(src.inputs.count, 4)
     }

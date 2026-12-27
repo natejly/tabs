@@ -8,25 +8,35 @@ import { BOX_FILES } from '../files/paths.js'
 import type { DeliveredData } from '../files/widgets.js'
 
 export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
+/** Characters of listing to keep: 2,000 files with long paths pass the 100,000 kept of ordinary output, and a cut listing loses files without a word. */
+const LISTING_CHARS = 10_000_000
 
 /** Box paths delivered during a turn, so the end-of-turn scan does not offer them again. */
 const done = new WeakMap<TurnState, Set<string>>()
 export const deliveredIn = (turn: TurnState): Set<string> => done.get(turn) ?? new Set()
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
-/** Per requested path: F<file>, M<missing>, L<symlink> records, folders expanded (without .git and node_modules). */
+/**
+ * Per requested path: F<file>, M<missing>, L<symlink> records, folders expanded (without .git and node_modules), X<folder> when find could not read all of one.
+ * Every record ends in NUL and one NUL comes first, so what a login shell's profile prints is not taken for a part of the first record.
+ */
 export const expandScript = (paths: string[]): string =>
-  `for p in ${paths.map(sq).join(' ')}; do if [ -L "$p" ]; then printf 'L%s\\0' "$p"; elif [ -d "$p" ]; then find -P "$p" \\( -name node_modules -o -name .git \\) -prune -o -type f -printf 'F%p\\0' | head -z -n ${MAX_FOLDER_FILES + 1}; elif [ -f "$p" ]; then printf 'F%s\\0' "$p"; else printf 'M%s\\0' "$p"; fi; done`
+  `printf '\\0'; for p in ${paths.map(sq).join(' ')}; do if [ -L "$p" ]; then printf 'L%s\\0' "$p"; elif [ -d "$p" ]; then { find -P "$p" \\( -name node_modules -o -name .git \\) -prune -o -type f -printf 'F%p\\0' || printf 'X%s\\0' "$p"; } 2>/dev/null | head -z -n ${MAX_FOLDER_FILES + 1}; elif [ -f "$p" ]; then printf 'F%s\\0' "$p"; else printf 'M%s\\0' "$p"; fi; done`
 
+const GARBLED = 'Those files could not be listed (something else in your computer printed into the list, or ended the shell), so nothing was delivered. Check ~/.profile, then try again'
 export interface Expanded { files: string[]; folders: boolean }
-/** Turn the expand script's records into the files to copy; throws an owner-readable Error for a missing path or a symlink. */
+/** Turn the expand script's records into the files to copy; throws an owner-readable Error for a missing path, a symlink, a folder not read whole, or text that is no record (a file name may be lost in it). */
 export function readExpanded(output: string, requested: string[]): Expanded {
   const files: string[] = []
-  for (const rec of output.split('\0')) {
+  const recs = output.split('\0')
+  for (const rec of recs.slice(1, -1)) { // before the first NUL: the login shell; after the last: the rebuild notice
     if (rec[0] === 'M') throw new Error(`${rec.slice(1)} does not exist in your computer`)
     if (rec[0] === 'L') throw new Error(`${rec.slice(1)} is a symlink; symlinks are not delivered. Copy the real file first`)
-    if (rec[0] === 'F') files.push(rec.slice(1))
+    if (rec[0] === 'X') throw new Error(`Part of ${rec.slice(1)} cannot be read (its permissions, or it changed meanwhile), so nothing was delivered. Put that right and try again, or deliver the files you need by path`)
+    if (rec[0] !== 'F') throw new Error(GARBLED)
+    files.push(rec.slice(1))
   }
+  if (recs.length < 2) throw new Error(GARBLED)
   if (files.length > MAX_FOLDER_FILES) throw new Error(`Too many files (over ${MAX_FOLDER_FILES}); deliver a smaller folder`)
   return { files: [...new Set(files)], folders: files.length !== requested.length || files.some((f) => !requested.includes(f)) }
 }
@@ -64,12 +74,12 @@ const presentDeliver: NonNullable<ToolDef['present']> = async (ctx, i, o) => {
 export const deliverTool: ToolDef = {
   name: 'deliver',
   description:
-    'Hand files from your computer to the owner. Text files become Bot files (versioned); PDF, DOCX, XLSX, images and anything else are copied as they are. The owner gets a card with Open, Save as and Reveal. Folders are zipped with zip=true. Files you leave in your computer are invisible to the owner.',
+    'Hand files from your computer to the owner, who cannot see them there and gets a card with Open, Save as and Reveal. Text files become Bot files (versioned); anything else is copied as it is.',
   properties: {
-    paths: { type: 'array', items: { type: 'string' }, description: `Files or folders in your computer (absolute, or relative to /home/box; /home/box and /tmp only), at most ${MAX_PATHS}` },
-    note: S('Optional one line shown on the card'),
-    zip: { type: 'boolean', description: 'Pack everything into one zip (use for folders and many files)' },
-    name: S('Name of the zip when zip=true (default: the folder name, or delivery.zip)'),
+    paths: { type: 'array', items: { type: 'string' }, description: `Files or folders in /home/box or /tmp (absolute, or relative to /home/box), at most ${MAX_PATHS}` },
+    note: S('One line shown on the card'),
+    zip: { type: 'boolean', description: 'Pack everything into one zip (for folders and many files)' },
+    name: S('Name of the zip (default: the folder name, or delivery.zip)'),
   },
   required: ['paths'],
   parentOnly: true,
@@ -90,7 +100,9 @@ export const deliverTool: ToolDef = {
     const zip = i.zip === true
 
     const sb = ctx.slots.get('sandbox', { agent: t.agent })
-    const listing = await sb.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal })
+    const listing = await sb.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal, maxOutput: LISTING_CHARS })
+    if (listing.cut) throw new Error(`Too many files (over ${MAX_FOLDER_FILES}); deliver a smaller folder`)
+    if (listing.exitCode !== 0) throw new Error(`Those files could not be listed (exit code ${listing.exitCode ?? 'unknown'}), so nothing was delivered. Try again, or deliver fewer paths`)
     const { files, folders } = readExpanded(listing.output, requested)
     if (!files.length) throw new Error('Nothing to deliver: those folders have no files')
     if (!zip && folders && files.length > LOOSE_FOLDER_FILES) throw new Error(`That is ${files.length} files. Pass zip=true to deliver them as one zip`)

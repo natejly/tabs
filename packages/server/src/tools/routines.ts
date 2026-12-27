@@ -163,7 +163,7 @@ export const routineReportTool: ToolDef = {
   name: 'routine_report',
   plugin: 'routines',
   description:
-    'Tell the owner something from this routine run. A triggered run is silent unless you call this. Call it only when the owner would want to know. For a watch, set done:true when the thing you were waiting for has happened. Write it as if speaking directly to the owner: short and plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). It must also let your next run pick up from it (max 500 chars).',
+    'Tell the owner something from this routine run. A triggered run is silent unless you call this. Call it only when the owner would want to know (a change, a decision, a blocker). For a watch, set done:true when the thing you were waiting for has happened. Write it as if speaking directly to the owner: short and plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). It must also let your next run pick up from it (max 500 chars).',
   properties: { message: S('What the owner should know'), notify: { type: 'boolean', description: 'Also push to their phone (a short headline only)' }, done: { type: 'boolean', description: 'Watch finished: stop this routine' } },
   required: ['message'],
   summary: () => 'Report to the owner',

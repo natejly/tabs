@@ -106,10 +106,15 @@ test('scanScript/parseScan: measured on the box clock, NUL-separated records', (
   assert.deepEqual(parseScan('12\t/home/box/a b.pdf\0 7\t/tmp/outputs/c.csv\0junk\0'), [{ size: 12, path: '/home/box/a b.pdf' }, { size: 7, path: '/tmp/outputs/c.csv' }])
 })
 test('readExpanded / uniqueNames', () => {
-  assert.deepEqual(readExpanded('F/home/box/a.md\0', ['/home/box/a.md']), { files: ['/home/box/a.md'], folders: false })
-  assert.equal(readExpanded('F/home/box/d/a.md\0F/home/box/d/b.md\0', ['/home/box/d']).folders, true)
-  assert.throws(() => readExpanded('M/home/box/x\0', []), /does not exist/)
-  assert.throws(() => readExpanded('L/home/box/x\0', []), /symlink/)
+  assert.deepEqual(readExpanded('\0F/home/box/a.md\0', ['/home/box/a.md']), { files: ['/home/box/a.md'], folders: false })
+  assert.equal(readExpanded('\0F/home/box/d/a.md\0F/home/box/d/b.md\0', ['/home/box/d']).folders, true)
+  assert.throws(() => readExpanded('\0M/home/box/x\0', []), /does not exist/)
+  assert.throws(() => readExpanded('\0L/home/box/x\0', []), /symlink/)
+  assert.throws(() => readExpanded('\0F/home/box/d/a.md\0X/home/box/d\0', []), /\/home\/box\/d cannot be read/)
+  // a login shell's words before the list and the rebuild notice after it are not records; anything else that is not one is a file lost, so it is refused
+  assert.deepEqual(readExpanded('Loading\n\0F/home/box/a.md\0\n[notice: this computer will be rebuilt]', ['/home/box/a.md']).files, ['/home/box/a.md'])
+  assert.throws(() => readExpanded('\0F/home/box/a.md\0hi\nF/home/box/b.md\0F/home/box/c.md\0', []), /could not be listed/)
+  assert.throws(() => readExpanded('the profile ended the shell\n', []), /could not be listed/)
   assert.deepEqual(uniqueNames(['a.pdf', 'a.pdf', 'b']), ['a.pdf', 'a (2).pdf', 'b'])
 })
 
@@ -119,7 +124,7 @@ class ScriptBox extends FakeBox {
   execs: string[] = []
   override async exec(_a: string, command: string) {
     this.execs.push(command)
-    const out = command.startsWith('for p in') ? [...this.files.keys()].filter((p) => command.includes(`'${p}'`) || [...command.matchAll(/'([^']+)'/g)].some((m) => p.startsWith(`${m[1]}/`))).map((p) => `F${p}\0`).join('') : ''
+    const out = command.includes('for p in') ? `\0${[...this.files.keys()].filter((p) => command.includes(`'${p}'`) || [...command.matchAll(/'([^']+)'/g)].some((m) => p.startsWith(`${m[1]}/`))).map((p) => `F${p}\0`).join('')}` : ''
     return { output: out, exitCode: 0 }
   }
   override copyOut = async (_a: string, p: string) => {

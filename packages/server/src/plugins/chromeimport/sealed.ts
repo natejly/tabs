@@ -9,8 +9,8 @@ import { drop, feed } from './scrub.js'
 
 /** Decision 3: the key is wrapped by the owner's Mac Keychain, never by the file key that sits next to the DB. Tests swap `ok`. */
 export const wrap = { ok: (ctx: Ctx): boolean => vaultKey(ctx) !== undefined }
-/** The sealed copy exists but could not be read (box unreachable, Keychain locked, blob won't open). NOT the same as "there is none". */
-export class SealedUnreadable extends Error {}
+/** The sealed copy exists but could not be read (box unreachable, Keychain locked, blob won't open). NOT the same as "there is none". `unseen`: its bytes never arrived whole, so the copy itself may be fine. */
+export class SealedUnreadable extends Error { constructor(m: string, readonly unseen = false) { super(m) } }
 let warned = false
 
 /**
@@ -20,6 +20,8 @@ let warned = false
  */
 const DIR = '/home/chrome/.boathouse' // inside the browser user's private 0700 home
 export const BLOB = `${DIR}/logins.sealed`
+/** More than the copy of a full browser (about 3,300 cookies of 4 KB, in base64). Ordinary output keeps 100,000 characters, some 300 cookies, and a cut copy does not open. */
+const BLOB_CHARS = 24_000_000
 interface KeyRow { id: string; agentId: string; k: string; at: number }
 const keys = (ctx: Ctx) => ctx.store<KeyRow>('chromeimport_keys')
 
@@ -36,9 +38,10 @@ const zero = (cs: Cookie[]): void => { for (const c of cs) c.value = '' }
 const box = (ctx: Ctx, agentId: string) => sandboxFor(ctx, agentId)
 /** Never starts a computer: sealed-copy upkeep is not a reason to wake one. */
 const running = async (ctx: Ctx, agentId: string): Promise<boolean> => { try { return (await box(ctx, agentId).state(agentId)) === 'running' } catch { return false } }
+/** The whole output, or null when the command failed or some of its output is missing. */
 async function run(ctx: Ctx, agentId: string, command: string, input?: string): Promise<string | null> {
-  const r = await box(ctx, agentId).exec(agentId, command, { as: 'screen', timeoutSec: 20, ...(input !== undefined ? { input } : {}) })
-  return r.exitCode === 0 ? r.output : null
+  const r = await box(ctx, agentId).exec(agentId, command, { as: 'screen', timeoutSec: 20, maxOutput: BLOB_CHARS, ...(input !== undefined ? { input } : {}) })
+  return r.exitCode === 0 && !r.cut ? r.output : null
 }
 
 /** One operation at a time per Bot: a persist that read its sites before a revoke cannot re-seal after it. */
@@ -104,13 +107,11 @@ async function seal(ctx: Ctx, agentId: string, cookies: Cookie[]): Promise<void>
 async function open(ctx: Ctx, agentId: string): Promise<Cookie[] | null> {
   const row = keys(ctx).get(agentId)
   if (!row) return null
-  try {
-    const out = await run(ctx, agentId, `[ -e ${BLOB} ] || { echo none; exit 0; }; cat ${BLOB}`)
-    if (out === null) throw new Error('read failed')
-    const blob = out.trim()
-    if (blob === 'none') return null
-    return decrypt(ctx, row.k, blob)
-  } catch { throw new SealedUnreadable('The sealed copy could not be read') } // fixed text: never an error that could carry bytes
+  const out = await run(ctx, agentId, `[ -e ${BLOB} ] || { echo none; exit 0; }; cat ${BLOB}`).catch(() => null)
+  if (out === null) throw new SealedUnreadable('The sealed copy could not be read', true) // fixed text: never an error that could carry bytes
+  const blob = /b1:[A-Za-z0-9+/=]+/.exec(out)?.[0] // the box can add a notice of its own after it, whose letters would decode as more bytes
+  if (!blob && /^none$/m.test(out)) return null
+  return decrypt(ctx, row.k, blob ?? '')
 }
 
 const current = async (cdp: CdpClient): Promise<Cookie[]> => ((await cdp.send('Storage.getCookies', {})) as { cookies?: Cookie[] }).cookies ?? []
@@ -119,6 +120,7 @@ const id = (c: Cookie) => `${c.name}\0${c.domain}\0${c.path}`
 /**
  * Save the browser's cookies for the granted sites (sites that went `missing` count: their sealed cookies are kept until the browser has newer ones).
  * No sites: nothing is kept (key and blob deleted). Without a Keychain key nothing is written: the cookies stay in RAM only.
+ * Throws SealedUnreadable, with the old copy and key left as they were, when that copy did not arrive and may hold a login the browser lacks.
  */
 export function persist(ctx: Ctx, agentId: string, cdp: CdpClient, sites: Sites): Promise<void> {
   return lock(agentId, async () => {
@@ -126,10 +128,14 @@ export function persist(ctx: Ctx, agentId: string, cdp: CdpClient, sites: Sites)
     if (!want.length) return wipe0(ctx, agentId)
     if (!wrap.ok(ctx)) { if (!warned) (warned = true, log.warn('chromeimport', '[chromeimport] no Keychain key: imported logins stay in the computer\'s memory only')); return }
     const mine = (await current(cdp)).filter((c) => live(c, want))
+    const have = new Set(want.filter((s) => mine.some((m) => hostMatches(m.domain, s))))
     let old: Cookie[] = []
-    try { old = (await open(ctx, agentId)) ?? [] } catch { /* unreadable: replaced by what the browser has */ }
-    const carry = old.filter((c) => live(c, want) && !want.some((s) => hostMatches(c.domain, s) && mine.some((m) => hostMatches(m.domain, s))))
-    try { feed(agentId, mine.map((c) => c.value)); await seal(ctx, agentId, [...mine, ...carry]) } finally { zero(mine); zero(old) }
+    try {
+      feed(agentId, mine.map((c) => c.value))
+      try { old = (await open(ctx, agentId)) ?? [] } catch (e) { if ((e as SealedUnreadable).unseen && have.size < new Set(want).size) throw e } // one that will not open is replaced by what the browser has
+      const carry = old.filter((c) => live(c, want) && !want.some((s) => hostMatches(c.domain, s) && have.has(s)))
+      await seal(ctx, agentId, [...mine, ...carry])
+    } finally { zero(mine); zero(old) }
   })
 }
 
