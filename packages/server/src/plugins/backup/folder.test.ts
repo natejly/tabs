@@ -20,11 +20,13 @@ async function setup() {
   fs.symlinkSync(m.root, path.join(home, '.boathouse'))
   Object.assign(deps, { keys: undefined, home, volumes: path.join(home, 'none'), platform: 'linux' })
   const owner = ensureToken(m.root), cli = ensureCliToken(m.root)
-  const server = serve({ fetch: createApp(m.ctx, owner).fetch, port: 0, hostname: '127.0.0.1' })
+  const app = createApp(m.ctx, owner)
+  let last: Promise<Response> | undefined // the answer to the newest request, also when nobody waits for it any more
+  const server = serve({ fetch: (r, e) => (last = Promise.resolve(app.fetch(r, e))), port: 0, hostname: '127.0.0.1' })
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const send = async (token: string, method: string, p: string, body?: unknown, headers = {}) => {
-    const r = await fetch(base + p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const send = async (token: string, method: string, p: string, body?: unknown, headers = {}, signal?: AbortSignal) => {
+    const r = await fetch(base + p, { method, signal, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     return { status: r.status, json: (await r.json().catch(() => ({}))) as any }
   }
   const call = (method: string, p: string, body?: unknown, headers?: object) => send(owner, method, `/api/apps/backup${p}`, body, headers)
@@ -42,7 +44,7 @@ async function setup() {
     assert.equal(r.status, 200, JSON.stringify(r.json))
     return { dest, made: snap.at as number }
   }
-  return { ...m, home, cli, send, call, folder, pair, restore, close: () => { server.close(); m.cleanup(); fs.rmSync(home, { recursive: true, force: true }) } }
+  return { ...m, home, owner, cli, answer: () => last!, send, call, folder, pair, restore, close: () => { server.close(); m.cleanup(); fs.rmSync(home, { recursive: true, force: true }) } }
 }
 const chosen = (home: string) => readFolderChoice(home).next?.root
 
@@ -61,6 +63,21 @@ test('a restored backup is listed, can be asked for and cancelled; nothing is sw
     assert.ok(!fs.existsSync(path.join(s.home, FOLDER_FILE)))
     fs.rmSync(dest, { recursive: true })
     assert.deepEqual((await s.folder()).others, [], 'one that was deleted is not offered')
+  } finally { s.close() }
+})
+
+test('an app that is gone before the check of the data is over gets no switch: one at a later start would come as a surprise', async () => {
+  const s = await setup()
+  try {
+    const { dest } = await s.restore('Restored')
+    const gone = new AbortController(), home = deps.home
+    Object.defineProperty(deps, 'home', { configurable: true, get: () => { setImmediate(() => gone.abort()); return home } }) // read right before the check, which starts a worker and reads the whole database
+    await assert.rejects(s.send(s.owner, 'POST', '/api/apps/backup/use', { root: dest }, {}, gone.signal), { name: 'AbortError' })
+    Object.defineProperty(deps, 'home', { configurable: true, writable: true, enumerable: true, value: home })
+    const r = await s.answer()
+    assert.deepEqual([r.status, await r.json()], [409, { error: 'Nothing was changed: the app closed or lost the connection during the check.' }])
+    assert.ok(!fs.existsSync(path.join(s.home, FOLDER_FILE)))
+    assert.equal(s.ctx.audit.list({ kinds: ['backup_use'] }).length, 0)
   } finally { s.close() }
 })
 
