@@ -145,7 +145,7 @@ function MathTex({ tex, block = false }: { tex: string; block?: boolean }) {
 export const CSS = `
 :root{color-scheme:light dark;--bh-bg:#fff;--bh-fg:#1c1c1e;--bh-mute:#6b6b70;--bh-line:#d9d9de;--bh-accent:#3b6fd4;--bh-soft:#f4f4f6;--bh-chart-1:#1f66d1;--bh-chart-2:#c2561a;--bh-chart-3:#17794a;--bh-chart-4:#7a4fd1;--bh-chart-5:#c4357f;--bh-chart-6:#0f857f;--bh-chart-7:#8f6b00;--bh-chart-8:#c23b36}
 @media (prefers-color-scheme:dark){:root{--bh-bg:#1b1b1e;--bh-fg:#ececf0;--bh-mute:#9a9aa2;--bh-line:#3a3a40;--bh-accent:#6e9bf0;--bh-soft:#26262b;--bh-chart-1:#62a8ff;--bh-chart-2:#f08a4b;--bh-chart-3:#4cc38a;--bh-chart-4:#b48cff;--bh-chart-5:#f27fb5;--bh-chart-6:#3fc7c0;--bh-chart-7:#e5c03d;--bh-chart-8:#f2706b}}
-body{margin:0;padding:16px;background:var(--bh-bg);color:var(--bh-fg);font:14px/1.5 -apple-system,system-ui,sans-serif}
+body{margin:0;padding:var(--bh-pad,16px);background:var(--bh-bg);color:var(--bh-fg);font:14px/1.5 -apple-system,system-ui,sans-serif}
 h1,h2,h3{line-height:1.25}a{color:var(--bh-accent)}
 button,input,select,textarea{font:inherit;color:inherit}button{background:var(--bh-soft);border:1px solid var(--bh-line);border-radius:8px;padding:4px 12px;cursor:pointer}button:hover{border-color:var(--bh-accent)}
 .bh-section{border:1px solid var(--bh-line);border-radius:8px;margin:8px 0}
