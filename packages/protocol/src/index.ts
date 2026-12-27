@@ -906,7 +906,7 @@ export interface Agent {
   lastActiveAt?: number
   /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
   archived?: boolean
-  /** Owner paused this Bot's outbound Bot-to-Bot messages (message_bot). */
+  /** The owner keeps this Bot to itself: no messages to other Bots, and it reads what they all share about the owner without changing it. */
   pauseBotMessages?: boolean
   /** "Hide from sidebar": still reachable through the switcher. */
   hidden?: boolean
@@ -3267,7 +3267,8 @@ export type SuggestionPayload =
   | { kind: 'group_chat'; name: string; memberIds: string[] } // the pre-crew name of 'crew', still read
   | { kind: 'crew'; name: string; memberIds: string[] }
   | { kind: 'skill'; name: string; description: string; body: string }
-  | { kind: 'routine'; name: string; prompt: string; cron: string }
+  /** `at` (ms): runs once, at that time; `cron` is then ''. */
+  | { kind: 'routine'; name: string; prompt: string; cron: string; at?: number }
   | { kind: 'profile'; text: string }
 export interface Suggestion {
   id: string
@@ -3308,6 +3309,7 @@ export * from './shortcuts.js'
 export * from './themes.js'
 export * from './customThemes.js'
 export * from './avatar.js'
+export * from './botfile.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'

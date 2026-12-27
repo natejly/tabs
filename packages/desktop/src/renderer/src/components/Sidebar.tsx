@@ -26,6 +26,7 @@ import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { dropDraft } from '../lib/composerDrafts'
+import { botMenuItems } from '../lib/botMenu'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -366,7 +367,7 @@ export function Sidebar() {
     const copyId: MenuItem[] = devMode ? [{ label: t('Copy ID'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: t('Open in new window'), icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
     const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
-    if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
+    if (isHome) return [details, edit, unread, newChat, ...botMenuItems(a), ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
     const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { dropDraft(a.id); if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
@@ -384,6 +385,7 @@ export function Sidebar() {
         ],
       },
       newChat,
+      ...botMenuItems(a),
       ...newWindow,
       ...copyId,
       'sep',
