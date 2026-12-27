@@ -388,6 +388,7 @@
   "Always ⌘/Ctrl+Enter": "Always ⌘/Ctrl+Enter",
   "Ambition": "Ambition",
   "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.": "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.",
+  "An answer takes at most 100 files, so the rest were not attached.": "An answer takes at most 100 files, so the rest were not attached.",
   "An image was too large and was removed from this conversation.": "An image was too large and was removed from this conversation.",
   "An open pull request on the session's branch links itself. Paste a link here for any other.": "An open pull request on the session's branch links itself. Paste a link here for any other.",
   "An update is ready": "An update is ready",
@@ -5569,6 +5570,7 @@
     "one": "{n} more did not fit. It comes up next.",
     "other": "{n} more did not fit. They come up next."
   },
+  "{n} more files are in this folder but not listed. The list holds up to 5,000.": "{n} more files are in this folder but not listed. The list holds up to 5,000.",
   "{n} ms": "{n} ms",
   "{n} new logins in {file}": {
     "one": "{n} new login in {file}",

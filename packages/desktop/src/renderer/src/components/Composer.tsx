@@ -14,7 +14,7 @@ import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOpti
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
-import { fileBytes } from '../lib/delivered'
+import { fileBlob } from '../lib/delivered'
 import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -27,7 +27,7 @@ import { useStage } from '../lib/stage'
 import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
-import { prepareImage } from '../lib/image'
+import { imageFile, prepareImage, splitForMessage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -338,6 +338,13 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       patch({ error: errText(e) })
     })
   }
+  const heldImages = useRef(images)
+  heldImages.current = images
+  const addDoc = (f: File, kind: Doc['kind']) => {
+    const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind, progress: 0, file: f }
+    setDocs((cur) => [...cur, doc])
+    startUpload(doc)
+  }
   const addFiles = async (files: File[]) => {
     setAttachErr(null)
     const errors: string[] = []
@@ -347,17 +354,16 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       const v = checkUpload(f)
       if (!v.ok) { errors.push(`${displayName(f.name)}: ${v.error}`); continue }
       if (isImg) { imgs.push(f); continue }
-      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
-      setDocs((cur) => [...cur, doc])
-      startUpload(doc)
+      addDoc(f, v.kind)
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
     setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
     const done = await Promise.allSettled(imgs.map((f) => prepareImage(f, settings.resizeImages !== false))) // one bad image must not drop the others
     setPreparing((n) => n - imgs.length)
-    const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
-    if (added.length) setImages((cur) => [...cur, ...added])
+    const { inline, files: rest } = splitForMessage(heldImages.current, done.flatMap((d, i) => (d.status === 'fulfilled' ? [{ image: d.value, file: imgs[i]! }] : [])))
+    if (inline.length) { const added = inline.map((x) => x.image); heldImages.current = [...heldImages.current, ...added]; setImages((cur) => [...cur, ...added]) }
+    for (const x of rest) addDoc(imageFile(x.image, x.file), 'image') // more pictures than one request takes: stored and named to the Bot
     const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
     if (bad) setError(errText(bad.reason))
   }
@@ -367,8 +373,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const addTextRef = useRef(addToText)
   addTextRef.current = addToText
   const attachLibrary = async (id: string) => {
-    const f = await fileBytes(id)
-    await add.current([new File([f.data], f.name, { type: 'application/octet-stream' })])
+    const f = await fileBlob(id)
+    await add.current([new File([f.blob], f.name, { type: 'application/octet-stream' })])
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary

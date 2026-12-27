@@ -1264,6 +1264,13 @@ export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 't
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
+/**
+ * What one message puts in the model request itself. A provider refuses a request with more than 20 pictures unless each is small, and one over about 32 MB
+ * (base64 adds a third). Anything past this is still sent: it is stored, named to the Bot, and opened with attachment_read.
+ */
+export const MESSAGE_IMAGES = 20, MESSAGE_IMAGE_BYTES = 20 * 1024 * 1024
+/** Files one message can name; each costs the Bot a line. */
+export const MESSAGE_FILES = 500
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number; web?: WebPageRef }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
@@ -1297,7 +1304,7 @@ export interface BotFile {
   delivered?: number
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
-export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
+export interface FileTree { /** Files the folder holds past the most a list can show. */ leftOut?: number; folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
 /** A deleted file (or, with `pluginId`, another plugin's item such as a canvas) waiting in the Trash (30 days). */
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind'] | 'canvas'; size: number; deletedAt: number; expiresAt: number; /** Set for items another plugin keeps in this Trash (absent = a file). */ pluginId?: string }
 /** One search hit; `n` is the [n] citation. */
@@ -2498,6 +2505,8 @@ export interface DownloadPrefs {
 /** Why the home server could not be reached (desktop main probe). */
 export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
 
+/** Instead of a file's bytes: its address on the app's own server (`/api/...`), which the desktop streams to disk at any size. */
+export interface FromServer { path: string }
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean; /** BOATHOUSE_LOWFX: '1' forces the low-effects mode on, '0' off; unset asks the graphics renderer. */ lowFx?: string }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
@@ -2626,16 +2635,17 @@ export interface DesktopApi {
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
     /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
     capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
-    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recSave` writes the finished file under browser-artifacts (null: refused, over 50 MiB or not mp4/webm); `recEnd` stops watching. */
+    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recWrite` adds the next piece of the video to its file on disk (false: the disk is nearly full, or not a tab being recorded); `recSave` finishes that file under browser-artifacts (null: there is none); `recEnd` stops watching. */
     recBegin(guestId: number, input: boolean): Promise<{ w: number; h: number } | null>
     recFrame(guestId: number, maxW: number): Promise<Uint8Array | null>
-    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm', keepDays?: number): Promise<string | null>
+    recWrite(guestId: number, bytes: Uint8Array, ext: 'mp4' | 'webm'): Promise<boolean>
+    recSave(guestId: number, keepDays?: number): Promise<string | null>
     recEnd(guestId: number): Promise<void>
     /** Input on a tab being recorded (owner presses and keys, a Bot's cursor target), in the page's CSS pixels. */
     onRecInput(cb: (e: { guestId: number; k: 'mouse' | 'glide'; x: number; y: number } | { guestId: number; k: 'key'; label: string }) => void): () => void
     /** A Bot asked to start or stop recording one of its tabs: answer with recReply. */
     onRecCmd(cb: (e: { id: string; op: 'start' | 'stop'; guestId: number }) => void): () => void
-    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }): Promise<void>
+    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }): Promise<void>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
@@ -2824,7 +2834,7 @@ export interface DesktopApi {
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
-  saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  saveDelivered(key: string, name: string, data: ArrayBuffer | FromServer): Promise<boolean>
   /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. `assets` (md only): images written beside the .md at their relative paths. */
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
@@ -2832,9 +2842,9 @@ export interface DesktopApi {
   /** An ```html preview block's page address in the sandboxed canvas scheme (scripts run, nothing goes out), or null when it cannot be shown that way. */
   canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
-  revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  revealDelivered(key: string, name: string, data?: ArrayBuffer | FromServer): Promise<boolean>
   /** Native file drag out (P25): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
-  stageDrag(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  stageDrag(key: string, name: string, data: ArrayBuffer | FromServer): Promise<boolean>
   startDrag(key: string): void
   /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
   openOfficeCopy(name: string, data: Uint8Array): Promise<{ id: string } | { error: string }>

@@ -23,7 +23,7 @@ import { approvalPath } from './lib/peerApprovals'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
+import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_IDLE_MS, uploadSettleMs, ApiTimeoutError, fetchWithTimeout, guardUpload, limiter, request, withAuthRetry, type ReqEnv } from './lib/net'
 import { setAuthExpired } from './lib/authState'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
@@ -158,6 +158,7 @@ const q = (params: Record<string, string | number | undefined>) => {
   return str ? `?${str}` : ''
 }
 
+const uploads = limiter(3)
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
 async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, web?: WebPageRef): Promise<T> {
   const body = new FormData()
@@ -175,12 +176,12 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
   const conn = await getConnection()
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
-    // No progress for a while (half-open path) or an absurdly long upload: abort so the caller's failure path runs instead of hanging.
-    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, capMs: UPLOAD_CAP_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
+    // No progress for a while (half-open path): abort so the caller's failure path runs instead of hanging.
+    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
     x.open('POST', conn.url + path)
     x.setRequestHeader('authorization', `Bearer ${conn.token}`)
     x.upload.onprogress = (e) => { g.progress(); if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
-    x.upload.onload = () => g.progress() // the body is sent: now the idle clock covers the server's reply
+    x.upload.onload = () => g.progress(uploadSettleMs(file.size)) // the body is sent: now the idle clock covers the server's reply
     x.onerror = () => { g.done(); reject(new ApiError(0, 'Upload failed. Is the server reachable?')) }
     x.onload = () => {
       g.done()
@@ -191,15 +192,17 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
     x.send(body)
   })
   }
-  return withAuthRetry(authEnv(), once)
+  return uploads(() => withAuthRetry(authEnv(), once))
 }
 /** Original bytes (blob route, following the redirect from /api/files/:id/blob). */
-async function bytes(path: string): Promise<ArrayBuffer> {
-  if (isMock()) return mockBytes(path)
+const bytes = async (path: string): Promise<ArrayBuffer> => (isMock() ? mockBytes(path) : (await original(path)).arrayBuffer())
+/** The same as a Blob: the browser keeps a big one on disk, so prefer it for a file that is only passed on (saved, attached). */
+const blob = async (path: string): Promise<Blob> => (isMock() ? new Blob([await mockBytes(path)]) : (await original(path)).blob())
+async function original(path: string): Promise<Response> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, { headers: { authorization: `Bearer ${conn.token}` } })
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
-  return res.arrayBuffer()
+  return res
 }
 /** Server-rendered preview (404 = none). */
 async function thumb(type: string, id: string, v?: number): Promise<Blob> {
@@ -560,6 +563,7 @@ export const api = {
   unlockText: (base: string, password: string) => req<{ text: string }>('POST', `${base}/unlock-text`, { password }),
   unlockBytes: async (base: string, password: string): Promise<ArrayBuffer> => (await rawOk(await rawFetch(`${base}/unlock`, jsonInit('POST', { password })))).arrayBuffer(),
   bytes,
+  blob,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),
   docxHtml: (path: string) => req<DocxDoc>('GET', path),

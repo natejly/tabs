@@ -7,7 +7,7 @@ import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import { caps, diskFiles } from './plugins/files/disk.js'
 import { ragPlugin } from './ragtest.js'
-caps.files = 50 // these tests exercise the cap; the real one is 500
+caps.files = 50 // these tests exercise the cap; the real one is 5000
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
