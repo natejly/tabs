@@ -292,10 +292,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    */
   triggerInfo?(ctx: Ctx, t: { event: string; key?: string }, o: { agentId: string; by?: 'bot' }): { words?: string; problem?: string }
   /**
-   * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` had to wait (for the Claude plan, behind a long run, for a retry) and are about to run: what each `ref` is by now.
-   * `null` = it no longer counts (cancelled, or it comes again by itself at its new time); a `ref` left out runs as it was. `until` as in `start`.
+   * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` or `.fire` had to wait (for the Claude plan, behind a long run, for a retry) and are about to run: what each `ref` is by now.
+   * `texts`: what the run would be told of each, for one given with `fire`, which has no `ref` of the plugin's own.
+   * `null` = it no longer counts (cancelled, or it comes again by itself at its new time); `problem` = the Bot may not have it any more, so it goes on a card that says why; a `ref` left out runs as it was. `until` as in `start`.
    */
-  eventsNow?(ctx: Ctx, o: { routineId: string; refs: string[]; now: number }): Promise<Record<string, { payload: unknown; until?: number } | null>>
+  eventsNow?(ctx: Ctx, o: { routineId: string; refs: string[]; texts: Record<string, string>; now: number }): Promise<Record<string, { payload: unknown; until?: number } | { problem: string } | null>>
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** This routine belongs to a record of yours (the canvas it refreshes, the goal it checks) and means nothing without it: it is never copied to another Bot or written into a Bot file. */

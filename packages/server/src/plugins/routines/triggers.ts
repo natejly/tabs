@@ -182,6 +182,9 @@ export const buildPrompt = (r: Stored, p?: Payload): string =>
     STYLE,
   ].filter(Boolean).join('\n\n')
 
+/** `others`: the run is, or was, for more than these. */
+const passedAgain = (n: number, others: boolean): string => `${n > 1 ? `${n} events` : others ? 'an event' : 'its event'} had passed before it could run again`
+
 interface Report { message: string; done: boolean; note?: string; entryId?: string }
 
 /** `ctx.triggers`: fires routines for every trigger kind, and carries the run limits and timers. */
@@ -289,7 +292,7 @@ export class Triggers {
     const left = this.owed(h).filter((e) => !refs.includes(e.ref))
     if (left.some((e) => !isOver(e, now))) return h.bare ? setResume(this.ctx, r.id, r.agentId, h.resumeAt) : undefined
     setResume(this.ctx, r.id, r.agentId, undefined)
-    if (left.length) this.missed(r, `${left.length > 1 ? `${left.length} events` : refs.length ? 'an event' : 'its event'} had passed before it could run again`, left.map((e) => e.ref))
+    if (left.length) this.missed(r, passedAgain(left.length, refs.length > 0), left.map((e) => e.ref))
   }
 
   /** A run starts: its events are with it now and no longer with the plan card, so a crash during it is told as that and they are not run again by the reset. */
@@ -323,22 +326,37 @@ export class Triggers {
   }
   private async ask(r: Stored, refs: string[], now: number): Promise<void> {
     try {
-      const is = await this.ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)!.eventsNow!(this.ctx, { routineId: r.id, refs, now })
-      for (const ref of refs) if (is[ref] !== undefined) this.change(r, ref, is[ref])
+      const texts = Object.fromEntries((holdOf(this.ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref)).map((e) => [e.ref, e.text]))
+      const is = await this.ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)!.eventsNow!(this.ctx, { routineId: r.id, refs, texts, now })
+      const no = new Map<string, string[]>()
+      for (const ref of refs) {
+        const e = is[ref]
+        if (e && 'problem' in e) no.set(e.problem, [...(no.get(e.problem) ?? []), ref])
+        else if (e !== undefined) this.change(r, ref, e)
+      }
+      for (const [problem, its] of no) {
+        this.pending.set(r.id, this.uncovered(r.id, its))
+        this.barred(r, problem, its)
+      }
     } catch (e) { log.warn('routines', `[routines] ${errMsg(e)}`) } // cannot tell: it runs as it was
   }
   /** A retry is a late start as well: what is left of its events to run for, `null` for nothing. What had begun meanwhile goes on a card. What the owner asked for runs as it is. */
   private async left(r: Stored, payload?: Payload): Promise<Payload | undefined | null> {
     if (!payload?.refs?.length || payload.group || payload.asked) return payload
-    const now = this.now(), mine = (): Held[] => holdOf(this.ctx, r.id)?.events.filter((e) => payload.refs!.includes(e.ref)) ?? []
+    const now = this.now(), mine = (): Held[] => holdOf(this.ctx, r.id)?.events.filter((e) => payload.refs!.includes(e.ref) && promised(e)) ?? []
     const was = mine(), ask = this.askable(r, payload.refs)
     if (ask.length) await this.ask(r, ask, now)
     const is = mine(), over = is.filter((e) => isOver(e, now)).map((e) => e.ref)
     if (!over.length && is.length === was.length && is.every((e, i) => e.text === was[i]!.text)) return payload
-    if (over.length) this.missed(r, `${over.length > 1 ? `${over.length} events` : payload.refs.length > 1 ? 'an event' : 'its event'} had passed before it could run again`, over)
-    const [first, ...more] = heldPayloads(this.ctx, r.id, PAYLOAD_MAX, (e) => payload.refs!.includes(e.ref) && !over.includes(e.ref))
+    if (over.length) this.missed(r, passedAgain(over.length, payload.refs.length > 1), over)
+    const [first, ...more] = heldPayloads(this.ctx, r.id, PAYLOAD_MAX, (e) => is.some((x) => x.ref === e.ref) && !over.includes(e.ref))
     if (more.length) this.pending.set(r.id, [...more, ...(this.pending.get(r.id) ?? [])]) // longer than it was: the rest right after it
     return first ? { ...payload, ...first } : null
+  }
+  /** What the owner has taken back since the event came stops it. It goes on a card, whose "Run now" is their yes to it. */
+  private barred(r: Stored, problem: string, refs?: string[]): void {
+    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', /[.!?]$/.test(problem) ? problem : `${problem}.`, { refs })
+    this.logSkip(r, `Skipped: ${problem}`)
   }
   private change(r: Stored, ref: string, is: { payload: unknown; until?: number } | null): void {
     if (!is) {
@@ -395,25 +413,25 @@ export class Triggers {
   }
 
   // ---- plugin events ----
-  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started, queued, or kept until the plan resets) and how many dropped it. With `dedupe` the caller offers again what was dropped. */
-  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[], /** The caller tracks this event with `eventState` and keeps it itself when it is refused. */ kept?: { ref: string; group: string }): { started: number; dropped: number; routineIds: string[] } {
+  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started, queued, or kept until the plan resets) and which ones refused it. With `dedupe` the caller offers it again to those. */
+  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string, routineId: string) => boolean, dedupe?: string[], /** The caller tracks this event with `eventState` and keeps it itself when it is refused. */ kept?: { ref: string; group: string }): { started: number; routineIds: string[]; refused: string[] } {
     const m = this.ctx.plugins.get(pluginId)
-    const n = { started: 0, dropped: 0, routineIds: [] as string[] }
+    const n = { started: 0, routineIds: [] as string[], refused: [] as string[] }
     if (!m?.triggers?.some((t) => t.event === event)) return n
     const keys = key === undefined ? [] : [key].flat()
     for (const r of this.ctx.scheduler.list()) {
       const t = r.trigger
-      if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId)) || needsOf(this.ctx, r)) continue
+      if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId, r.id)) || needsOf(this.ctx, r)) continue
       const seen = this.delivered.get(r.id) ?? new Set<string>()
       if (dedupe?.length && dedupe.every((d) => seen.has(d))) continue // A5: this routine already got this mail; only the routines that dropped it retry
-      if (dedupe && !kept && this.full(r.id)) { n.dropped++; continue }
+      if (dedupe && !kept && this.full(r.id)) { n.refused.push(r.id); continue }
       const text = asText(payload)
       if (this.admit(r.id, { label: pluginId, text, ...(kept ? { refs: [kept.ref], group: kept.group } : {}) }) || (!kept && this.waiting(r.id).some((e) => e.label === pluginId && e.text === text))) {
         n.started++
         n.routineIds.push(r.id)
         for (const d of dedupe ?? []) seen.add(d)
         this.delivered.set(r.id, new Set([...seen].slice(-500))) // ponytail: in memory, so a restart may re-deliver once
-      } else n.dropped++
+      } else n.refused.push(r.id)
     }
     return n
   }
@@ -427,7 +445,9 @@ export class Triggers {
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
     return {
-      fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe),
+      fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string, routineId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe),
+      /** Would this routine keep one more event from `fire` now? False = it would be refused (too many wait) or dropped (it ran too often in the last hour), so a plugin that can wait with it does. */
+      room: (routineId: string): boolean => !this.full(routineId) && this.recent(routineId, this.now()).length < MAX_RUNS_PER_HOUR,
       /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
       routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
       /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. `ref`: the plugin's own name for it, new for each start, for `willRun` and `eventsNow`. */
@@ -574,11 +594,10 @@ export class Triggers {
       this.logSkip(r, `Skipped: ${m?.name ?? 'an app it needs'} is not connected`)
       return drop('needs_plugin')
     }
-    // It was allowed when the event came. What the owner has taken back since stops one that waited too; their own "Run now" is a yes to that event.
+    // It was allowed when the event came; one that waited is asked about again.
     const problem = r.trigger.kind === 'plugin' && payload && !payload.asked ? needsOf(ctx, r) : undefined
     if (problem) {
-      card('needs', 'its event is no longer available to this Bot', /[.!?]$/.test(problem) ? problem : `${problem}.`)
-      this.logSkip(r, `Skipped: ${problem}`)
+      this.barred(r, problem, refs)
       return drop('needs_permission')
     }
     return false
@@ -825,8 +844,10 @@ export class Triggers {
     const errStreak = failed ? (cur.errStreak ?? 0) + (outage || cur.state !== 'active' ? 0 : 1) : 0 // a paused one only runs by hand: the owner is working on it
     let state = cur.state
     let notice: string | undefined
-    // A plan that ran out mid-run: run again at the reset, unless that could double something.
-    const resumeAt = planOut && !report && !acted ? planOut + PLAN_WAIT_PAD_MS : undefined
+    // A plan that ran out mid-run: run again at the reset, unless that could double something. The reset runs nothing that is over by now, so no card may promise that.
+    const over = planOut && !report && !acted ? (holdOf(ctx, cur.id)?.events ?? []).filter((e) => payload?.refs?.includes(e.ref) && isOver(e, this.now())).map((e) => e.ref) : []
+    const ahead = payload?.refs?.filter((x) => !over.includes(x))
+    const resumeAt = planOut && !report && !acted && (!over.length || ahead?.length) ? planOut + PLAN_WAIT_PAD_MS : undefined
     if (resumeAt) setResume(ctx, cur.id, cur.agentId, resumeAt, !payload?.refs || !!holdOf(ctx, cur.id)?.bare)
     const ok = !!report || (!failed && !planOut && !timedOut && !stopped)
     if (ok) doneEvents(ctx, cur.id, payload?.refs)
@@ -853,8 +874,10 @@ export class Triggers {
     const o = { acted, refs: payload?.refs }
     const known = outage && shares(ctx, cur.id, providerGone ? 'provider' : 'unreachable') // an outage can last days: its card counts, the chat is told once
     // Its own card when it is not run again by itself: a later event on the shared one would promise it a run.
-    if (planOut && !report) flag(ctx, this.notifier, cur, resumeAt ? 'plan' : 'cut', resumeAt ? 'the Claude plan is out' : 'the Claude plan ran out partway', resumeAt ? planWaitText(planOut, cur.state === 'active') : 'It was not run again by itself.', { href: 'settings:models', ...o })
-    else if (failed && needsModel) flag(ctx, this.notifier, cur, 'provider', "its model can't do background work", `${errText} Pick a model for background work:`, { href: 'settings:models', title: `${cur.name} didn't run`, refs: payload?.refs, fix: { code: NEEDS_UNATTENDED_MODEL, routineId: cur.id } })
+    if (planOut && !report) {
+      if (over.length) this.missed(cur, `the Claude plan ran out, and ${passedAgain(over.length, !!ahead?.length)}`, over)
+      if (resumeAt || !over.length) flag(ctx, this.notifier, cur, resumeAt ? 'plan' : 'cut', resumeAt ? 'the Claude plan is out' : 'the Claude plan ran out partway', resumeAt ? planWaitText(planOut, cur.state === 'active') : 'It was not run again by itself.', { href: 'settings:models', ...o, refs: ahead })
+    } else if (failed && needsModel) flag(ctx, this.notifier, cur, 'provider', "its model can't do background work", `${errText} Pick a model for background work:`, { href: 'settings:models', title: `${cur.name} didn't run`, refs: payload?.refs, fix: { code: NEEDS_UNATTENDED_MODEL, routineId: cur.id } })
     else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', signedOut ? 'the model provider refused the sign-in' : 'the model provider is not set up', errText, { href: 'settings:models', ...o })
     else if (failed && unreachable) flag(ctx, this.notifier, cur, 'unreachable', 'the model could not be reached', errText, o)
     else if (failed) flag(ctx, this.notifier, cur, 'failed', 'it failed', errText, o)

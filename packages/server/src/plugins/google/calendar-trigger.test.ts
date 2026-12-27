@@ -1533,6 +1533,42 @@ test('"Run now" that waited behind a run while the plan ran out: a meeting that 
   } finally { t.cleanup() }
 })
 
+test('"Run now" for a meeting that has begun, and the plan runs out in that run: no promise that nothing keeps, its card stays until a press runs it', async () => {
+  for (const beta of [false, true]) { // "beta" is still ahead: only that one is promised a run
+    const t = timeline('15')
+    const out = (m: number) => () => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', T0 + m * MIN) }
+    try {
+      await t.go(0)
+      t.set(ev('alpha', T0 + 60 * MIN), ...(beta ? [ev('beta', T0 + 600 * MIN)] : []))
+      await t.go(100) // the app was closed when it was due
+      if (beta) {
+        t.claude.until = Date.now() + 3 * 3_600_000
+        await t.go(585) // "beta" waits, and a press is for both
+        t.claude.until = 0
+      }
+      const now = beta ? 590 : 101
+      t.at(now)
+      t.claude.meets = [out(now + 5)]
+      await t.press('missed')
+      await waitFor(() => listRuns(t.ctx, t.r.id)[0]?.summary === 'skipped (plan limit)' && !t.ctx.triggers.busy(t.r.id))
+      assert.match(missedCard(t.ctx, t.r.id)!.title, beta ? /the Claude plan ran out, and an event had passed/ : /the Claude plan ran out, and its event had passed/)
+      assert.equal(!!t.ctx.inbox.get('routine-fail:all:plan'), beta)
+      const held = holdOf(t.ctx, t.r.id)!
+      assert.deepEqual(held.events.map((e) => [/"title":"(\w+)"/.exec(e.text)![1], e.why]), [['alpha', 'missed'], ...(beta ? [['beta', 'plan']] : [])])
+      assert.equal(held.resumeAt !== undefined, beta)
+      const told = ran(t).length
+      await t.tick(now + 7); await t.still(); await good(t.ctx, t.r.id, beta ? 1 : 0)
+      assert.deepEqual(ran(t).slice(told), beta ? ['beta'] : [])
+      assert.equal(titlesOf(t.ctx, t.r.id).length, 1) // the same card, not a second story
+      assert.doesNotMatch(missedCard(t.ctx, t.r.id)!.summary, /\d times/)
+      await t.press('missed')
+      await good(t.ctx, t.r.id, beta ? 2 : 1)
+      assert.equal(ran(t).at(-1), 'alpha')
+      assert.deepEqual([holdOf(t.ctx, t.r.id), titlesOf(t.ctx, t.r.id)], [undefined, []])
+    } finally { t.cleanup() }
+  }
+})
+
 test('a retry after a network failure is a late start too: not for a meeting that began, was cancelled or was put off during the wait', async (tt) => {
   const blip = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
   /** The run for "alpha" at minute 45 meets a blip; `during` is what happens before the retry. */

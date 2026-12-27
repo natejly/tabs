@@ -200,7 +200,7 @@ function wake(ctx: Ctx, w: Watch, e: { key: string; headline: string; text: stri
   const payload = `${e.headline}\nWatch: ${w.name}\n${e.text}`
   const ref = `${w.id}:${e.key}`
   const r = ctx.triggers.fire('watches', 'changed', payload, w.agentId, undefined, [ref], { ref, group: w.id })
-  if (r.started === 0) { logActivity(ctx, w.agentId, 'blocked', `Watch "${w.name}" saw a change but the Bot could not be woken (${r.dropped ? 'busy or paused' : 'watches are off for this Bot'})`, true); return false }
+  if (r.started === 0) { logActivity(ctx, w.agentId, 'blocked', `Watch "${w.name}" saw a change but the Bot could not be woken (${r.refused.length ? 'busy or paused' : 'watches are off for this Bot'})`, true); return false }
   return { routineId: r.routineIds[0]!, ref }
 }
 
