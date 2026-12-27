@@ -7,7 +7,7 @@ import { after, mock, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'botdl-'))
 mock.module('electron', { namedExports: { app: { getPath: () => root }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, dialog: {} } })
-mock.module(new URL('../main/server.ts', import.meta.url).href, { namedExports: { serverUrl: () => 'http://server.invalid', serverToken: () => 't' } })
+mock.module(new URL('../main/server.ts', import.meta.url).href, { namedExports: { serverUrl: () => 'http://server.invalid', checkedToken: async () => 't' } })
 let answer: (allow: boolean) => void = () => {}
 mock.method(globalThis, 'fetch', () => new Promise((ok) => { answer = (allow) => ok(new Response(JSON.stringify({ allow }))) }))
 after(() => rmSync(root, { recursive: true, force: true }))

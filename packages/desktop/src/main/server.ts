@@ -64,7 +64,7 @@ export function streamOpen(on: boolean): void {
 }
 let checking: Promise<boolean> | undefined
 /** Is it this computer's own server that a request sent to its port now would reach? */
-export const localIsOurs = async (): Promise<boolean> => held || (checking ??= localAnswerer(PATIENT_MS).then((who) => who === 'ours').finally(() => { checking = undefined }))
+const localIsOurs = async (): Promise<boolean> => held || (checking ??= localAnswerer(PATIENT_MS).then((who) => who === 'ours').finally(() => { checking = undefined }))
 
 /** True when this run's server answers. The local one must also prove that it is this data folder's (nothing secret is sent to find out); anything else on its port throws PortTaken. */
 async function healthy(timeoutMs?: number): Promise<boolean> {
@@ -213,12 +213,18 @@ export function readLocalToken(): string {
   return raw.token
 }
 
+/** May a request of the app's windows to this computer's own port go out? Also when the home server is reached at that very address (a tunnel): the window then holds that server's token, not this computer's. */
+export const windowMayAsk = async (): Promise<boolean> => {
+  const home = remoteServer()
+  return (!!home && new URL(home.url).origin === new URL(LOCAL_URL).origin) || localIsOurs()
+}
+
 /** The owner token for a call to this computer's own server, whichever server the run is on: only while the program on the port is that server. */
 export async function localToken(): Promise<string> {
   if (!(await localIsOurs())) throw new Error("This computer's own server is not running")
   return readLocalToken()
 }
-/** serverToken() for a call that may come while the server is away. */
+/** The token for any single call. The event stream can be closed for seconds, or for as long as the owner is asked about the port, while the server is there: then the server is asked to prove itself. */
 export const checkedToken = async (): Promise<string> => (remoteServer() ? serverToken() : localToken())
 /** The token for a new event stream. Always a fresh proof: how long ago the last one was says nothing about what has the port now. The owner is told when it is another program. */
 export async function streamToken(): Promise<string> {
@@ -262,6 +268,7 @@ export function adoptRemoteToken(token: string): void {
   if (resolved) resolved = remote
 }
 export const serverUrl = () => remoteServer()?.url ?? LOCAL_URL
+/** For the event stream and what it reads as it opens: throws while the stream to this computer's own server is closed. Everything else: checkedToken(). */
 export const serverToken = () => current().token
 
 const probes = new Map<string, AdaptiveProbe>()

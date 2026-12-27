@@ -31,7 +31,7 @@ import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
 import { dataFile, logsDir, repoRoot } from './paths'
-import { ensureServer, serverToken, serverUrl, setPortTakenPrompt, stopSpawnedServer } from './server'
+import { checkedToken, ensureServer, serverUrl, setPortTakenPrompt, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
 import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
@@ -99,7 +99,7 @@ const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> }
 
 async function syncDesktopPlugins() {
   try {
-    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
     if (!r.ok) return
     const s = (await r.json()) as { disabledPlugins?: string[] }
     desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), s.disabledPlugins ?? []))
@@ -121,7 +121,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (f) {
     try {
       // ponytail: the version in the URL only busts the cache; the current text is served.
-      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${serverToken()}` } })
+      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
@@ -132,7 +132,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (!c) return new Response('Not found', { status: 404 })
   try {
     const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
-      headers: { authorization: `Bearer ${serverToken()}` },
+      headers: { authorization: `Bearer ${await checkedToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
     const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }

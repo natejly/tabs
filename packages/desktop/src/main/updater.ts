@@ -5,7 +5,7 @@ import { rememberSecret, redact } from '@boathouse/protocol/redact'
 import { t } from '../shared/i18n'
 import path from 'node:path'
 import { redactToken } from './logic'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { newerBuild, readSource, updateCommand } from './updaterLinux'
 import { channelFrom, channelOptions, checkDue, dialogFor, UPDATE_CHECK_MS, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
@@ -32,7 +32,7 @@ export const updateStatus = (): DesktopUpdateStatus => ({ ...status, version: ap
 
 async function readChannel(): Promise<UpdateChannel> {
   try {
-    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` }, signal: AbortSignal.timeout(3000) })
     if (r.ok) return channelFrom(((await r.json()) as { updateChannel?: unknown }).updateChannel, process.env.BOATHOUSE_UPDATE_CHANNEL)
   } catch { /* server down: the env switch */ }
   return channelFrom(undefined, process.env.BOATHOUSE_UPDATE_CHANNEL)

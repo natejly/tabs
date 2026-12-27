@@ -18,7 +18,7 @@ import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { cleanStyleValue, STYLE_MAX, styleJs } from '../shared/styleTweak'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
-import { remoteServer, serverToken, serverUrl } from './server'
+import { checkedToken, remoteServer, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
@@ -154,7 +154,7 @@ export function installWebGuard(appUrls: () => string[]): void {
 
 // ---- "Hand to <Bot>" with the login, and "Take back" ----
 const post = async (path: string, body: unknown): Promise<{ ok: boolean; json: any }> => {
-  const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
+  const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
   return { ok: r.ok, json: await r.json().catch(() => null) }
 }
 

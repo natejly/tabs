@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -150,6 +150,39 @@ test('after it has connected, a program that takes the place of the server never
   open.get('/api/approvals')!.destroy()
   await new Promise((r) => setTimeout(r, 300))
   assert.deepEqual(keyed(), [])
+})
+
+test('Stop all and Resume reach a server that is there while the event stream to it is not open; a program in its place gets neither', async () => {
+  const desktop = await import('./server'), { resume, stopAll } = await import('./control')
+  desktop.streamOpen(false) // it can take seconds to open again, and it stays closed while the owner is asked about the port
+  got = []
+  slow = false
+  reply = own
+  await stopAll()
+  await resume()
+  assert.deepEqual(keyed().map((g) => `${g.path} ${g.key}`), [`/api/stop-all Bearer ${owner}`, `/api/resume Bearer ${owner}`])
+  got = []
+  reply = html
+  await assert.rejects(stopAll(), /did not confirm/)
+  assert.deepEqual([...new Set(got.map((g) => `${g.path} ${g.key}`))], ['/health undefined'])
+})
+
+test('static: serverToken() is for the event stream; everything else asks with checkedToken(), which works while the stream is away', () => {
+  const uses = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !['server.ts', 'events.ts'].includes(f) && /\bserverToken\b/.test(readFileSync(join(import.meta.dirname, f), 'utf8')))
+  assert.deepEqual(uses, [])
+})
+
+test("a home server that is reached at this computer's own address (a tunnel) is let through to the window; one that is elsewhere changes nothing", async (t) => {
+  const saved = join(root, 'settings.json'), home = (url: string) => writeFileSync(saved, JSON.stringify({ remoteServer: { url, token: 'h'.repeat(64) } }))
+  t.after(() => rmSync(saved, { force: true }))
+  reply = () => said({ dataRootId: dataRootId('/elsewhere') })
+  home(`http://127.0.0.1:${port}`)
+  assert.equal(await (await openApp('tunnel')).windowMayAsk(), true)
+  home('https://home.example')
+  const far = await openApp('far')
+  assert.equal(await far.windowMayAsk(), false)
+  reply = own
+  assert.equal(await far.windowMayAsk(), true)
 })
 
 test('the oldest servers say no more than any program: they are known by their process', { timeout: 30_000 }, async () => {

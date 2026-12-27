@@ -5,7 +5,7 @@ import { checkRequest, candidatesOf, payloadFor, wipe } from './botLoginCopyLogi
 import { ownerSavedLogins } from './chromeOwner'
 import type { IpcHandle } from './ipc'
 import { shareRefusal } from './remote'
-import { remoteServer, serverToken, serverUrl } from './server'
+import { checkedToken, remoteServer, serverUrl } from './server'
 
 /**
  * Settings > Browser > Logins for Bots > "Copy logins from my Chrome". This Mac has the owner's Chrome import (cookies in the Browser tab's session, saved passwords sealed by
@@ -26,7 +26,7 @@ export function registerBotLoginCopy(handle: IpcHandle): void {
     if (!sites.length) return { ok: false, error: 'Nothing to copy for those sites. Import from Chrome first, or sign in on them here.', copied: [] }
     try {
       const r = await fetch(`${serverUrl()}/api/boathouse-browser/logins/copy`, {
-        method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' },
+        method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' },
         body: JSON.stringify({ agentIds: req.agentIds, sites, confirmed: req.confirmed }), signal: AbortSignal.timeout(60_000),
       })
       const j = await r.json().catch(() => null) as { copied?: CopyLoginsResult['copied']; error?: string } | null

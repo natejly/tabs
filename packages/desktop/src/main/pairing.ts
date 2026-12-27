@@ -4,7 +4,7 @@ import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@boathouse/
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState, renameBackend, setBackendMachine } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
-import { localToken, serverToken, serverUrl } from './server'
+import { checkedToken, localToken, serverUrl } from './server'
 import { reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
@@ -164,5 +164,5 @@ export async function askPairRequest(raw: unknown): Promise<void> {
   const opts = { type: 'warning' as const, ...t, buttons: ['Approve', 'Deny'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   const yes = (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
-  try { await fetch(`${serverUrl()}/api/devices/pair/requests/${r.requestId}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ approve: yes }), signal: AbortSignal.timeout(10_000) }) } catch { /* expired or the server went away: the code was never usable */ }
+  try { await fetch(`${serverUrl()}/api/devices/pair/requests/${r.requestId}`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ approve: yes }), signal: AbortSignal.timeout(10_000) }) } catch { /* expired or the server went away: the code was never usable */ }
 }

@@ -5,7 +5,7 @@ import { basename, isAbsolute, join, posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { GuestNet, HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, pageWebRtcPolicy, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
@@ -28,9 +28,9 @@ const byKey = new Map<string, string>()
 const htmlSession = (): Session => session.fromPartition(HTML_PARTITION)
 export const isHtmlSession = (s: Session): boolean => s === htmlSession()
 
-const auth = () => ({ authorization: `Bearer ${serverToken()}` })
+const auth = async () => ({ authorization: `Bearer ${await checkedToken()}` })
 const api = async <T>(path: string): Promise<T | null> => {
-  try { const r = await fetch(`${serverUrl()}${path}`, { headers: auth(), signal: AbortSignal.timeout(15_000) }); return r.ok ? ((await r.json()) as T) : null } catch { return null }
+  try { const r = await fetch(`${serverUrl()}${path}`, { headers: await auth(), signal: AbortSignal.timeout(15_000) }); return r.ok ? ((await r.json()) as T) : null } catch { return null }
 }
 interface LibFile { id: string; name: string; path?: string; agentId: string; ownerKind?: string; blobId?: string; text?: string }
 const libPath = (f: LibFile): string => f.path ?? f.name
@@ -52,7 +52,7 @@ const netAllowed = (b: Buffer): boolean => allowList().includes(hashOf(b))
 /** A Library file's bytes (text or the stored blob), or null. */
 async function libBytes(att: boolean, f: LibFile): Promise<Buffer | null> {
   if (f.blobId) {
-    const r = await fetch(`${serverUrl()}${att ? '/api/attachments' : '/api/files'}/${encodeURIComponent(f.id)}/blob`, { headers: auth(), redirect: 'follow', signal: AbortSignal.timeout(30_000) }).catch(() => null)
+    const r = await auth().then((headers) => fetch(`${serverUrl()}${att ? '/api/attachments' : '/api/files'}/${encodeURIComponent(f.id)}/blob`, { headers, redirect: 'follow', signal: AbortSignal.timeout(30_000) })).catch(() => null)
     return r?.ok ? Buffer.from(await r.arrayBuffer()) : null
   }
   return typeof f.text === 'string' ? Buffer.from(f.text, 'utf8') : null

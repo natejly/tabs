@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -42,9 +42,15 @@ async function computer(theme: string, size: { width: number; height: number }) 
   const down = async () => { const s = server!; await new Promise((r) => { s.once('exit', r); s.kill() }) }
   const c = {
     call, up, down,
-    /** Starts the app. Its port question is a native box: what it says is noted, and `answer` answers it. */
-    async launch(port: number) {
-      const a = app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs(port), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
+    /** Starts the app, on another data folder with `home` as its home server when that is given. Its port question is a native box: what it says is noted, and `answer` answers it. */
+    async launch(port: number, home?: string) {
+      const other = join(root, 'other')
+      if (home) { // paired with it, as the settings file says it
+        const { token } = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')) as { token: string }
+        mkdirSync(other)
+        writeFileSync(join(other, 'settings.json'), JSON.stringify({ remoteServer: { url: home, token } }))
+      }
+      const a = app = await electron.launch({ args: [join(here, '../..'), `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs(port), ...(home && { BOATHOUSE_DATA_ROOT: other }), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
       await a.evaluate(({ dialog }) => {
         const g = globalThis as unknown as { asked: unknown[]; answer?: (n: number) => void }
         g.asked = []
@@ -59,6 +65,8 @@ async function computer(theme: string, size: { width: number; height: number }) 
       return {
         page,
         asked: () => a.evaluate(() => (globalThis as unknown as { asked: { message: string; detail: string; buttons: string[] }[] }).asked),
+        /** What a canvas frame in the window would get. */
+        canvas: () => a.evaluate(({ net }) => net.fetch('canvas://c/none/1').then((r) => r.status)),
         answer: (n: number) => a.evaluate((_e, n) => (globalThis as unknown as { answer: (n: number) => void }).answer(n), n),
       }
     },
@@ -149,8 +157,15 @@ test('a web project that takes the port of a running app is named and never give
 
     await site.close()
     await pc.up(port)
-    await app.answer(0)
+    // The box is still open, so the app's event stream is not back, but the server is: the window works, and Stop all must too.
     await expect(shownChat(page).root).toBeVisible({ timeout: 30_000 })
+    const halted = async () => ((await pc.call('GET', '/api/settings')) as { halted: boolean }).halted
+    await page.evaluate(() => window.desktop.stopAll!())
+    expect(await halted()).toBe(true)
+    await page.evaluate(() => window.desktop.resume!())
+    expect(await halted()).toBe(false)
+    expect(await app.canvas()).toBe(404) // the server's own answer. 502: it was not asked
+    await app.answer(0)
     const bots = (await pc.call('GET', '/api/agents')) as { id: string; isMain?: boolean }[]
     await pc.call('POST', '/api/sendPrompt', { agentId: (bots.find((b) => b.isMain) ?? bots[0]!).id, messageId: crypto.randomUUID(), text: 'back again' })
     await expect(shownChat(page).root.getByText('back again', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
@@ -160,4 +175,18 @@ test('a web project that takes the port of a running app is named and never give
     await pc.close()
     await site.close()
   }
+})
+
+// A home server on another computer, forwarded to this one at the address the app's own server would have.
+test('a home server at the address of this computer\'s own server is connected to, by the window too', async ({ theme, size }, info) => {
+  test.skip(info.project.name !== 'large-dark', 'nothing here depends on size or theme')
+  const pc = await computer(theme, size)
+  try {
+    const port = await freePort()
+    await pc.up(port)
+    const app = await pc.launch(port, `http://127.0.0.1:${port}`), page = await app.page()
+    await expect(shownChat(page).root).toBeVisible({ timeout: 20_000 })
+    expect(await app.canvas()).toBe(404)
+    expect(await app.asked()).toEqual([])
+  } finally { await pc.close() }
 })

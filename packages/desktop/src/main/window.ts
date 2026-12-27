@@ -6,7 +6,7 @@ import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl, parseSnippetUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { LOCAL_URL, pageCsp } from './remote'
-import { localIsOurs, remoteServer } from './server'
+import { remoteServer, windowMayAsk } from './server'
 import { backdropFor, darwinFrame, overlayColors, overlayFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './shortcuts'
 import { watchGlassAccent } from './accent'
@@ -39,7 +39,7 @@ export function lockDownSession(): void {
   })
   // The windows send the owner's key with each request. When the server is gone and another program has its port, the request fails here, as it does when nothing is there.
   // Not seen here: a request that was under way when the server ended. Chromium sends it again by itself, once, within a few ms.
-  s.webRequest.onBeforeRequest({ urls: [`${LOCAL_URL}/*`, `${LOCAL_URL.replace('http', 'ws')}/*`] }, (_d, cb) => void localIsOurs().then((ours) => cb({ cancel: !ours }), () => cb({ cancel: true })))
+  s.webRequest.onBeforeRequest({ urls: [`${LOCAL_URL}/*`, `${LOCAL_URL.replace('http', 'ws')}/*`] }, (_d, cb) => void windowMayAsk().then((ok) => cb({ cancel: !ok }), () => cb({ cancel: true })))
 }
 
 /** The app theme setting main knows ('system' or a built-in id; a custom theme arrives as its base). Starts from the saved one so the first window already has the right material. */

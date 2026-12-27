@@ -11,7 +11,7 @@ import { ApprovalTracker, SinceCursor, approvalAsEntry, isFreshEntry, parsePendi
 import { onUnauthorizedChange, setUnauthorized } from './probe'
 import { resolveApproval } from './notify'
 import { getHalted } from './local-settings'
-import { serverToken, serverUrl, streamOpen, streamToken } from './server'
+import { checkedToken, serverToken, serverUrl, streamOpen, streamToken } from './server'
 import { emitState, lifecycle, state } from './state'
 
 const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
@@ -120,7 +120,7 @@ export function startHaltedPoll(): void {
     let halted = getHalted()
     try {
       const res = await fetch(`${serverUrl()}/api/settings`, {
-        headers: { authorization: `Bearer ${serverToken()}` },
+        headers: { authorization: `Bearer ${await checkedToken()}` },
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) {
