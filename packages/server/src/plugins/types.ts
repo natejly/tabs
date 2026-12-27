@@ -263,6 +263,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
+  /**
+   * Reads one of this plugin's `triggers` as a Bot's routine has it. `words` is what the owner sees ("15 minutes before a calendar event");
+   * `problem` is why it can never fire (a key that makes no sense, an account this Bot may not use): such a routine cannot be saved, and one that got there later shows it.
+   * `by: 'bot'` = a Bot is saving it, which may be held to more than the owner.
+   */
+  triggerInfo?(ctx: Ctx, t: { event: string; key?: string }, o: { agentId: string; by?: 'bot' }): { words?: string; problem?: string }
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */

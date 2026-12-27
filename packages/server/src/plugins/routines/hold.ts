@@ -5,7 +5,7 @@ import { uid } from '../../util.js'
  * What a routine still owes the owner: the events of runs that have not succeeded yet, the time a plan-limit skip runs again,
  * and the gate script's state. Kept apart from the routine row, which every run rewrites.
  */
-export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string }
+export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number }
 export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; gateState?: string }
 
 export const HELD_MAX = 20
@@ -41,9 +41,9 @@ export function doneEvents(ctx: Ctx, routineId: string, refs: string[] | undefin
 export const setResume = (ctx: Ctx, routineId: string, agentId: string, at: number | undefined): void => edit(ctx, routineId, agentId, (h) => ({ ...h, resumeAt: at }))
 export const setGateState = (ctx: Ctx, routineId: string, agentId: string, state: string): void => edit(ctx, routineId, agentId, (h) => ({ ...h, gateState: state }))
 
-/** Every held event as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. */
-export function heldPayload(ctx: Ctx, routineId: string, max: number): { label: string; text: string; refs: string[] } | undefined {
-  const events = holdOf(ctx, routineId)?.events
+/** Every held event as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. With `now`, events that are over are left out (they stay held for the owner). */
+export function heldPayload(ctx: Ctx, routineId: string, max: number, now?: number): { label: string; text: string; refs: string[] } | undefined {
+  const events = holdOf(ctx, routineId)?.events.filter((e) => now === undefined || e.until === undefined || e.until > now)
   if (!events?.length) return undefined
   return { label: events.at(-1)!.label, text: events.map((e) => e.text).filter(Boolean).join('\n\n').slice(-max), refs: events.map((e) => e.ref) }
 }

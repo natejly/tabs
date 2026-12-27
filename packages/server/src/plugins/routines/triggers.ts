@@ -64,7 +64,7 @@ export interface Notifier {
   push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string; evenQuiet?: boolean }): Promise<PushResult>
 }
 
-export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; group?: string; gateState?: string }
+export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; group?: string; gateState?: string; /** See `Held.until`. */ until?: number }
 
 // ---- payload / secrets / public view ----
 
@@ -91,21 +91,34 @@ export const webhookPath = (ctx: Ctx, r: Stored): string => `/hooks/${r.id}?k=${
 export const scrub = (s: string): string =>
   s.replace(/\b(sk|pk|xox[a-z]?|ghp|gho)[-_][A-Za-z0-9_-]{8,}/g, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/[?&]k=\S+/g, '?k=[redacted]').replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted]').slice(0, 200)
 
+/** The plugin its event comes from is not connected, or is off for its Bot. */
+const needsPlugin = (ctx: Ctx, r: Stored, pluginId: string): string | undefined => {
+  const m = ctx.plugins.get(pluginId)
+  const agent = ctx.agents.get(r.agentId)
+  return m && agent && ctx.plugins.status(m).state === 'ready' && ctx.plugins.idsFor(agent).includes(m.id) ? undefined : `Needs ${m?.name ?? pluginId}`
+}
+
 /** Why this routine cannot fire right now, for the UI. */
 export function needsOf(ctx: Ctx, r: Stored): string | undefined {
   const t = r.trigger
   if (t.kind === 'webhook') return ctx.settings.get().allowWebhooks ? undefined : 'Webhooks are off'
   if (t.kind !== 'plugin') return undefined
+  return needsPlugin(ctx, r, t.pluginId) ?? ctx.plugins.get(t.pluginId)?.triggerInfo?.(ctx, t, { agentId: r.agentId }).problem
+}
+
+/** An app event in words: the plugin's own, else the event's label. */
+export function triggerText(ctx: Ctx, t: RoutineTrigger, agentId: string): string | undefined {
+  if (t.kind !== 'plugin') return undefined
   const m = ctx.plugins.get(t.pluginId)
-  const agent = ctx.agents.get(r.agentId)
-  return m && agent && ctx.plugins.status(m).state === 'ready' && ctx.plugins.idsFor(agent).includes(m.id) ? undefined : `Needs ${m?.name ?? t.pluginId}`
+  return m?.triggerInfo?.(ctx, t, { agentId }).words ?? m?.triggers?.find((d) => d.event === t.event)?.label
 }
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
   const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, promptBy: _p, isolated: _i, feed: _f, internal: _n, createdBySession: _cs, ...rest } = r
   const needs = needsOf(ctx, r)
-  return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(needs ? { needs } : {}) }
+  const words = triggerText(ctx, r.trigger, r.agentId)
+  return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(words ? { triggerText: words } : {}), ...(needs ? { needs } : {}) }
 }
 
 /**
@@ -144,13 +157,15 @@ export function migrateRoutines(ctx: Ctx): void {
   }
 }
 
-/** Throws 400 unless the trigger is valid for a routine that will be active. Cron rules stay in `Scheduler.validate`. */
-export function checkTrigger(ctx: Ctx, t: RoutineTrigger, timezone: string, now = Date.now()): void {
+/** Throws 400 unless the trigger is valid for a routine that will be active. Cron rules stay in `Scheduler.validate`. `saver`: this trigger is being set, so its plugin checks it too. */
+export function checkTrigger(ctx: Ctx, t: RoutineTrigger, timezone: string, saver?: { agentId: string; by?: 'bot' }, now = Date.now()): void {
   if (t.kind === 'cron') ctx.scheduler.validate(t.cron, timezone)
   else if (t.kind === 'once' && t.at <= now) throw new HttpError(400, 'The time must be in the future')
   else if (t.kind === 'plugin') {
     const m = ctx.plugins.get(t.pluginId)
-    if (!m?.triggers?.some((d) => d.event === t.event)) throw new HttpError(400, `${t.pluginId} has no "${t.event}" trigger`)
+    if (!m?.triggers?.some((d) => d.event === t.event)) throw new HttpError(400, `${t.pluginId} has no "${t.event}" trigger${m?.triggers?.length ? `. It has: ${m.triggers.map((d) => d.event).join(', ')}` : ''}`)
+    const problem = saver && m.triggerInfo?.(ctx, t, saver).problem
+    if (problem) throw new HttpError(400, problem)
   }
 }
 
@@ -174,8 +189,8 @@ export class Triggers {
   notifier: Notifier = ntfyNotifier
 
   /** A run that came due while the app was closed and is too old to catch up. */
-  missed(r: Stored): void {
-    flag(this.ctx, this.notifier, r, 'missed', 'it was due while the app was closed', 'It was too late to catch up, so it was skipped.')
+  missed(r: Stored, why = 'it was due while the app was closed'): void {
+    flag(this.ctx, this.notifier, r, 'missed', why, 'It was too late to catch up, so it was skipped.')
   }
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
@@ -231,7 +246,9 @@ export class Triggers {
       if (h.resumeAt == null || h.resumeAt > now || !r || r.state !== 'active' || this.running.has(r.id)) continue
       setResume(this.ctx, r.id, r.agentId, undefined)
       if (r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now) continue // the schedule's own catch-up is that one run
-      void this.fireRoutine(r.id, heldPayload(this.ctx, r.id, PAYLOAD_MAX))
+      const held = heldPayload(this.ctx, r.id, PAYLOAD_MAX, now)
+      if (!held && h.events.length) continue // everything it waited for is over; its card still offers "Run now"
+      void this.fireRoutine(r.id, held)
     }
   }
 
@@ -267,7 +284,18 @@ export class Triggers {
   }
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
-    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe) }
+    return {
+      fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe),
+      /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
+      routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
+      /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. */
+      start: (routineId: string, payload: unknown, until?: number): boolean => {
+        const r = this.ctx.scheduler.get(routineId) as Stored | undefined
+        if (r?.trigger.kind !== 'plugin' || r.trigger.pluginId !== pluginId || needsOf(this.ctx, r)) return false
+        const text = asText(payload)
+        return !!this.admit(r.id, { label: pluginId, text, ...(until === undefined ? {} : { until }) }) || !!holdOf(this.ctx, r.id)?.events.some((e) => e.label === pluginId && e.text === text)
+      },
+    }
   }
 
   // ---- one run ----
@@ -353,7 +381,7 @@ export class Triggers {
       this.logSkip(r, 'Skipped: Claude plan limit')
       return drop('plan_limit')
     }
-    if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) {
+    if (r.trigger.kind === 'plugin' && needsPlugin(ctx, r, r.trigger.pluginId)) {
       const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
       flag(ctx, this.notifier, r, 'needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.`, m ? { connect: m.id } : {})
       this.logSkip(r, `Skipped: ${m?.name ?? 'an app it needs'} is not connected`)

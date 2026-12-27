@@ -231,6 +231,47 @@ test('plugin triggers: only matching pluginId, event and key run; others cannot 
   }, [fakeGmail()])
 })
 
+test('plugin triggers: triggerInfo gives the words and refuses a key that cannot fire, for a Bot before its card', async () => {
+  const picky: PluginManifest = { ...fakeGmail(), triggerInfo: (_ctx, t, o) => ({ words: `Mail tagged ${t.key}`, ...(t.key === 'bad' ? { problem: 'No such tag' } : o.by === 'bot' && t.key === 'mine' ? { problem: 'Ask the owner' } : {}) }) }
+  await withCtx([], async ({ ctx, main }) => {
+    ctx.agents.update(main, { plugins: ['core', 'fakeg'] })
+    const at = (key: string) => ({ kind: 'plugin' as const, pluginId: 'fakeg', event: 'new_mail', key })
+    const owner = { actor: 'owner' } as never
+    assert.throws(() => ctx.scheduler.create(main, { name: 'x', prompt: 'p', trigger: at('bad') }, owner), /No such tag/)
+    const r = ctx.scheduler.create(main, { name: 'x', prompt: 'p', trigger: at('mine') }, owner)
+    const app = createApp(ctx, 'tok')
+    assert.equal((await (await app.request('/api/routines', { headers: H })).json() as Routine[])[0]!.triggerText, 'Mail tagged mine')
+    assert.throws(() => ctx.scheduler.create(main, { name: 'x', prompt: 'p', trigger: at('mine') }), /Ask the owner/)
+    ctx.scheduler.update(r.id, { paused: true })
+    ctx.scheduler.update(r.id, { paused: false }) // the owner set this trigger; a Bot may still pause and resume it
+    const def = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const c = { ctx, t: { agent: ctx.agents.get(main)!, tAgentId: main }, turn: {}, signal: new AbortController().signal } as unknown as ToolCtx
+    await assert.rejects(def.prepare!({ name: 'x', prompt: 'read the mail', trigger: at('mine') }, c), /Ask the owner/)
+    await assert.rejects(def.prepare!({ name: 'x', prompt: 'read the mail', trigger: { ...at('ok'), event: 'nope' } }, c), /It has: new_mail, other/)
+    assert.equal((await def.present!(ctx, { name: 'x', prompt: 'read the mail', trigger: at('ok') }, { agent: ctx.agents.get(main)! } as never)).summary, 'Mail tagged ok')
+  }, [picky])
+})
+
+test('plugin triggers: a plugin can start one routine, and learns whether it took the event', async () => {
+  await withCtx([[text('a')], [text('b')]], async ({ ctx, main }) => {
+    ctx.agents.update(main, { plugins: ['core', 'fakeg'] })
+    const r = mkRoutine(ctx, main, { trigger: { kind: 'plugin', pluginId: 'fakeg', event: 'new_mail' } })
+    const cron = mkRoutine(ctx, main, {})
+    const g = ctx.triggers.forPlugin('fakeg')
+    assert.deepEqual(g.routines('new_mail').map((x) => x.id), [r.id])
+    assert.equal(ctx.triggers.forPlugin('google').start(r.id, 'x'), false) // only its own
+    assert.equal(g.start(cron.id, 'x'), false)
+    ctx.settings.setHalted(true)
+    assert.equal(g.start(r.id, 'x'), false)
+    ctx.settings.setHalted(false)
+    assert.equal(g.start(r.id, { subject: 'hi' }), true)
+    await waitFor(() => get(ctx, r.id).lastResult !== null)
+    ctx.scheduler.update(r.id, { paused: true })
+    assert.deepEqual(g.routines('new_mail'), [])
+    assert.equal(g.start(r.id, 'x'), false)
+  }, [fakeGmail()])
+})
+
 test('tools: create webhook returns only the id; update cannot touch the secret; api never serializes secrets', async () => {
   await withCtx([], async ({ ctx, main }) => {
     const def = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!

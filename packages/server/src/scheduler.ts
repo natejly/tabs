@@ -93,7 +93,7 @@ export class Scheduler {
   create(agentId: string, i: RoutineInput, by?: Actor): Routine {
     const timezone = i.timezone || this.ctx.settings.timezone()
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
-    checkTrigger(this.ctx, trigger, timezone)
+    checkTrigger(this.ctx, trigger, timezone, { agentId, ...(by ? {} : { by: 'bot' as const }) })
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
       trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.code ? { code: i.code } : {}), ...(i.createdBySession ? { createdBySession: i.createdBySession } : {}), ...(i.gate ? { gate: i.gate } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(), promptBy: by ? 'owner' : 'bot', // `by` is only passed by the owner's HTTP routes
@@ -123,7 +123,7 @@ export class Scheduler {
     if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
     if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy } // any explicit pause/resume replaces the Stop-all tag
     next.paused = next.state !== 'active'
-    if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone)
+    if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone, t && { agentId: r.agentId, ...(by ? {} : { by: 'bot' as const }) })
     this.save(next)
     this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) }, ...by })
     if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')

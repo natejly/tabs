@@ -1156,6 +1156,8 @@ export interface Routine {
   webhookUrlHint?: string
   /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
   needs?: string
+  /** What starts it, in words, when that is an app event ("15 minutes before a calendar event"). */
+  triggerText?: string
   /** Plain reminder: the exact message the Bot sends at fire time, written when the routine was created. No model run. */
   reminder?: string
   /** The reminder text was written by the model during a tainted turn: delivered as plain text, never put into a prompt. */
@@ -1169,6 +1171,8 @@ export interface TriggerDef {
   keyLabel?: string
   /** A fixed set the owner picks the key from (never free text). */
   keyOptions?: { value: string; label: string }[]
+  /** The option to start with when the event always needs one. Without it the choice may be left at "Anything". */
+  keyDefault?: string
 }
 export interface Memory {
   id: string

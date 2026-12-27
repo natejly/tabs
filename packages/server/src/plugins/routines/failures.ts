@@ -73,13 +73,16 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
 /** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled. */
 export function clearFailures(ctx: Ctx, routineId: string): void {
   if (holdOf(ctx, routineId)?.events.length) return
-  for (const w of WHYS) {
-    if (ctx.inbox.get(id(routineId, w))) {
-      ctx.inbox.retract(id(routineId, w))
-      kvSet(ctx.db, countKey(routineId, w), '0')
-    }
-    if (SHARED.includes(w)) leave(ctx, routineId, w)
+  for (const w of WHYS) unflag(ctx, routineId, w)
+}
+
+/** One reason no longer holds (what a plugin could not read is readable again). */
+export function unflag(ctx: Ctx, routineId: string, why: Why): void {
+  if (ctx.inbox.get(id(routineId, why))) {
+    ctx.inbox.retract(id(routineId, why))
+    kvSet(ctx.db, countKey(routineId, why), '0')
   }
+  if (SHARED.includes(why)) leave(ctx, routineId, why)
 }
 
 /** Take one routine off a shared card; the last one closes it. */
