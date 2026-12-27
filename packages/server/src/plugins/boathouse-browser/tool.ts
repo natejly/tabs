@@ -649,7 +649,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const dl = act === 'upload' && isAbsolute(text.trim()) ? await downloadOf(s, text) : undefined // a file the owner let this Bot save, named by the path `downloads` gave
           const lib = act === 'upload' && !dl ? fileOf(c, text) : undefined
           if (dl) { c.turn.tainted = true; c.turn.sources.add('web') } // it came from a page: it stays untrusted when it goes back into one
-          const file = dl ? dl.path : lib ? stage(c, lib) : '' // read and copied before anything is dispatched
+          const file = dl ? dl.path : lib ? await stage(c, lib) : '' // read and copied before anything is dispatched
           if (act === 'select' || act === 'drag') seen = await watch(s, r.targetId)
           await assertLive(s, r, args.ref, seen?.before)
           if (to) await assertLive(s, to, args.toRef, seen?.before)
