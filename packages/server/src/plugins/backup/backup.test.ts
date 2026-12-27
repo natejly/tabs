@@ -466,6 +466,55 @@ test('a damaged database is an error on every target: no snapshot is written and
   } finally { s.ctx.db.backup = backup; s.cleanup() }
 })
 
+test('a database that could not be copied is tried again after an hour, a damaged one after the interval; neither hides when the last good backup was', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db, H = 3600_000, WEEK = 168 * H
+  const store = s.ctx.store<any>('backup_config'), last = () => store.get('runs')
+  const fail = (message: string, code: string) => { s.ctx.db.backup = async () => { throw Object.assign(new Error(message), { code }) } }
+  try {
+    const ext = path.join(s.volumes, 'Ext')
+    await s.enable({ intervalHours: 168, targets: { external: { volume: ext } } })
+    await tick(s.ctx)
+    const good = Date.now() - WEEK - H // the last good run, a week and an hour ago
+    const { targets } = last()
+    store.put({ id: 'runs', at: good, targets: { local: { ...targets.local, at: good }, external: { ...targets.external, at: good - H } } })
+    fs.rmSync(ext, { recursive: true })
+
+    fail('database is locked', 'SQLITE_BUSY')
+    await tick(s.ctx)
+    const failed = last()
+    assert.deepEqual([failed.targets.local.status, failed.targets.local.okAt], ['error', good])
+    assert.deepEqual([failed.targets.external.status, failed.targets.external.okAt], ['skipped', good - H])
+    assert.equal(backupStale(s.ctx), false, 'a good one is a week old, and the limit is two')
+    assert.equal(backupStale(s.ctx, good + 2 * WEEK + 1), true)
+    await tick(s.ctx, failed.at + H - 1)
+    assert.equal(last().at, failed.at, 'not on every tick: each try reads the whole database')
+    await sleep()
+    await tick(s.ctx, failed.at + H)
+    assert.ok(last().at > failed.at)
+    assert.deepEqual([last().targets.local.status, last().targets.local.okAt], ['error', good], 'kept over any number of failures')
+
+    s.ctx.db.backup = backup
+    await tick(s.ctx, last().at + H)
+    const { at, targets: { local } } = last()
+    assert.deepEqual([local.status, local.okAt, snapshots(s.local).length], ['ok', undefined, 2])
+    await tick(s.ctx, at + WEEK - 1)
+    assert.equal(last().at, at, 'then at the usual pace')
+
+    fail('malformed', 'SQLITE_CORRUPT')
+    await sleep()
+    await tick(s.ctx, at + WEEK)
+    const damaged = last()
+    assert.deepEqual([damaged.targets.local.status, damaged.targets.local.okAt, backupStale(s.ctx)], ['error', local.at, false])
+    await tick(s.ctx, damaged.at + WEEK - 1)
+    assert.equal(last().at, damaged.at, 'damage does not pass by itself')
+
+    store.put({ id: 'runs', at, targets: { local: { ...local, at: Date.now() + 9 * WEEK } } }) // a good one dated ahead does not put the alarm off by as much
+    await s.call('POST', '/run', {})
+    assert.equal(last().targets.local.okAt, last().targets.local.at)
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
+})
+
 test('files left out are counted and named in the run (20 at most), for the page and the health check; a clean run has nothing extra', async () => {
   const s = setup()
   const files = Array.from({ length: 23 }, (_, i) => path.join(s.root, 'files', `no-${i}.txt`)), big = path.join(s.root, 'files', 'big.bin')
@@ -485,6 +534,18 @@ test('files left out are counted and named in the run (20 at most), for the page
     const many = await run()
     assert.deepEqual([many.status, many.skipped, many.left.length, new Set(many.left.map((f: { why: string }) => f.why))], ['ok', 23, 20, new Set(['read'])])
     assert.ok(many.left.every((f: { path: string }) => /^files\/no-\d+\.txt$/.test(f.path)))
+
+    // Neither reason is lost among many of the other.
+    const reasons = (r: { left: { why: string }[] }) => ['large', 'read'].map((w) => r.left.filter((f) => f.why === w).length)
+    const movie = (n: number) => { const f = path.join(s.root, 'zvideo', `${n}.mp4`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); fs.truncateSync(f, 2 ** 31) }
+    movie(0)
+    const mixed = await run()
+    assert.deepEqual([mixed.skipped, mixed.left[0], reasons(mixed), leftOutWhy(s.ctx)], [24, { path: 'zvideo/0.mp4', why: 'large' }, [1, 19], ['large', 'read']])
+    for (let i = 1; i < 25; i++) movie(i)
+    assert.deepEqual(reasons(await run()), [10, 10])
+    for (const f of files.slice(1)) fs.chmodSync(f, 0o600)
+    assert.deepEqual([reasons(await run()), leftOutWhy(s.ctx)], [[19, 1], ['large', 'read']])
+    fs.rmSync(path.join(s.root, 'zvideo'), { recursive: true })
 
     for (const f of files) fs.chmodSync(f, 0o600)
     assert.deepEqual([(await run()).left, leftOutWhy(s.ctx)], [undefined, []])
