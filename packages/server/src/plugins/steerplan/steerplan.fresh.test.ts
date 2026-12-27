@@ -6,7 +6,7 @@ import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import steerplan from './index.js'
-import { STALE_ROUNDS } from './steer.js'
+import { STALE_ROUNDS, staleCheck } from './steer.js'
 
 // The plan card stays true through a whole piece of work: live updates, long stretches without one, a failed turn, its retry, the end of a turn and a later one.
 const steps = (s1 = 'in_progress', s2 = 'pending', s3 = 'pending') => [{ id: 's1', content: 'Find the problem set', status: s1 }, { id: 's2', content: 'Derive the answers', status: s2 }, { id: 's3', content: 'Save the file', status: s3 }]
@@ -76,7 +76,6 @@ test('stall: many tool rounds with the plan untouched ask for an update once, th
     const at = asked.indexOf(true)
     assert.equal(at, STALE_ROUNDS, 'after STALE_ROUNDS rounds with no change') // reqs[0] follows the todo_write round
     assert.match(tail(reqs[at]!), /s1 \[in_progress\] Find the problem set/)
-    assert.match(tail(reqs[at]!), /only when its work is really done/)
     assert.doesNotMatch(tail(reqs[at + 1]!), /plan-check/)
     assert.equal(s.statuses(), 'completed,in_progress,pending', 'only what the Bot wrote')
     assert.equal(s.cards().length, 1)
@@ -99,6 +98,25 @@ test('stall: a plan from an earlier turn that a long later turn never touches is
     assert.match(tail(reqs[0]!), /open-plan/, 'the new turn starts with the open plan')
     assert.equal(reqs.filter((r) => /tool rounds without changing your plan/.test(tail(r))).length, 1)
     assert.equal(s.statuses(), 'in_progress,pending,pending', 'rounds passing complete nothing')
+  } finally { s.cleanup() }
+})
+
+test('stall: at most three asks a turn, 6, 12 and 24 rounds apart, each a few short lines however long the plan is; an update starts the count again', () => {
+  const s = setup([])
+  try {
+    const todos = (first: string) => Array.from({ length: 12 }, (_, i) => ({ id: `s${i + 1}`, content: `${i + 1} ${'x'.repeat(300)}`, status: i === 0 ? first : i === 8 ? 'in_progress' : 'pending' }))
+    const card = s.ctx.tx.add(s.main.id, s.sid(), { kind: 'plan', todos: todos('pending') } as never)
+    const run = (since: number, from: number, to: number) => { const at: number[] = [], notes: string[] = []; for (let r = from; r < to; r++) { const x = staleCheck(s.ctx, s.main.id, s.sid(), r, since); if (x) { at.push(r); notes.push(x) } } return { at, notes } }
+    const one = run(1, 0, 200)
+    assert.deepEqual(one.at, [6, 18, 42])
+    for (const x of one.notes) assert.ok(x.length < 850, `${x.length} characters`)
+    assert.match(one.notes[0]!, /\ns9 \[in_progress\]/, 'the running step is shown although it is far down the list')
+    assert.match(one.notes[0]!, /\n\(7 more\)\n/)
+    assert.deepEqual(run(2, 0, 5).at, [], 'a new turn')
+    s.ctx.tx.update(card.entryId, { todos: todos('completed') } as never)
+    assert.deepEqual(run(2, 5, 12).at, [11], 'six rounds after the update, not after the turn began')
+    s.ctx.tx.update(card.entryId, { todos: todos('completed').map((t) => ({ ...t, status: 'completed' })) } as never)
+    assert.deepEqual(run(3, 0, 50).at, [], 'a finished plan is never asked about')
   } finally { s.cleanup() }
 })
 
@@ -154,12 +172,16 @@ test('a job that ends or stalls with the plan open reminds the Bot on its wake m
     await waitFor(() => wakes.length === 1)
     await s.ctx.loop.idle(s.main.id)
     assert.match(tail(wakes[0]!), /open-plan/)
-    assert.match(tail(wakes[0]!), /That alone finishes no step/)
+    assert.match(tail(wakes[0]!), /this finishes no step by itself/)
     assert.equal(s.statuses(), 'in_progress,pending,pending', 'a job that succeeded completes nothing')
     // A worker that stalls under a running step: the Bot is told, and the step stays in progress.
     const sub = s.ctx.tasks.start(s.main.id, 'subagent', 'Find and solve', undefined, { sessionId: s.sid(), homeAgentId: s.main.id })
     const line = steerplan.taskEvent!(s.ctx, { event: 'stalled', task: sub.task })
-    assert.match(String(line), /A worker \("Find and solve"\) stalled while your plan is open/)
+    assert.match(String(line), /open-plan/)
+    assert.ok(String(line).length < 850)
     assert.equal(s.statuses(), 'in_progress,pending,pending')
+    // The owner stopped the plan: a job that ends later does not tell the Bot to go on with it.
+    s.ctx.tx.update(s.cards().at(-1)!.entryId, { stopped: true } as never)
+    assert.equal(steerplan.taskEvent!(s.ctx, { event: 'stalled', task: sub.task }), undefined)
   } finally { s.cleanup() }
 })
