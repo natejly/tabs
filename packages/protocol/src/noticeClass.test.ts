@@ -22,6 +22,7 @@ test('history and actionable notices stay inline', () => {
     'Google needs you to sign in again for a@b.c ([Reconnect](boathouse://connect/google)).',
     'The Bot did not send a new plan, so the plan is unchanged.',
     'Stopped after 40 tool rounds. Say "continue" and I\'ll pick up from here.',
+    'Paused: many background jobs in a row. Say continue to keep going.',
     'The Bot finished without a reply. Try sending your message again.',
     'Routine "x" was due while the app was closed and was skipped.',
     "This model can't read images, so it didn't see the image you sent. Pick another model and send it again.",
