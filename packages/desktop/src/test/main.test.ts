@@ -81,14 +81,15 @@ test('normalizeServerUrl', () => {
 })
 
 test('resolveServer: local vs remote', () => {
-  assert.deepEqual(resolveServer(null, () => 'tok'), { url: 'http://localhost:4000', token: 'tok' })
+  assert.deepEqual(resolveServer(null, () => 'tok'), { url: 'http://127.0.0.1:4000', token: 'tok' })
   const r = { url: 'https://h.ts.net', token: 'rt' }
   assert.deepEqual(resolveServer(r, () => { throw new Error('must not read server.json') }), r)
 })
 
 test('pageCsp adds only the remote origin', () => {
-  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000 ws:\/\/127\.0\.0\.1:4000 ws:\/\/localhost:4000;/)
-  assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net ws:\/\/127\.0\.0\.1:4000 ws:\/\/localhost:4000 wss:\/\/h\.ts\.net;/)
+  // The server listens on 127.0.0.1 only. `localhost` is ::1 too, where another program can have the same port.
+  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 ws:\/\/127\.0\.0\.1:4000;/)
+  assert.match(pageCsp('https://h.ts.net/base'), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 https:\/\/h\.ts\.net ws:\/\/127\.0\.0\.1:4000 wss:\/\/h\.ts\.net;/)
 })
 
 test('pageCsp ws origins are exactly the server origins: no wildcard, no scheme-only source', () => {
@@ -101,7 +102,7 @@ test('pageCsp ws origins are exactly the server origins: no wildcard, no scheme-
 test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
   const dev = pageCsp(undefined, 'http://localhost:5173')
   assert.match(dev, /default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';/)
-  assert.match(dev, /localhost:4000 ws:\/\/localhost:5173;/)
+  assert.match(dev, /127\.0\.0\.1:4000 ws:\/\/localhost:5173;/)
   assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
 })
 
