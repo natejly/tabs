@@ -3,7 +3,7 @@
     "id": "GHSA-p4f5-76q4-ffq7",
     "module": "vite",
     "version": "5.4.21",
-    "reason": "Only a dev server opened to the network is affected. Ours listens on this computer only, and vite is not in the packaged app. No 5.x fix; vite 6 comes with the build tools' next major version",
+    "reason": "Only a dev server opened to the network is affected. Ours listens on this computer only and answers only the app, and vite is not in the packaged app. No 5.x fix; vite 6 comes with the build tools' next major version",
     "until": "2027-03-31"
   },
   {

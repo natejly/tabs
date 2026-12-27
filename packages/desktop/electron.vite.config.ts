@@ -24,6 +24,18 @@ export default defineConfig({
           html
             .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
       },
+      {
+        // dev only: the dev server is for the app's own window. Browsers say where a request comes from; tools that send no such header still work.
+        name: 'dev-own-origin',
+        apply: 'serve',
+        configureServer: (server) => {
+          server.middlewares.use((req, res, next) => {
+            if (['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'] as string | undefined)) return next()
+            res.statusCode = 403
+            res.end()
+          })
+        },
+      },
     ],
     // font-src is 'self' (no data:), so fonts (KaTeX) are never inlined into the CSS
     build: { assetsInlineLimit: (file: string) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined) },
