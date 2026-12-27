@@ -90,6 +90,8 @@ test('Tailscale takes no DNS, routes or SSH, and no key is asked for', () => {
 
 /** The text between <<'NAME' and NAME in setup.sh. */
 const heredoc = (name) => new RegExp(`<<'${name}'\\n([^]*?)\\n${name}$`, 'm').exec(read('setup.sh'))[1]
+/** A value that setup.sh sets at its top. */
+const pinned = (name) => new RegExp(`^${name}=(\\S+)$`, 'm').exec(read('setup.sh'))[1]
 
 test('the two accounts may ask the system for nothing, and nobody else is limited', () => {
   let rule
@@ -432,6 +434,128 @@ test('a release without the setup files is not installed', { skip: linux }, () =
   assert.ok(existsSync(join(d, 'opt/current/hosted/setup.sh')))
 })
 
+test('a second run takes no release of another key', { skip: linux }, () => {
+  const d = folder('other-key')
+  mkdirSync(join(d, 'etc')); writeFileSync(join(d, 'etc/release-key.pub'), 'the key'); writeFileSync(join(d, 'same.pub'), 'the key'); writeFileSync(join(d, 'other.pub'), 'another key')
+  const go = (key) => pretend('other-key', `${second(d)}ssh-keygen() { :; }; agree() { echo "asked: $1"; }; check_release() { echo checked >&2; return 1; }; RELEASE=/x KEY=${d}/${key}; step_release`)
+  const other = go('other.pub')
+  assert.equal(other.status, 1)
+  assert.match(other.out, /that is not the key this server was set up with/)
+  assert.doesNotMatch(other.out, /^(asked|checked)/m, 'nobody can wave it through')
+  assert.equal(readFileSync(join(d, 'etc/release-key.pub'), 'utf8'), 'the key')
+  assert.match(go('same.pub').out, /^checked$/m)
+})
+
+test('a computer that is in use is left alone, unless the owner says so', { skip: linux }, () => {
+  const d = folder('in-use'), pc = folder('in-use/pc'), script = join(d, 'setup.sh')
+  // What it looks at on this computer, moved into the test.
+  writeFileSync(script, read('setup.sh').replace(/\/(?=etc\/os-release|etc\/systemd\/system\/display-manager|etc\/X11|var\/lib\/(docker|postgresql|mysql)\b)/g, `${pc}/`))
+  const go = (o = {}) => {
+    rmSync(pc, { recursive: true, force: true })
+    for (const f of ['etc/os-release', ...(o.files ?? [])]) { mkdirSync(join(pc, f, '..'), { recursive: true }); writeFileSync(join(pc, f), 'ID=ubuntu VERSION_ID=24.04\n') }
+    for (const f of ['home', ...(o.folders ?? [])]) mkdirSync(join(pc, f), { recursive: true })
+    return pretend('in-use', `${second(d).replace('"$1"', script)}HOME=${pc}/home; check_folder() { :; }; step_time() { echo went on; exit 0; }; main ${o.args ?? ''}`, {
+      id: 'echo 0', uname: 'echo x86_64', df: 'printf "Avail\\n999999999\\n"',
+      getent: `printf '%s\\n' root:x:0:0::/root:/bin/bash ubuntu:x:1000:1000::/home/ubuntu:/bin/bash ${o.account ?? ''}`,
+      ss: `printf 'LISTEN 0 1 %s 0.0.0.0:*\\n' 0.0.0.0:22 127.0.0.53%lo:53 ${o.port ?? ''}`,
+    })
+  }
+  const fresh = go()
+  assert.deepEqual([fresh.status, fresh.out], [0, 'went on\n'])
+  for (const [used, why] of [
+    [{ files: ['etc/systemd/system/display-manager.service'] }, 'it has a desktop'], [{ files: ['etc/X11/default-display-manager'] }, 'it has a desktop'],
+    [{ account: 'sam:x:1001:1001::/home/sam:/bin/bash' }, "it has other people's accounts: sam"], [{ port: '0.0.0.0:443' }, 'other programs answer on the network: 0.0.0.0:443'],
+    [{ folders: ['var/lib/docker'] }, 'it runs Docker or a database'], [{ folders: ['var/lib/postgresql'] }, 'it runs Docker or a database'], [{ folders: ['home/.boathouse'] }, 'Tabs already keeps data here in a home folder'],
+  ]) {
+    const r = go(used)
+    assert.equal(r.status, 1, why)
+    assert.ok(r.out.includes(`\n  - ${why}\n`) && r.out.includes('Stopped: nothing was changed.'), r.out)
+    assert.deepEqual(r.calls.filter((c) => !/^(id|uname|df|getent|ss) /.test(c)), [], why)
+    assert.match(go({ ...used, args: '--not-fresh' }).out, /went on\n$/, why)
+  }
+  // A second run: by then its own programs answer, and its own accounts are there.
+  mkdirSync(join(d, 'etc'), { recursive: true }); writeFileSync(join(d, 'etc/setup.env'), '')
+  assert.equal(go({ port: '0.0.0.0:443' }).out, 'went on\n')
+})
+
+test('setup waits while another program refreshes the package list, and for nothing else', { skip: linux }, () => {
+  const d = folder('apt'), held = 'E: Could not get lock /var/lib/apt/lists/lock. It is held by process 812 (apt-get)'
+  const go = (times, says, what = 'update') => {
+    for (const f of ['log', 'tries']) rmSync(join(d, f), { force: true })
+    writeFileSync(join(d, 'log'), `${held}\n`) // of an earlier run
+    return pretend('apt', `source "$1"; LOG=${d}/log; apt_get ${what}; echo went on`, { 'apt-get': `echo >> ${d}/tries; [ $(wc -l < ${d}/tries) -gt ${times} ] || { echo "${says}" >&2; exit 100; }` })
+  }
+  const tries = (r) => r.calls.filter((c) => /^apt-get/.test(c)).length
+  const r = go(3, held)
+  assert.deepEqual([r.status, tries(r), r.calls.filter((c) => /^sleep/.test(c)).length], [0, 4, 3])
+  assert.equal(r.out, '  apt-get update...\n  Another program is refreshing the package list. Waiting for it, up to 10 minutes.\nwent on\n')
+  const never = go(1000, held)
+  assert.deepEqual([never.status, tries(never)], [1, 61])
+  assert.match(never.out, /held by process 812 [^]*Stopped: apt-get update failed/)
+  const other = go(1, 'E: The repository is not signed.')
+  assert.deepEqual([other.status, tries(other)], [1, 1])
+  assert.deepEqual(tries(go(1, 'E: Unable to locate package', 'install git')), 1)
+})
+
+test('a package source is added only with the key that is pinned for it', { skip: linux }, () => {
+  const good = { tailscale: pinned('TAILSCALE_KEY'), 'google-chrome': pinned('CHROME_KEY') }, wrong = 'F'.repeat(40)
+  const go = (keys) => pretend('keys-of-packages', `source "$1"; TMP=$(mktemp -d ${folder('keys-of-packages')}/tmp.XXXX); LOG=$TMP/log; put() { echo "put $3"; cat > /dev/null; }; step_packages`, {
+    dpkg: 'exit 1', rm: 'exit 0', curl: 'echo "BEGIN PGP" > "${@: -1}"',
+    gpg: `case $* in ${Object.entries(keys).map(([n, k]) => `*--show-keys*/${n}.key) printf 'pub:-:\\nfpr:::::::::%s:\\nsub:-:\\nfpr:::::::::${'0'.repeat(40)}:\\n' ${k} ;;`).join(' ')} *--dearmor*) echo > "\${@: -2:1}" ;; esac`,
+  })
+  const r = go(good)
+  assert.equal(r.status, 0, r.out)
+  for (const n of Object.keys(good)) assert.ok(r.out.includes(`put /usr/share/keyrings/tabs-${n}.gpg\nput /etc/apt/sources.list.d/${n}.list\n`), r.out)
+  for (const n of Object.keys(good)) for (const k of [wrong, `${good[n]} ${wrong}`]) { // another key, and the right one with another beside it
+    const no = go({ ...good, [n]: k })
+    assert.equal(no.status, 1, n)
+    assert.ok(no.out.includes(`the ${n} package key is `), no.out)
+    assert.ok(!no.out.includes(`tabs-${n}.gpg`) && !no.out.includes(`${n}.list`), n)
+    assert.ok(!no.calls.some((c) => /^apt-get .*google-chrome-stable/.test(c)), n)
+  }
+})
+
+test('the Node of the coding account is unpacked only when it is the one that was pinned', { skip: linux }, () => {
+  const d = folder('node'), sum = createHash('sha256').update('an archive\n').digest('hex')
+  const go = (more) => {
+    rmSync(join(d, 'home'), { recursive: true, force: true }); mkdirSync(join(d, 'home'))
+    const r = pretend('node', `source "$1"; ${more}step_tools`, {
+      'tabs-server': `case $1 in work) shift; exec env HOME=${d}/home "$@" ;; esac`, curl: 'echo "an archive" > "${@: -1}"', npm: 'exit 0',
+      mkdir: 'exec /bin/mkdir "$@"', mv: 'exec /bin/mv "$@"', ln: 'exec /bin/ln "$@"', tar: '/bin/mkdir "$4/bin"; echo "#!/bin/bash" > "$4/bin/node"; /bin/chmod +x "$4/bin/node"',
+    })
+    return { ...r, node: existsSync(join(d, 'home/.local/node/bin/node')) }
+  }
+  const r = go(`NODE_SHA256=${sum}; `)
+  assert.deepEqual([r.status, r.node], [0, true], r.out)
+  assert.match(pinned('NODE_SHA256'), /^[0-9a-f]{64}$/)
+  const no = go('')
+  assert.deepEqual([no.status, no.node, no.calls.filter((c) => /^(tar|npm)/.test(c))], [1, false, []], no.out)
+  assert.match(no.out, /node\.tar\.xz: FAILED/)
+})
+
+test('setup does not go on when a sandbox does not start', { skip: linux }, () => {
+  const go = (exit) => pretend('sandbox', 'source "$1"; for f in account admin_account install_files folder fixed_disk copy; do eval "$f() { :; }"; done; put() { cat > /dev/null; }; step_accounts; echo went on', { 'tabs-server': `[ "$1" != check-sandbox ] || exit ${exit}` })
+  const r = go(0)
+  assert.deepEqual([r.status, /went on/.test(r.out)], [0, true], r.out)
+  const no = go(1)
+  assert.equal(no.status, 1)
+  assert.match(no.out, /a sandbox does not start inside the server's service/)
+  assert.doesNotMatch(no.out, /went on/)
+})
+
+test('the coding account is paired as a runner, and never with the owner\'s rights', { skip: linux }, () => {
+  const d = folder('pair'), saved = join(d, 'saved')
+  mkdirSync(join(d, 'opt/releases/1/daemon'), { recursive: true }); writeFileSync(join(d, 'opt/releases/1/daemon/cli.mjs'), ''); symlinkSync(join(d, 'opt/releases/1'), join(d, 'opt/current'))
+  const r = pretend('pair', `${second(d)}agree() { false; }; start_units() { :; }; outdated() { false; }; step_pair`, { 'tabs-server': `case "$1 $2" in 'as tabs-work') [ -e ${saved} ] ;; 'pair --runner') echo '  Code: 123456' ;; 'pair '*) echo '  Code: 999999' ;; work*) touch ${saved}; exit 3 ;; esac` })
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /The coding account is paired\./)
+  const release = join(d, 'opt/releases/1')
+  assert.deepEqual(r.calls.filter((c) => /^tabs-server (pair|work)/.test(c)), [
+    'tabs-server pair --runner --bind --yes --label Coding account',
+    `tabs-server work ${release}/node/bin/node ${release}/daemon/cli.mjs join http://127.0.0.1:4000 123456 --no-start`,
+  ])
+})
+
 test('SSH takes only keys and only tabs-admin, and the passwords of other accounts are locked', { skip: linux }, () => {
   const d = folder('ssh')
   const r = pretend('ssh', `${second(d)}mkdir() { :; }; put() { echo "$1 $2 $3"; cat; }; step_ssh`, { getent: "printf '%s:x:1:1::/:/bin/sh\\n' root ubuntu tabs-admin", passwd: 'echo "$2 P"' })
@@ -632,10 +756,11 @@ def listen(host, port):
             c.sendall(b"hi" * 50000); c.close()
     threading.Thread(target=run, daemon=True).start()
 def reach(to, port, src=None):
+    to, _, dev = to.partition("%")
     s = socket.socket(socket.AF_INET6 if ":" in to else socket.AF_INET); s.settimeout(1.5)
     try:
         if src: s.bind((src, 0))
-        s.connect((to, port))
+        s.connect((to, port, 0, socket.if_nametoindex(dev)) if dev else (to, port))
         n = 0
         while True:
             b = s.recv(65536)
@@ -665,7 +790,8 @@ ip addr add 100.64.0.1/10 dev tailscale0; ip -6 addr add fd7a:115c:a1e0::1/48 de
 ip addr add 203.0.113.1/24 dev eth0; ip -6 addr add 2001:db8::1/64 dev eth0 nodad; ip link set eth0 up; ip route add default via 203.0.113.9
 there ip link set lo up
 for a in 7 9; do there ip addr add 100.64.0.$a/10 dev ts0; there ip -6 addr add fd7a:115c:a1e0::$a/48 dev ts0 nodad; done; there ip link set ts0 up
-there ip addr add 203.0.113.9/24 dev wan0; there ip -6 addr add 2001:db8::9/64 dev wan0 nodad; there ip addr add 10.9.9.9/32 dev wan0; there ip addr add 169.254.169.254/32 dev wan0; there ip link set wan0 up
+there ip addr add 203.0.113.9/24 dev wan0; there ip -6 addr add 2001:db8::9/64 dev wan0 nodad; for a in ${HIDDEN4.join(' ')}; do there ip addr add $a/32 dev wan0; done; for a in ${HIDDEN6.join(' ')}; do there ip -6 addr add $a/128 dev wan0 nodad; done; there ip link set wan0 up
+ip -6 addr add fe80::1/64 dev eth0 nodad; ip -6 route add default via 2001:db8::9; there ip -6 route add default via 2001:db8::1
 python3 c.py listen 22 80 3000 4000 > up1 &
 nsenter -t $far -n python3 c.py listen 443 4000 > up2 & # not there(): that would leave it running
 for i in $(seq 100); do [ -s up1 ] && [ -s up2 ] && break; sleep 0.05; done
@@ -678,6 +804,10 @@ ${from === 'far' ? 'there ' : ''}python3 c.py try "$TRY"
     return JSON.parse(r.stdout)
   }
 }
+// Private addresses on the internet side, which is where a provider's own network is. The first and the last of a range, so a smaller one shows.
+const HIDDEN4 = ['10.0.0.9', '10.9.9.9', '10.255.255.9', '172.16.0.9', '172.31.255.9', '192.168.0.9', '192.168.255.9', '169.254.169.254', '198.18.0.9', '198.19.255.9']
+const HIDDEN6 = ['fc00::9', 'fd00::9', 'fdff:ffff::9', 'fe80::9', '64:ff9b:1::9']
+const HIDDEN = [...HIDDEN4, ...HIDDEN6].map((a) => [a.startsWith('fe80') ? `${a}%eth0` : a, 443])
 const NOBODY = 4242 // in these runs everything runs as 0, so this is "the other account"
 
 test('from outside, only a named device gets in, only over the tailnet, only on SSH and Tabs', { skip: net }, () => {
@@ -721,16 +851,18 @@ test('the rules are kept only from a session that they would let in again', { sk
 })
 
 test('from inside, the guard stops nothing', { skip: net }, () => {
-  const got = connections(['guard'], { server: NOBODY, work: NOBODY })([['203.0.113.9', 443], ['2001:db8::9', 443], ['127.0.0.1', 80]])
-  assert.deepEqual(Object.values(got), ['open', 'open', 'open'])
+  const got = connections(['guard'], { server: NOBODY, work: NOBODY })([['203.0.113.9', 443], ['2001:db8::9', 443], ['127.0.0.1', 80], ...HIDDEN])
+  assert.deepEqual(Object.entries(got).filter(([, v]) => v !== 'open'), [], 'also: what the next tests find refused is there to be reached')
 })
 
-const CLOSED = [['10.9.9.9', 443], ['169.254.169.254', 443], ['100.64.0.7', 443], ['fd7a:115c:a1e0::7', 443], ['127.0.0.1', 22], ['203.0.113.1', 22]]
+/** Which of them were not refused at once. The refusal itself does not find its way back to a link-local address: there the program waits, and still gets no connection. */
+const notClosed = (got) => Object.entries(got).filter(([to, v]) => v !== 'refused' && !(to.startsWith('fe80') && v === 'nothing'))
+const CLOSED = [...HIDDEN, ['100.64.0.7', 443], ['fd7a:115c:a1e0::7', 443], ['127.0.0.1', 22], ['203.0.113.1', 22]]
 
 test('the server account reaches the internet, and no private, tailnet or metadata address', { skip: net }, () => {
   const run = connections(['guard', 'accounts'], { server: 0, work: NOBODY })
   assert.deepEqual(Object.values(run([['203.0.113.9', 443], ['2001:db8::9', 443], ['127.0.0.1', 4000], ['127.0.0.1', 80]])), ['open', 'open', 'open', 'open'])
-  assert.deepEqual([...new Set(Object.values(run(CLOSED)))], ['refused'])
+  assert.deepEqual(notClosed(run(CLOSED)), [])
 })
 
 test('the server account answers the tailnet on port 4000', { skip: net }, () => {
@@ -749,7 +881,7 @@ test('the coding account reaches its own programs and the internet, and nothing 
   const run = connections(['guard', 'accounts'], { server: NOBODY, work: 0 })
   // Port 5 has no listener: a program that asks gets an answer, not a wait.
   assert.deepEqual(Object.values(run([['203.0.113.9', 443], ['127.0.0.1', 3000], ['::1', 3000], ['127.0.0.1', 5]])), ['open', 'open', 'open', 'refused'])
-  assert.deepEqual([...new Set(Object.values(run(CLOSED)))], ['refused'])
+  assert.deepEqual(notClosed(run(CLOSED)), [])
 })
 
 test('the coding account reaches the Tabs server here, and no other port of another account', { skip: net }, () => {
@@ -763,7 +895,7 @@ const KEY = 'a'.repeat(64)
 /** A server that answers like Tabs, a systemd that says what the test wants, and an outside check that writes down its calls. */
 async function rig(t) {
   const d = mkdtempSync(join(box, 'health-'))
-  const s = { ready: { status: 200, body: { state: 'running' } }, key: KEY, systemd: { ActiveState: 'active', guard: 'active', ActiveEnterTimestampMonotonic: -9e9 }, pings: [] }
+  const s = { ready: { status: 200, body: { state: 'running' } }, key: KEY, systemd: { ActiveState: 'active', SubState: 'running', NRestarts: 0, guard: 'active', ActiveEnterTimestampMonotonic: -9e9 }, pings: [] }
   mkdirSync(join(d, 'run')); mkdirSync(join(d, 'state')); mkdirSync(join(d, 'data'))
   writeFileSync(join(d, 'data/cli.json'), JSON.stringify({ token: KEY }))
   const listen = (h, port = 0) => new Promise((r) => { const x = createServer(h).listen(port, '127.0.0.1', () => r(x)) })
@@ -779,9 +911,12 @@ async function rig(t) {
   const outside = await listen((q, a) => { s.pings.push(q.url); a.end() })
   t.after(() => { server.close(); server.closeAllConnections(); outside.close() })
   const env = () => ({ PATH: process.env.PATH, PORT: String(port), TABS_DATA_ROOT: join(d, 'data'), TABS_RUN: join(d, 'run'), RUNTIME_DIRECTORY: join(d, 'state'), TABS_SYSTEMCTL: join(d, 'systemctl'), HEALTH_PING_URL: `http://127.0.0.1:${outside.address().port}/check` })
-  const check = () => new Promise((r) => {
-    stub(d, 'systemctl', `case "$*" in is-active*) echo ${s.systemd.guard} ;; *ActiveState*) echo ${s.systemd.ActiveState} ;; *ActiveEnterTimestampMonotonic*) echo ${s.systemd.ActiveEnterTimestampMonotonic} ;; esac`)
-    execFile('bash', [join(dir, 'health.sh')], { env: env() }, (e, out) => r({ code: e?.code ?? 0, line: out.trim() }))
+  // Nothing here can listen as another account, so for that the list of listeners is made up.
+  writeFileSync(join(d, 'tcp'), `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${userInfo().uid + 1} 0 1\n`)
+  const check = (...args) => new Promise((r) => {
+    stub(d, 'systemctl', `case "$*" in is-active*) echo ${s.systemd.guard} ;; ${Object.keys(s.systemd).filter((k) => k !== 'guard').map((k) => `*${k}*) echo ${s.systemd[k]} ;;`).join(' ')} esac`)
+    writeFileSync(join(d, 'health.sh'), s.held ? read('health.sh').replace('"/proc/net/tcp"', `"${join(d, 'tcp')}"`) : read('health.sh'))
+    execFile('bash', [join(d, 'health.sh'), ...args], { env: env() }, (e, out) => r({ code: e?.code ?? 0, line: out.trim() }))
   })
   return {
     ...s, s, check, dir: d,
@@ -882,11 +1017,30 @@ test('health: the restart itself runs once in 30 minutes, only when asked, and n
   assert.deepEqual(go('11'), ['restart --no-block tabs-server.service'])
 })
 
-test('health: the account that holds the port is named', { skip: linux }, () => {
-  // Nothing here can listen as another account, so the list of listeners is made up.
-  const probe = /<<'PY'\n([\s\S]*?)\nPY\n/.exec(read('health.sh'))[1]
-  const table = join(box, 'tcp')
-  writeFileSync(table, `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n   0: 0100007F:0FA0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${userInfo().uid + 1} 0 1\n`)
-  const r = spawnSync('python3', ['-I', '-c', probe.replace('/proc/net/tcp"', `${table}"`)], { encoding: 'utf8', env: { PATH: process.env.PATH, PORT: '4000', TABS_DATA_ROOT: box } })
-  assert.match(r.stdout, /^fault port 4000 is held by the account \S+/, r.stderr)
+test('health: the account that holds the port is named, also between two tries of the server to start', { skip: linux }, async (t) => {
+  const r = await rig(t), held = /^fault port \d+ is held by the account .+, not by the server/
+  r.s.held = true
+  assert.match((await r.check()).line, held)
+  // It cannot take the port and ends, and systemd waits 5 seconds before the next try.
+  Object.assign(r.s.systemd, { ActiveState: 'activating', SubState: 'auto-restart', NRestarts: 7 })
+  assert.match((await r.check('--show')).line, held)
+  assert.match((await r.check()).line, held)
+})
+
+test('health: a server that ends again and again is not "starting"', { skip: linux }, async (t) => {
+  const r = await rig(t), stops = (n) => new RegExp(`^fault the server keeps stopping, and is started again each time \\(${n} so far\\); "sudo tabs-server logs" says why`)
+  await r.stop()
+  const now = Math.round(Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1e6)
+  const is = (ActiveState, SubState, NRestarts) => Object.assign(r.s.systemd, { ActiveState, SubState, NRestarts, ActiveEnterTimestampMonotonic: now })
+  is('activating', 'start-pre', 0)
+  assert.match((await r.check()).line, /^wait it is starting/)
+  is('activating', 'auto-restart', 1)
+  assert.match((await r.check('--show')).line, stops(1))
+  assert.match((await r.check()).line, stops(1))
+  is('active', 'running', 9) // up for a moment, before it ends the next time
+  assert.match((await r.check('--show')).line, stops(9))
+  assert.match((await r.check()).line, stops(9))
+  assert.deepEqual(r.s.pings, ['/check/fail'], 'the outside check is told from the third on')
+  assert.match((await r.check()).line, /^wait it is starting/, 'no new restart since the last check: this start takes long')
+  assert.deepEqual(await r.codes(6), Array(6).fill(0), 'and no restart is asked for')
 })

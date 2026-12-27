@@ -8,7 +8,7 @@ import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
 import { conciergeBlock } from './concierge.js'
-import { crewThreads, roomOf } from './driver.js'
+import { crewThreads, openWaiting, roomOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
 import { backfillActivity, dropFloorFields, migrateCrews } from './migrate.js'
 import { routeNote } from './route.js'
@@ -60,6 +60,7 @@ const plugin: PluginManifest = {
   notes: async (ctx, agent, m) => routeNote(ctx, agent, m),
   migrate: (ctx) => { migrateCrews(ctx); dropFloorFields(ctx); backfillActivity(ctx) },
   threads: crewThreads,
+  booted: openWaiting,
   turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
     for (const c of crewsOf(ctx, id)) crews(ctx).put({ ...c, memberIds: c.memberIds.filter((m) => m !== id) })

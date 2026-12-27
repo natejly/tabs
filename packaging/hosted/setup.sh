@@ -177,10 +177,19 @@ step_time() {
 }
 
 apt_get() {
-  local cmd=(env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 "$@")
+  local tries from cmd=(env LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 "$@")
   if [ -n "$DRY" ]; then run "${cmd[@]}"; return; fi
   say "  apt-get $1..."
-  "${cmd[@]}" >>"$LOG" 2>&1 </dev/null || { tail -n 25 "$LOG" >&2; die "apt-get $1 failed. All of it is in $LOG"; }
+  for ((tries = 0; ; tries++)); do
+    from=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+    if "${cmd[@]}" >>"$LOG" 2>&1 </dev/null; then return; fi
+    # The package list has a lock of its own, which that timeout does not wait for. A new server holds it while its first start refreshes the list. So 10 minutes here too.
+    if [ "$tries" -ge 60 ] || ! grep -q 'Could not get lock .*/lists/lock' <(tail -c "+$((from + 1))" "$LOG"); then break; fi
+    [ "$tries" != 0 ] || say '  Another program is refreshing the package list. Waiting for it, up to 10 minutes.'
+    sleep 10
+  done
+  tail -n 25 "$LOG" >&2
+  die "apt-get $1 failed. All of it is in $LOG"
 }
 
 # apt_source <name> <key address> <fingerprint> <repository line after the options>

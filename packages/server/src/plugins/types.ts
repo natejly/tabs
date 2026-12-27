@@ -230,7 +230,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   client?: { desktop?: string; ios?: 'generic' | 'bespoke' }
   /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
   turnDone?(ctx: Ctx, e: TurnDone): void
-  /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
+  /**
+   * Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts.
+   * Stored data only. Work that calls a model or settles something outside goes in `ctx.boot.afterHold(...)`: a server on hold, or a check of a copy, has migrated but starts nothing.
+   */
   migrate?(ctx: Ctx): void | Promise<void>
   /**
    * Items of this plugin in an owner's Trash (a Bot's; `shared` = a shared folder's), listed beside the deleted files (`/api/files/trash`) and restored or purged from there.

@@ -29,6 +29,8 @@ More page actions (same tool, new `action` values; `toRef` and `accept` are the 
 
 The five refusals are enforced in desktop main (`OWNER_TAB_METHODS` leaves the CDP methods out; `Boathouse.console` is refused on an owner tab) and again on the server. All acts are refused under the owner's soft hold and Take over, and re-checked right before dispatch; reads follow the read rules. Not covered: the browser's file-chooser dialog (a Bot sets a file input directly) and native drag-and-drop.
 
+The Chromium on a Bot's computer screen (the `computer` tool) opens no file dialogs: its managed policy, written in `computer/docker.ts` each time the computer starts, sets `AllowFileSelectionDialogs` to false. The tool tells the Bot to attach files with `upload` here instead. The setting covers dialogs and nothing else. Saving through a dialog stops too, also while the owner has the screen: Save page as and Print > Save as PDF do nothing, and Save link as and Save image as are greyed out. A page's own downloads still save to `/tmp/downloads`. One needs a dialog and does nothing: **With your changes** in the PDF viewer's download menu, after a form field was filled in or the PDF was drawn on (**Without your changes** saves the original).
+
 Tab context (plugin `context` hook, not `prompt.ts`): one block per turn, only when there is something to say: `Your tabs (* = active): t2* "Title" host; ...` and `Owner's open tabs: o4 "Title" host; ...`. Titles are capped at 40 characters and sanitized, hosts only (no path, no query), sorted by id, no times, at most 6 and 8 entries then "+N more". It never starts a browser and never reads page text.
 
 ## Physical take-over: the invariant

@@ -27,7 +27,7 @@ How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog).
-- A web browser (Chromium) is on the screen. Press ctrl+l for the address bar, ctrl+t for a new tab and alt+tab to switch windows.
+- A web browser (Chromium) is on the screen. Press ctrl+l for the address bar, ctrl+t for a new tab and alt+tab to switch windows. It opens no file dialogs: if a file has to be attached to a page, say so and stop. Save as and Save as PDF do not work there: use the page's own download. A PDF filled in there cannot be saved with the changes: say so and stop.
 - On this computer ctrl is the shortcut key. Use ctrl+c and ctrl+v for the clipboard. press delete removes the next character, press backspace the previous one.
 - Click the center of targets. Never guess coordinates outside the screenshot.
 - Never send, delete, buy, post or submit anything the user did not clearly ask for. Never type a password: say that the user has to do it.
