@@ -21,7 +21,7 @@ const pi = (toolName: string, toolInput: Record<string, unknown>, extra: Partial
 const bash = (command: string) => pi('Bash', { command })
 const asks = (x: PolicyInput, label = JSON.stringify(x.toolInput)) => assert.equal(classify(x).r, 'ask', label)
 
-const DIRS = ['.ssh', '.aws', '.gnupg', '.config/gh', '.config/glab-cli', '.azure', '.kube', '.docker', '.password-store', 'Library/Keychains', '.cursor', '.cursor/sdk', '.codex', '.claude', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
+const DIRS = ['.ssh', '.aws', '.gnupg', '.config/gh', '.config/glab-cli', '.azure', '.kube', '.docker', '.password-store', 'Library/Keychains', '.cursor', '.cursor/sdk', '.config/cursor', '.grok', '.codex', '.claude', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
 const spellings = (d: string): string[] => [`~/${d}`, `~/${d}/`, `~/${d}/x`, path.join(home, d), path.join(home, d, 'x'), `$HOME/${d}`, `\${HOME}/${d}/x`, `~/${d}/sub/../x`, path.join(home, 'nothing', '..', d), path.relative(wt, path.join(home, d))]
 
 test('every secret folder, in ~ and absolute spellings and with .. escapes, asks for Read, Grep, Glob and LS', () => {
@@ -164,6 +164,21 @@ test('cursor-cli reads its own ~/.cursor state, but sign-in files, writes and ot
   for (const d of ['.ssh', '.aws', '.codex', '.claude', '.config/gh']) asks(pi('Read', { file_path: `~/${d}/x` }, cur), `cursor Read ~/${d}/x`)
   // the exception is the Cursor engine's alone
   for (const sp of ['~/.cursor', '~/.cursor/cli-config.json']) { asks(pi('Glob', { pattern: '*', path: sp }), `no engine ${sp}`); asks(pi('Read', { file_path: sp }, { engine: 'claude-code' }), `claude ${sp}`); asks(pi('Read', { file_path: sp }, { engine: 'codex-cli' }), `codex ${sp}`) }
+})
+
+test('a Grok session reads its own ~/.grok state, but its sign-in files, writes and other secret folders still ask', () => {
+  const grok = { engine: 'grok' }
+  for (const p of ['~/.grok', path.join(home, '.grok', 'skills', 'x', 'SKILL.md'), '~/.grok/sessions/a/out.log']) { notAsk(pi('Read', { file_path: p }, grok), `Read ${p}`); notAsk(pi('Grep', { pattern: 'x', path: p }, grok), `Grep ${p}`) }
+  for (const f of ['~/.grok/auth.json', path.join(home, '.grok', 'mcp_credentials.json')]) asks(pi('Read', { file_path: f }, grok), `Read ${f}`)
+  asks(pi('Write', { file_path: '~/.grok/config.toml', content: 'x' }, grok), 'Write ~/.grok/config.toml')
+  for (const d of ['.cursor', '.codex', '.ssh']) asks(pi('Read', { file_path: `~/${d}/x` }, grok), `grok Read ~/${d}/x`)
+  for (const engine of [undefined, 'cursor-cli', 'claude-code', 'codex-cli']) asks(pi('Read', { file_path: '~/.grok/config.toml' }, engine ? { engine } : {}), `${engine} Read ~/.grok`)
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const rec = newRec(ctx.agents.ensureMain().id, wt, { engine: 'grok' })
+    assert.equal(needsHuman(ctx, rec, 'Read', { file_path: path.join(home, '.grok', 'sessions', 'a', 'out.log') }), undefined)
+    assert.match(needsHuman(ctx, rec, 'Read', { file_path: path.join(home, '.grok', 'auth.json') }) ?? '', /rule asks/)
+  } finally { cleanup() }
 })
 
 test('the after-the-fact check lets a cursor-cli search of ~/.cursor run, and still flags it for other engines', () => {

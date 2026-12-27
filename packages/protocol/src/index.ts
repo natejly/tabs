@@ -104,7 +104,7 @@ export interface PlanWindow { kind: string; label?: string; percent?: number; re
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[]; /** While the plan is in use. */ modelList?: ClaudeModelList }
 /** Where the Claude models a picker offers came from. */
-export interface ClaudeModelList { /** How many Claude Code itself names; 0 = it has not said. */ listed: number; /** How many the app adds, because Claude Code does not name them. */ builtIn: number; /** When Claude Code last answered (ms). */ at?: number; /** The last time it was asked it did not answer: this is the list from `at`. */ failed?: true }
+export interface ClaudeModelList { /** How many Claude Code itself names; 0 = it has not said. */ listed: number; /** How many the app adds, because Claude Code does not name them. */ builtIn: number; /** When Claude Code last answered (ms). */ at?: number; /** The last time it was asked it did not answer: this is the list from `at`. */ failed?: true; /** The name of the model that runs while the main model is the default (DEFAULT_MODEL), because Claude Code is too old to name the default itself. */ defaultRuns?: string }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
 export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
@@ -3948,6 +3948,7 @@ export * from './stageOpen.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
 export * from './secretRef.js'
+export * from './secretPaths.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
 /** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */
