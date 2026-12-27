@@ -168,7 +168,7 @@ test('the row keeps Details and Stop on screen at a narrow width', async ({ page
   await shot(page, 'coding-eight', info.project.name)
   await setMainSize(env.app, page, 420, 760)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(420)
-  await expect(row).toBeVisible()
+  await expect.poll(async () => { const b = await row.boundingBox(); return b ? b.x + b.width : Infinity }, { message: 'the tab follows the window' }).toBeLessThanOrEqual(420) // a frame or two after the window itself
   const r = (await row.boundingBox())!, stop = (await row.getByTestId('bgwork-stop').boundingBox())!, more = (await row.getByTestId('bgwork-details').boundingBox())!, box = (await tab.getByTestId('ct-composer').boundingBox())!
   expect(stop.x + stop.width).toBeLessThanOrEqual(r.x + r.width + 0.5)
   expect(more.x + more.width).toBeLessThanOrEqual(stop.x + 0.5)
@@ -197,17 +197,20 @@ test('a Bot chat: its background workers in the same row, one place only; stop o
     await openBotChat(page, 'Waiting Bot')
     const { box, transcript } = shownChat(page), chat = page.locator(SHOWN_CHAT), row = chat.getByTestId('bgwork-row'), what = chat.getByTestId('bgwork-what')
     await box.fill('hello'); await box.press('Enter')
-    await expect(chat.locator('.assistant').last()).toBeVisible({ timeout: 30_000 })
+    await expect(chat.locator('.assistant').filter({ hasText: 'hello' })).toBeVisible({ timeout: 30_000 }) // the reply, not the greeting: until then a slow start can still show "waiting for the connection" over the box
+    await expect(chat.locator('[data-chat-dock]')).toHaveCount(0)
     await expect(row).toHaveCount(0)
     const top = async () => Math.round((await chat.locator('form.composer').boundingBox())!.y)
     await expect.poll(async () => { const a = await top(); await page.waitForTimeout(300); return a === await top() }).toBe(true)
-    const y = await top(), room = await transcript.evaluate((el) => getComputedStyle(el).paddingBottom)
+    const under = () => transcript.evaluate((el) => getComputedStyle(el).paddingBottom)
+    await expect.poll(async () => { const a = await under(); await page.waitForTimeout(300); return a === await under() }).toBe(true)
+    const y = await top(), room = await under()
 
     await box.fill('start three helpers'); await box.press('Enter')
     await expect(what).toHaveText('Waiting on 3 subagents', { timeout: 40_000 })
     await expect(chat.locator('.typing-row .status-link')).toHaveCount(0) // the old line that named the newest worker
     await expect.poll(top).toBe(y)
-    expect(await transcript.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe(room)
+    await expect.poll(under, { message: 'the room under the last line' }).toBe(room)
     await box.fill('a draft')
     await shot(page, 'bot-row', info.project.name)
 
