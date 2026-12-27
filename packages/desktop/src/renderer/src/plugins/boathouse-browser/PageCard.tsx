@@ -87,7 +87,8 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { entries, acts } = useBotWeb()
   const { done } = useBrowserStates()
   const { state, live } = useBrowserFeed(e.agentId, true)
-  const needs = !!pendingFor(usePendingApprovals(), e.agentId)
+  const pending = !!pendingFor(usePendingApprovals(), e.agentId)
+  const needs = pending || bot?.status === 'waiting' // the status comes first: without it the page is Idle, so without a card, until the list of approvals has loaded
   const acted = actedPage(entries, e.agentId, state?.tabId, acts) === e.key
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const ask = live ? askFor(state, tab) : undefined

@@ -158,6 +158,29 @@ test('an open card keeps its size and its layout from step to step', async ({ pa
   await call('POST', `/api/boathouse-browser/${bot.id}/stop`).catch(() => {})
 })
 
+test('the card stays while the Bot stops for an approval', async ({ page, env }) => {
+  test.setTimeout(240_000)
+  const { call, bot, start, approve, idle } = await setup(page, env, () => 'Bot 12', {
+    'cc-ask': { match: 'cc ask', steps: [step({ action: 'tab_new', url: `http://127.0.0.1:${port}/` }), step({ action: 'read_page' }, 6000), step({ action: 'navigate', url: `http://localhost:${port}/two` }), step({ action: 'read_page' })] }, // localhost: a site not allowed yet
+  })
+  const card = page.getByTestId('page-card')
+  await page.route('**/api/approvals', async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue() }) // a server further away: the Bot's status is here before its approval
+  await start('cc ask'); await hidePanel(page)
+  await approve(async () => { await showChat(page); return (await card.count()) === 1 && (await card.getAttribute('data-state')) === 'driving' })
+  await page.evaluate((col) => {
+    const w = window as any
+    w.__pcGone = 0
+    const look = () => { if (!document.querySelector(`${col} [data-testid="page-card"]`)) w.__pcGone++; requestAnimationFrame(look) }
+    look()
+  }, `${SHOWN_CHAT} .transcript-col`)
+  await expect(card).toHaveAttribute('data-state', 'needs', { timeout: 30_000 })
+  await page.waitForTimeout(800) // the list has loaded too
+  await expect(card).toHaveAttribute('data-state', 'needs')
+  expect(await page.evaluate(() => (window as any).__pcGone as number), 'frames without the card').toBe(0)
+  await idle()
+  await call('POST', `/api/boathouse-browser/${bot.id}/stop`).catch(() => {})
+})
+
 test('a waiting sign-in with a long Bot name, title and site stays inside the card, at 440px and in a narrow chat', async ({ page, env }, info) => {
   test.setTimeout(240_000)
   const url = `http://127.0.0.1:${port}`
