@@ -520,6 +520,13 @@ export class Loop {
     return r ? [...(r.turnQ ? [r.turnQ] : []), ...r.queue].flatMap((q) => [q.messageId, ...(q.merged ?? [])]) : []
   }
 
+  /** Does the result of background work that a stop kept wait in this chat, whose last turn was over? Its turn then goes on with what that work was for. */
+  keptResult(sid: string): boolean {
+    if (!this.runs.get(sid)?.queue.some((q) => q.kept && q.reportsWork)) return false
+    const last = this.ctx.msgs.last(sid)
+    return last?.role === 'assistant' && !(Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use'))
+  }
+
   /** The chat's outside-content latch, loaded from kv on first use (a restart keeps it). */
   private chatLatch(sessionId: string): Set<string> {
     return this.chatTaint.get(sessionId) ?? this.chatTaint.set(sessionId, new Set<string>(JSON.parse(kvGet(this.ctx.db, `chattaint:${sessionId}`) || '[]'))).get(sessionId)!
@@ -823,7 +830,7 @@ export class Loop {
   private save(agentId: string): void {
     // Heartbeats are cheap to skip and are never replayed after a restart. One key per Bot: every thread's queue.
     const rows = this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ.messageId) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')
-    if (this.ctx.boot.quiet) for (const q of rows) if (q.initiator === 'user' && !q.resends) q.kept = true
+    if (this.ctx.boot.quiet) for (const q of rows) if (!q.resends) q.kept = true
     kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(rows))
   }
   /** The Bot's crash marker names another thread's running turn: this turn's end must not erase it. */

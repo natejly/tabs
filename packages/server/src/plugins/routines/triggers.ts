@@ -13,7 +13,7 @@ import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { autoPaused, carded, clearFailures, ERRORS_PAUSED, flag, flagStart, onlyReads, syncPausedCards } from './failures.js'
-import { doneEvents, hasRoom, heldRuns, holdOf, holds, keepEvent, setGateState, setResume } from './hold.js'
+import { comesBack, doneEvents, hasRoom, heldPayload, holdOf, holds, keepEvent, keptRuns, setGateState, setKept, setResume, setSlot } from './hold.js'
 import { putRun } from './runs.js'
 import { execFile } from 'node:child_process'
 import os from 'node:os'
@@ -36,8 +36,8 @@ export const LATE_MS = 5 * 60_000
 export const ONCE_ARM_MAX_MS = 24 * 3_600_000
 export const PAYLOAD_MAX = 8192
 export const PENDING_MAX = 5
-/** A webhook routine may queue 20 deliveries behind a running one (the sender will not retry); everything else queues 5. What comes out of the hold was accepted already, so it is never refused. */
-const pendingMax = (p?: Payload): number => (p?.held ? Infinity : p?.label === 'webhook' ? 20 : PENDING_MAX)
+/** A webhook routine may queue 20 deliveries behind a running one (the sender will not retry); everything else queues 5. What a stop kept was accepted already, so it is never refused. */
+const pendingMax = (p?: Payload): number => (p?.accepted ? Infinity : p?.label === 'webhook' ? 20 : PENDING_MAX)
 const ERRORS_TO_PAUSE = 5
 /** A routine's gate script gets this long (60 s). */
 export const GATE_TIMEOUT_MS = 60_000
@@ -64,7 +64,7 @@ export interface Notifier {
   push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string; evenQuiet?: boolean }): Promise<PushResult>
 }
 
-export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; /** It was made from the hold (`heldRuns`). */ held?: boolean; /** The owner's Run now: it runs in a paused routine too, also when it had to wait. */ manual?: boolean; group?: string; gateState?: string }
+export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; /** A stop or a hold kept it (`keptRuns`). */ accepted?: boolean; /** The owner's Run now: it runs in a paused routine too, also when it had to wait. */ manual?: boolean; group?: string; gateState?: string }
 
 // ---- payload / secrets / public view ----
 
@@ -210,7 +210,15 @@ export class Triggers {
   stop(): void {
     for (const id of [...this.timers.keys()]) this.disarm(id)
     for (const end of [...this.waits]) end()
+    if (!this.ctx.boot.quiet) return
+    for (const pass of [...this.windows]) pass()
+    for (const [id, q] of this.pending) { // behind a run that may not end in time: theirs never began, so the next start makes them
+      const r = this.ctx.scheduler.get(id) as Stored | undefined
+      for (const p of r ? q : []) this.later(r!, p ?? undefined)
+    }
   }
+  /** Events that wait outside the hold (a webhook's window): each entry passes its own on, when a stop that waits for running work begins. */
+  readonly windows = new Set<() => void>()
   /** Retries waiting their turn: each entry ends its wait early. */
   private waits = new Set<() => void>()
   /** Waits out a retry's delay. False = the app closed first. */
@@ -228,7 +236,7 @@ export class Triggers {
   tickOnce(now = this.now()): void {
     this.resume(now)
     for (const r of this.ctx.scheduler.list()) {
-      if (r.trigger.kind !== 'once' || r.state !== 'active' || this.running.has(r.id) || holdOf(this.ctx, r.id)?.resumeAt != null) continue
+      if (r.trigger.kind !== 'once' || r.state !== 'active' || this.running.has(r.id) || comesBack(holdOf(this.ctx, r.id))) continue
       const late = now - r.trigger.at
       if (r.lastRunAt != null && r.lastRunAt >= r.trigger.at) { // A6: it already started (the server died mid-run); never run it twice
         this.ctx.scheduler.put({ ...r, state: 'done' }, 'done')
@@ -240,16 +248,18 @@ export class Triggers {
     }
   }
 
-  /** Runs skipped for a plan limit go once when it resets, with whatever events they were holding. */
+  /** Runs skipped for a plan limit go once when it resets, with whatever events they were holding. After a stop or a hold, what it kept runs, and nothing else that is held: that waits for the owner, as after any restart. */
   private resume(now: number): void {
     if (this.ctx.settings.get().halted) return
     for (const h of holds(this.ctx)) {
       const r = this.ctx.scheduler.get(h.id) as Stored | undefined
-      if (h.resumeAt == null || h.resumeAt > now || !r || r.state !== 'active' || this.running.has(r.id)) continue
-      setResume(this.ctx, r.id, r.agentId, undefined)
+      if (!comesBack(h) || (h.resumeAt ?? 0) > now || !r || r.state !== 'active' || this.running.has(r.id)) continue
+      const reset = h.resumeAt != null
+      if (reset) setResume(this.ctx, r.id, r.agentId, undefined)
+      if (h.slot) setSlot(this.ctx, r.id, r.agentId, undefined)
       if (r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now) continue // the schedule's own catch-up is that one run
-      if (h.events.length) void this.fireHeld(r.id)
-      else void this.fireRoutine(r.id)
+      if (h.events.some((e) => e.kept)) void this.fireKept(r.id, reset)
+      else void this.fireRoutine(r.id, reset ? heldPayload(this.ctx, r.id, PAYLOAD_MAX) : undefined)
     }
   }
 
@@ -303,24 +313,28 @@ export class Triggers {
       }
       if (out.message !== undefined || out.state !== undefined) payload = { label: 'the gate script', text: out.message ?? '', group: 'gate', ...(out.state !== undefined ? { gateState: out.state } : {}) }
     }
-    if (o.manual && !payload && holdOf(this.ctx, id)?.events.length) return this.fireHeld(id, o)
+    if (o.manual && !payload && holdOf(this.ctx, id)?.events.some((e) => e.kept)) return this.fireKept(id, true, o)
     await this.admit(id, payload, o)
     this.syncPaused(id)
   }
 
-  /** Runs what the routine holds: the first run starts, any other waits behind it. */
-  private async fireHeld(id: string, o: { manual?: boolean } = {}): Promise<void> {
-    const runs = heldRuns(this.ctx, id, PAYLOAD_MAX)
-    const refs = new Set(runs.flatMap((p) => p.refs))
+  /** Runs what a stop or a hold kept (`all`: and what else the routine holds): the first run starts, any other waits behind it. */
+  private async fireKept(id: string, all: boolean, o: { manual?: boolean } = {}): Promise<void> {
+    const { ctx } = this
+    const runs = keptRuns(ctx, id, PAYLOAD_MAX, all)
+    const refs = runs.flatMap((p) => p.refs)
     const q = this.pending.get(id)
-    if (q) this.pending.set(id, q.filter((p) => !p?.refs?.some((x) => refs.has(x)))) // still queued from before a plan limit: these runs cover it
+    if (q) this.pending.set(id, q.filter((p) => !p?.refs?.some((x) => refs.includes(x)))) // still queued from before a plan limit: these runs cover it
     const going: Promise<void>[] = []
     for (const p of runs) {
-      const run = this.admit(id, { ...p, ...o }, o)
-      if (!run) break // not now: the rest stays held
-      going.push(run)
+      const run = this.admit(id, { ...p, accepted: true, ...o }, o)
+      if (run) { going.push(run); continue }
+      // Not now. A plan limit runs all of it at the reset; for any other reason its card has the button, or every tick would try again.
+      if (holdOf(ctx, id)?.resumeAt == null && !ctx.settings.get().halted) setKept(ctx, id, refs, false)
+      break
     }
     await Promise.all(going)
+    this.syncPaused(id)
   }
 
   /** Gate one trigger event. False = dropped; otherwise a promise that settles when the run is over (an event that arrives while the routine is busy is queued and runs after it). */
@@ -335,6 +349,7 @@ export class Triggers {
       return false
     }
     if (ctx.boot.quiet) return this.later(r, payload)
+    if (o.manual && !payload) payload = heldPayload(ctx, r.id, PAYLOAD_MAX)
     if (!agent) {
       if (this.running.has(r.id)) {
         const q = this.pending.get(r.id) ?? []
@@ -344,6 +359,7 @@ export class Triggers {
         this.pending.set(r.id, q)
         return Promise.resolve()
       }
+      setKept(ctx, r.id, payload?.refs, false) // its run begins: what that run leaves behind waits for the owner
       return this.fireThread(r, payload)
     }
     if (this.blocked(r, agent, payload)) return false
@@ -365,6 +381,7 @@ export class Triggers {
       this.pending.set(r.id, q)
       return Promise.resolve()
     }
+    setKept(ctx, r.id, payload?.refs, false) // as above
     if (r.code) return this.fireCode(r, payload)
     if (r.reminder) return this.fireReminder(r, agent, !!o.manual, payload)
     return this.execute(r, agent, payload)
@@ -376,14 +393,15 @@ export class Triggers {
     if (payload?.refs?.length) {
       const kept = holdOf(ctx, r.id)?.events.map((e) => e.ref) ?? []
       if (!payload.refs.some((x) => kept.includes(x))) return false
+      setKept(ctx, r.id, payload.refs, true)
     } else if (payload) {
       if (!hasRoom(ctx, r.id, payload)) {
         ctx.audit.log('trigger_dropped', r.agentId, { routineId: r.id, reason: 'busy' })
         return false
       }
-      keepEvent(ctx, r.id, r.agentId, payload)
+      keepEvent(ctx, r.id, r.agentId, { ...payload, kept: true })
     } else if (r.trigger.kind === 'once') return false // still due: the tick after the start runs it
-    setResume(ctx, r.id, r.agentId, this.now())
+    else setSlot(ctx, r.id, r.agentId, true)
     return Promise.resolve()
   }
 
@@ -594,7 +612,10 @@ export class Triggers {
       this.running.add(r.id) // a once routine's tick must not read the started-but-unfinished run as dead and close it
       const wait = this.retryMs * RETRY_STEPS[attempt]!
       setResume(ctx, r.id, r.agentId, this.now() + wait) // kept on disk: if the app closes during the wait, the tick runs it after the restart
-      if (!(await this.pause(wait))) return void this.running.delete(r.id) // closing: the database may be gone, so touch nothing; what was kept above is the retry
+      if (!(await this.pause(wait))) { // closing: the database may be gone, so touch nothing; what was kept above is the retry
+        if (ctx.boot.quiet && payload?.refs) { setResume(ctx, r.id, r.agentId, undefined); setKept(ctx, r.id, payload.refs, true) } // a stop that waits: the start repeats this event alone, not all that is held
+        return void this.running.delete(r.id)
+      }
       setResume(ctx, r.id, r.agentId, undefined)
       const again = ctx.scheduler.get(r.id) as Stored | undefined
       if (again && again.state === 'active' && !ctx.settings.get().halted) {

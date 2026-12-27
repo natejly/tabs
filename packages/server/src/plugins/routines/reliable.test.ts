@@ -138,46 +138,29 @@ test('a plan-limit skip runs once at the reset, with the events it was holding',
   } finally { s.cleanup() }
 })
 
-test('events that waited behind a run when the plan ran out run once at the reset', async () => {
+test('without a stop, all held events are one run at a plan reset and on "Run now", however long they are', async () => {
   const claude = new Plan([])
   const s = setup(claude)
   try {
-    const r = s.hook()
-    let now = Date.now(), out!: () => void
+    const r = s.hook(), long = (i: number) => `<${i}>${'x'.repeat(6000)}</${i}>`
+    let now = Date.now()
     s.ctx.triggers.now = () => now
-    s.script.f = () => new Promise((_, no) => { out = () => no(new PlanStop('Claude plan limit reached.', 'plan_limit', claude.until)) })
-    void s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'one;' })
-    for (const n of ['two;', 'three;', 'four;']) assert.ok(s.ctx.triggers.admit(r.id, { label: 'webhook', text: n }))
-    await waitFor(() => !!out)
     claude.until = now + 3_600_000
-    out()
-    await waitFor(() => holdOf(s.ctx, r.id)?.resumeAt != null && !s.ctx.triggers.busy(r.id))
-    assert.equal(s.seen.length, 1)
-    s.script.f = () => {}
+    for (let i = 0; i < 20; i++) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: long(i) })
     claude.until = 0
     now += 3_700_000
     s.ctx.triggers.tickOnce(now)
-    await waitFor(() => holdOf(s.ctx, r.id) === undefined)
-    await new Promise((res) => setTimeout(res, 50))
-    assert.deepEqual(s.seen.slice(1).map((t) => t.match(/\w+;/g)), [['one;', 'two;', 'three;', 'four;']])
-  } finally { s.cleanup() }
-})
-
-test('"Run now" shows every held event whole: what does not fit in one run gets the next, also when the routine is paused', async () => {
-  const s = setup()
-  try {
-    const r = s.hook()
-    const orders = ['a', 'b', 'c'].map((x) => `<${x}>${x.repeat(5000)}</${x}>`)
-    s.script.f = boom
-    for (const text of orders) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text })
     await settle(s.ctx, r.id)
-    s.ctx.scheduler.put({ ...s.ctx.scheduler.get(r.id)!, state: 'paused' })
-    s.seen.length = 0
+    assert.deepEqual([s.seen.length, s.seen[0]!.includes(long(19)), holdOf(s.ctx, r.id)], [1, true, undefined])
+    for (let i = 0; i < 15; i++) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: `small ${i}` })
+    assert.equal(s.seen.length, 16, 'the reset left room for them in the hour')
+
+    s.script.f = boom
+    for (const i of [1, 2]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: long(i) })
     s.script.f = () => {}
     await s.ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
-    await waitFor(() => holdOf(s.ctx, r.id) === undefined)
-    assert.deepEqual(s.seen.map((t) => orders.map((o) => t.includes(o))), [[true, false, false], [false, true, false], [false, false, true]])
-    await waitFor(() => cards(s.ctx).length === 0)
+    await settle(s.ctx, r.id)
+    assert.deepEqual([s.seen.length, holdOf(s.ctx, r.id), cards(s.ctx).length], [19, undefined, 0])
   } finally { s.cleanup() }
 })
 

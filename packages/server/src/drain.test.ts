@@ -18,7 +18,9 @@ import { Cast } from './plugins/crew/testcast.js'
 import { startJobs } from './plugins/jobs.js'
 import { createMission, patchMission, startMission, tick, tuning } from './plugins/missions/runner.js'
 import { missions } from './plugins/missions/store.js'
+import { deliver, putHookConfig } from './plugins/routines/hookrules.js'
 import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
+import { listRuns } from './plugins/routines/runs.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, holdFirstCall, text, toolUse, waitFor } from './testutil.js'
 
@@ -231,6 +233,29 @@ test('a background worker is waited for, and its result is told after the next s
   } finally { s.end() }
 })
 
+test('what a worker found for another chat of the Bot than the open one is told there after the start', async () => {
+  const claude = new FakeClaude([[text('told')], [text('told')]])
+  const threads = { id: 'threads', name: 'T', icon: 'x', version: '1.0.0', description: 't', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, ownsSession: (_c: Ctx, sid: string) => sid.startsWith('chat-') } as unknown as PluginManifest
+  const s = site(claude, [threads])
+  try {
+    const ctx = await s.up()
+    const main = ctx.agents.ensureMain().id
+    const { task } = ctx.tasks.start(main, 'subagent', 'look it up', undefined, { sessionId: 'chat-1' } as never)
+    const done = drain(ctx, 60_000)
+    ctx.tasks.finish(task.id, 'done', 'FOUND IT')
+    assert.equal(await done, true)
+    s.down(ctx)
+    for (let i = 0; i < 2; i++) {
+      const next = await s.up()
+      await waitFor(() => said(claude, 'FOUND IT') === 1)
+      await next.loop.idle(main)
+      await sleep(50)
+      assert.deepEqual([said(claude, 'FOUND IT'), next.tx.page(main, undefined, 50, 'chat-1').at(-1)!.body.kind], [1, 'assistant_text'])
+      s.down(next)
+    }
+  } finally { s.end() }
+})
+
 test('routines: one that runs finishes; events that come in are kept and run together after the start; Run now says to wait', async () => {
   const s = site(new FakeClaude([]))
   const stub = (ctx: Ctx, seen: string[], hold?: Promise<void>) => { ctx.loop.runIsolated = (async (o: { text: string }) => { seen.push(o.text); await hold; return '' }) as never }
@@ -309,6 +334,139 @@ test('routines: every event that was accepted runs with its whole text, in one r
   } finally { unstub(); s.end() }
 })
 
+test('routines: an event whose run may have done something waits for the owner after a stop too, whatever else came in', async () => {
+  const s = site(new FakeClaude([]))
+  const seen: string[] = []
+  let free = () => {}
+  const cards = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).map((i) => [i.agentId, i.actions!.map((a) => a.label)[0]])
+  const orders = () => seen.map((t) => t.match(/order \w+/g)?.join())
+  try {
+    const ctx = await s.up()
+    const main = ctx.agents.ensureMain().id
+    const make = (name: string) => ctx.scheduler.create(main, { name, prompt: `do ${name}`, trigger: { kind: 'webhook' } } as never).id
+    const failed = make('Failed'), cut = make('Cut')
+    const acts = (id: string) => ctx.tx.add(`rt:${id}`, `rt:${id}:x`, { kind: 'tool_call', toolUseId: `u-${id}`, name: 'bash', input: {}, status: 'done', startedAt: 1, endedAt: 2 })
+    const fire = (id: string, text: string) => ctx.triggers.fireRoutine(id, { label: 'webhook', text })
+    ctx.loop.runIsolated = (async (o: { text: string; routine: { id: string } }) => {
+      seen.push(o.text)
+      acts(o.routine.id) // a mail went out
+      if (o.routine.id === failed) throw new Error('bad request')
+      await new Promise<void>((r) => { free = r }) // and it goes on, for longer than the stop waits
+    }) as never
+    await fire(failed, 'order A')
+    void fire(cut, 'order C').catch(() => {}) // when it ends, its database is closed
+    await waitFor(() => seen.length === 2)
+    void fire(cut, 'order D') // behind that run
+    const done = drain(ctx, 300)
+    for (const [id, text] of [[failed, 'order B'], [cut, 'order E']] as const) assert.ok(ctx.triggers.admit(id, { label: 'webhook', text }))
+    assert.equal(await done, false)
+    s.down(ctx)
+
+    seen.length = 0
+    const unstub = stubRuns(seen)
+    try {
+      const next = await s.up()
+      await waitFor(() => seen.length >= 2)
+      await sleep(200)
+      assert.deepEqual(orders().sort(), ['order B', 'order D,order E'])
+      assert.match(listRuns(next, cut).at(-1)!.summary!, /may already have sent or changed something/)
+      assert.deepEqual([holdOf(next, failed)!.events.map((e) => e.text), holdOf(next, cut)!.events.map((e) => e.text)], [['order A'], ['order C']])
+      assert.deepEqual(cards(next), [[main, 'Run again'], [main, 'Run again']])
+      next.triggers.tickOnce()
+      await sleep(50)
+      assert.equal(seen.length, 2, 'and the clock leaves them alone')
+      next.scheduler.runNow(failed)
+      next.scheduler.runNow(cut)
+      await waitFor(() => !holdOf(next, failed) && !holdOf(next, cut))
+      assert.deepEqual(orders().slice(2).sort(), ['order A', 'order C'])
+      assert.deepEqual(cards(next), [])
+    } finally { unstub() }
+  } finally { free(); await sleep(50); s.end() }
+})
+
+test('routines: a run that fails on what a stop kept is not started again by itself', async () => {
+  const s = site(new FakeClaude([]))
+  const seen: string[] = []
+  const unstub = stubRuns(seen, () => { throw new Error('bad request') })
+  try {
+    let ctx = await s.up()
+    const id = ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'Orders', prompt: 'x', trigger: { kind: 'webhook' } } as never).id
+    ctx.boot.quiet = true
+    assert.ok(ctx.triggers.admit(id, { label: 'webhook', text: 'order 1' }))
+    for (let i = 0; i < 2; i++) {
+      s.down(ctx)
+      ctx = await s.up()
+      await waitFor(() => seen.length === 1 && !ctx.triggers.busy(id))
+      ctx.triggers.tickOnce()
+      await sleep(50)
+      assert.deepEqual([seen.length, holdOf(ctx, id)!.events.length, ctx.inbox.list().filter((x) => x.id.startsWith('routine-fail:')).length], [1, 1, 1])
+    }
+  } finally { unstub(); s.end() }
+})
+
+test('routines: what a stop kept waits for a plan that is out and then runs whole; without computer time it is tried once and gets a card', async () => {
+  const claude = new FakeClaude([]) as FakeClaude & { limitedUntil(): number }
+  let until = 0
+  claude.limitedUntil = () => until
+  const s = site(claude)
+  const seen: string[] = []
+  const order = (i: number) => `<order ${i}>${'x'.repeat(6000)}</order ${i}>`
+  const unstub = stubRuns(seen, () => { if (seen.length === 1) until = Date.now() + 3_600_000 }) // the plan runs out during the first run
+  try {
+    let ctx = await s.up()
+    const id = ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'Orders', prompt: 'x', trigger: { kind: 'webhook' } } as never).id
+    ctx.boot.quiet = true
+    for (const i of [1, 2, 3, 4]) assert.ok(ctx.triggers.admit(id, { label: 'webhook', text: order(i) }))
+    s.down(ctx)
+    ctx = await s.up()
+    await waitFor(() => holdOf(ctx, id)?.resumeAt != null && !ctx.triggers.busy(id))
+    ctx.triggers.tickOnce()
+    await sleep(50)
+    assert.equal(seen.length, 1)
+    until = 0
+    ctx.triggers.tickOnce(Date.now() + 3_700_000)
+    await waitFor(() => !holdOf(ctx, id))
+    await sleep(50)
+    assert.deepEqual(seen.map((t) => [1, 2, 3, 4].filter((i) => t.includes(order(i)))), [[1], [2], [3], [4]])
+
+    ctx.boot.quiet = true
+    assert.ok(ctx.triggers.admit(id, { label: 'webhook', text: 'order 5' }))
+    s.down(ctx)
+    ctx = await s.up()
+    await waitFor(() => !holdOf(ctx, id))
+    ctx.boot.quiet = true
+    assert.ok(ctx.triggers.admit(id, { label: 'webhook', text: 'order 6' }))
+    ctx.boot.quiet = false
+    ctx.usage.isPaused = () => true
+    for (let i = 0; i < 3; i++) ctx.triggers.tickOnce()
+    assert.equal(listRuns(ctx, id).filter((x) => x.status === 'skipped' && /computer time/.test(x.summary!)).length, 1)
+    assert.deepEqual([seen.length, holdOf(ctx, id)!.events.map((e) => e.text)], [5, ['order 6']])
+  } finally { unstub(); s.end() }
+})
+
+test('a webhook that gathers events for a while loses none to a stop: what waits is passed on, and what arrives is kept', async () => {
+  const s = site(new FakeClaude([]))
+  const seen: string[] = []
+  const unstub = stubRuns(seen)
+  try {
+    const ctx = await s.up()
+    const r = ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'Orders', prompt: 'x', trigger: { kind: 'webhook' } } as never)
+    putHookConfig(ctx, r.id, r.agentId, { coalesceSec: 3600, coalescePath: 'body.of' })
+    const post = async (of: string, text: string) => (await deliver(ctx, ctx.scheduler.get(r.id)!, { headers: {}, query: {}, raw: JSON.stringify({ of, text }) }, 'test', Date.now())).outcome
+    assert.deepEqual([await post('a', 'first'), await post('a', 'latest'), await post('b', 'other')], ['accepted', 'coalesced', 'accepted'])
+    assert.equal(holdOf(ctx, r.id), undefined)
+    const done = drain(ctx, 60_000)
+    assert.equal(await post('a', 'during the stop'), 'accepted')
+    assert.equal(holdOf(ctx, r.id)!.events.length, 3, 'all three are stored at once')
+    assert.equal(await done, true)
+    s.down(ctx)
+    const next = await s.up()
+    await waitFor(() => seen.length > 0 && !holdOf(next, r.id))
+    await sleep(50)
+    assert.deepEqual([seen.length, ...['first', 'latest', 'other', 'during the stop'].map((x) => seen[0]!.includes(x))], [1, false, true, true, true])
+  } finally { unstub(); s.end() }
+})
+
 test('a retry that waits its turn does not hold the stop up; it runs after the start', async () => {
   const s = site(new FakeClaude([]))
   try {
@@ -322,6 +480,14 @@ test('a retry that waits its turn does not hold the stop up; it runs after the s
     assert.equal(ctx.triggers.busy(r.id), true)
     assert.equal(await drain(ctx, 30_000), true)
     assert.deepEqual(holdOf(ctx, r.id)!.events.map((e) => e.text), ['order 9'])
+    s.down(ctx)
+    const seen: string[] = []
+    const unstub = stubRuns(seen)
+    try {
+      const next = await s.up()
+      await waitFor(() => !holdOf(next, r.id))
+      assert.deepEqual([seen.length, /order 9/.test(seen[0]!)], [1, true])
+    } finally { unstub() }
   } finally { s.end() }
 })
 
@@ -551,9 +717,32 @@ test('missions: a step and the last check asked for during the stop are asked fo
   assert.deepEqual([/LOOK TWICE/, /Every step is finished/].map((what, i) => what.test(asked(kite)[n + i]!)), [true, true])
 }))
 
+test('missions: a step that waits for its worker goes on with what the worker found, and is not done again', () => crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+  const { id } = await create()
+  await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+  await ctx.loop.idle(kite)
+  patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+  const step = (c: Ctx) => missionOf(c, id).plan[0]!
+  cast.say(ann, { text: 'My helper looks it up.' })
+  startMission(ctx, id)
+  const { task } = await (async () => { await waitFor(() => !!step(ctx)?.sessionId); return ctx.tasks.start(ann, 'subagent', 'look it up', undefined, { sessionId: step(ctx).sessionId } as never) })()
+  await waitFor(() => asked(ann).length === 1)
+  await ctx.loop.idle(ann)
+  const done = drain(ctx, 60_000)
+  ctx.tasks.finish(task.id, 'done', 'FOUND IT')
+  assert.equal(await done, true)
+  s.down(ctx)
+
+  cast.say(ann, { tool: { name: 'mission_step_done', input: { summary: 'written with it', files: [] } }, delay: 300 })
+  const next = await s.up()
+  await waitFor(() => step(next).status === 'done')
+  assert.match(asked(ann)[1]!, /FOUND IT/)
+  assert.deepEqual([asked(ann).filter((t) => /This is step 1 of 1/.test(t)).length, step(next).attempts], [1, 1])
+}))
+
 /** Stubs isolated runs for contexts made from now on (a routine that is due runs inside `recover`); returns how to take it off. */
-function stubRuns(seen: string[]): () => void {
+function stubRuns(seen: string[], then = () => {}): () => void {
   const proto = Loop.prototype as unknown as { runIsolated: unknown }, was = proto.runIsolated
-  proto.runIsolated = async (o: { text: string }) => { seen.push(o.text); return '' }
+  proto.runIsolated = async (o: { text: string }) => { seen.push(o.text); then(); return '' }
   return () => { proto.runIsolated = was }
 }

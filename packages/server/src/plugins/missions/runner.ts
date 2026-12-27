@@ -270,7 +270,7 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
   if (rev) { setNeed(ctx, m, { kind: 'review', stepId: rev.id, text: `"${rev.title}" is ready for your review: ${clip(rev.output?.summary, 160)}` }); save(ctx, m); return }
   // A step whose turn is gone without the call.
   let dirty = false
-  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && !hasWork(ctx, s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
+  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && !hasWork(ctx, s.sessionId) && !ctx.loop.keptResult(s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
   if (dirty) save(ctx, m)
   // Nothing moved in a day.
   const last = Math.max(m.startedAt ?? 0, ...m.plan.flatMap((s) => [s.startedAt ?? 0, s.endedAt ?? 0]), m.wakes.lastAt ?? 0)
@@ -721,7 +721,7 @@ export function recoverMissions(ctx: Ctx): void {
     let inflight: { step: MissionStep; tool: string } | undefined
     for (const s of m.plan) {
       if (s.status === 'waiting_bot') { s.status = 'pending'; continue }
-      if (s.status !== 'running' || !s.sessionId || asked(ctx, m, s.sessionId, s.id)) continue
+      if (s.status !== 'running' || !s.sessionId || asked(ctx, m, s.sessionId, s.id) || ctx.loop.keptResult(s.sessionId)) continue
       const tool = unfinishedEffect(ctx, s)
       if (tool && !inflight) { inflight = { step: s, tool }; s.status = 'failed'; s.error = `Interrupted by a restart while ${tool} was running; it may have gone out.`; s.endedAt = Date.now(); note(ctx, m, 'step_failed', `"${s.title}" was interrupted while ${tool} was running`, s.id) }
       else { s.status = 'pending'; s.attempts = Math.max(0, s.attempts - 1); note(ctx, m, 'step_retry', `"${s.title}" restarts after a restart`, s.id) }

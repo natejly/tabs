@@ -148,6 +148,19 @@ for (const [name, env] of [['a stop that takes too long goes on when its time is
   })
 }
 
+test('a taken port ends the start with one line the desktop shows', OPTS, async () => {
+  const other = net.createServer()
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r))
+  try {
+    const { port } = other.address() as net.AddressInfo
+    const server = boot(folder(), port)
+    assert.equal(await server.exit, 1)
+    const said = server.out().split('\n').flatMap((l) => { try { return [JSON.parse(l) as { msg: string; fields?: { fatal?: boolean } }] } catch { return [] } }).filter((l) => l.fields?.fatal)
+    assert.equal(said.length, 1)
+    assert.match(said[0]!.msg, new RegExp(`Port ${port} is already in use`))
+  } finally { other.close() }
+})
+
 test('a damaged or missing database stops an unattended server and nothing is touched; one with no settings starts on its copy', OPTS, async () => {
   const root = folder()
   const db = openDb(root)
