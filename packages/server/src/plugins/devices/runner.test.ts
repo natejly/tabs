@@ -1,18 +1,19 @@
 // The `runner` pairing scope: an account that only runs coding sessions for this server. Its token opens the routes in ALLOWED and nothing else, whatever plugins add later.
 import assert from 'node:assert/strict'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { WebSocket } from 'ws'
 import type { Entry, PairCompleteResponse } from '@boathouse/protocol'
 import { enroll } from '../../../../daemon/src/join.js'
 import { machineId } from '../../../../daemon/src/machine-id.js'
-import { createMesh } from '../../../../daemon/src/mesh.js'
-import { checkDevice, loadServers, mintCredential } from '../../../../daemon/src/servers.js'
+import { checkDevice, loadServers } from '../../../../daemon/src/servers.js'
 import { RELAY_SECRET_HEADER, relaySecret } from '../../auth.js'
 import type { RemoteSpawnOpts } from '../../bridge-spawn.js'
 import { ensureToken } from '../../config.js'
@@ -260,7 +261,7 @@ test('strict: the daemon of a paired runner joins, connects and runs a coding se
   const fake = installFake([[init(), say('hi'), done()]])
   const origLevel = mem.level, origSpawn = remote.spawn
   mem.level = () => 50
-  let childOut = '', daemon: ReturnType<typeof createMesh> | undefined
+  let childOut = '', said = '', daemon: ChildProcess | undefined
   remote.spawn = ((b: Ctx['bridge'], o: RemoteSpawnOpts) => {
     const p = origSpawn(b, { ...o, command: process.execPath, args: ['-e', 'console.log("ran as the runner")'], lookup: false, env: { PATH: process.env.PATH } })
     void (async () => { for await (const c of p.stdout) childOut += c })()
@@ -272,30 +273,26 @@ test('strict: the daemon of a paired runner joins, connects and runs a coding se
     assert.deepEqual(await join1({ scope: 'runner' }), [{ url, ok: true, already: false, grant: 'device' }])
     const { deviceToken } = loadServers(join(home, 'data'))[0]!
     assert.equal(r.ctx.store<{ id: string; scope?: string }>('devices').get(id)?.scope, 'runner')
-    daemon = createMesh({
-      machineId: id, log: () => {},
-      hello: () => ({ label: 'Coding account', localRoot: home, supervised: false, localToolPermission: 'always', platform: 'linux', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true } }),
-      getSettings: () => ({ localToolPermission: 'always', localRoot: home }),
-      transport: { safetyPollMs: 100, minBackoffMs: 30, maxBackoffMs: 60 },
-      executor: { undoRoot: join(home, 'undo'), deny: { home, dataRoot: join(home, 'data') } },
-    })
-    daemon.sync([{ url, mint: () => mintCredential(url, deviceToken, id, 'Coding account') }])
-    await waitFor(() => r.ctx.bridge.listMachines().some((m) => m.machineId === id && m.online), 8000)
+    // The real daemon, as another account of this computer starts it: its own home and data folder, and no server of its own.
+    daemon = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../../../../daemon/src/main.ts', import.meta.url))], { cwd: fileURLToPath(new URL('../../../../daemon', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: home, BOATHOUSE_DATA_ROOT: join(home, 'data'), BOATHOUSE_SERVER_URL: url } })
+    for (const out of [daemon.stdout!, daemon.stderr!]) out.on('data', (d) => { said += d })
+    await waitFor(() => daemon!.exitCode !== null || r.ctx.bridge.listMachines().some((m) => m.machineId === id && m.online))
+    assert.equal(daemon.exitCode, null, said)
     assert.deepEqual(await checkDevice(url, deviceToken), { ok: true, deviceId: id, online: true })
     assert.equal(r.ctx.bridge.isHome(id), false)
     setup(r.ctx, home, { repos: [{ id: 'r1', label: 'Repo', path: home, base: 'origin/main', machineId: id }] })
     const rec = (await create(r.ctx, { agentId: r.ctx.agents.ensureMain().id, source: 'user', origin: 'user', repoId: 'r1', prompt: 'do it', machineId: id, worktree: 'none' })) as Rec
     assert.equal(rec.machineId, id)
     await waitFor(() => fake.fakes.length === 1)
-    const spawn = (fake.fakes[0]!.options as { spawnClaudeCodeProcess: (s: unknown) => { exitCode: number | null; once(e: 'exit', cb: () => void): void } }).spawnClaudeCodeProcess
-    const p = spawn({ command: 'claude', args: [], cwd: home, env: {}, signal: new AbortController().signal })
+    const start = (fake.fakes[0]!.options as { spawnClaudeCodeProcess: (s: unknown) => { exitCode: number | null; once(e: 'exit', cb: () => void): void } }).spawnClaudeCodeProcess
+    const p = start({ command: 'claude', args: [], cwd: home, env: {}, signal: new AbortController().signal })
     await new Promise<void>((ok) => p.once('exit', () => ok()))
     assert.equal(p.exitCode, 0)
     assert.match(childOut, /ran as the runner/)
   } finally {
     for (const s of sessions(r.ctx).list()) await stop(r.ctx, s.id).catch(() => {})
     remote.spawn = origSpawn; mem.level = origLevel; fake.restore()
-    await daemon?.close();
+    if (daemon && daemon.exitCode === null) await new Promise((ok) => { daemon!.once('exit', ok); daemon!.kill() });
     (server as unknown as Server).closeAllConnections(); server.close(); r.cleanup(); rmSync(home, { recursive: true, force: true })
   }
 })

@@ -67,7 +67,7 @@ function standaloneSpecs(id: string): ServerSpec[] {
     specs.push({ url: serverUrl, mint: () => mintCredential(serverUrl, (JSON.parse(readFileSync(own, 'utf8')) as { token: string }).token, id) })
   }
   for (const e of loadServers(root)) {
-    if (urlKey(e.url) === urlKey(serverUrl)) continue // the box's own server wins: it is home there
+    if (existsSync(own) && urlKey(e.url) === urlKey(serverUrl)) continue // the box's own server wins: it is home there. An account that joined the server of another account here has none of its own
     specs.push(fileSpec(e, id))
   }
   return specs
