@@ -12,7 +12,7 @@ import { Tooltip } from './Tooltip'
 import { t } from '../../../shared/i18n'
 
 /** One selectable menu row; `danger` renders it red, `checked` shows a check mark. */
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; disabled?: boolean; onSelect(): void }
 /** `sub` makes it a group that opens beside its row (Move to, Color). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 

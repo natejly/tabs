@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { ResizableEmbed } from '../renderer/src/components/ResizableEmbed'
 import { clampEmbedSize, clearEmbedSize, defaultEmbedHeight, dragSize, loadEmbedSize, saveEmbedSize } from '../renderer/src/lib/embedSize'
 
 const g = globalThis as { localStorage?: unknown }
@@ -46,4 +49,12 @@ test('missing localStorage never throws', () => {
   assert.equal(loadEmbedSize('a'), null)
   saveEmbedSize('a', { h: 300 })
   clearEmbedSize('a')
+})
+
+test('an embed the user narrowed says so (data-sized), which is what makes its card shrink to it', () => {
+  fake()
+  const html = (id: string) => renderToStaticMarkup(createElement(ResizableEmbed, { id, children: 'x' }))
+  assert.doesNotMatch(html('e1'), /data-sized/)
+  saveEmbedSize('e1', { h: 400 }); assert.doesNotMatch(html('e1'), /data-sized/, 'height alone keeps the full width')
+  saveEmbedSize('e1', { h: 400, w: 320 }); assert.match(html('e1'), /data-sized="true" style="width:320px"/)
 })

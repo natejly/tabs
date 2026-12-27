@@ -18,6 +18,7 @@ const seen = (): boolean => { try { return localStorage.getItem(SEEN) === '1' } 
 export function LabsPage() {
   const { settings, patchSettings, devMode, setDevMode } = useApp()
   const codeMcp = (settings.plugins?.['code-mcp'] ?? {}) as Record<string, unknown>
+  const screenagent = (settings.plugins?.screenagent ?? {}) as Record<string, unknown>
   const [warn, setWarn] = useState(() => !seen())
   const [err, setErr] = useState<string | null>(null)
   const [flows, setFlows] = useState(() => takeWorkflows() && settings.workflowsEnabled === true)
@@ -48,6 +49,9 @@ export function LabsPage() {
       </SettingRow>
       <SettingRow setting="labs.agent-mcp" label={t('Let agents suggest MCP servers')} desc={t('Every change asks you first.')}>
         <Switch checked={codeMcp.agentAdd === true} label={t('Let agents suggest MCP servers')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'agentAdd', v) as never).catch(notifyError)} />
+      </SettingRow>
+      <SettingRow setting="labs.screenagent" label={t('Screen agent')} desc={t("Type /screenagent and a task in a Bot's chat. Every click and key still goes through that Bot's approvals.")}>
+        <Switch checked={screenagent.enabled === true} label={t('Screen agent')} onChange={(v) => void patchSettings(schemaPatch('screenagent', 'enabled', v) as never).catch(notifyError)} />
       </SettingRow>
       {devMode && (
         <SettingRow setting="apps.unsigned" label={t('Allow unsigned plugins')} desc={t('Unsigned plugins can add skills and MCP servers. Only for ones you trust.')}>

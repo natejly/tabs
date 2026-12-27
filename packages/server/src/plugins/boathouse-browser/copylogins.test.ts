@@ -158,6 +158,21 @@ test('sign out: cookies, sealed copy, vault rows and every app jar go for that s
   assert.equal(everything(t).includes(PASSWORD), false)
 })
 
+test('an archived Bot is signed out once: the login is not listed or counted again while its browser never starts', async () => {
+  const t = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser]) // no app connected and no browser running
+  cleanups.push(t.cleanup)
+  const ada = t.ctx.agents.create({ name: 'Ada' }).id
+  t.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g-ada', agentId: ada, site: 'example.org', importedAt: 1, cookieCount: 1, status: 'active', machine: 'your Mac', source: 'copied' })
+  t.ctx.agents.update(ada, { archived: true })
+  const sites = async () => (await copiedLogins(t.ctx)).map((l) => l.site)
+  assert.deepEqual(await sites(), ['example.org'])
+  assert.deepEqual(await signOutEverywhere(t.ctx), { bots: 1, sites: 1 })
+  assert.equal(t.ctx.store<ChromeGrant>('chromeimport_grants').get('g-ada')?.status, 'revoking', 'still to be finished in its browser')
+  assert.deepEqual([await sites(), await signOutEverywhere(t.ctx)], [[], { bots: 0, sites: 0 }])
+  t.ctx.agents.update(ada, { archived: false })
+  assert.deepEqual(await sites(), ['example.org'], 'back at work: shown until its browser has dropped it')
+})
+
 test('expiry: a lapsed copy reads expired and its cookies are removed', async () => {
   const t = await mk()
   await B.browsersOf(t.ctx).get(t.ctx, t.bot.id)

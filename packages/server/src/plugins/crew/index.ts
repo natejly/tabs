@@ -2,6 +2,7 @@ import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } 
 import { z } from 'zod'
 import { denyNonApp } from '../../auth.js'
 import { HttpError, uid } from '../../util.js'
+import { sweepOnce } from '../files/attach.js'
 import { diskFiles } from '../files/disk.js'
 import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
@@ -115,7 +116,7 @@ const plugin: PluginManifest = {
       let deletedFiles = 0, movedFiles = 0
       let movedTo: { id: string; name: string } | undefined
       if (c.req.query('files') === 'delete') {
-        for (const f of files(ctx).list(s.id)) deletedFiles += purgeFile(ctx, f.id) ? 1 : 0
+        deletedFiles = sweepOnce(ctx, () => files(ctx).list(s.id).filter((f) => purgeFile(ctx, f.id)).length)
       } else {
         const mine0 = files(ctx).list(s.id)
         if (mine0.length) {

@@ -16,8 +16,9 @@ import { quoted } from '../../eventline.js'
 import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
-import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
-import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
+import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel, writtenSource } from './facts.js'
+import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
+import { ownerRefusal, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Note (one line, max 280 bytes) what is new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall searches every memory when the block lacks the detail. Subagents have no memory tools.
@@ -70,9 +71,9 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
-      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
-      const seen = seenAtCall(c), source = seen.sources[0] ?? (seen.tainted ? 'outside' : undefined)
+      if (block) return ownerRefusal(block, c, OWNER_REFUSAL)
+      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes.
+      const source = writtenSource(seenAtCall(c))
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
@@ -235,6 +236,15 @@ const memory: PluginManifest = {
       const body = lines.map((l) => JSON.stringify({ scope: l.scope, agentId: l.agentId, text: l.text, createdAt: l.createdAt, ...(l.source ? { source: l.source } : {}) })).join('\n')
       return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
     })
+    // Text another assistant wrote, split into lines for the owner to tick. Nothing is stored here: the ticked lines go to POST /api/memories/import.
+    app.post('/api/memories/import/preview', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const { agentId, text, shared, from } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional(), from: z.number().int().min(0).optional() }).parse(await c.req.json())
+      const agent = ctx.agents.get(agentId)
+      if (!agent) throw new HttpError(404, 'No such Bot')
+      if (text.length > IMPORT_TEXT_MAX) throw new HttpError(413, `That is over ${IMPORT_TEXT_MAX.toLocaleString('en-US')} characters. Paste it in parts.`)
+      return c.json(await previewImport(ctx, agent, text, !!shared, from))
+    })
     app.post('/api/memories/import', async (c) => {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
@@ -255,8 +265,8 @@ const memory: PluginManifest = {
         rows.push({ ...r, at: n })
       })
       rows.sort((a, b) => a.createdAt - b.createdAt || a.at - b.at) // the log is ordered by index: import oldest first
-      // A clean line and an untrusted line with the same text are different memories: the key says which one it is.
-      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${untrustedLabel(source) ? 'untrusted' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
+      // The same text from the owner, from a labelled source and from a source prompts hide are different memories: the key says which one it is.
+      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${hiddenSource(source) ? 'hidden' : untrustedLabel(source) ? 'labelled' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
       const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text, l.source)))
       let imported = 0, skipped = 0
       for (const r of rows) {

@@ -27,6 +27,8 @@ export interface IndexItem {
   untrusted?: { source?: string }
   /** Summary shown until a model one exists (default: first line of text). */
   fallback?: string
+  /** Files the item only points at (a skill's sections). ctx_search looks in them and names the one that matched; they are not part of `text`, so not of the summary or the size either. Read only by a search. */
+  files?(): { name: string; text: string }[]
 }
 
 export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
@@ -92,6 +94,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   cards?: Record<string, CardSpec>
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Version of what this plugin stores (tables, files, settings). Raise it when an older build could no longer read what this one writes; leaving it out counts as 1. Nothing reads it yet. */
+  dataVersion?: number
   /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
   childExcluded?: boolean
   /**
@@ -179,6 +183,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   connectPrompt?(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined
   /** A small status object for `/health` and the Dev mode summary, keyed by plugin id. Only loopback callers see it. Must be sync and never block; return undefined for nothing to report. Errors are skipped. */
   health?(ctx: Ctx): Record<string, unknown> | undefined
+  /** Why this server is not fit for use yet because of this plugin, as one plain sentence; undefined when it is. About the whole server, not a Bot: `status` says whether Bots can use the plugin. Must be sync and never block. Nothing calls it yet. */
+  ready?(ctx: Ctx): string | undefined
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
   halt?(ctx: Ctx): number | void | Promise<number | void>
   /** Stop a Bot (per-Bot Stop, and Stop all for idle Bots): stop this plugin's in-flight work for that one Bot only; returns how many things it stopped. Sync; a throw is logged and never blocks the stop. */
@@ -190,8 +196,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Asked of every registered plugin, enabled or not (as the voice routing always was). `busy` = a turn is live or the message is being steered into one.
    * `turnModel` runs this turn on another model; `preface` and `note` are extra text blocks (preface, then the note) in the turn's user message.
    * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
+   * `from`, `scripted` and `wrapAs` say the text is not the owner's own typing: a hook that reads it as a command must check them.
    */
-  turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
+  turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest & { from?: BotFrom; scripted?: boolean; wrapAs?: string }; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
   capabilities?: Capability[]
   /**
@@ -263,14 +270,34 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /**
+   * What this plugin's data needs but the data folder does not hold (a key in the OS keychain), as named text values. A backup keeps them sealed inside its encrypted
+   * snapshot and hands each plugin back only its own. Undefined when there is nothing to keep. Throw, in plain words for the owner and never with a value in them, when
+   * there is something but it cannot be read now: the backup is still made and says so. Call `note` with one such line when the values can be read but will not open all of
+   * this plugin's data. Never create a value here, and never put one in a file or a log.
+   */
+  backupSecrets?(ctx: Ctx, note: (line: string) => void): Record<string, string> | undefined | Promise<Record<string, string> | undefined>
+  /**
+   * A backup was just restored into `targetRoot`, a folder no server runs from yet. `values` is what `backupSecrets` returned for it; undefined when the backup holds none
+   * (it is older than these hooks, or there was nothing to keep). Keep them where a server started on that folder will look: never in the folder, and never over a different
+   * value that is already there. Return one plain line for the owner when some of this plugin's data in that folder will not open.
+   */
+  restoreSecrets?(ctx: Ctx, targetRoot: string, values: Record<string, string> | undefined): string | undefined | Promise<string | undefined>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
+  /** This routine belongs to a record of yours (the canvas it refreshes, the goal it checks) and means nothing without it: it is never copied to another Bot or written into a Bot file. */
+  ownsRoutine?(ctx: Ctx, routineId: string): boolean
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
   onOnboardingComplete?(ctx: Ctx): void | Promise<void>
   /** The owner created a Bot (API or an accepted suggestion; not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
   onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
+  /**
+   * The owner duplicated `from` as `to`: carry over this plugin's own settings for that Bot (which accounts it may use, where it runs). Never a login, a grant, a chat or a memory.
+   * Runs before `to` can do anything. Sync; a throw undoes the copy, so a limit that could not be carried over never leaves the new Bot looser than the old one.
+   */
+  onAgentCopy?(ctx: Ctx, from: Agent, to: Agent): void
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */
