@@ -352,6 +352,30 @@ test('a restore uses the key that opens more of the vault, whether it came with 
   assert.equal(s.kc.items.get(nameOf(there)), since)
 })
 
+test("on restore the vault's entries count before Bots' logins, however many of those the other key opens", async (t) => {
+  const s = setup(t)
+  s.fillVault()
+  const right = s.rename()
+  s.fillBot(); s.boxKey() // three values with the new key against two entries with the right one
+  await s.backUp()
+  const again = s.fresh()
+  s.kc.items.set(nameOf(again.root), right)
+  assert.deepEqual((await s.restore(again.ctx)).warnings, ["Some logins saved for Bots (Tabby) can't be opened in the restored folder: they were saved with another key. Add those again there."])
+  const c = s.start(s.dest)
+  assert.deepEqual([fieldsOf(c, byName(c, 'site')!).password, fieldsOf(c, byName(c, 'visa')!).number], [PW, ALL.card])
+})
+
+test("Revoke in a Bot's Details also clears the line: a copied login's saved password goes with it", async (t) => {
+  const s = setup(t)
+  s.fill()
+  s.rename()
+  s.fillVault()
+  assert.match((await s.backUp()).message!, /^Some logins saved for Bots \(Tabby\)/)
+  const app = createApp(s.ctx, 'tok')
+  assert.equal((await app.request(`/api/boathouse-browser/${s.bot}/logins/example.com`, { method: 'DELETE', headers: auth })).status, 200)
+  assert.equal((await s.backUp()).message, undefined)
+})
+
 test("Bots' logins alone are enough to look for this computer's own key on restore", async (t) => {
   const s = setup(t)
   s.fillBot()
