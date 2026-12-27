@@ -10,7 +10,7 @@ import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
 import { blindPress, classifyControl, gestureOf, kindOf, type Facts } from './password.js'
-import { rememberElements } from './pagemap.js'
+import { FILE_NOTE, rememberElements } from './pagemap.js'
 import { judgeEveryPress, MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
@@ -370,6 +370,29 @@ test('feedback: done is refused without on-screen evidence and accepted with it'
   assert.match(no, /^Not done:/)
   assert.match(await tool.run({ action: 'done', evidence: '' }, s.c) as string, /^Not done:/)
   assert.match(await tool.run({ action: 'done', evidence: 'Order placed' }, s.c) as string, /^Confirmed/)
+})
+
+test('a page with a file field: every look says where files go in, and those words are no evidence for done', async () => {
+  const f = fake()
+  const answers: Record<string, unknown> = {
+    'Target.getTargets': { targetInfos: [{ targetId: 'p', type: 'page', title: 'Apply', url: 'https://jobs.example/' }] }, 'Target.attachToTarget': { sessionId: 's' },
+    'DOM.getDocument': { root: { nodeName: '#document', nodeType: 9, backendNodeId: 1, children: [{ nodeName: 'INPUT', nodeType: 1, backendNodeId: 2, attributes: ['type', 'file'] }] } },
+    'DOMSnapshot.captureSnapshot': { strings: [], documents: [] },
+  }
+  Object.assign(f.sb, {
+    isolated: async () => true, state: async () => 'running',
+    exec: async (_i: string, cmd: string) => ({ exitCode: 0, output: cmd.includes('getwindowclassname') ? 'Chromium\nApply - Chromium' : '' }),
+    pipe: async () => {
+      let on = (_b: Buffer): void => {}
+      return { send: (b: Buffer) => { const m = JSON.parse(b.toString().slice(0, -1)) as { id: number; method: string }; queueMicrotask(() => on(Buffer.from(`${JSON.stringify({ id: m.id, result: answers[m.method] ?? {} })}\0`))) }, onData: (cb: (b: Buffer) => void) => { on = cb }, onClose: () => {}, close: () => {} }
+    },
+  })
+  const s = setup(f.sb)
+  assert.ok((await tool.run({ action: 'screenshot' }, s.c) as string).endsWith(FILE_NOTE))
+  assert.ok((await tool.run({ action: 'left_click', coordinate: [5, 5] }, s.c) as string).endsWith(FILE_NOTE))
+  assert.match(await tool.run({ action: 'done', evidence: 'upload action' }, s.c) as string, /^Not done/)
+  assert.match(await tool.run({ action: 'done', evidence: 'Apply' }, s.c) as string, /^Confirmed/)
+  for (const t of [FILE_NOTE, tool.description]) assert.match(t, /boathouse_browser and (use )?its upload action/)
 })
 
 test('feedback: repeating an action that changes nothing is flagged as a stall, then capped', async () => {

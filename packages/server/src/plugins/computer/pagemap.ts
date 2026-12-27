@@ -51,6 +51,8 @@ export interface FrameCapture {
   /** OOPIF: backend id of the iframe element in an earlier frame. */
   hostBackendId?: number
 }
+/** Follows the map of a page with a file field: clicking one opens nothing (the managed policy in docker.ts), so say where files go in. */
+export const FILE_NOTE = 'This page has a file field. No file dialog opens in this browser: to attach a file, put it in ~/files, open the page with boathouse_browser and use its upload action.'
 export interface MappedEl { n: number; role: string; name: string; bbox: [number, number, number, number] }
 
 const S = (strings: string[], i: number | undefined): string => (i === undefined || i < 0 || !Number.isInteger(i) || i >= strings.length ? '' : strings[i] ?? '')
@@ -122,7 +124,7 @@ const lineOf = (n: number, role: string, name: string, value: string, bbox: [num
  * Numbered interactive elements from one CDP pass. Occlusion is an O(n²) scan of layout boxes
  * (ponytail: fine for one page; a spatial index if a page ever has thousands of boxes).
  */
-export function formatPageMap(frames: FrameCapture[]): { text: string; elements: MappedEl[] } {
+export function formatPageMap(frames: FrameCapture[]): { text: string; elements: MappedEl[]; /** A file field anywhere in the page, also a hidden one behind a styled button. */ files: boolean } {
   const boxes: Box[] = []
   const byBackend = new Map<number, Box>()
   const parentOf = new Map<number, number>()
@@ -238,8 +240,10 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
     const bbox = box.rect.map((n) => Math.round(n)) as [number, number, number, number]
     cands.push({ role, name: redactSecrets(ax?.name?.value || box.attrs['aria-label'] || box.attrs.placeholder || ''), value: !raw ? '' : sensitive ? HIDDEN : redactSecrets(raw), bbox })
   }
+  let files = false
   const walk = (node: DomNode | undefined, parentHidden: boolean) => {
     if (!node) return
+    if (node.nodeName === 'INPUT' && node.attributes?.some((a, i, all) => i % 2 === 0 && a === 'type' && all[i + 1]?.toLowerCase() === 'file')) files = true
     const box = node.backendNodeId === undefined ? undefined : byBackend.get(node.backendNodeId)
     const hidden = parentHidden || hiddenStyle(box)
     const structural = node.nodeType === 9 || node.nodeType === 3 || node.nodeType === undefined
@@ -257,6 +261,7 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
   return {
     text: n ? render(kept, cands.length - n) : '',
     elements: kept.map((c, i) => ({ n: i + 1, role: c.role, name: c.name, bbox: c.bbox })),
+    files,
   }
 }
 
@@ -347,7 +352,7 @@ export async function pageMapText(agentId: string, windowInfo: string, cdp: CdpC
     const title = windowInfo.trim().split('\n').at(-1) ?? ''
     const built = formatPageMap(await readPageMap(cdp, { title }))
     rememberElements(agentId, built.elements)
-    return built.text
+    return [built.text, built.files ? FILE_NOTE : ''].filter(Boolean).join('\n')
   } catch {
     rememberElements(agentId, [])
     return ''
