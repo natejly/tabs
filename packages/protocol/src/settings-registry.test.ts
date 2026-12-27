@@ -28,6 +28,7 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.equal(searchSettings('tweaker')[0]?.id, 'general.dev-mode')
   assert.equal(searchSettings('open voice shortcut')[0]?.id, 'shortcuts.quick')
   assert.ok(searchSettings('providers').some((x) => x.id === 'models.providers'))
+  assert.ok(searchSettings('refresh models').some((x) => x.id === 'models.claude-plan'))
   assert.deepEqual(searchSettings('   '), [])
   assert.deepEqual(searchSettings('zzzzqq'), [])
 })
