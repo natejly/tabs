@@ -73,7 +73,12 @@ export const valueOf = (ctx: Ctx, s: VaultSecret): string => show(s, fieldsOf(ct
 export function hintFor(kind: SecretKind, f: Record<string, string>): string {
   if (kind === 'card') return f.number && f.number.replace(/\D/g, '').length >= 4 ? `••••${f.number.replace(/\D/g, '').slice(-4)}` : ''
   if (kind === 'login') {
-    if (f.username) return `${[...f.username][0]}•••`
+    // Enough to tell two accounts on one site apart, never the whole username: "s•••k@example.com".
+    if (f.username) {
+      const at = f.username.lastIndexOf('@'), who = [...(at > 0 ? f.username.slice(0, at) : f.username)]
+      const end = `${who.length > 4 ? who.at(-1) : ''}${at > 0 ? f.username.slice(at, at + 64) : ''}`
+      return `${who[0]}•••${f.password && end.includes(f.password) ? '' : end}`
+    }
     try { return new URL(f.url ?? '').hostname } catch { return '' }
   }
   return ''

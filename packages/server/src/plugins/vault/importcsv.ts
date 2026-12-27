@@ -18,6 +18,7 @@ const COLS = {
   username: ['username', 'login_username', 'login name'],
   password: ['password', 'login_password'],
   title: ['title', 'name', 'account'],
+  archived: ['archived'],
 }
 const NOT_EXPORT = 'This does not look like a password export. Its first row must name the columns, with one for the URL and one for the password.'
 const TOO_MANY = `That file has more than ${MAX_ROWS} rows. Split it and import the parts.`
@@ -25,8 +26,8 @@ const CUT = 'This file is cut off or damaged: a quoted value is never closed. Ex
 
 interface Row { i: number; hosts: string[]; title: string; username: string; password: string }
 /** A login this file adds. `i` names it in the import request; `fields` never leaves this module except into the vault. */
-interface NewLogin { i: number; site: string; name: string; hint: string; common: boolean; sites: string[]; fields: { username: string; password: string } }
-export interface CsvPreview { logins: { i: number; site: string; name: string; hint: string; common?: true }[]; duplicates: number; /** Saved logins whose password differs in the file. */ changed: string[]; skipped: number; room: number; /** Not UTF-8, so accented letters are a guess. */ guessed?: true }
+interface NewLogin { i: number; hosts: string[]; name: string; common: boolean; /** The file has another password for this account. */ clash: boolean; fields: { username: string; password: string } }
+export interface CsvPreview { logins: { i: number; /** Every site it could be typed into (a whole site's www. twin is left out). */ sites: string[]; name: string; username: string; common?: true; clash?: true }[]; duplicates: number; /** Saved logins whose password differs in the file. */ changed: string[]; skipped: number; archived: number; room: number; /** Not UTF-8, so accented letters are a guess. */ guessed?: true }
 
 /** Managers write UTF-8. A file saved again by a spreadsheet may be UTF-16 (it has a BOM) or Windows-1252. TextDecoder drops the BOM. */
 function decode(b: Uint8Array): { text: string; guessed: boolean } {
@@ -35,11 +36,15 @@ function decode(b: Uint8Array): { text: string; guessed: boolean } {
 }
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
-/** The web hosts in a website cell, as written. Bitwarden puts several addresses in one cell. An app (android://), a word or an empty cell has none. */
-function hostsOf(cell: string): string[] {
+/**
+ * The web hosts in a website cell, as written. An app (android://), a word or an empty cell has none.
+ * Only Bitwarden (`many`) puts several addresses in one cell. In other files, and after a ? or #, what looks like another address is part of the first one (an OAuth scope, a crafted link), and the password must not be allowed there.
+ */
+function hostsOf(cell: string, many: boolean): string[] {
   const s = cell.slice(0, MAX_CELL).trim()
   const parts = s.split(s.includes('://') ? /[\s,]+(?=[a-z][a-z0-9+.-]*:\/\/)/i : /[\s,]+/)
-  const hosts = parts.flatMap((p) => {
+  const query = parts.findIndex((p) => /[?#]/.test(p))
+  const hosts = parts.slice(0, !many ? 1 : query < 0 ? parts.length : query + 1).flatMap((p) => {
     if (!SCHEME.test(p) && !p.includes('.')) return []
     try { const u = new URL(SCHEME.test(p) ? p : `https://${p}`); return /^https?:$/.test(u.protocol) && isSite(u.hostname) ? [u.hostname] : [] } catch { return [] }
   })
@@ -47,9 +52,9 @@ function hostsOf(cell: string): string[] {
 }
 const bare = (h: string): string => h.replace(/^www\./, '')
 /** Where the login may be typed: each host, and for a whole site its www. twin too. */
-const sitesFor = (hosts: string[]): string[] => [...new Set(hosts.flatMap((h) => (registrableDomain(h) === bare(h) && h.includes('.') && !/\d$/.test(h) ? [bare(h), `www.${bare(h)}`] : [h])))]
+const sitesFor = (hosts: string[]): string[] => [...new Set(hosts.flatMap((h) => (registrableDomain(h) === bare(h) && h.includes('.') && !/\d$/.test(h) && isSite(`www.${bare(h)}`) ? [bare(h), `www.${bare(h)}`] : [h])))]
 
-function rowsOf(bytes: Uint8Array): { rows: Row[]; skipped: number; guessed: boolean } {
+function rowsOf(bytes: Uint8Array): { rows: Row[]; skipped: number; archived: number; guessed: boolean } {
   const d = decode(bytes)
   const text = d.text.trimStart()
   const first = text.slice(0, MAX_CELL).split(/[\r\n]/, 1)[0]!
@@ -57,77 +62,117 @@ function rowsOf(bytes: Uint8Array): { rows: Row[]; skipped: number; guessed: boo
   for (const delim of [',', ';', '\t']) {
     const head = (parseCsv(first, delim)[0] ?? []).map((h) => h.trim().toLowerCase())
     const at = (k: keyof typeof COLS) => head.findIndex((h) => COLS[k].includes(h))
-    const [url, username, password, title] = [at('url'), at('username'), at('password'), at('title')]
+    const [url, username, password, title, old] = [at('url'), at('username'), at('password'), at('title'), at('archived')]
     if (url < 0 || password < 0) continue
+    const named = head.reduce((n, h, i) => (h ? i + 1 : n), 0)
+    // An unquoted comma moves the cells along, so the password cannot be trusted. It shows as text past the last named column, or as an extra cell when columns follow the password (when none do, it is only a line that ends in a comma).
+    const shifted = (c: string[]) => c.slice(named).some(Boolean) || (c.length > head.length && password < named - 1)
     let body: string[][]
     try { body = parseCsv(text, delim, true).slice(1) } catch { throw new HttpError(400, CUT) }
     if (body.length > MAX_ROWS) throw new HttpError(400, TOO_MANY)
     const rows: Row[] = []
-    let skipped = 0
+    let skipped = 0, archived = 0
     body.forEach((c, i) => {
       if (c.every((x) => !x.trim())) return
-      const r = { i, hosts: hostsOf(c[url] ?? ''), title: c[title] ?? '', username: c[username] ?? '', password: c[password] ?? '' }
-      // More cells than columns: an unquoted comma moved everything along, so the password cannot be trusted.
-      if (c.slice(head.length).some(Boolean) || !r.password || !r.hosts.length || Buffer.byteLength(JSON.stringify({ username: r.username, password: r.password })) > MAX_VALUE) skipped++
+      if (!shifted(c) && /^true$/i.test(c[old] ?? '')) { archived++; return }
+      const r = { i, hosts: hostsOf(c[url] ?? '', head[url] === 'login_uri'), title: c[title] ?? '', username: c[username] ?? '', password: c[password] ?? '' }
+      if (shifted(c) || !r.password || !r.hosts.length || Buffer.byteLength(JSON.stringify({ username: r.username, password: r.password })) > MAX_VALUE) skipped++
       else rows.push(r)
     })
-    return { rows, skipped, guessed: d.guessed }
+    return { rows, skipped, archived, guessed: d.guessed }
   }
   throw new HttpError(400, NOT_EXPORT)
 }
 
-const slug = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
-/** The name a Bot sees: the entry's title, else its site. Never with the password in it, nor the username (iCloud Keychain titles read "github.com (me@example.com)"). */
+const slug = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+const EMAIL = /[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}.-]+/gu
+const MAX_TITLE = 300
+/** Whether a name gives the password away, compared as names are written (no case, accents or separators). A password under 4 characters is in many words by chance, so only the whole name counts. */
+function tells(name: string, password: string): boolean {
+  const [n, p] = [name, password].map((s) => slug(s).replace(/[-_]/g, '')) as [string, string]
+  return !!p && (n === p || (p.length > 3 && n.includes(p)))
+}
+/** The name a Bot sees: the entry's title, else its site. Never with the password in it, nor an address (iCloud Keychain titles read "github.com (me@example.com)"). */
 function nameFor(r: Row, taken: Set<string>): string {
-  const user = r.username.includes('@') ? r.username : `(${r.username})`
-  const title = r.title.includes(r.password) ? '' : r.title.split(user).join(' ')
-  const base = [slug(title), slug(bare(r.hosts[0]!))].find((s) => SLUG.test(s)) ?? 'login'
+  const user = r.username.toLowerCase()
+  const title = r.title.length > MAX_TITLE ? '' : slug(r.title.replace(EMAIL, ' ').toLowerCase().split(`(${user})`).join(' '))
+  const shown = user.includes('@') && slug(user) && title.includes(slug(user))
+  const base = [shown ? '' : title, slug(bare(r.hosts[0]!)), 'login', 'entry'].find((s) => s && !tells(s, r.password))!.slice(0, 40)
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base.slice(0, 35)}-${n}`
-    if (!taken.has(name)) { taken.add(name); return name }
+    if (!taken.has(name) && !tells(name, r.password)) { taken.add(name); return name }
   }
 }
-/** A plain word or number. A saved password is hidden wherever it appears, so this one would also hide that word in chats. */
-const isCommon = (pw: string): boolean => pw.length <= 12 && /^(?:\p{L}+|\d+)$/u.test(pw)
+/**
+ * Whether this password could turn up in ordinary text. A saved password is hidden wherever it appears, so that text would be hidden too.
+ * That is a short one, words and numbers with any punctuation (a name, a date, a phrase), an address, or part of a username or site in `known`. Four or more longer words are a passphrase.
+ */
+function isCommon(pw: string, known: string): boolean {
+  if (pw.length < 8 || known.includes(pw.toLowerCase()) || /^[^\s@]+@[^\s@]+\.\p{L}{2,}$/u.test(pw)) return true
+  const parts = pw.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  const word = (w: string) => /^[\p{L}\p{M}]+$/u.test(w) && (w.length <= 12 || !/\p{Ll}\p{Lu}/u.test(w))
+  return parts.every((w) => /^\p{N}+$/u.test(w) || word(w)) && parts.filter((w) => w.length > 3 && word(w)).length < 4
+}
 
-/** What the file would add: rows already in the vault (same site and username) and repeats inside the file are left out. */
+/** What the file would add. An account's site that is already saved, or came earlier in the file, is left out; a row with no other site is a duplicate. */
 async function read(ctx: Ctx, bytes: Uint8Array): Promise<{ logins: NewLogin[] } & Omit<CsvPreview, 'logins'>> {
-  const { rows, skipped, guessed } = rowsOf(bytes)
+  const { rows, skipped, archived, guessed } = rowsOf(bytes)
   const all = secrets(ctx).list()
-  const same = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const low = (s = '') => s.trim().toLowerCase()
   const saved: { name: string; sites: string[]; username?: string; password?: string }[] = []
   for (const s of all) {
     if (s.kind !== 'login') continue
     try { const { username, password } = fieldsOf(ctx, s); saved.push({ name: s.name, sites: await sitesOf(ctx, s), username, password }) } catch { /* unreadable: cannot be compared */ }
   }
-  const taken = new Set(all.map((s) => s.name)), changed = new Set<string>(), seen = new Set<string>(), logins: NewLogin[] = []
+  const known = [...rows.flatMap((r) => [r.username, ...r.hosts]), ...saved.map((x) => x.username ?? '')].join('\n').toLowerCase()
+  const taken = new Set(all.map((s) => s.name)), changed = new Set<string>(), logins: NewLogin[] = []
+  const seen = new Map<string, Map<string, NewLogin>>() // site and username -> the logins of this file, by password
   let duplicates = 0
   for (const r of rows) {
-    const sites = sitesFor(r.hosts)
-    const have = saved.filter((x) => same(x.username, r.username) && sites.some((h) => hostMatches(h, x.sites)))
-    const keys = sites.map((h) => JSON.stringify([h, r.username.trim().toLowerCase(), r.password]))
-    if (have.some((x) => x.password === r.password) || keys.some((k) => seen.has(k))) { duplicates++; continue }
-    if (have.length) { changed.add(have[0]!.name); continue }
-    for (const k of keys) seen.add(k)
-    const fields = { username: r.username, password: r.password }
-    logins.push({ i: r.i, site: bare(r.hosts[0]!), name: nameFor(r, taken), hint: hintFor('login', fields), common: isCommon(r.password), sites, fields })
+    const mine = saved.filter((x) => low(x.username) === low(r.username))
+    const account = (h: string) => JSON.stringify([h, low(r.username)])
+    let differs = false
+    const hosts = r.hosts.filter((h) => {
+      const sites = sitesFor([h])
+      const have = mine.filter((x) => sites.some((s) => hostMatches(s, x.sites)))
+      if (have.some((x) => x.password === r.password) || sites.some((s) => seen.get(account(s))?.has(r.password))) return false
+      if (have.length) { changed.add(have[0]!.name); differs = true }
+      return !have.length
+    })
+    if (!hosts.length) { if (!differs) duplicates++; continue }
+    const login: NewLogin = { i: r.i, hosts, name: nameFor({ ...r, hosts }, taken), common: isCommon(r.password, known), clash: false, fields: { username: r.username, password: r.password } }
+    for (const k of sitesFor(hosts).map(account)) {
+      const other = seen.get(k)
+      if (!other) { seen.set(k, new Map([[r.password, login]])); continue }
+      login.clash = true
+      other.values().next().value!.clash = true // any after the first are marked already
+      other.set(r.password, login)
+    }
+    logins.push(login)
   }
-  return { logins, duplicates, changed: [...changed], skipped, room: Math.max(0, MAX_SECRETS - all.length), ...(guessed ? { guessed } : {}) }
+  return { logins, duplicates, changed: [...changed], skipped, archived, room: Math.max(0, MAX_SECRETS - all.length), ...(guessed ? { guessed } : {}) }
 }
 
-/** Counts, sites and names. Never a password, and of a username only the first letter the vault already shows. */
+/** Counts, sites, names and usernames (the owner picks between two accounts on one site). Never a password, not even one that is also the username. */
 export async function previewCsv(ctx: Ctx, bytes: Uint8Array): Promise<CsvPreview> {
   const { logins, ...rest } = await read(ctx, bytes)
-  return { logins: logins.map(({ i, site, name, hint, common }) => ({ i, site, name, hint, ...(common ? { common } : {}) })), ...rest }
+  return {
+    logins: logins.map(({ i, hosts, name, common, clash, fields }) => ({
+      i, sites: [...new Set(hosts.map((h) => sitesFor([h])[0]!))], name,
+      username: fields.username.toLowerCase().includes(fields.password.toLowerCase()) ? hintFor('login', fields) : fields.username,
+      ...(common ? { common } : {}), ...(clash ? { clash } : {}),
+    })),
+    ...rest,
+  }
 }
 
-/** Save the picked rows as logins: typed only into their own sites (vault_fill), asking each time, like one added by hand. */
+/** Save the picked rows as logins, all or none: typed only into their own sites (vault_fill), asking each time, like one added by hand. */
 export async function importCsv(ctx: Ctx, bytes: Uint8Array, pick: Set<number>): Promise<{ added: number }> {
   const { logins, room } = await read(ctx, bytes)
   const picked = logins.filter((l) => pick.has(l.i))
   if (!picked.length) throw new HttpError(400, 'Nothing to import: those logins are already saved, or none were picked')
   if (picked.length > room) throw new HttpError(400, `The vault has room for ${room} more (${MAX_SECRETS} at most). Pick fewer.`)
-  for (const l of picked) upsert(ctx, { name: l.name, kind: 'login', fields: l.fields, sites: l.sites, tools: ['vault_fill'] })
+  ctx.db.transaction(() => { for (const l of picked) upsert(ctx, { name: l.name, kind: 'login', fields: l.fields, sites: sitesFor(l.hosts), tools: ['vault_fill'] }) })()
   ctx.audit.log('vault_import', undefined, { count: picked.length })
   return { added: picked.length }
 }

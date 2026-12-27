@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
-import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
+import { askBadge, blankFields, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner, EmptyState, Field, Modal, Select, Skeleton, Switch, Button, Checkbox } from '../../ui'
 import { useSecretProviders } from '../secrets/SecretSourceInput'
@@ -39,6 +39,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
   useEffect(() => { if (fromOp && opOk === null) api.vaultOp().then((r) => setOpOk(r.installed)).catch(() => setOpOk(false)) }, [fromOp, opOk])
 
   const defs = KIND_FIELDS[kind]
+  const gone = blankFields(secret, kind, fieldVals)
   const card = kind === 'card'
   const needTouch = card || fp
   const toggle = (n: string) => setPicked((s) => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x })
@@ -95,6 +96,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
               {(id) => <input id={id} className="input mono" type={d.secret && !shown ? 'password' : 'text'} value={fieldVals[d.key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => setFieldVals((v) => ({ ...v, [d.key]: e.target.value }))} />}
             </Field>
           ))}
+          {gone.length > 0 && <p className="hint" role="status">{t('Saving replaces all of these. Left blank, so removed: {fields}.', { fields: gone.join(', ') })}</p>}
           {defs.some((d) => d.secret) && <Button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown} size="sm">{shown ? t('Hide') : t('Show')}</Button>}
         </fieldset>
       ) : (

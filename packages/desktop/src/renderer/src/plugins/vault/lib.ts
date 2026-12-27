@@ -13,6 +13,9 @@ export const fieldsBody = (v: Record<string, string>): Record<string, string> | 
   const o = Object.fromEntries(Object.entries(v).filter(([, x]) => x))
   return Object.keys(o).length ? o : null
 }
+/** Labels of the saved fields that replacing a login, card or contact would remove, because their inputs are blank. */
+export const blankFields = (s: Pick<SecretRow, 'kind' | 'fields'> | undefined, kind: SecretKind, typed: Record<string, string>): string[] =>
+  s?.kind === kind ? (KIND_FIELDS[kind] ?? []).filter((d) => s.fields?.includes(d.key) && !typed[d.key]).map((d) => d.label) : []
 
 export interface SecretRow {
   id: string; name: string; kind: SecretKind; hint: string; source?: 'local' | 'op'; ref?: string; provider?: string; fields?: string[]; tools: string[]; sites: string[]; note: string
@@ -52,7 +55,9 @@ export function logLine(r: LogRow): string {
   return `${LOG_VERB[r.kind] ?? r.kind.replace('vault_', '')}${what}${r.tool ? ` with ${r.tool}` : ''}${r.host ? ` on ${r.host}` : ''}`.replace(/^./, (c) => c.toUpperCase())
 }
 
-/** What POST /api/vault/import/preview found in a password manager's CSV. Sites, names and counts only, never a password. */
-export interface CsvPreview { logins: { i: number; site: string; name: string; hint: string; common?: true }[]; duplicates: number; changed: string[]; skipped: number; room: number; guessed?: true }
-/** What starts ticked: everything new when it fits, except passwords that are a plain word (saving one hides that word in chats). Nothing when it does not fit: the owner picks. */
-export const firstPicks = (p: CsvPreview): Set<number> => new Set(p.logins.length > p.room ? [] : p.logins.filter((l) => !l.common).map((l) => l.i))
+/** What POST /api/vault/import/preview found in a password manager's CSV. Sites, names, usernames and counts, never a password. `common`: the password could turn up in ordinary text. `clash`: the file has another password for this account. */
+export interface CsvPreview { logins: { i: number; sites: string[]; name: string; username: string; common?: true; clash?: true }[]; duplicates: number; changed: string[]; skipped: number; archived: number; room: number; guessed?: true }
+/** What starts ticked: everything new when it fits, except a password that would hide ordinary text in chats and an account with two passwords. Nothing when it does not fit: the owner picks. */
+export const firstPicks = (p: CsvPreview): Set<number> => new Set(p.logins.length > p.room ? [] : p.logins.filter((l) => !l.common && !l.clash).map((l) => l.i))
+/** Whether two of these logins are for one site, so only their names tell a Bot which is which. */
+export const shareSite = (l: { sites: string[] }[]): boolean => { const all = l.flatMap((x) => x.sites); return new Set(all).size < all.length }
