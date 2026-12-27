@@ -11,7 +11,7 @@ import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
 import { blindPress, classifyControl, gestureOf, kindOf, type Facts } from './password.js'
 import { rememberElements } from './pagemap.js'
-import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
+import { judgeEveryPress, MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -526,11 +526,17 @@ test('gestureOf: Enter tokens in key combos and sequences, newline in typed text
   for (const t of ['ctrl+l', 'Tab', 'returned', 'ctrl+shift+t']) assert.equal(gestureOf('key', t), undefined, t)
   assert.equal(gestureOf('type', 'a\nb'), 'enter')
   assert.equal(gestureOf('type_element', 'a\r'), 'enter')
-  for (const t of [' ', 'hello world']) assert.equal(gestureOf('type', t), 'space', t) // each character is a key press: on a focused button the space presses it
-  assert.equal(gestureOf('type', 'hello'), undefined)
-  for (const a of ['key_down', 'hold_key']) assert.deepEqual([gestureOf(a, 'Return'), gestureOf(a, 'space'), gestureOf(a, 'shift')], ['enter', 'space', undefined], a)
-  assert.equal(gestureOf('key_up', 'space'), undefined)
+  assert.equal(gestureOf('type', 'hello world'), undefined)
   assert.equal(gestureOf('left_click', 'Return'), undefined)
+})
+
+test('gestureOf, every press: a typed space and a key held down press a focused button too', () => {
+  for (const t of [' ', 'hello world']) assert.equal(gestureOf('type', t, true), 'space', t) // each character is a key press
+  assert.equal(gestureOf('type', 'hello', true), undefined)
+  assert.equal(gestureOf('type', 'a b\n', true), 'enter')
+  for (const a of ['key_down', 'hold_key']) assert.deepEqual([gestureOf(a, 'Return', true), gestureOf(a, 'space', true), gestureOf(a, 'shift', true)], ['enter', 'space', undefined], a)
+  assert.deepEqual([gestureOf('key_up', 'space', true), gestureOf('left_click', 'Return', true)], [undefined, undefined])
+  for (const [a, t] of [['key_down', 'Return'], ['hold_key', 'space'], ['key', 'KP_Space'], ['key', 'ISO_Enter']] as const) assert.equal(gestureOf(a, t), undefined, `${a} ${t}`) // only when asked for
 })
 
 test('blindPress: another key before Space or Enter in one call, and keys given by number', () => {
@@ -541,9 +547,10 @@ test('blindPress: another key before Space or Enter in one call, and keys given 
   assert.equal(blindPress('left_click', '\t '), false)
 })
 
-test('prepare: whatever presses the left button is judged as a click, at the point where it happens', async () => {
+test('prepare, every press judged: whatever presses the left button is a click, at the point where it happens', async () => {
   const f = fake()
   const s = setup(f.sb)
+  judgeEveryPress(s.turn)
   const orig = { target: probes.targetKind, focus: probes.focusKind }
   const seen: unknown[] = []
   probes.targetKind = async (_c, _id, i) => { seen.push(i.coordinate); return JSON.stringify(i.coordinate) === '[12,34]' ? 'payment' : undefined }
@@ -552,8 +559,8 @@ test('prepare: whatever presses the left button is judged as a click, at the poi
   try {
     // The pointer is at [12, 34] (the fake box says so); the press is pinned there, so a pointer that moves meanwhile changes nothing.
     for (const action of ['mouse_down', 'mouse_up']) {
-      assert.deepEqual(await prep({ action }), { action, coordinate: [12, 34], _sensitive: 'payment' })
-      assert.deepEqual(await prep({ action, coordinate: [1, 2] }), { action, coordinate: [1, 2] })
+      assert.deepEqual(await prep({ action }), { action, coordinate: [12, 34], _every: true, _sensitive: 'payment' })
+      assert.deepEqual(await prep({ action, coordinate: [1, 2] }), { action, coordinate: [1, 2], _every: true })
     }
     seen.length = 0
     assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [12, 34], coordinate: [90, 90] }))._sensitive, 'payment')
@@ -561,11 +568,12 @@ test('prepare: whatever presses the left button is judged as a click, at the poi
     assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [90, 90], path: [[12, 34]], coordinate: [80, 80] }))._sensitive, undefined)
     assert.deepEqual(seen, [[12, 34], [90, 90], [90, 90], [12, 34], [90, 90], [80, 80]])
     rememberElements(s.agent.id, [{ n: 1, bbox: [2, 24, 20, 20], name: 'Pay now' }])
-    assert.deepEqual(await prep({ action: 'focus_element', element: 1 }), { action: 'focus_element', element: 1, coordinate: [12, 34], _sensitive: 'payment' }) // a page element is focused by clicking it
+    assert.deepEqual(await prep({ action: 'focus_element', element: 1 }), { action: 'focus_element', element: 1, coordinate: [12, 34], _every: true, _sensitive: 'payment' }) // a page element is focused by clicking it
     assert.equal((await prep({ action: 'type', text: 'x\t ' }))._sensitive, 'send')
     assert.equal((await prep({ action: 'type', text: 'two words' }))._sensitive, undefined)
   } finally { probes.targetKind = orig.target; probes.focusKind = orig.focus; s.cleanup() }
   const lost = setup({ ...f.sb, exec: async () => { throw new Error('no answer') } } as unknown as Sandbox)
+  judgeEveryPress(lost.turn)
   try {
     assert.equal((await tool.prepare!({ action: 'mouse_down' }, { ctx: lost.ctx, t: lost.c.t, turn: lost.turn, signal: lost.c.signal }))._sensitive, 'send')
   } finally { lost.cleanup() }

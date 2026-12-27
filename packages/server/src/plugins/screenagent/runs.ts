@@ -13,7 +13,7 @@ import { controlFor } from '../computer/control.js'
 import { offerStart } from '../computer/gate.js'
 import { ComputerOff, OFF } from '../computer/off.js'
 import { sandboxFor } from '../computer/sandbox.js'
-import { forgetHeldKey, movedSinceLook } from '../computer/tool.js'
+import { forgetHeldKey, judgeEveryPress, movedSinceLook } from '../computer/tool.js'
 import { DEFAULT_LIMITS, RunEnd, runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
 import { VERIFY_SYSTEM, verifyPrompt } from './prompt.js'
 
@@ -316,6 +316,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const model = plannerModel(ctx, agent, o.source, o.t.mSessionId)
   const entryId = o.turn.quiet ? undefined : ctx.tx.add(o.t.tAgentId, o.t.tSessionId, { kind: 'widget', pluginId: PLUGIN, type: WIDGET, data: { ...view }, fallback: fallbackOf(view), state: 'active' }, o.t.author).entryId
 
+  judgeEveryPress(o.turn)
   let last = 0
   let timer: NodeJS.Timeout | undefined
   const push = (): void => {

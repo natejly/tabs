@@ -16,6 +16,7 @@ import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } fro
 export const MAX_ACTIONS_PER_TURN = 60
 export const MAX_WAIT_S = 10
 const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
+const ASKED_OWNER = 'You asked the owner to take the screen. Stop and wait.'
 const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
 const PASSWORD_REFUSED = 'A password field is focused. Ask the owner to type it: use request_handoff.'
 const LOGIN_REFUSED = 'This click would log in or enter a password, and nobody is approving your actions. Ask the owner to do it: use request_handoff.'
@@ -24,10 +25,18 @@ const LOGIN_REFUSED = 'This click would log in or enter a password, and nobody i
 export const probes = {
   password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
   targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
-  focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
+  focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space', every?: boolean): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture, every),
   /** Before the Bot types: 'unknown' (a live browser could not answer) is treated as a password field. */
   passwordGuard: (ctx: ToolCtx['ctx'], id: string): Promise<'password' | 'clear' | 'unknown'> => passwordGuard(ctx, id),
 }
+
+/** Turns in which another tool plans the actions and the Bot does not read each step (the screen agent). */
+const everyPress = new WeakSet<TurnState>()
+/**
+ * From here to the end of this turn, whatever could press a control is judged like a click (a drag, a mouse button, a space, a focus that clicks), and the cards name the element.
+ * Turns nobody asked this for are judged and shown as they always were.
+ */
+export const judgeEveryPress = (turn: TurnState): void => void everyPress.add(turn)
 
 /** Where the pointer is; undefined when the box could not say. */
 async function pointerAt(sb: Sandbox, id: string): Promise<[number, number] | undefined> {
@@ -71,7 +80,7 @@ type Action = (typeof ACTIONS)[number]
 /** Actions that name an element by its [n]. The accessibility verb each one tries first; click_element and type_element keep working on page-map numbers. */
 const ELEMENT_VERB = { click_element: 'press', press_element: 'press', focus_element: 'focus', select_element: 'select', type_element: 'set_text', set_text: 'set_text' } as const
 const isElementAction = (a: unknown): a is keyof typeof ELEMENT_VERB => typeof a === 'string' && Object.prototype.hasOwnProperty.call(ELEMENT_VERB, a)
-/** These act like a click on the element (or type into it), so they are classified like one. focus_element is one of them unless the accessibility tree is to move the focus (see prepare). */
+/** These act like a click on the element (or type into it), so they are classified like one. focus_element only moves focus (but see prepare). */
 const CLICKISH = new Set<string>(['type_element', 'press_element', 'select_element', 'set_text'])
 const SILENT = new Set<string>(['screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move', 'clipboard_read', 'done'])
 const DIRS = ['up', 'down', 'left', 'right'] as const
@@ -195,8 +204,9 @@ export function toDisplayAction(i: Record<string, unknown>, scale = 1): DisplayA
   }
 }
 
-/** `agentId`: also say what `[n]` is, as the latest list names it (never the name the model gave), so a card shows what will be pressed. */
-const label = (i: Record<string, unknown>, agentId?: string): string => {
+/** `bot`, in a turn whose every press is judged: also say what `[n]` is, as the latest list names it (never the name the model gave), so a card shows what will be pressed. */
+const label = (i: Record<string, unknown>, bot?: string): string => {
+  const agentId = i._every === true ? bot : undefined
   const name = agentId && isElementAction(i.action) && typeof i.element === 'number' ? a11yEntry(agentId, i.element)?.shown || elementName(agentId, i.element) : ''
   const el = `element [${String(i.element)}]${name ? ` ${JSON.stringify(name.length > 60 ? `${name.slice(0, 60)}…` : name)}` : ''}`
   const c = rawCoord(i)
@@ -293,11 +303,14 @@ async function look(c: ToolCtx, sb: Sandbox, shotSig = ''): Promise<{ map: strin
 
 const stepKey = (i: Record<string, unknown>): string => JSON.stringify([i.action, i.coordinate, i.element, i.text, i.scroll_direction])
 
+/** Is this answer the tool's refusal because the owner has (or was asked to take) the screen? The whole answer must be one of these sentences: a result that quotes a page may contain any of them. */
+export const refusedForOwner = (answer: string): boolean => answer === OWNER_HAS_IT || answer === ASKED_OWNER || answer === PASSWORD_FIELD
+
 async function held(c: ToolCtx, action: string): Promise<string> {
   const id = c.t.agent.id
   const control = controlFor(c.ctx)
   if (action === 'type' && control.active(id) && await probes.password(c.ctx, id)) return PASSWORD_FIELD
-  if (control.handoffPending(id) && !control.active(id)) return 'You asked the owner to take the screen. Stop and wait.'
+  if (control.handoffPending(id) && !control.active(id)) return ASKED_OWNER
   return OWNER_HAS_IT
 }
 
@@ -339,22 +352,26 @@ export const computerTool: ToolDef = {
       const at = n !== undefined && Number.isInteger(n) ? elementCenter(id, n) ?? a11yCenter(id, n) : undefined
       if (at) next = { ...next, coordinate: at }
     }
+    // Marked in the input (a `_` field is the server's own), so the probes, the card and the run read the same answer.
+    const every = everyPress.has(c.turn)
+    if (every) next = { ...next, _every: true }
     const act = next.action
     const kinds: (Sensitive | undefined)[] = []
-    const button = act === 'mouse_down' || act === 'mouse_up'
+    const button = every && (act === 'mouse_down' || act === 'mouse_up')
     if (button && next.coordinate === undefined) {
       // Without a point it happens where the pointer is. Pinned there, so that what is judged is what gets pressed; a pointer nobody can find is at least a send.
       const at = await (async () => pointerAt(sandboxFor(c.ctx, c.t.agent), id))().catch(() => undefined)
       if (at) next = { ...next, coordinate: at }
       else kinds.push('send')
     }
-    const click = CLICKISH.has(act as string) || button || (typeof act === 'string' && act.includes('click')) || (act === 'focus_element' && !(typeof next.element === 'number' && a11yEntry(id, next.element)))
-    const gesture = CLICKISH.has(act as string) ? undefined : gestureOf(act, next.text) // an element action's Enter is judged with its click
+    const focusClicks = every && act === 'focus_element' && !(typeof next.element === 'number' && a11yEntry(id, next.element)) // only the accessibility tree focuses without a click
+    const click = CLICKISH.has(act as string) || button || focusClicks || (typeof act === 'string' && act.includes('click'))
+    const gesture = CLICKISH.has(act as string) ? undefined : gestureOf(act, next.text, every) // an element action's Enter is judged with its click
     // A drag presses where it starts and lets go where it ends (the last point of its path when it names no other).
-    const points = act === 'left_click_drag' ? [next.start_coordinate, next.coordinate ?? (Array.isArray(next.path) ? next.path.at(-1) : undefined)] : [next.coordinate]
-    if (click) for (const coordinate of points) kinds.push(await probes.targetKind(c.ctx, id, { ...next, coordinate }))
-    if (gesture) kinds.push(await probes.focusKind(c.ctx, id, gesture))
-    if (blindPress(act, next.text)) kinds.push('send')
+    const presses = every && act === 'left_click_drag' ? [{ ...next, coordinate: next.start_coordinate }, { ...next, coordinate: next.coordinate ?? (Array.isArray(next.path) ? next.path.at(-1) : undefined) }] : [next]
+    if (click) for (const i of presses) kinds.push(await probes.targetKind(c.ctx, id, i))
+    if (gesture) kinds.push(await probes.focusKind(c.ctx, id, gesture, every))
+    if (every && blindPress(act, next.text)) kinds.push('send')
     const kind = kinds.find((k) => k === 'login') ?? kinds.find((k) => k === 'payment') ?? kinds.find((k) => k === 'send')
     return kind ? { ...next, _sensitive: kind } : next
   },
@@ -478,7 +495,7 @@ export const computerTool: ToolDef = {
       }
       if (!done) {
         // A focus the tree was to do was not judged as a click, so the click it falls back to is judged here. Nobody approved that click.
-        if (action === 'focus_element' && !judged(i) && await probes.targetKind(ctx, id, { action, coordinate: raw })) return `Element [${n}] cannot take the focus without a click, and a click would press it. Nothing was done. Use press_element if that is what you want.`
+        if (i._every === true && action === 'focus_element' && !judged(i) && await probes.targetKind(ctx, id, { action, coordinate: raw, _every: true })) return `Element [${n}] cannot take the focus without a click, and a click would press it. Nothing was done. Use press_element if that is what you want.`
         await d.input(id, { type: 'click', x, y }, { signal: c.signal })
         // The click is what focuses the field, so judge after it.
         if (typing) {

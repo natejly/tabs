@@ -37,17 +37,22 @@ export function kindOf(f: Facts, gesture: Gesture): Sensitive | undefined {
 
 const TYPING = new Set<unknown>(['type', 'type_element', 'set_text'])
 const KEYING = new Set<unknown>(['key', 'key_down', 'hold_key'])
+const ENTER = /^(return|enter|kp_enter)$/
 const ENTER_KEY = /^(return|enter|kp_enter|iso_enter|linefeed)$/
 const SPACE_KEY = /^(space|kp_space)$/
 const MOD_KEY = /^(shift|ctrl|control|alt|super|meta)(_[lr])?$/
 const keyNames = (text: unknown): string[] => (typeof text === 'string' ? text.toLowerCase().split(/[\s+]+/) : [])
 
-/** Enter or Space as the model's key/type text would press it. Typed text is real key presses: a space in it presses a focused button (in a text field it is just a space, see kindOf). */
-export function gestureOf(action: unknown, text: unknown): 'enter' | 'space' | undefined {
-  if (TYPING.has(action)) return typeof text !== 'string' ? undefined : /[\n\r]/.test(text) ? 'enter' : text.includes(' ') ? 'space' : undefined
-  if (!KEYING.has(action)) return undefined
+/**
+ * Enter or Space as the model's key/type text would press it. `every`: whatever could press a control, for a caller that acts without the Bot reading each step
+ * (judgeEveryPress in tool.ts). Then typed text counts as the key presses it is (a space in it presses a focused button; in a text field it is just a space, see kindOf),
+ * and so do keys held down.
+ */
+export function gestureOf(action: unknown, text: unknown, every = false): 'enter' | 'space' | undefined {
+  if (TYPING.has(action)) return typeof text !== 'string' ? undefined : /[\n\r]/.test(text) ? 'enter' : every && text.includes(' ') ? 'space' : undefined
+  if (action !== 'key' && !(every && KEYING.has(action))) return undefined
   const k = keyNames(text)
-  return k.some((x) => ENTER_KEY.test(x)) ? 'enter' : k.some((x) => SPACE_KEY.test(x)) ? 'space' : undefined
+  return k.some((x) => (every ? ENTER_KEY : ENTER).test(x)) ? 'enter' : k.some((x) => (every ? SPACE_KEY.test(x) : x === 'space')) ? 'space' : undefined
 }
 
 /** Could this call press a control nobody can ask about beforehand? Another key before Space or Enter (Tab, Escape, an arrow) may move the focus first, and a key given by number (36, 0x20, U0020) may be any key. */
@@ -58,18 +63,18 @@ export function blindPress(action: unknown, text: unknown): boolean {
   return k.some((x, i) => /^(\d{2,}|0x[\da-f]+|u[\da-f]{2,})$/.test(x) || ((ENTER_KEY.test(x) || SPACE_KEY.test(x)) && k.slice(0, i).some((y) => y && !MOD_KEY.test(y))))
 }
 /** What a click with this input does to the element it lands on: the click, and the Enter or Space typed after it. */
-const clickGestures = (input: Record<string, unknown>): Gesture[] => { const g = gestureOf(input.action, input.text); return g ? ['click', g] : ['click'] }
+const clickGestures = (input: Record<string, unknown>): Gesture[] => { const g = gestureOf(input.action, input.text, input._every === true); return g ? ['click', g] : ['click'] }
 
 // Runs in the page. Facts for the element at viewport (x, y), or for the focused element when x is null. '' = not the visible tab.
-const FACTS = `((x, y) => {
+// `frames`: the focused text field of a same-site frame is reported as itself. Only for a space: Enter there stays "a frame, so ask", because what an editor holds must not decide it.
+const FACTS = `((x, y, frames) => {
   if (document.visibilityState !== 'visible') return '';
   const TXT = /^(|text|search|email|url|tel|number|password)$/;
   const isEntry = (e) => e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TXT.test(e.type)) || e.isContentEditable || e.getAttribute('role') === 'textbox';
   let el;
   if (x === null) {
     el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-    // An editor that lives in a frame of the same site is a text field like any other. Anything else in a frame stays the frame.
-    for (let f = el; f && f.tagName === 'IFRAME' && f.contentDocument; ) { f = f.contentDocument.activeElement; if (f && isEntry(f) && f.type !== 'password') { el = f; break } }
+    for (let f = el; frames && f && f.tagName === 'IFRAME' && f.contentDocument; ) { f = f.contentDocument.activeElement; if (f && isEntry(f) && f.type !== 'password') { el = f; break } }
   }
   else { el = document.elementFromPoint(x, y); for (let s; el && el.shadowRoot && (s = el.shadowRoot.elementFromPoint(x, y)) && s !== el; ) el = s; }
   if (!el) return '';
@@ -210,9 +215,9 @@ export async function probeClick(cdp: CdpClient, input: Record<string, unknown>)
   try { return verdict(await inPages(cdp, (o) => `${FACTS}(${(c[0] as number) - o.x}, ${(c[1] as number) - o.y})`), gestures) } catch { return 'send' }
 }
 
-/** The focused element, for Enter or Space. */
-export async function probeFocus(cdp: CdpClient, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> {
-  try { return verdict(await inPages(cdp, () => `${FACTS}(null)`), [gesture]) } catch { return 'send' }
+/** The focused element, for Enter or Space. `every`: see gestureOf; a space typed into an editor that lives in a frame is then a space like any other. */
+export async function probeFocus(cdp: CdpClient, gesture: 'enter' | 'space', every = false): Promise<Sensitive | undefined> {
+  try { return verdict(await inPages(cdp, () => `${FACTS}(null, null, ${every && gesture === 'space'})`), [gesture]) } catch { return 'send' }
 }
 
 /** No browser up, or no cdp, means not a web page: undefined, as before. Past that point a failure is the callback's to close. */
@@ -233,9 +238,9 @@ export async function clickTarget(ctx: Ctx, id: string, input: Record<string, un
   const web = await withCdp(ctx, id, (cdp) => probeClick(cdp, input))
   return stricter(web, sb ? await nativeClickKind(sb, id, input) : undefined)
 }
-export async function focusKind(ctx: Ctx, id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> {
+export async function focusKind(ctx: Ctx, id: string, gesture: 'enter' | 'space', every = false): Promise<Sensitive | undefined> {
   const sb = box(ctx, id)
-  const web = await withCdp(ctx, id, (cdp) => probeFocus(cdp, gesture))
+  const web = await withCdp(ctx, id, (cdp) => probeFocus(cdp, gesture, every))
   return stricter(web, sb ? await nativeFocusKind(sb, id, gesture) : undefined)
 }
 
