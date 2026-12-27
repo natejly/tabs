@@ -32,6 +32,14 @@ test('statusBots: shimmer for active bots not streaming yet; clears on turn comp
   assert.deepEqual(typingBots(['a'], [text('a', 'Hi'), me]), []) // a stuck stream from an aborted turn doesn't carry over
 })
 
+test('a steer acknowledgement changes nothing: the Bot is still working on the turn it was sent into', () => {
+  const me = { agentId: 'a', sessionId: 's', body: { kind: 'user_message', text: 'look on ebay' } }
+  const ack = { entryId: 'k', agentId: 'a', sessionId: 's', body: { kind: 'assistant_text', streaming: false, text: 'Got it.', ack: true } }
+  assert.deepEqual(statusBots(['a'], [me, ack]), ['a']) // the status line stays
+  assert.deepEqual(typingBots(['a'], [me, text('a', 'Hi'), ack]), ['a'])
+  assert.equal(openText([me, { ...text('a', 'Hi'), entryId: 'r' }, ack], 's').get('a')?.key, 'r')
+})
+
 test('statusBots: work after a finished reply brings the status back; a final reply stays hidden', () => {
   const work = (kind: string) => ({ agentId: 'a', sessionId: 's', body: { kind } })
   assert.deepEqual(statusBots(['a'], [text('a', 'On it', false), work('tool_call')]), ['a'])
