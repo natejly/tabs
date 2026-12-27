@@ -51,7 +51,7 @@ function slowGit(): { flag: string; seconds: string; restore(): void } {
   process.env.PATH = `${dir}:${prev}`
   return { flag, seconds, restore: () => void (process.env.PATH = prev) }
 }
-async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx: Parameters<typeof startSession>[0]; id: string; wt: string; flag: string; seconds: string; gate: Gate; get: () => Rec }) => Promise<void>, gate: Gate): Promise<void> {
+async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx: Parameters<typeof startSession>[0]; id: string; wt: string; flag: string; seconds: string; gate: Gate; get: () => Rec }) => Promise<void>, gate: Gate, origin: 'user' | 'agent' = 'user'): Promise<void> {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bh-seal2-')))
   g(repo, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a1\n'); g(repo, 'add', '-A'); g(repo, 'commit', '-q', '-m', 'init')
   const wt = path.join(repo, '.claude', 'worktrees', 'task')
@@ -63,7 +63,7 @@ async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx:
   const off = startCheckpoints(ctx)
   const sg = slowGit(), prevMs = timing.sealMs
   try {
-    const rec = newRec(ctx.agents.ensureMain().id, wt, { origin: 'user', branch: 'task', madeWt: wt })
+    const rec = newRec(ctx.agents.ensureMain().id, wt, { origin, branch: 'task', madeWt: wt })
     await startSession(ctx, rec)
     await waitFor(() => sessions(ctx).get(rec.id)!.step !== undefined || sessions(ctx).get(rec.id)!.state === 'running', 5000)
     await new Promise((r) => setTimeout(r, 400)) // the turn-begin snapshot is taken (fast, before the shim is slow)
@@ -71,7 +71,7 @@ async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx:
   } finally { timing.sealMs = prevMs; sg.restore(); off(); fake.restore(); for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {}); cleanup() }
 }
 
-test('a stop during the end-of-turn seal stays stopped: the late idle does not overwrite it', async () => {
+for (const origin of ['user', 'agent'] as const) test(`a stop during the end-of-turn seal stays stopped (${origin}-opened): the late idle does not overwrite it`, async () => { // an agent-opened session is closed at its turn's end, so by now it is no longer among the live ones
   const gate = new Gate()
   await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: new Gate().promise }]], async (x) => {
     fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
@@ -82,7 +82,7 @@ test('a stop during the end-of-turn seal stays stopped: the late idle does not o
     assert.equal(x.get().state, 'stopped')
     await new Promise((r) => setTimeout(r, 1500))
     assert.equal(x.get().state, 'stopped', 'not overwritten to idle')
-  }, gate)
+  }, gate, origin)
 })
 
 test('a now steer during the seal is not labelled idle: the session stays running', async () => {

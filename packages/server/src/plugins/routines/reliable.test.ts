@@ -191,6 +191,10 @@ test('a retry that is waiting when the app closes runs after the restart', async
       s.script.f = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
       void s.ctx.triggers.fireRoutine(r.id)
       await waitFor(() => holdOf(s.ctx, r.id)?.resumeAt != null)
+      const run = s.ctx.triggers.busy(r.id)
+      s.ctx.triggers.stop() // the app closes: the wait ends and writes nothing
+      await waitFor(() => !s.ctx.triggers.busy(r.id))
+      assert.deepEqual([run, holdOf(s.ctx, r.id)?.resumeAt], [true, now + 60_000], `${kind}: the retry is still kept on disk`)
       const next = new Triggers(s.ctx) // the restarted server: same database, nothing in memory
       next.notifier = { push: async () => 'sent' }
       next.now = () => now

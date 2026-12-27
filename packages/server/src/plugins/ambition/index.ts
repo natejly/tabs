@@ -45,7 +45,7 @@ const text = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 
 
 const planTool: ToolDef = {
   name: 'ambition_plan',
-  description: 'Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass shows unverified unless the turn ran a test, a clean build or lint, a verifier worker, or read back what it wrote or created; an unrelated tool call is not a check.',
+  description: 'Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass shows unverified unless the turn ran a test, a clean build or lint, a verifier worker, or read back what it wrote; an unrelated tool call is not a check.',
   properties: {
     altitude: S('The goal behind the goal'), depth: S('Expert method or raw data you will use'), range: S('Another field\'s method that applies'), verify: S('What will prove it right'),
     verdict: { type: 'string', enum: ['pass', 'fail'], description: 'Set when the work is finished' }, evidence: S('What showed it'),
