@@ -38,7 +38,7 @@ test.beforeAll(async ({ env }) => {
   src = bigFile(join((await call('GET', `/api/files/${note.id}/location`)).dir, NAME), BIG, false) // as the Bot's own tools leave it
   await expect.poll(async () => kept = (await call('GET', `/api/files?agentId=${bot}`) as { id: string; name: string }[]).find((f) => f.name === NAME)?.id ?? '', { timeout: 30_000 }).not.toBe('')
 })
-test.afterAll(() => rmSync(dir, { recursive: true, force: true }))
+test.afterAll(() => { for (const f of [dir, src]) if (f) rmSync(f, { recursive: true, force: true }) })
 
 test('a 200 MB attachment uploads from the composer and is sent', async ({ page }) => {
   test.setTimeout(240_000)
