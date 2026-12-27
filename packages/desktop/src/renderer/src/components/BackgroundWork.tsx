@@ -76,6 +76,13 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
     if (inside.current) home.current?.focus({ preventScroll: true }) // the focused button went with the row: keep the keyboard's place, just before the message box
     inside.current = false
   }, [n])
+  // The question gives the focus back to Stop while React commits, and React reports no focus event then: listen to the page itself. (onFocus below also hears the list, which is a portal.)
+  useEffect(() => {
+    const el = home.current
+    const on = (e: FocusEvent) => { inside.current = e.target !== el }
+    el?.addEventListener('focusin', on)
+    return () => el?.removeEventListener('focusin', on)
+  }, [])
   const newest = newestOf(items)
   const failed = items.filter((i) => stateOf(i) === 'failed'), unsure = items.filter((i) => stateOf(i) === 'unconfirmed')
   const can = items.filter((i) => !i.fixed)

@@ -20,7 +20,10 @@
 
 /* A Bot chat keeps 24px free between the last line and the floating message box; the row fills exactly that. While it is there the transcript is cut off above it instead of fading out through it. */
 .composer-wrap > .bgwork { --bgwork-h: 20px; margin-bottom: calc(-1 * var(--s-1)); }
-.chat:has(.bgwork-row) { --gutter-taken: 23px; }
+/* A read-only chat has no message box: the row is the last line of the pane, in the column of the text. */
+.chat-foot { flex: none; margin-inline: auto; }
+.chat-foot:has(.bgwork-row) { padding-bottom: var(--s-2); }
+.chat:has(.composer-wrap):has(.bgwork-row) { --gutter-taken: 23px; }
 .chat:has(.composer-wrap):has(.bgwork-row)::after { background: var(--bg); }
 
 /* Details: as wide as the row it opens from (Popover's sameWidth sets the minimum). */

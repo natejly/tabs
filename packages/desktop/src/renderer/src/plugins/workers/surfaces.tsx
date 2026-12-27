@@ -22,6 +22,5 @@ function WorkerRow({ agentId, sessionId }: { agentId: string; sessionId: string 
 }
 
 type Props = { agentId?: string; thread?: { sessionId: string } }
-export const panels: Record<string, FC<Props>> = {
-  row: ({ agentId, thread }) => (agentId && thread ? <WorkerRow key={`${agentId}:${thread.sessionId}`} agentId={agentId} sessionId={thread.sessionId} /> : null),
-}
+const Row: FC<Props> = ({ agentId, thread }) => (agentId && thread ? <WorkerRow key={`${agentId}:${thread.sessionId}`} agentId={agentId} sessionId={thread.sessionId} /> : null)
+export const panels: Record<string, FC<Props>> = { row: Row, foot: Row }

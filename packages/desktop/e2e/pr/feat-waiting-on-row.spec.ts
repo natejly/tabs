@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, openBotChat, setMainSize, SHOWN_CHAT, shownChat, stubApi, test } from '../fixtures'
 import { openSessionTab } from '../stage'
@@ -96,10 +98,13 @@ test('a coding session: counts by kind, Details, stop one, stop all after one qu
     await shot(page, 'coding-ask', info.project.name)
     await ask.getByRole('button', { name: 'Cancel' }).click()
     await expect(what).toHaveText('Waiting on 2 subagents, 1 command and 1 monitor')
-    await row.getByRole('button', { name: 'Stop all background work' }).click()
-    await ask.getByRole('button', { name: 'Stop 4' }).click()
+    await row.getByRole('button', { name: 'Stop all background work' }).focus()
+    await page.keyboard.press('Enter')
+    await ask.getByRole('button', { name: 'Stop 4' }).focus()
+    await page.keyboard.press('Enter')
     await expect(row.getByTestId('bgwork-stop')).toHaveText('Stopping')
     await expect(row).toHaveCount(0, { timeout: 20_000 })
+    await expect(tab.locator('.bgwork'), 'the keyboard keeps its place when the row goes').toBeFocused()
     await expect(tab.getByTestId('bgwork-status')).toHaveText('')
     await expect(draft).toHaveValue('half a thought')
     await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${sid}`)).body.live).toBe(true)
@@ -326,6 +331,45 @@ test('a Bot chat: a banner, the chat rules and the plan over the row keep room o
     const open = await still()
     expect(open.docked, 'and so is the opened plan').toBeGreaterThanOrEqual(open.last)
   } finally { writeFileSync(env.fakeScript, before) }
+})
+
+test('a read-only chat, which has no message box, says it too, on its last line, and only about its own work', async ({ page, env }, info) => {
+  const bot = (await call(env, 'POST', '/api/agents', { name: 'Waiting Old Bot' })).body.id as string
+  const db = new (createRequire(join(dirname(fileURLToPath(import.meta.url)), '../../../server/package.json'))('better-sqlite3'))(join(env.root, 'data', 'server.db'))
+  const now = Date.now()
+  db.prepare('INSERT INTO bot_threads(id, agent_id, data) VALUES(?,?,?)').run('waiting-old-1', bot, JSON.stringify({ id: 'waiting-old-1', agentId: bot, title: 'Planning the offsite', createdAt: now - 9e6, lastActivityAt: now - 8e6 }))
+  for (let i = 1; i <= 40; i++) { const seq = 9_100_000 + i, body = { kind: 'assistant_text', text: `Point ${i}`, streaming: false }; db.prepare('INSERT INTO entries(entry_id, agent_id, session_id, seq, updated_seq, kind, data) VALUES(?,?,?,?,?,?,?)').run(`waiting-old-e${i}`, bot, 'waiting-old-1', seq, seq, 'assistant_text', JSON.stringify({ seq, updatedSeq: seq, entryId: `waiting-old-e${i}`, agentId: bot, sessionId: 'waiting-old-1', body, createdAt: now - 9e6 + i, updatedAt: now - 9e6 + i })) }
+  db.close()
+  let jobs = [{ id: 'old-job', agentId: bot, sessionId: 'waiting-old-1', kind: 'shell', title: 'npm run dev', status: 'running', startedAt: now - 90_000 }]
+  let asked = 0
+  await stubApi(page, /^\/api\/tasks(\/old-job\/cancel)?$/, ({ method }) => (method === 'POST' ? (asked++, { json: { cancelled: true } }) : { json: jobs }))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Waiting Old Bot')
+  await expect(page.locator(SHOWN_CHAT).getByTestId('bgwork-row'), 'not the open chat\'s work').toHaveCount(0)
+  await page.getByTestId('chat-identity').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Past threads/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
+  const old = page.locator('.stage-item[data-kind="history"]:not(.kept)'), row = old.getByTestId('bgwork-row')
+  await expect(row).toContainText('Waiting on 1 command')
+  await expect(old.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
+  const last = old.getByText('Point 40', { exact: true })
+  await last.scrollIntoViewIfNeeded()
+  const pane = (await old.boundingBox())!, r = (await row.boundingBox())!, text = (await old.locator('.transcript-col').boundingBox())!, l = (await last.boundingBox())!
+  expect(Math.round(pane.y + pane.height - r.y - r.height), 'on the last line of the pane').toBeLessThanOrEqual(12)
+  expect([Math.round(r.x), Math.round(r.width)], 'as wide as the text').toEqual([Math.round(text.x), Math.round(text.width)])
+  expect(l.y + l.height, 'the last message ends above it').toBeLessThanOrEqual(r.y)
+  await shot(page, 'readonly-row', info.project.name)
+  await row.getByRole('button', { name: 'Details' }).click()
+  await expect(page.getByTestId('bgwork-item')).toContainText('npm run dev')
+  await page.keyboard.press('Escape')
+  await row.getByTestId('bgwork-stop').click()
+  await expect(row.getByTestId('bgwork-stop')).toHaveText('Stopping')
+  expect(asked).toBe(1)
+  jobs = []
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await expect(page.getByTestId('bgwork-row')).toHaveCount(0)
 })
 
 test('Dev mode: an open worker log follows the output', async ({ page, env }, info) => {

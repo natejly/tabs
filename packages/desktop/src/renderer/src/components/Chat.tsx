@@ -537,6 +537,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>
       )}
+      {readOnly && agent && !crew && <div className="chat-foot"><PluginPanels slot="chat-foot" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} /></div>}
       {!readOnly && (
         <Composer history={history} queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
           above={<>{agent && !crew && <ComposerBannerStack agentId={agentId} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} />{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}</>}
