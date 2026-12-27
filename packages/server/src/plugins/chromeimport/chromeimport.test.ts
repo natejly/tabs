@@ -651,12 +651,12 @@ wrap.ok = () => true // the Keychain is not available under test
 
 /** A box that keeps the one sealed file and records every command and stdin it was given. */
 function sealBox() {
-  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], st: 'running' as 'running' | 'stopped', failRead: false, failWrite: false, delayWrite: 0, state: async () => b.st,
+  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], st: 'running' as 'running' | 'stopped', failRead: false, cutRead: false, after: '', failWrite: false, delayWrite: 0, state: async () => b.st,
     label: () => 'seal-box',
     async exec(_a: string, command: string, o: { input?: string; as?: string } = {}) {
       b.seen.push({ command, input: o.input, as: o.as })
       if (command.includes(`cat > ${BLOB}.tmp`)) { if (b.delayWrite) await new Promise((r) => setTimeout(r, b.delayWrite)); if (b.failWrite) return { output: '', exitCode: 1 }; b.file = o.input; return { output: '', exitCode: 0 } }
-      if (command.includes(`cat ${BLOB}`)) { if (b.failRead) throw new Error('box unreachable'); return b.file === undefined ? { output: 'none\n', exitCode: 0 } : { output: b.file, exitCode: 0 } }
+      if (command.includes(`cat ${BLOB}`)) { if (b.failRead) throw new Error('box unreachable'); return b.file === undefined ? { output: 'none\n', exitCode: 0 } : { output: b.file + b.after, exitCode: 0, ...(b.cutRead ? { cut: true } : {}) } }
       if (command.startsWith('rm -f')) { b.file = undefined; return { output: '', exitCode: 0 } }
       return { output: '', exitCode: 0 }
     } }
@@ -941,6 +941,50 @@ test('an unreadable sealed copy (box unreachable) is not a logout: no missing ma
     await reconcile(s.ctx, s.bot.id)
     assert.deepEqual(shape(s.cookies), before, 'restored from the kept copy')
     assert.equal((await s.grants())[0]!.status, 'active')
+  } finally { s.cleanup() }
+})
+
+test('a sealed copy that could not be read (box unreachable, or cut) is not replaced while it may hold a login the browser lacks; one that does not open is', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s), sites = ['github.com', 'notion.so'], names = () => s.cookies.map((c) => c.name).sort()
+  try {
+    await s.imp(sites)
+    const all = names(), notion = s.cookies.filter((c) => c.name === 'n')
+    s.cookies.splice(0, s.cookies.length, ...notion)
+    const blob = box.file!, k = keyRows(s)[0]!.k
+    for (const how of ['failRead', 'cutRead'] as const) {
+      box[how] = true
+      await assert.rejects(sealPersist(s.ctx, s.bot.id, s.client(), sites), /could not be read/, how)
+      assert.deepEqual([box.file, keyRows(s)[0]!.k], [blob, k], `${how}: the copy and its key are kept`)
+      await sealPersist(s.ctx, s.bot.id, s.client(), ['notion.so']).then(() => assert.notEqual(box.file, blob, 'nothing to lose: the browser has every site')) // an import is still saved
+      box[how] = false
+      box.file = blob; s.ctx.store<{ id: string; agentId: string; k: string; at: number }>('chromeimport_keys').put({ id: s.bot.id, agentId: s.bot.id, k, at: 1 })
+    }
+    // the next save that can read it carries the login over
+    await sealPersist(s.ctx, s.bot.id, s.client(), sites)
+    s.cookies.length = 0
+    await sealRestore(s.ctx, s.bot.id, s.client(), sites)
+    assert.deepEqual(names(), all)
+    // a damaged copy is of no use to anyone: replaced
+    s.cookies.splice(0, s.cookies.length, ...notion); box.file = 'garbage'
+    await sealPersist(s.ctx, s.bot.id, s.client(), sites)
+    assert.match(box.file, /^b1:/)
+  } finally { s.cleanup() }
+})
+
+test('the notice a computer adds to its output (a rebuild is due) does not make the sealed copy unreadable', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    box.after = '\n[notice: this computer will be rebuilt the next time nothing is running in it]'
+    for (const pad of ['', 'x', 'xx']) { // one of three lengths has no base64 padding, where a decoder would read on into the notice
+      s.cookies[0]!.value += pad
+      await sealPersist(s.ctx, s.bot.id, s.client(), ['github.com'])
+      const kept = s.cookies.splice(0)
+      assert.equal(await sealRestore(s.ctx, s.bot.id, s.client(), ['github.com']), kept.length)
+      assert.deepEqual(shape(s.cookies), shape(kept))
+    }
   } finally { s.cleanup() }
 })
 
