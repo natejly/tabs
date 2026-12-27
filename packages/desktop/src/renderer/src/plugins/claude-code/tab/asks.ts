@@ -2,10 +2,10 @@
 import type { CodeAskNote, CodeAttachmentRef } from '@boathouse/protocol'
 import type { Row, ToolRow } from './model'
 
-/** `open`: nothing says how it ended yet (buildTimeline settles it: waiting, or none when nobody waits any more). */
-export type AskState = 'open' | CodeAskNote['state'] | 'none'
+/** `open`: nothing says how it ended yet (buildTimeline settles it: waiting, or none when nobody waits any more). `unseen`: refused before there was a card, so the owner never saw it. */
+export type AskState = 'open' | CodeAskNote['state'] | 'none' | 'unseen'
 export interface AskAnswer { text: string; /** No `ref`: an older log kept only the file's name. */ files?: { name: string; ref?: CodeAttachmentRef }[] }
-export type AskRow = { kind: 'ask'; seq: number; at?: number; state: AskState; questions: string[]; /** One per question; a hole is an answer the log does not hold. */ answers?: (AskAnswer | undefined)[]; /** The card's entry, once a note named it. */ card?: string; /** The call that asked. */ call?: string }
+export type AskRow = { kind: 'ask'; seq: number; at?: number; state: AskState; questions: string[]; /** One per question; a hole is an answer the log does not hold. */ answers?: (AskAnswer | undefined)[]; /** The card's entry, once a note named it. */ card?: string; /** The call that asked. */ call?: string; /** The call's own error, when the owner's part does not say how it ended. */ why?: string }
 
 const TOOL = 'AskUserQuestion'
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : '')) : [])
@@ -35,10 +35,13 @@ export function resultAnswers(result: string, questions: readonly string[]): (As
   })
 }
 
+/** A call refused before anything was asked: by Tabs (server: prompts.ts), or by the CLI's own check of it. Any other error may have come after the owner saw the question. */
+const REFUSED = /^Tabs (?:could not show those questions|is stopped)\b|^The Bot that owns this session no longer exists|<tool_use_error>/
+
 function fromCall(r: ToolRow): AskRow {
   const questions = questionsOf(r.input), tail = r.tail ?? ''
   const state: AskState = r.status === 'running' ? 'open' : r.status === 'ok' ? 'answered' : /dismissed the question/.test(tail) ? 'dismissed' : /No answer in time/.test(tail) ? 'timeout' : 'none'
-  return { kind: 'ask', seq: r.seq, state, questions, call: r.id, ...(state === 'answered' ? { answers: resultAnswers(tail, questions) } : {}) }
+  return { kind: 'ask', seq: r.seq, state, questions, call: r.id, ...(state === 'answered' ? { answers: resultAnswers(tail, questions) } : {}), ...(state === 'none' && tail ? { why: tail } : {}) }
 }
 
 type NoteRow = Extract<Row, { kind: 'note' }>
@@ -54,7 +57,7 @@ function noteAnswers(n: NoteRow): (AskAnswer | undefined)[] | undefined {
 }
 
 /** Notes from before they carried their card's data. */
-const WAITING = /^Waiting for your answer: ([\s\S]*)$/, DENIED = /^Denied: AskUserQuestion\b/
+const WAITING = /^Waiting for your answer: ([\s\S]*)$/, DENIED = /^Denied: AskUserQuestion\b(?: \((.*)\))?/
 const legacy = (t: string): boolean => WAITING.test(t) || t === 'Answered' || DENIED.test(t)
 
 /** Turns each question (the call, and the notes about its card) into one row. An engine that logs no call has only the notes: the row then stands where the first of them was. */
@@ -68,15 +71,20 @@ export function foldAsks(rows: Row[]): Row[] {
     return undefined
   }
   const asked = new Set<AskRow>() // a "Waiting" note already named it
+  /** An older version's question, answered after the update: its own note named no card, and this one names no call. It is the last one before the note that nothing settled, with the same words (the card may have cut them), or known by its card's title alone. */
+  const older = (i: number, qs: string[]): AskRow | undefined => {
+    const loose = out.slice(0, i).filter((r): r is AskRow => r?.kind === 'ask' && !r.card && asked.has(r) && (r.state === 'open' || r.state === 'none'))
+    return loose.findLast((a) => a.questions.length > 0 && a.questions.every((q, k) => !!qs[k] && q.trim().startsWith(qs[k]!))) ?? loose.findLast((a) => !a.call)
+  }
   rows.forEach((r, i) => {
     if (r.kind !== 'note') return
     if (r.ask?.id) {
       const { id, call, state } = r.ask, qs = strings(r.ask.questions)
-      const a = all().find((x) => x.card === id) ?? (call ? all().find((x) => x.call === call) : undefined)
+      const a = all().find((x) => x.card === id) ?? (call ? all().find((x) => x.call === call) : state === 'waiting' ? undefined : older(i, qs))
       const row: AskRow = a ?? { kind: 'ask', seq: r.seq, state: 'open', questions: qs }
+      if (qs.length > row.questions.length || (qs.length && !row.card && !row.call)) row.questions = qs // a cut input lost the later ones; an old note had only the card's title
       row.card = id; asked.add(row)
-      if (qs.length > row.questions.length) row.questions = qs // a cut input lost the later ones
-      if (state !== 'waiting') { row.state = state; const said = state === 'answered' ? noteAnswers(r) : undefined; if (said) row.answers = said }
+      if (state !== 'waiting') { row.state = state; delete row.why; const said = state === 'answered' ? noteAnswers(r) : undefined; if (said) row.answers = said }
       out[i] = a ? undefined : row
       return
     }
@@ -88,13 +96,14 @@ export function foldAsks(rows: Row[]): Row[] {
       out[i] = a ? undefined : row
       return
     }
-    const a = near(i, (x) => !x.card && (r.text === 'Answered' ? x.state === 'answered' || x.state === 'open' : x.state !== 'answered'))
+    const denied = DENIED.exec(r.text)
+    const a = near(i, (x) => !x.card && (denied ? !asked.has(x) && x.state !== 'answered' : x.state === 'answered' || x.state === 'open'))
     if (!a) return
-    if (r.text === 'Answered') a.state = 'answered'
-    else a.state = 'none'
+    if (!denied) a.state = 'answered'
+    else { a.state = 'none'; a.why ??= denied[1] }
     out[i] = undefined
   })
-  return out.filter((r): r is Row => !!r)
+  return out.flatMap((r) => (!r ? [] : r.kind === 'ask' && r.state === 'none' && !asked.has(r) && REFUSED.test(r.why ?? '') ? [{ ...r, state: 'unseen' as const }] : [r]))
 }
 
 /** Settles the questions nothing has answered: the one the session waits on is waiting, one just asked in a running turn is about to be, any other was cut off. */
@@ -115,5 +124,7 @@ export const askLine = (r: AskRow): { question: string; answer: string } => {
   const flat = (s: string): string => s.replace(/\s+/g, ' ').trim()
   return { question: r.questions.map(flat).filter(Boolean).join(' \u00b7 '), answer: (r.answers ?? []).map((a) => (a ? flat(a.text) || files(a) : '')).filter(Boolean).join(' \u00b7 ') }
 }
+/** Why there is no answer, in the words the call got. A question that waits again (its card outlives a restart) has none. */
+export const askWhy = (r: AskRow): string | undefined => (r.state === 'none' || r.state === 'unseen' ? r.why : undefined)
 /** Every word the row can show, for find. */
-export const askText = (r: AskRow): string => r.questions.flatMap((q, i) => { const a = r.answers?.[i]; return a ? [q, a.text, files(a)] : [q] }).join('\n')
+export const askText = (r: AskRow): string => [...r.questions.flatMap((q, i) => { const a = r.answers?.[i]; return a ? [q, a.text, files(a)] : [q] }), askWhy(r) ?? ''].join('\n')

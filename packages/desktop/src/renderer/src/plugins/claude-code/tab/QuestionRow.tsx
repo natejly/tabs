@@ -5,22 +5,22 @@ import { Icon } from '../../../components/icons'
 import { clock } from '../../../lib/timeFormat'
 import { Button } from '../../../ui'
 import { t } from '../../../../../shared/i18n'
-import { askLine, type AskAnswer, type AskRow } from './asks'
-import { visible } from './clean'
+import { askLine, askWhy, type AskAnswer, type AskRow } from './asks'
+import { capped, visible } from './clean'
 import { SentFile } from './ComposerExtras'
 import { FindTarget } from './FindTarget'
 import { RowSession } from './ToolThumbs'
 import './questionRow.css'
 
 /** What stands where an answer would: how the question ended, or that it has not. */
-const endOf = (s: AskRow['state']): string => (s === 'waiting' || s === 'open' ? t('Waiting for your answer') : s === 'answered' ? t('Answered') : s === 'dismissed' ? t('Dismissed') : s === 'timeout' ? t('No answer in time') : t('No answer'))
+const endOf = (s: AskRow['state']): string => (s === 'waiting' || s === 'open' ? t('Waiting for your answer') : s === 'answered' ? t('Answered') : s === 'dismissed' ? t('Dismissed') : s === 'timeout' ? t('No answer in time') : s === 'unseen' ? t('Not shown') : t('No answer'))
 
 export function QuestionRow({ row }: { row: AskRow }) {
   const found = useContext(FindTarget) === row.seq
   const [open, setOpen] = useState(false)
   useEffect(() => { if (found) setOpen(true) }, [found])
   const { question, answer } = askLine(row)
-  const q = visible(question || t('Question')), end = endOf(row.state)
+  const q = visible(question || t('Question')), end = endOf(row.state), why = askWhy(row)
   return (
     <div className="tl-entry tl-ask" data-seq={row.seq} data-testid="tl-ask" data-state={row.state}>
       <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -36,6 +36,7 @@ export function QuestionRow({ row }: { row: AskRow }) {
         <dl className="tl-ask-body">
           {(row.questions.length ? row.questions : ['']).map((text, i) => <div key={i}><dt>{visible(text || t('Question'))}</dt><dd><Answer a={row.answers?.[i]} end={end} /></dd></div>)}
         </dl>
+        {why && <p className="tl-ask-why">{visible(capped(why, 8000))}</p>}
       </Collapse>
     </div>
   )

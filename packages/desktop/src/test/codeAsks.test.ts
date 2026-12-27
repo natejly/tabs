@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { askLine, resultAnswers, type AskRow } from '../renderer/src/plugins/claude-code/tab/asks'
+import { askLine, askText, resultAnswers, type AskRow } from '../renderer/src/plugins/claude-code/tab/asks'
 import { findRows } from '../renderer/src/plugins/claude-code/tab/findRows'
 import { buildRows } from '../renderer/src/plugins/claude-code/tab/model'
 import { buildTimeline, foldNotes, withoutWork, type Item, type Opts } from '../renderer/src/plugins/claude-code/tab/timeline'
@@ -90,14 +90,64 @@ test('dismissed and no answer in time, from the note and, in an older session, f
     n = 0
     assert.equal(only([call('c1', 'Q?'), note('Waiting for your answer: Claude Code: H'), res('c1', msg, true)]).state, state)
   }
+})
+
+test('a question the owner was never shown says so and keeps the reason; one that was shown and then cut off is not that', () => {
+  const REFUSED = 'Tabs could not show those questions. Ask the owner in plain text instead.'
   n = 0
-  assert.equal(only([call('c1', 'Q?'), note('Denied: AskUserQuestion (Tabs is stopped)'), res('c1', 'stopped', true)]).state, 'none')
+  const r = only([call('c1', 'One question?'), res('c1', REFUSED, true)])
+  assert.deepEqual([r.state, r.why], ['unseen', REFUSED]); assert.ok(askText(r).includes(REFUSED), 'find reaches it')
+  n = 0
+  const stopped = only([call('c1', 'Q?'), note('Denied: AskUserQuestion (Tabs is stopped)'), res('c1', 'Tabs is stopped. Resume in Settings.', true)])
+  assert.deepEqual([stopped.state, stopped.why], ['unseen', 'Tabs is stopped. Resume in Settings.'])
+  n = 0
+  const early = only([call('c1', 'Q?'), note('Denied: AskUserQuestion (Tabs is stopped)')], { live: true }) // its result is not in yet
+  assert.deepEqual([early.state, early.why], ['unseen', 'Tabs is stopped'])
+  n = 0
+  const shown = only([call('c1', 'Q?'), note('Waiting for your answer: x', { id: 'e1', call: 'c1', state: 'waiting', questions: ['Q?'] }), res('c1', 'Cancelled', true)])
+  assert.deepEqual([shown.state, shown.why], ['none', 'Cancelled'])
+  for (const why of ['Cut off by a restart', 'Did not finish']) { // no card here, yet it may have been asked in the session's own terminal: nothing is claimed beyond the reason
+    n = 0
+    const cut = only([call('c1', 'Q?'), res('c1', why, true)])
+    assert.deepEqual([cut.state, cut.why], ['none', why])
+  }
+  n = 0
+  const late = only([call('c1', 'Q?'), note('Waiting for your answer: x', { id: 'e1', call: 'c1', state: 'waiting', questions: ['Q?'] }), res('c1', 'Cut off by a restart', true), note('Answered', { id: 'e1', state: 'answered', questions: ['Q?'], answers: [{ text: 'late' }] })])
+  assert.deepEqual([late.state, late.why], ['answered', undefined], 'an answer that came after all leaves no reason')
+})
+
+test('a refused question on an engine that logs no call stays a note, and is not taken for the question before it', () => {
+  n = 0
+  const items = build([note('Waiting for your answer: Claude Code: Region'), note('Denied: AskUserQuestion (Tabs is stopped)')])
+  assert.deepEqual(items.map((i) => (i.kind === 'row' ? [i.row.kind, 'text' in i.row ? i.row.text : ''] : i.kind)), [['ask', ''], ['note', 'Denied: AskUserQuestion (Tabs is stopped)']])
+})
+
+test('a question already waiting when Tabs was updated is one row: its old note named no card, the new one no call', () => {
+  const ended = (qs: string[], x: Record<string, unknown> = { state: 'answered', answers: [{ text: 'Postgres' }] }) => note(x.state === 'answered' ? 'Answered' : 'Dismissed', { id: 'e1', questions: qs, ...x })
+  const old = (id: string, q: string) => [call(id, q), note('Waiting for your answer: Claude Code: H'), res(id, 'Cut off by a restart', true)]
+  n = 0
+  assert.deepEqual(asks(build([...old('c1', 'Which database?'), done(), ended(['Which database?'])])).map((a) => [a.seq, a.state, askLine(a).answer]), [[1, 'answered', 'Postgres']], 'also in a later turn')
+  n = 0
+  assert.deepEqual(asks(build([...old('c1', 'Which database?'), ended(['Which database?'], { state: 'dismissed' })])).map((a) => a.state), ['dismissed'])
+  n = 0
+  const long = `${'Which of these databases should the import write to? '.repeat(8)}Pick one.` // the card, and so the new note, keeps the first 300 characters
+  assert.deepEqual(asks(build([...old('c1', long), ended([long.slice(0, 300).trim()])])).map((a) => [a.state, a.questions]), [['answered', [long]]])
+  n = 0
+  assert.deepEqual(asks(build([...old('c1', 'Which database?'), ...old('c2', 'Which region?'), ended(['Which database?'])])).map((a) => [askLine(a).question, a.state]), [['Which database?', 'answered'], ['Which region?', 'none']], 'by its words, not its place')
+  n = 0
+  assert.deepEqual(asks(build([call('c1', 'Which database?'), note('Waiting for your answer: Claude Code: H'), note('Answered'), res('c1', said(['Which database?', 'SQLite'])), ended(['Which database?'])])).map((a) => askLine(a).answer), ['SQLite', 'Postgres'], 'an answered one is left as it is')
+  n = 0
+  const noCall = asks(build([note('Waiting for your answer: Claude Code: Region'), done(), ended(['Which region?'], { state: 'answered', answers: [{ text: 'EU' }] })])) // the old note had only the card's title
+  assert.deepEqual(noCall.map(askLine), [{ question: 'Which region?', answer: 'EU' }])
 })
 
 test('an engine that logs no call still gets one row, where its first note was', () => {
   n = 0
   const r = only([note('Waiting for your answer: Claude Code: Region', { id: 'e1', call: 'ask:1', state: 'waiting', questions: ['Which region?'] }), note('Answered', { id: 'e1', call: 'ask:1', state: 'answered', questions: ['Which region?'], answers: [{ text: 'EU' }] })])
   assert.deepEqual(askLine(r), { question: 'Which region?', answer: 'EU' })
+  n = 0
+  const long = `${'Which region should the copy live in? '.repeat(10)}Name one.`
+  assert.deepEqual(only([note('Waiting for your answer: x', { id: 'e1', call: 'ask:1', state: 'waiting', questions: [long] }), note('Answered', { id: 'e1', state: 'answered', questions: [long.slice(0, 300)], answers: [{ text: 'EU' }] })]).questions, [long], 'after a restart only the card\u2019s cut copy is left: the whole one stays')
   n = 0
   const old = only([note('Waiting for your answer: Claude Code: Region'), note('Answered')]) // before notes carried data: the words are all there is
   assert.equal(old.state, 'answered'); assert.deepEqual(askLine(old), { question: 'Region', answer: '' })
