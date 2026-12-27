@@ -135,6 +135,23 @@ test('old versions are removed from, and history moves in, the folder that was c
   }
 })
 
+test('folders for history and attachments are made in the folder that was checked', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), ref = { id: a, shared: false }
+  const att = (id: string) => ({ id, agentId: a, name: 'x.txt', kind: 'text', size: 1, mediaType: 'text/plain', text: 'x', createdAt: 1 }) as unknown as Attachment
+  for (const how of ['first version', 'rename', 'attachment'] as const) for (let look = 1, more = true; more; look++) {
+    fs.rmSync(dir, { recursive: true }); fs.mkdirSync(dir); store.reconcile(ref)
+    const f = createFile(ctx, a, 'n.md', 'text', 'owner'), top = path.join(dir, how === 'attachment' ? '.attachments' : '.history')
+    if (how === 'attachment') assert.ok(materialize(ctx, att('first')))
+    const before = listing(other)
+    const happened = rightAfter(t, 'lstatSync', top, () => linkInstead(top, other), look)
+    const act = { 'first version': () => createFile(ctx, a, 'docs/new.md', 'text', 'owner'), rename: () => store.move(f.id, 'docs/deep/m.md'), attachment: () => materialize(ctx, att('second')) }[how]
+    try { act() } catch { /* refused */ }
+    more = happened()
+    assert.ok(more || look > 1, `${how}: never looked at`)
+    assert.deepEqual(listing(other), before, `${how}, look ${look}`)
+  }
+})
+
 test('a file deleted for good takes its history, and nothing its history can be made to lead to', { ...linux, timeout: 60_000 }, async (t) => {
   const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), h = path.join(dir, '.history')
   fs.mkdirSync(path.join(other, 'photos')); fs.writeFileSync(path.join(other, 'photos/a.jpg'), NOTE)

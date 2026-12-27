@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
-import { exchanging, linkInstead, plantPairs } from '../../testexchange.js'
+import { exchanging, linkInstead, plantPairs, rightAfter } from '../../testexchange.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { decideAction, queueAction } from './exec.js'
@@ -125,6 +125,37 @@ both('a clone lands in the Bot\'s home or nowhere when the folder is replaced wh
   assert.deepEqual([fs.readdirSync(target), fs.readdirSync(path.join(s.home, 'repos-was')), fs.readdirSync(incomingOf(s.ctx, s.bot.id))], [[], [], []])
 })
 
+both('a clone lands in the folder that was looked up, also when that is replaced right then', async (s, _sandbox, t) => {
+  if (process.platform !== 'linux') return t.skip('only Linux can name an open folder')
+  const allowed = repo(path.join(s.elsewhere, 'allowed'), { 'a.txt': 'one' }), target = path.join(s.elsewhere, 'target'), repos = path.join(s.home, 'repos')
+  saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), cloneSources: [allowed] })
+  fs.mkdirSync(target)
+  let look = 1
+  for (let more = true; more; look++) { // replaced after the first time it is looked up, the second, ...
+    const happened = rightAfter(t, 'realpathSync', repos, () => linkInstead(repos, target), look)
+    const said = await s.call('ws_clone', { source: allowed, name: 'x' }).catch((e: Error) => e.message)
+    more = happened()
+    assert.match(said, more ? /repos folder was replaced/ : /Cloned/, `look ${look}`)
+    assert.deepEqual([fs.readdirSync(target), fs.readdirSync(incomingOf(s.ctx, s.bot.id))], [[], []], `look ${look}`)
+    if (more) { assert.deepEqual(fs.readdirSync(`${repos}-was`), []); fs.unlinkSync(repos); fs.renameSync(`${repos}-was`, repos) }
+  }
+  assert.ok(look > 3, 'looked up before git runs and after')
+  const own = fs.renameSync, m = t.mock.method(fs, 'renameSync', (a: fs.PathLike, b: fs.PathLike) => { if (path.basename(String(b)) === 'y') { m.mock.restore(); linkInstead(repos, target) } return own(a, b) })
+  await s.call('ws_clone', { source: allowed, name: 'y' }) // replaced at the very moment it is moved in
+  assert.deepEqual([fs.readdirSync(target), fs.readdirSync(`${repos}-was`).sort()], [[], ['x', 'y']])
+})
+
+both('a clone from an allowed repository shares no file with it', async (s) => {
+  const allowed = repo(path.join(s.elsewhere, 'allowed'), { 'a.txt': 'one' })
+  git(allowed, 'gc', '-q'); fs.writeFileSync(path.join(allowed, 'a.txt'), 'two'); git(allowed, 'commit', '-qam', 'second') // packed objects and loose ones
+  saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), cloneSources: [allowed] })
+  await s.call('ws_clone', { source: allowed, name: 'app' })
+  const app = path.join(s.home, 'repos', 'app'), names = fs.readdirSync(app, { recursive: true }).map((n) => path.join(app, String(n))).filter((f) => fs.lstatSync(f).isFile())
+  assert.ok(names.some((f) => f.includes('/objects/')))
+  assert.deepEqual(names.filter((f) => fs.lstatSync(f).nlink > 1), [])
+  assert.equal(git(app, 'log', '--format=%s'), 'second\nfirst\n')
+})
+
 both('setting up a home writes only inside it', async (s) => {
   const made = path.join(s.elsewhere, 'made.txt')
   fs.rmSync(path.join(s.home, '.gitconfig'))
@@ -182,6 +213,23 @@ test('a wipe removes the home, and nothing its folders can be made to lead to', 
     assert.ok(n > 10, String(n))
     assert.deepEqual(fs.readdirSync(s.elsewhere, { recursive: true }).sort(), ['photos', 'photos/a.jpg'])
     wipeHome(s.ctx, s.bot.id, 'Rowan'); assert.deepEqual(fs.readdirSync(s.home).sort(), ['.config', '.gitconfig', 'repos', 'tmp', 'work'])
+  } finally { s.cleanup() }
+})
+
+test('a wipe and deleting the Bot also remove folders that may not be listed or changed', { skip: process.getuid?.() === 0 }, async () => {
+  const s = setup(), token = ensureToken(s.root), app = createApp(s.ctx, token)
+  const api = async (method: string, p: string, body?: unknown) => (await app.request(p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).status
+  const fill = () => {
+    fs.mkdirSync(path.join(s.home, 'work/closed'), { recursive: true }); fs.mkdirSync(path.join(s.home, 'go/pkg/mod/x'), { recursive: true }); fs.writeFileSync(path.join(s.home, 'go/pkg/mod/x/a.go'), 'x')
+    fs.chmodSync(path.join(s.home, 'work/closed'), 0); fs.chmodSync(path.join(s.home, 'go/pkg/mod/x'), 0o555) // as `go mod download` leaves them
+  }
+  try {
+    fill()
+    assert.equal(await api('POST', `/api/botcomputer/${s.bot.id}/wipe`, { confirm: 'wipe' }), 200)
+    assert.deepEqual(fs.readdirSync(s.home).sort(), ['.config', '.gitconfig', 'repos', 'tmp', 'work']); assert.deepEqual(fs.readdirSync(path.join(s.home, 'work')), [])
+    fill()
+    assert.equal(await api('DELETE', `/api/agents/${s.bot.id}`), 200)
+    assert.ok(!fs.existsSync(botRoot(s.ctx, s.bot.id)))
   } finally { s.cleanup() }
 })
 

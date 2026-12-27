@@ -89,6 +89,29 @@ test('removing a folder takes everything in it, and links but not what they lead
   assert.equal(fs.readFileSync(at('other/a.txt'), 'utf8'), NOTE)
 })
 
+test('folders that may not be listed or changed are removed too, and only what is removed changes', { skip: process.getuid?.() === 0 }, (t) => {
+  const d = folder(t), at = (n: string) => path.join(d, n), mode = (n: string) => fs.statSync(at(n)).mode & 0o777
+  fs.mkdirSync(at('kept/sub'), { recursive: true }); fs.mkdirSync(at('other')); fs.writeFileSync(at('other/a.txt'), NOTE)
+  for (const n of ['kept', 'other']) fs.chmodSync(at(n), 0o500)
+  try {
+    for (const m of [0o000, 0o100, 0o300, 0o400, 0o500, 0o555, 0o600]) {
+      fs.mkdirSync(at('tree/empty'), { recursive: true }); fs.mkdirSync(at('tree/full/deep/deeper'), { recursive: true })
+      for (const n of ['full', 'full/deep', 'full/deep/deeper']) { fs.writeFileSync(at(`tree/${n}/a.txt`), 'x', { mode: 0o400 }); fs.symlinkSync(at('other'), at(`tree/${n}/link`)) }
+      for (const n of ['full/deep/deeper', 'full/deep', 'full', 'empty', '.']) fs.chmodSync(at(`tree/${n}`), m)
+      removeTree(at('tree')); assert.ok(!fs.existsSync(at('tree')), m.toString(8))
+      assert.equal(mode('other'), 0o500)
+    }
+    // a link that takes the folder's name after its mode was looked at
+    fs.mkdirSync(at('tree/sub'), { recursive: true }); fs.writeFileSync(at('tree/sub/a.txt'), 'x'); fs.chmodSync(at('tree/sub'), 0o300)
+    const own = fs.lstatSync as (...a: unknown[]) => unknown
+    const m = t.mock.method(fs, 'lstatSync', (...a: unknown[]) => { const r = own(...a); if (String(a[0]).endsWith('/sub')) { m.mock.restore(); fs.renameSync(at('tree/sub'), at('moved')); fs.symlinkSync(at('other'), at('tree/sub')) } return r })
+    removeTree(at('tree')); assert.ok(!fs.existsSync(at('tree'))); assert.ok(fs.lstatSync(at('moved')).isDirectory(), 'it came to that')
+    // the folder above what is removed is not changed
+    assert.throws(() => removeTree(at('kept/sub')), { code: 'EACCES' }); assert.equal(mode('kept'), 0o500)
+    assert.equal(mode('other'), 0o500); assert.equal(fs.readFileSync(at('other/a.txt'), 'utf8'), NOTE)
+  } finally { for (const n of ['kept', 'other', 'moved', 'tree']) if (fs.existsSync(at(n))) fs.chmodSync(at(n), 0o700) }
+})
+
 test('a folder that becomes a link while its tree is removed costs the link', { skip: process.platform !== 'linux' }, (t) => {
   const d = folder(t), at = (n: string) => path.join(d, n)
   fs.mkdirSync(at('other/deep'), { recursive: true }); fs.writeFileSync(at('other/a.txt'), NOTE); fs.writeFileSync(at('other/deep/a.txt'), NOTE)

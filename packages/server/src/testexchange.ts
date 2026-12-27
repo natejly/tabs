@@ -34,7 +34,7 @@ export function plantPairs(base: string, at: string, target: string, n = 60): [s
   return Array.from({ length: n }, (_, i) => [path.join(rel, `d${i}`), path.join(rel, `l${i}`)])
 }
 
-type FsName = 'lstatSync' | 'readdirSync' | 'readFileSync'
+type FsName = 'lstatSync' | 'readdirSync' | 'readFileSync' | 'realpathSync'
 /** Runs `act` right after the server has looked at `file` (or at any 'open file') with `fn` for the `nth` time: a check is over and its answer is not used yet. What it gives ends this, and says whether it came to that. */
 export function rightAfter(t: TestContext, fn: FsName, file: string, act: () => void, nth = 1): () => boolean {
   const own = fs[fn] as (...a: unknown[]) => unknown

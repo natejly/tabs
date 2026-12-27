@@ -89,6 +89,8 @@ export function isCloneArgv(argv: unknown, local: boolean): argv is string[] {
   if (/(?:\/\/|@)-/.test(src)) return false
   return CLONE_URL.test(src) || (local && /^\/[^\x00-\x1f]*$/.test(src))
 }
+/** What git gets for a clone made outside the sandbox: the clone has files of its own, none shared with the source. Not in CLONE_HEAD, which a linked computer compares word for word. */
+const stagedArgs = (argv: string[]): string[] => [...CLONE_HEAD.slice(1, -1), '--no-hardlinks', ...argv.slice(CLONE_HEAD.length - 1)]
 /** A clone source that the sandbox can reach: a web address, or a path in the Bot's home. */
 const inHome = (home: string, source: string): boolean => !path.isAbsolute(source) || under(path.resolve(source), home) || under(real(source), real(home))
 export interface RunResult { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
@@ -144,7 +146,7 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const opts = { env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
   let child: ChildProcess
   try {
-    child = argv ? spawn(argv[0]!, argv.slice(1), opts) : stage ? spawn(direct![0]!, direct!.slice(1), { ...opts, cwd: stage }) : startIn(home, o.cwd, (cwd) => spawn(o.command, { ...opts, cwd, shell: true }))
+    child = argv ? spawn(argv[0]!, argv.slice(1), opts) : stage ? spawn('git', stagedArgs(direct!), { ...opts, cwd: stage }) : startIn(home, o.cwd, (cwd) => spawn(o.command, { ...opts, cwd, shell: true }))
   } catch (e) { fs.rmSync(logPath, { force: true }); throw e } finally { fs.closeSync(fd) }
   const rec: ProcRec = { id, agentId: o.agentId, pid: child.pid ?? 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: argv ? 'bwrap' : 'none' }
   procsOf(ctx).put(rec)

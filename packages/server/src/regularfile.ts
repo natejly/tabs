@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -41,9 +42,11 @@ export function readPlain(file: string, max: number): string {
   } finally { fs.closeSync(fd) }
 }
 
+/** Opens a folder, and no link at its name. */
+const FOLDER = C.O_RDONLY | (C.O_DIRECTORY ?? 0) | (NOFOLLOW_ANY || (C.O_NOFOLLOW ?? 0))
 /** Opens the folder at `dir` (never through a link at its own name) and runs `f` with a name that keeps meaning it. `exact`: the path above it is checked too. */
 function hold<T>(dir: string | Buffer, exact: boolean, f: (at: string) => T): T {
-  const fd = fs.openSync(dir, C.O_RDONLY | (C.O_DIRECTORY ?? 0) | (NOFOLLOW_ANY || (C.O_NOFOLLOW ?? 0)))
+  const fd = fs.openSync(dir, FOLDER)
   try {
     const st = fs.fstatSync(fd), at = `/proc/self/fd/${fd}`
     if (!st.isDirectory() || (exact && !isAt(fd, st, String(dir)))) throw new Error('Not a plain folder in its own place')
@@ -62,17 +65,35 @@ export const inHeld = <T>(p: string | Buffer, f: (at: string) => T): T => hold(p
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? ''
 /** A folder that another process is changing gives one of these: look again at what is there now. */
 const CHANGED = ['ENOENT', 'ENOTDIR', 'ELOOP', 'ENOTEMPTY', 'EEXIST']
+/** Linux: names a folder without reading it, so its own mode does not matter. */
+const O_PATH = 0x200000
+/** Gives the owner back the use of the folder `p` names when its mode takes that away, so that it can be emptied. A link there, and what it leads to, stay as they are. */
+function unlock(p: string | Buffer): void {
+  const st = fs.lstatSync(p), linux = process.platform === 'linux'
+  if (!st.isDirectory() || (st.mode & 0o700) === 0o700) return
+  let fd: number
+  try { fd = fs.openSync(p, linux ? FOLDER | O_PATH : FOLDER) } catch (e) {
+    if (process.platform !== 'darwin' || codeOf(e) !== 'EACCES') throw e
+    execFileSync('/bin/chmod', ['-h', 'u+rwx', String(p)], { stdio: 'ignore' }) // macOS opens no folder that may not be read; -h: a link itself
+    return
+  }
+  try { if (linux) fs.chmodSync(`/proc/self/fd/${fd}`, 0o700); else fs.fchmodSync(fd, 0o700) } finally { fs.closeSync(fd) }
+}
 /**
  * Removes what `p` names (one name in a held folder) with everything in it, and a link but never what it leads to. Each folder is held open while it is emptied.
- * `tries`: how often, in all, a folder that keeps changing is looked at again. Names are bytes: not every one is valid text.
+ * A folder whose mode keeps the owner out is opened up first. `tries`: how often, in all, a folder that keeps changing is looked at again. Names are bytes: not every one is valid text.
  */
 export function removeHeld(p: string | Buffer, tries = { left: 100 }): void {
   for (;;) {
     try { return fs.unlinkSync(p) } catch (e) { if (codeOf(e) === 'ENOENT') return; if (!['EISDIR', 'EPERM'].includes(codeOf(e))) throw e } // a folder: EISDIR, or EPERM on macOS
+    try { unlock(p) } catch { /* gone, or not ours: the next lines say which */ }
     try {
       inHeld(p, (at) => { for (const n of fs.readdirSync(at, { encoding: 'buffer' })) removeHeld(Buffer.concat([Buffer.from(at + path.sep), n]), tries) })
       return fs.rmdirSync(p)
-    } catch (e) { if (!CHANGED.includes(codeOf(e)) || tries.left-- <= 0) throw e }
+    } catch (e) {
+      if (codeOf(e) === 'EACCES') try { return fs.rmdirSync(p) } catch { /* it holds something */ } // an empty folder goes whoever it belongs to
+      if (!CHANGED.includes(codeOf(e)) || tries.left-- <= 0) throw e
+    }
   }
 }
 /** Removes the file, link or folder at exactly `abs` (a full path with no links above its last name). A missing one is nothing to remove. */
