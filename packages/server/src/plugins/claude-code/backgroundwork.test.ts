@@ -5,7 +5,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { fgStarted, Gate, init, installFake, newRec, setup, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { startSession, stop } from './runner.js'
+import { recoverQuick, startSession, stop } from './runner.js'
 import { runningTasks, taskOf } from './sdkmsgs.js'
 import { control } from './sessionctl.js'
 import { env as clock, sessions, type Rec } from './store.js'
@@ -109,6 +109,16 @@ test('a session that ended has nothing running: its tasks settle with the proces
   await waitFor(() => runningTasks(x.get(id)).length === 2)
   await stop(x.ctx, id)
   assert.equal(runningTasks(x.get(id)).length, 0)
+}))
+
+test('a server restart leaves nothing running on any record, live or not: the processes went with the server', () => live([], async (x) => {
+  const agentId = x.ctx.agents.ensureMain().id
+  const left = (live: boolean): Rec => newRec(agentId, '/tmp/none', { origin: 'user', state: 'idle', live, tasks: [{ id: 'c', description: 'dev server', status: 'running', kind: 'local_bash', at: 1 }, { id: 'a', description: 'dig', status: 'running', kind: 'local_agent', at: 1 }] })
+  const recs = [left(true), left(false)]
+  for (const r of recs) sessions(x.ctx).put(r)
+  assert.deepEqual(recs.map((r) => runningTasks(x.get(r.id)).length), [2, 2])
+  recoverQuick(x.ctx)
+  assert.deepEqual(recs.map((r) => runningTasks(x.get(r.id)).length), [0, 0])
 }))
 
 test('POST /api/tasks/:id/cancel refuses work of another chat when the caller names its own', async () => {
