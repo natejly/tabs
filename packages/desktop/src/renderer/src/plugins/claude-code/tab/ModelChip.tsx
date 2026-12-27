@@ -8,6 +8,7 @@ import { tabApi } from './api'
 import { modelLabel } from './labels'
 import { useApp } from '../../../context'
 import { arrangeModels, effortChoices, hasMillion, modelChoices, moveId, useCaps, withContext } from './claude'
+import { modelName } from '../modelNames'
 import { ModelPicker } from './ModelPicker'
 import { providerLocked, type PickerEngine } from './modelPickerModel'
 import { openItem } from '../../../lib/stage'
@@ -46,17 +47,19 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const [err, setErr] = useState('')
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (CAN_SWITCH.has(eng)) void tabApi.engines().then((r) => { const e = r.engines.find((x) => x.id === eng); setModels(e?.models ?? []); setFastOk(e?.fast === true) }).catch(() => undefined) }, [eng])
-  const caps = useCaps(s, open) // Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
+  const caps = useCaps(s, open || view === 'model') // the picker opened by its key skips the menu, and still needs the CLI's own list (else it shows the short alias list, no versions):  Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
   const { settings, patchSettings } = useApp()
   const all = modelChoices(eng, eng === 'claude-code' ? caps : null, models) // every model there is: effort lookups and the Favorites and Hide lists use it
   const fav = settings.codeModelFavorites ?? [], hid = settings.codeModelHidden ?? []
   const list = arrangeModels(all, { favorites: fav, hidden: hid, custom: settings.codeCustomModels }, model)
-  const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const modelText = modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const own = eng === 'acp' ? s.agentOptions ?? [] : [] // what an ACP agent listed for this session
+  const switchable = (CAN_SWITCH.has(eng) || own.length > 0) && !!s.live
+  const ownText = own.map((o) => o.values.find((v) => v.id === o.current)?.label).filter(Boolean).join(' · ')
+  const modelText = ownText || modelName({ id: eng, label: engineLabel(s) }, model && model !== 'default' ? { id: model, label: modelLabel(model, list) } : undefined)
   const bars = settings.codeEffortDisplay === 'bars'
   const effortText = bars && effort ? effortBars(effort) : EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
-  const set = async (b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }) => {
+  const set = async (b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }) => {
     setNote(''); setErr('')
     if (b.model) setPickedModel(b.model)
     try {
@@ -76,11 +79,11 @@ export function ModelChip({ s }: { s: CodeSession }) {
   useEffect(() => { if (view !== 'model') return; let live = true; void codeApi.engines().then((l) => { if (live) setRail(l.map((e) => ({ id: e.id, label: e.label, ready: e.ready, ...(e.hint ? { hint: e.hint } : {}), models: e.models.map((m) => ({ id: m.id, label: m.label })) }))) }).catch(() => undefined); return () => { live = false } }, [view])
   useEffect(() => { // the session tab's keys (keys.ts) reach the chip as events
     const el = btn.current; if (!el) return
-    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (!switchable) return; if (d === 'model' || d === 'effort') setView(d); else if (d === 'effort+') stepEffort(1); else if (d === 'effort-') stepEffort(-1) }
+    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (!switchable) return; if (own.length) { if (d === 'model' || d === 'effort') setView('menu') } else if (d === 'model' || d === 'effort') setView(d); else if (d === 'effort+') stepEffort(1); else if (d === 'effort-') stepEffort(-1) }
     el.addEventListener('ct-open', on); return () => el.removeEventListener('ct-open', on)
   })
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
-  const items: MenuEntry[] = [
+  const items: MenuEntry[] = own.length ? own.map((o) => ({ label: `${o.name} \u00b7 ${o.values.find((v) => v.id === o.current)?.label ?? o.current}`, sub: o.values.map((v) => ({ label: v.label, checked: v.id === o.current, onSelect: () => void set({ option: { id: o.id, value: v.id } }) })) })) : [
     { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(fastOk ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void set({ fast: false }) }, { label: eng === 'codex' ? 'Fast (priority tier)' : 'Fast mode', checked: !!s.fast, onSelect: () => void set({ fast: true }) }] }] : []),
@@ -91,7 +94,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   ]
   return (
     <span className="ct-modelbox">
-      <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? t('Model and effort') : CAN_SWITCH.has(eng) ? t('This session is closed. Resume it to change its model.') : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen(!open)}>
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}${model && model !== 'default' ? ` (${model})` : ''}`} tip={err || (switchable ? (model && model !== 'default' ? `${t('Model and effort')} · ${model}` : t('Model and effort')) : CAN_SWITCH.has(eng) ? t('This session is closed. Resume it to change its model.') : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen(!open)}>
         <ProviderLogo model={model} engine={eng} size={14} fallback={<Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} />} />
         {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{effortText}</span>}</>}
       </Button>

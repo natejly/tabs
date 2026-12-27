@@ -5,7 +5,7 @@ import { git } from './git.js'
 import { readIgnoreRepositories } from './projectfile.js'
 
 /**
- * Multi-repository projects ("Projects with several repositories"). A project may be a plain folder of repositories, a repository next to others, or a repository with extra folders.
+ * Multi-repository projects (projects with several repositories). A project may be a plain folder of repositories, a repository next to others, or a repository with extra folders.
  * Repositories are found inside the project folder one level down, plus one level deeper inside folders that are not repositories (`src/`, `packages/`); the owner can also track more folders (CodeRepo.folders, per computer).
  * Worktrees of other repositories and submodules (they follow their parent) are not repositories of the project. The project file's `ignoreRepositories` leaves folders out.
  */

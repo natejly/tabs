@@ -1,4 +1,4 @@
-// Browser profiles ("Default, Private and named profiles"): pure rules shared by main (sessions, IPC) and the renderer (picker, badge, Settings). Electron-free: tests load it directly.
+// Browser profiles (Default, Private and named profiles): pure rules shared by main (sessions, IPC) and the renderer (picker, badge, Settings). Electron-free: tests load it directly.
 import { WEB_PARTITION } from './webUrl'
 
 export const DEFAULT_PROFILE = 'default'

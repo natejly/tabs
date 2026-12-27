@@ -9,7 +9,6 @@ const tick = () => new Promise<void>((r) => setImmediate(r))
 test('server overhead around a zero-delay fake is under 20 ms in the median over 100 requests', async () => {
   const r = rig()
   try {
-    r.ctx.settings.put({ budget: { hardStop: true, dailyUsdTotal: 1000 } } as never, 'owner')
     const times: number[] = []
     for (let i = 0; i < 100; i++) {
       const t = performance.now()

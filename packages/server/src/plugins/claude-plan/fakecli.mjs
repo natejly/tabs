@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Scripted stand-in for the `claude` binary, for tests. Speaks the stream-json protocol the Claude plan backend relies on and calls its MCP
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
-// Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
+// Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, modelUsage?: what each turn's result says per model, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
 // review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
-// Step: { hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
+// Step: { model?: the model message_start says answered, hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
 import http from 'node:http'
 import readline from 'node:readline'
@@ -44,7 +44,19 @@ if (args[0] === '--version') { process.stdout.write('9.9.9 (Claude Code)\n'); pr
 
 log({ ev: 'start', pid: process.pid, argv: args, envKeys: Object.keys(process.env), cwd: process.cwd() })
 
-if (args.includes('--output-format') && arg('--output-format') === 'json') {
+if (arg('--tools') === 'WebSearch') {
+  // search mode: { search: { links: [{title,url}], text, error? } }
+  let prompt = ''
+  process.stdin.on('data', (d) => (prompt += d))
+  process.stdin.on('end', () => {
+    log({ ev: 'search', pid: process.pid, prompt })
+    const s = script.search ?? {}
+    emit({ type: 'system', subtype: 'init', tools: ['WebSearch'] })
+    emit({ type: 'user', message: { role: 'user', content: [] }, tool_use_result: { query: prompt, results: [{ tool_use_id: 'x', content: s.links ?? [] }, 'note'] } })
+    emit({ type: 'result', is_error: !!s.error, result: s.error ?? s.text ?? '' })
+    process.exit(s.error ? 1 : 0)
+  })
+} else if (args.includes('--output-format') && arg('--output-format') === 'json') {
   // review mode
   let prompt = ''
   process.stdin.on('data', (d) => (prompt += d))
@@ -97,7 +109,7 @@ function main() {
   const se = (event) => emit({ type: 'stream_event', event })
 
   async function playMessage(step, n) {
-    se({ type: 'message_start', message: { id: `msg_${n}`, usage: { input_tokens: 5, output_tokens: 1, ...step.usage0 } } })
+    se({ type: 'message_start', message: { id: `msg_${n}`, ...(step.model ? { model: step.model } : {}), usage: { input_tokens: 5, output_tokens: 1, ...step.usage0 } } })
     if (step.hold) {
       if (step.partial) { se({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }); se({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step.partial } }) }
       await new Promise((r) => { wake = r; setTimeout(r, step.hold) })
@@ -173,7 +185,7 @@ function main() {
         if (step.resultError) { emit({ type: 'result', subtype: 'error', is_error: true, result: step.resultError }); errored = true; break }
         if (await playMessage(step, ++n) === 'interrupted') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'interrupted' }); errored = true; break }
       }
-      if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [] })
+      if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [], ...(script.modelUsage ? { modelUsage: script.modelUsage } : {}) })
     }
     busy = false
   }
@@ -183,7 +195,7 @@ function main() {
     if (j.type === 'control_request') {
       log({ ev: 'control', request: j })
       if (j.request?.subtype === 'interrupt' && wake) { interrupted = true; wake() }
-      emit({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: j.request?.subtype === 'get_usage' ? (script.usage ?? {}) : {} } })
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: j.request?.subtype === 'get_usage' ? (script.usage ?? {}) : j.request?.subtype === 'initialize' ? { models: script.models ?? [] } : {} } })
       return
     }
     if (j.type !== 'user') return

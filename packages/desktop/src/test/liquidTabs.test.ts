@@ -14,11 +14,10 @@ test('liquid-tabs.css exists, is imported, and every selector is gated on html.g
   for (const r of rules) for (const s of r.sel.split(',').map((x) => x.trim())) assert.match(s, /^(:where\()?html\.glass/, s)
 })
 
-test('the selected tab of one of your own tab groups (.bs-ug > .bs-tab.on) is a raised glass pill too', () => {
-  const rs = rulesFor('.bs-ug > .bs-tab.on')
-  assert.ok(rs.some((r) => /background-color:\s*var\(--material-control/.test(r.body) && /--glass-sheen/.test(r.body)), 'control material and sheen')
-  assert.ok(rulesFor('.bs-ug > .bs-tab.on::after').length, 'the rim')
-  assert.ok(rulesFor('.bs-ug > .bs-tab.on::before').some((r) => /content:\s*none/.test(r.body)), 'no Chrome flare')
+test('the tab in front joins the page, as in Chrome: no pill, sheen, rim or lift of its own, in the strip and in your own tab groups', () => {
+  for (const r of rulesFor('.top-rail').filter((x) => /\.bs-tab\.on(?![\w-]| \.)/.test(x.sel) && !/\.bs-group|glass-solid|hi-contrast/.test(x.sel))) assert.doesNotMatch(r.body, /background|height|margin|border-radius/, r.sel)
+  const rail = readFileSync(url('components/toprail.css'), 'utf8')
+  assert.match(rail, /:is\(\.bs-list, \.bs-bot-list, \.bs-ug\) > \.bs-tab\.on, [^{]*\{ height: 35px; margin-bottom: 0;[^}]*background: var\(--bs-bg\)/)
 })
 
 test('no blur, no app region, no container-type in the tab skin', () => {
@@ -28,7 +27,7 @@ test('no blur, no app region, no container-type in the tab skin', () => {
 })
 
 test('raised tabs and glass buttons use the control material and the sheen', () => {
-  for (const sel of ['.bs-tab.on', '.ui-tab[aria-selected', '.xl-tab.on', '.stage-open']) {
+  for (const sel of ['.ui-tab[aria-selected', '.xl-tab.on']) {
     const rs = rulesFor(sel).filter((r) => /background-color:\s*var\(--material-control/.test(r.body))
     assert.ok(rs.length, `${sel} sets the control material`)
     assert.ok(rs.some((r) => /--glass-sheen/.test(r.body)), `${sel} uses the sheen`)

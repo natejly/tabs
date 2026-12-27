@@ -6,6 +6,12 @@ import { join } from 'node:path'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, openNewTab, openSessionTab, openSessions } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // The Settings gear is drawn like its rail neighbours: same DuoIcon component, 2px stroke, no fill, no rail-ground cut-out.
 {
   test('rail icons share one family', async ({ page }) => {
@@ -46,7 +52,7 @@ test('connect-apps cards use real icons', async ({ page, env, boot }) => {
   await call('POST', '/api/onboarding/progress', { step: 'apps' })
   await boot()
   const dlg = page.getByRole('dialog', { name: 'Setup' })
-  await expect(dlg.getByText('Connect your apps')).toBeVisible()
+  await expect(dlg.getByTestId('setup-apps')).toBeVisible()
   await expect(dlg.locator('.app-tile').nth(3)).toBeVisible() // the app list loads after the step opens
   const tiles = await dlg.locator('.app-tile').evaluateAll((els) => els.map((t) => ({ svg: !!t.querySelector('svg, img'), text: t.textContent })))
   expect(tiles.length).toBeGreaterThan(3)
@@ -112,17 +118,15 @@ test('library toolbar buttons line up', async ({ page }) => {
   expect(new Set(boxes.map((b) => b.h)).size, JSON.stringify(boxes)).toBe(1)
 })
 
-// The web tab's More menu: Back points back (it reused the right-pointing chevron Forward has).
-test('web More menu: Back and Forward icons differ', async ({ page }) => {
+// The web tab's toolbar: Back points back (it once reused the right-pointing chevron Forward has). The ⋯ menu no longer repeats either.
+test('web toolbar: Back and Forward icons differ', async ({ page }) => {
   const srv = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>t</title><p>hi</p>') })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   try {
     await openNewTab(page)
     await gotoUrl(page, `http://127.0.0.1:${(srv.address() as { port: number }).port}/`)
-    await page.getByRole('button', { name: 'More', exact: true }).click()
-    const d = (name: string) => page.getByRole('menuitem', { name: new RegExp('^' + name) }).locator('svg path').first().getAttribute('d')
+    const d = (name: string) => page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb').getByRole('button', { name, exact: true }).locator('svg path').first().getAttribute('d')
     expect(await d('Back')).not.toBe(await d('Forward'))
-    await page.keyboard.press('Escape')
   } finally { srv.close() }
 })
 
@@ -138,9 +142,10 @@ test('tab menu: Hand to excludes the tab owner; address pill parts ellipsize', a
     expect(pill).toBe('ellipsis')
     await page.locator('.top-rail [role=tab]').last().click({ button: 'right' })
     const menu = page.getByRole('menu', { name: 'Tab menu' })
-    await expect(menu).toBeVisible()
-    await expect(menu.getByRole('menuitem', { name: /Bot 07/ })).toHaveCount(1) // web-first: the list renders a beat after the click
-    const items = await menu.getByRole('menuitem').allTextContents()
+    await menu.getByRole('menuitem', { name: 'Hand to…' }).click()
+    const hand = page.getByRole('menu', { name: 'Hand to' })
+    await expect(hand.getByRole('menuitem', { name: /Bot 07/ })).toHaveCount(1)
+    const items = await hand.getByRole('menuitem').allTextContents()
     expect(items.some((t) => /^\s*Bot 06\s*$/.test(t)), items.join('|')).toBe(false)
     await page.keyboard.press('Escape')
   } finally { srv.close() }
@@ -198,7 +203,7 @@ test.describe('coding session', () => {
     await page.keyboard.press('Escape')
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('ct-title')
     const msg = tab.getByLabel('Message to the session')
-    await msg.fill('delegate Write the changelog entry'); await msg.press('ControlOrMeta+Enter')
+    await msg.fill('delegate Write the changelog entry'); await sendNow(msg)
     await expect(tab.locator('.ct-scroll')).toContainText('Skip permissions: Start a helper', { timeout: 30_000 })
     await expect(tab.locator('.ct-scroll')).not.toContainText('Mcp boathouse')
     await expect.poll(async () => (await call(env, 'GET', '/api/claude-code/sessions')).filter((s: any) => s.delegatedBy === parent.id).length, { timeout: 30_000 }).toBe(1)

@@ -108,3 +108,25 @@ test('ensure: on an isolated box the Terminal listener is started as box after b
   assert.deepEqual(calls.at(-1), ['exec', '-u', 'box', 'box-a', 'box-term-listen'])
   assert.ok(!setup().calls.some((c) => c.includes('box-term-listen')))
 })
+
+test('typing gets a UTF-8 locale; the pointer is drawn only when asked', async () => {
+  const calls: string[][] = []
+  const d = createDockerDisplay({ box: { exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running' as const, isolated: async () => false }, run: async (args: string[]) => (calls.push(args), { code: 0, stdout: 'QUJD', stderr: '', combined: '' }), name: () => 'box-a' })
+  await d.input('a', { type: 'type', text: 'héllo ✓' })
+  assert.deepEqual(calls.at(-1)!.slice(2, 6), ['env', 'DISPLAY=:1', 'LANG=C.UTF-8', 'xdotool'])
+  assert.equal(calls.at(-1)!.at(-1), 'héllo ✓')
+  await d.screenshot('a', { pointer: true })
+  assert.match(calls.at(-1)!.join(' '), /scrot -o -p "\$f"/)
+  await d.screenshot('a')
+  assert.match(calls.at(-1)!.join(' '), /scrot -o "\$f"/)
+})
+
+test('screenshot: the pixel fingerprint comes back only when asked, and a box without it still gives the picture', async () => {
+  let stdout = 'QUJD\nfeed'; const calls: string[][] = []
+  const d = createDockerDisplay({ box: { exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running' as const, isolated: async () => false }, name: () => 'box-a', run: async (args: string[]) => (calls.push(args), { code: 0, stdout, stderr: '', combined: '' }) } as never)
+  assert.deepEqual(await d.screenshot('a', { maxWidth: 320, pixels: true }), { jpegBase64: 'QUJD', width: 320, height: 200, pixels: 'feed' })
+  assert.match(calls.at(-1)!.join(' '), /identify -format '%#' "\$f"/)
+  stdout = 'QUJD\n'
+  assert.deepEqual(await d.screenshot('a', { maxWidth: 320, pixels: true }), { jpegBase64: 'QUJD', width: 320, height: 200 })
+  assert.doesNotMatch((await d.screenshot('a'), calls.at(-1)!.join(' ')), /identify/)
+})

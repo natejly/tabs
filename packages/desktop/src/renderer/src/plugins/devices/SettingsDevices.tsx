@@ -1,13 +1,14 @@
-import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
+import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
+import { backText, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
-import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
+import { askConfirm, Banner, Dialog, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
-import { JoinWithLink } from './JoinNodes'
+import { SettingRow } from '../../pages/settingRow'
+import { AddPhoneDialog, JoinWithLink } from './JoinNodes'
 import { useViewActive } from '../../components/KeepAlive'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
@@ -22,6 +23,7 @@ export function DevicesPage() {
   const [note, setNote] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
   const now = useNow(30_000)
+  const [addPhone, setAddPhone] = useState(false)
   const load = useCallback(() => { api.devices().then((d) => { setDevices(d); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
   const viewActive = useViewActive()
   useEffect(() => { load() }, [load])
@@ -29,98 +31,121 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
-      <Sec title={t('This server')} setting="devices.server">
+      <Sec title={t('Server settings')} setting="devices.server">
         <Field label={t('Name')}>{(id) => (<>
           <input id={id} value={nameDraft} placeholder={instance?.hostname || t('Computer name')} maxLength={60} onChange={(e) => setNameDraft(e.target.value)}
             onBlur={() => { if (nameDraft.trim() !== settings.instanceName) void act(() => patchSettings({ instanceName: nameDraft.trim() })) }} />
-          <span className="hint desc">{t('What Tabs calls the computer that runs it. Leave it blank to use {v0}.', { v0: instance?.hostname || 'its own name' })}</span>
+          <span className="hint desc">{t('What Tabs calls this server. Blank uses the computer\'s own name.')}</span>
         </>)}</Field>
         <Field label={t('Run work on')}>{(id) => (<>
           <select id={id} value={runOnOf(settings, 'auto')} onChange={(e) => { const p = runOnPatch(e.target.value as RunOnValue); void act(() => patchSettings({ agentBox: p.agentBox, runOn: p.runOn ?? 'auto' })) }}>
             <option value="auto">{t('Auto')}</option><option value="cloud">{t('Cloud')}</option><option value="local">{t('Local')}</option>
             {devices?.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => <option key={d.id} value={`machine:${d.id}`}>{d.label}</option>)}
           </select>
-          <span className="hint desc">{t('Where Bots run commands and files when they don\'t pick a computer. Auto uses the cloud computer, and the local one only when a task needs it. A Bot can choose its own in its settings.')}</span>
+          <span className="hint desc">{t('Where Bots run commands and files when they don\'t pick a computer.')}</span>
         </>)}</Field>
       </Sec>
-      <Sec title={t('Load balancing (unverified)')} setting="devices.load-balancing">
-        <Switch checked={settings.loadBalancing} label={t('Spread new coding sessions across computers')} showLabel onChange={(on) => void act(() => patchSettings({ loadBalancing: on }))} />
-        <span className="hint desc">{t('Off by default. With two or more connected computers that have the same project, a new session you start without choosing a computer goes to the one with the most free processor and memory. A computer that is nearly out of memory or busy, or whose load report is old, is skipped.')}</span>
-        {settings.loadBalancing && devices?.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => (
-          <Field key={d.id} label={d.label}>{(id) => (
-            <select id={id} value={settings.loadWeights[d.id] ?? 'normal'} onChange={(e) => void act(() => patchSettings({ loadWeights: { ...settings.loadWeights, [d.id]: e.target.value as (typeof LOAD_WEIGHTS)[number] } }))}>
-              {LOAD_WEIGHTS.map((w) => <option key={w} value={w}>{LOAD_WEIGHT_LABELS[w]}</option>)}
-            </select>
-          )}</Field>
-        ))}
-      </Sec>
-      <Sec title={t('Paired devices')} setting="devices.paired">
+      <Sec title={t('Paired devices')} setting="devices.paired" actions={<Button size="sm" icon="plus" onClick={() => setAddPhone(true)}>{t('Add a phone')}</Button>}>
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
-        {devices && devices.length === 0 && <EmptyState title={t('No devices yet')} desc={t('Pair your phone to get Bots in your pocket.')} action={<Button onClick={() => document.getElementById('pair-a-phone')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} variant="primary" size="sm">{t('Pair a phone')}</Button>} />}
+        {devices && devices.length === 0 && <EmptyState title={t('No devices yet')} desc={t('Add your phone to get Bots in your pocket.')} />}
         {!devices && !err && <Spinner label={t('Loading…')} />}
-        {!!devices?.length && <ul className="plain">
+        {!!devices?.length && <ul className="plain device-list">
           {devices.map((d) => {
             const choices = d.commands ? commandsChoices(d) : []
             return (
-              <li key={d.id} className="row gap-3">
-                <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? t('Online') : t('Offline')} title={d.online ? t('Online') : t('Offline')} />
-                <div className="grow stack">
-                  {renaming?.id === d.id
-                    ? <input autoFocus aria-label={`Name for ${d.label}`} value={renaming.text} maxLength={60} onChange={(e) => setRenaming({ id: d.id, text: e.target.value })}
-                      onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
-                      onBlur={() => setRenaming(null)} />
-                    : <span className="item-title">{d.label}</span>}
-                  <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${dayText(d.expiresAt, { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
-                  {d.commands && (
-                    <label className="row gap-2 hint">{t('Commands on {name}', { name: d.label })}
-                      <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
-                        {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  {d.commands && <span className="hint">{commandsNote(d)}</span>}
+              <li key={d.id} className="stack gap-3">
+                <div className="row gap-3 wrap">
+                  <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? t('Online') : t('Offline')} title={d.online ? t('Online') : t('Offline')} />
+                  <div className="grow stack">
+                    {renaming?.id === d.id
+                      ? <input autoFocus aria-label={`Name for ${d.label}`} value={renaming.text} maxLength={60} onChange={(e) => setRenaming({ id: d.id, text: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
+                        onBlur={() => setRenaming(null)} />
+                      : <span className="item-title">{d.label}</span>}
+                    <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${dayText(d.expiresAt, { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
+                  </div>
+                  <div className="row gap wrap">
+                    {d.cloud && <span className="badge ok" title={t('The computer the server runs on: where Bots run work by default')}>{t('Cloud')}</span>}
+                    {d.local && <span className="badge" title={t('Where you are using Tabs now')}>{t('Local')}</span>}
+                    <span className="badge">{deviceKindLabel(d.kind)}</span>
+                    {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? t('Acts as you: can change settings, secrets and skills') : t('Chat and reading; settings, secrets and installs stay on the home computer')}>{grantLabel(d.grant)}</span>}
+                    {d.scope && <span className="badge" title={t('This connection reaches only this area of the server')}>{t('Reaches: {v0}', { v0: PAIR_SCOPE_LABELS[d.scope] })}</span>}
+                  </div>
+                  <div className="row gap">
+                    <Button onClick={() => setRenaming({ id: d.id, text: d.label })} size="sm" variant="ghost">{t('Rename')}</Button>
+                    {removeMachineState(d).show && (
+                      <span title={removeMachineState(d).title}>
+                        <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
+                          if (await askConfirm({ title: `Remove ${d.label}?`, body: 'It is offline. This forgets it from the list; it can connect again later if it is still set up.', confirmLabel: t('Remove'), danger: true })) await api.removeMachine(d.id)
+                        })}>{t('Remove')}</Button>
+                      </span>
+                    )}
+                    {d.revocable && (revoking === d.id
+                      ? <Button onClick={() => { setRevoking(null); void act(async () => {
+                        const r = await api.revokeDevice(d.id)
+                        // The old notification topic is dead now; the phones still paired must subscribe to the new one.
+                        if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
+                      }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">{t('Really revoke?')}</Button>
+                      : <Button onClick={() => setRevoking(d.id)} size="sm">{t('Revoke')}</Button>)}
+                  </div>
                 </div>
+                {d.commands && (
+                  <SettingRow label={t('Commands')} desc={commandsNote(d)}>
+                    <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
+                      {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    </select>
+                  </SettingRow>
+                )}
                 {d.kind !== 'phone' && (
-                  <span title={t('Lets tasks that run on this computer use secrets you saved')}>
-                    <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label={t('Can use saved secrets')} showLabel onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
-                  </span>
+                  <SettingRow label={t('Can use saved secrets')}>
+                    <span title={t('Lets tasks that run on this computer use secrets you saved')}>
+                      <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label={t('Can use saved secrets')} onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
+                    </span>
+                  </SettingRow>
                 )}
-                <Button onClick={() => setRenaming({ id: d.id, text: d.label })} size="sm" variant="ghost">{t('Rename')}</Button>
-                {d.cloud && <span className="badge ok" title={t('The computer the server runs on: where Bots run work by default')}>{t('Cloud')}</span>}
-                {d.local && <span className="badge" title={t('Where you are using Tabs now')}>{t('Local')}</span>}
-                <span className="badge">{deviceKindLabel(d.kind)}</span>
-                {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? t('Acts as you: can change settings, secrets and skills') : t('Chat and reading; settings, secrets and installs stay on the home computer')}>{grantLabel(d.grant)}</span>}
-                {d.scope && <span className="badge" title={t('This connection reaches only this area of the server')}>{t('Reaches: {v0}', { v0: PAIR_SCOPE_LABELS[d.scope] })}</span>}
-                {removeMachineState(d).show && (
-                  <span title={removeMachineState(d).title}>
-                    <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
-                      if (await askConfirm({ title: `Remove ${d.label}?`, body: 'It is offline. This forgets it from the list; it can connect again later if it is still set up.', confirmLabel: t('Remove'), danger: true })) await api.removeMachine(d.id)
-                    })}>{t('Remove')}</Button>
-                  </span>
-                )}
-                {d.revocable && (revoking === d.id
-                  ? <Button onClick={() => { setRevoking(null); void act(async () => {
-                    const r = await api.revokeDevice(d.id)
-                    // The old notification topic is dead now; the phones still paired must subscribe to the new one.
-                    if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
-                  }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">{t('Really revoke?')}</Button>
-                  : <Button onClick={() => setRevoking(d.id)} size="sm">{t('Revoke')}</Button>)}
               </li>
             )
           })}
         </ul>}
       </Sec>
-      <div id="pair-a-phone"><PairDevice /></div>
+      {addPhone && (window.desktop.mintJoinBundle
+        ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}>{(again) => <PairDevice typed onOpen={again} />}</AddPhoneDialog>
+        : <Dialog title={t('Add a phone')} size="md" onClose={() => { setAddPhone(false); load() }}><PairDevice title={t('Pairing code')} /></Dialog>)}
     </>
   )
 }
 
-/** Also used by the first-run wizard. */
-export function PairDevice({ setting }: { setting?: string } = {}) {
+/** Settings > Serving > More: new coding sessions go to the least busy computer. */
+export function LoadBalancing() {
+  const { settings, patchSettings } = useApp()
+  const [devices, setDevices] = useState<Device[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (settings.loadBalancing) api.devices().then(setDevices).catch((e) => setErr(errText(e))) }, [settings.loadBalancing])
+  const save = (patch: Parameters<typeof patchSettings>[0]) => { setErr(null); patchSettings(patch).catch((e) => setErr(errText(e))) }
+  return (
+    <Sec title={t('Load balancing')} setting="devices.load-balancing">
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <SettingRow label={t('Spread sessions across computers')} desc={t('New sessions go to the least busy computer that has the project.')}>
+        <Switch checked={settings.loadBalancing} label={t('Spread sessions across computers')} onChange={(on) => save({ loadBalancing: on })} />
+      </SettingRow>
+      {settings.loadBalancing && devices.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => (
+        <Field key={d.id} label={d.label}>{(id) => (
+          <select id={id} value={settings.loadWeights[d.id] ?? 'normal'} onChange={(e) => save({ loadWeights: { ...settings.loadWeights, [d.id]: e.target.value as (typeof LOAD_WEIGHTS)[number] } })}>
+            {LOAD_WEIGHTS.map((w) => <option key={w} value={w}>{LOAD_WEIGHT_LABELS[w]}</option>)}
+          </select>
+        )}</Field>
+      ))}
+    </Sec>
+  )
+}
+
+/** Also used by the first-run wizard. `onOpen`: a phone can reach this computer from now on. `typed`: inside a dialog that already shows a QR code, so only the code and address to type. */
+export function PairDevice({ setting, title, onOpen, typed }: { setting?: string; title?: string; onOpen?(): void; typed?: boolean } = {}) {
   const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
+  const [bind, setBind] = useState<BindStatus | null>(null)
   const [pair, setPair] = useState<PairStartResponse | null>(null)
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -128,7 +153,9 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   const [ok, setOk] = useState<string | null>(null)
   const [port, setPort] = useState('')
   useEffect(() => { void getConnection().then((c) => setPort(portOf(c.url))).catch(() => {}) }, [])
-  const refresh = useCallback(() => { window.desktop.tailscaleStatus?.().then(setTs).catch((e) => setErr(errText(e))) }, [])
+  const refresh = useCallback(() => {
+    void api.bind().catch(() => null).then((b) => { setBind(b); return window.desktop.tailscaleStatus?.().then(setTs) }).catch((e) => setErr(errText(e)))
+  }, [])
   useEffect(() => {
     window.desktop.getRemoteServer().then((r) => setLocal(r === null)).catch((e) => setErr(errText(e)))
     refresh()
@@ -140,23 +167,34 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); setOk(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
-  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, port })
+  const at = phoneReach(ts, bind, port)
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, at })
+  const openAccess = async () => {
+    const ip = (await window.desktop.tailscaleIp?.())?.ip
+    if (!ip) throw new Error('This computer has no private address yet. Open the private-network app and sign in, then try again.')
+    const b = await api.setBind(ip)
+    setBind(b)
+    window.dispatchEvent(new Event('boathouse:bind')) // the "Let other computers use this server" row shows the same switch
+    if (b.restartRequired) throw new Error('Almost there: quit Tabs and open it again to finish turning on access.')
+    if (!phoneReach(null, b, port)) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
+    setOk(t('Access is on.'))
+    onOpen?.()
+  }
   const body = () => {
-    if (gate.action === 'code' && ts?.serveUrl) {
-      const url = ts.serveUrl
+    if (gate.action === 'code' && at) {
       return (
         <div className="stack gap">
           {pair && left > 0 ? (
             <>
-              {qr && <img src={qr} width={200} height={200} alt={t('Pairing QR code')} />}
+              {qr && !typed && <img src={qr} width={200} height={200} alt={t('Pairing QR code')} />}
               <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
-              {devMode && <span className="hint mono">{pair.url}</span>}
+              <span className="hint mono">{pair.url}</span>
               <span className="hint tnum">{t('Expires in {v0}:{v1}', { v0: Math.floor(left / 60), v1: String(left % 60).padStart(2, '0') })}</span>
             </>
           ) : (
-            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>{t('Show pairing code')}</Button></div>
+            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(at)))}>{t('Show pairing code')}</Button></div>
           )}
-          {window.desktop.tailscaleUnserve && (
+          {ts?.serveUrl && window.desktop.tailscaleUnserve && (
             <div><Button disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })} variant="ghost" size="sm">{t('Turn off access')}</Button></div>
           )}
         </div>
@@ -165,59 +203,67 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
     return (
       <div className="stack gap">
         {gate.text && <p className="hint">{gate.text}</p>}
-        {gate.command && <code className="mono">{gate.command}</code>}
-        {gate.action === 'serve' && ts?.enableUrl && (
-          <p className="hint">{t('Tailscale needs Serve turned on for your tailnet.')}{' '}
-            <a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>{t('Turn it on')}</a>
-          </p>
-        )}
         {gate.recheck && <div className="row gap"><Button onClick={refresh} variant="ghost" size="sm">{t('Check again')}</Button></div>}
-        {gate.action === 'serve' && (
+        {gate.action === 'open' && (
           <div className="row gap">
-            <Button disabled={busy} loading={busy} onClick={() => run(async () => {
-              const next = await window.desktop.tailscaleServe!()
-              setTs(next)
-              if (!next.serveUrl) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
-              setOk('Access is on. Show a pairing code, then scan it with your phone.')
-            })} size="sm">{busy ? t('Turning on…') : t('Turn on access')}</Button>
+            <Button disabled={busy} loading={busy} onClick={() => run(openAccess)} size="sm">{busy ? t('Turning on…') : t('Turn on access')}</Button>
             <Button onClick={refresh} variant="ghost" size="sm">{t('Check again')}</Button>
           </div>
         )}
       </div>
     )
   }
-  return (
-    <Sec title={t('Pair a phone')} setting={setting}>
+  const all = (
+    <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {ok && <p className="hint" role="status">{ok}</p>}
       {body()}
-    </Sec>
+    </>
   )
+  return typed ? <div className="stack gap">{all}</div> : <Sec title={title ?? t('Pair a phone')} setting={setting}>{all}</Sec>
 }
 
-export function PairWithHome() {
-  const [url, setUrl] = useState('')
+/** Pairs with one server and says what came of it. No code: a computer on the owner's Tailscale that pairs without one. */
+export async function pairAndTell(to: string, code: string | null, name = hostOf(to)): Promise<{ kind: 'ok' | 'error'; text: string } | null> {
+  try {
+    const r = await window.desktop.pairWithHome!({ url: to, ...(code === null ? {} : { code }) })
+    if (!r.ok && r.error === 'Cancelled') return null // they said no in the confirmation: not an error
+    return r.ok ? { kind: 'ok', text: `${pairedText(name, r.grant, r.secrets)}${r.back ? ` ${backText(name, r.back)}` : ''}` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') }
+  } catch (e) { return { kind: 'error', text: errText(e) } }
+}
+
+/** Sets up the other direction with a computer this one is already paired with, and says what came of it. */
+export async function pairBackAndTell(backendId: string, name: string): Promise<{ kind: 'ok' | 'error'; text: string }> {
+  try {
+    const back = await window.desktop.pairBack!(backendId)
+    return { kind: back === 'both' || back === 'asked' || back === 'waiting' ? 'ok' : 'error', text: backText(name, back) }
+  } catch (e) { return { kind: 'error', text: errText(e) } }
+}
+
+/** The address and code form, in the "Pair another computer" dialog. `at`: an address to start from. */
+export function PairWithHome({ at = '' }: { at?: string }) {
+  const [url, setUrl] = useState(at)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const codeRef = useRef<HTMLInputElement>(null)
   const go = async () => {
     setBusy(true); setMsg(null)
-    try {
-      const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(url.trim()), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
-    } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
+    setMsg(await pairAndTell(url.trim(), code.trim())); setBusy(false)
   }
+  useEffect(() => { if (at) codeRef.current?.focus() }, [at])
   return (
-    <Sec title={t('Connect to another Tabs')} setting="devices.pair-home">
+    <div className="stack gap">
       <p className="hint">{t('Use a Tabs that runs on another computer.')}</p>
       <Field label={t('Its address')}>{(id) => <input id={id} value={url} placeholder={t('https://my-server.example.com')} onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label={t('Pairing code')}>{(id) => <input id={id} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
-      <div className="row gap">
-        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={go}>{t('Pair')}</Button>
+      <Field label={t('Pairing code')} error={msg?.kind === 'error' ? msg.text : undefined}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <p className="hint">{t('Get the code on that computer: Settings > Serving > Add a computer.')}</p>
+      {msg?.kind === 'ok' && <span className="hint" role="status">{msg.text}</span>}
+      <div className="row gap end">
+        <Button variant="primary" disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={() => void go()}>{t('Pair')}</Button>
       </div>
-      {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
-      {window.desktop.joinNodes && <JoinWithLink onDone={() => {}} />}
-    </Sec>
+      {window.desktop.joinNodes && <details className="pres-details"><summary>{t('Or use a join link')}</summary><JoinWithLink onDone={() => {}} /></details>}
+    </div>
   )
 }
 

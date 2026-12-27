@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { BrowserAsk } from '@boathouse/protocol'
 import { useApp } from '../../context'
+import { errText } from '../../api'
+import { answerAsk, askFor } from './asks'
 import { botStyleOf } from '../../lib/botColor'
 import { botWebCtl, useBotWeb, type BotWebEntry } from '../../lib/botWeb'
 import { pendingFor, useBrowserStates } from '../../lib/browserStates'
@@ -9,7 +12,7 @@ import type { BrowserState } from '../../lib/browserTab'
 import { CARD_FRAME_MS } from '../../lib/browserPeek'
 import { addrParts } from '../../lib/browserTab'
 import { presentTense } from '../../lib/browserTabs'
-import { pageActed, pageExpanded, pageItemId, pageShown, pageState, PAGE_STATE_LABEL, type PageState } from '../../lib/pageCard'
+import { pageActed, pageExpanded, pageItemId, pageShown, pageState, pageStateLabel, type PageState } from '../../lib/pageCard'
 import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
@@ -86,13 +89,15 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const needs = !!pendingFor(usePendingApprovals(), e.agentId)
   const acted = pageActed(e, state?.tabId)
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
-  const st = pageState({ held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
-  return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} /> : null
+  const ask = live ? askFor(state, tab) : undefined
+  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} ask={ask} /> : null
 }
 
 /** The card itself: its own component so the on-screen observer and the thumbnail capture start when the card appears. */
-function PageCardView({ e, ownerId, st, state, live, acted, tab }: { e: BotWebEntry; ownerId: string; st: PageState; state: BrowserState | undefined; live: boolean; acted: boolean; tab: string | undefined }) {
-  const { agents } = useApp()
+function PageCardView({ e, ownerId, st, state, live, acted, tab, ask }: { e: BotWebEntry; ownerId: string; st: PageState; state: BrowserState | undefined; live: boolean; acted: boolean; tab: string | undefined; ask: BrowserAsk | undefined }) {
+  const { agents, toast } = useApp()
+  const [busy, setBusy] = useState(false)
   const bot = agents.find((a) => a.id === e.agentId)
   const name = bot?.name ?? 'The Bot'
   const { pages } = useBotWeb()
@@ -103,18 +108,21 @@ function PageCardView({ e, ownerId, st, state, live, acted, tab }: { e: BotWebEn
   const host = addrParts(url).host
   const title = pages[e.key]?.title || host || 'New page'
   const step = acted ? state?.steps.find((s) => s.state === 'current') : undefined
-  const line = st === 'driving' ? (step ? presentTense(step.text) : `${name} is working on this page`) : st === 'yours' ? `You have control. ${name} waits until you give it back.` : st === 'needs' ? `${name} is waiting for you to approve a step.` : ''
+  const line = ask ? (st === 'yours' ? `${ask.line}, then press I'm done.` : `${ask.line}.`) : st === 'driving' ? (step ? presentTense(step.text) : `${name} is working on this page`) : st === 'yours' ? `${name} waits until you give it back.` : st === 'needs' ? `${name} is waiting for you to approve a step.` : ''
   const front = () => openPage(ownerId, e)
   const take = () => { front(); feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
   const give = () => feedSend(e.agentId, { t: 'control', on: false, ...(tab ? { tab } : {}) })
+  const answer = (action: 'done' | 'skip' | 'login') => { setBusy(true); answerAsk(e.agentId, ask!.id, action).catch((err) => toast(errText(err))).finally(() => setBusy(false)) }
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
-    <section ref={ref} className="pc bot-item bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
+    <section ref={ref} data-ask={ask?.id} className="pc bot-item bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
+      {/* One waiting card, not two: while this one asks, the same ask's notice card is put away (it stays for a phone, a cloud browser or a closed page). */}
+      {ask && <style>{`.entry-widget:has(.wg.active[data-card-id="boathouse-browser-handoff:${e.agentId}"]){display:none}`}</style>}
       <header className="pc-head">
         {face}
         <span className="pc-title truncate">{title}</span>
         {host && <span className="pc-site truncate">{host}</span>}
-        <span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" />{PAGE_STATE_LABEL[st]}</span>
+        <span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" />{pageStateLabel(st, name)}</span>
         {!open && <Button size="sm" onClick={front}>{t('Open')}</Button>}
       </header>
       {open && (
@@ -122,9 +130,16 @@ function PageCardView({ e, ownerId, st, state, live, acted, tab }: { e: BotWebEn
           <div className="pc-thumb" aria-hidden={!thumb}>{thumb ? <img alt={`${title}, live`} src={thumb} draggable={false} /> : <span>{t('Loading')}</span>}</div>
           <div className="pc-side">
             <div className="pc-line">{line}</div>
+            {ask?.login && <div className="pc-hint">{t('Using your login shares only that site’s cookies, never your password.')}</div>}
             <div className="pc-actions">
-              <Button variant="primary" onClick={front}>{t('Open')}</Button>
-              {st === 'yours' ? <Button onClick={give}>{t('Give back')}</Button> : <Button disabled={!state?.running || !live} onClick={take}>{t('Take over')}</Button>}
+              {ask ? <>
+                {st === 'yours' ? <Button variant="primary" disabled={busy} onClick={() => answer('done')}>{t('I\'m done')}</Button> : <Button variant="primary" disabled={!state?.running} onClick={take}>{t('Take over')}</Button>}
+                {ask.login && <Button disabled={busy} onClick={() => answer('login')}>{t('Use my {site} login', { site: ask.login })}</Button>}
+                <Button disabled={busy} onClick={() => answer('skip')}>{t('Skip')}</Button>
+              </> : <>
+                <Button variant="primary" onClick={front}>{t('Open')}</Button>
+                {st === 'yours' ? <Button onClick={give}>{t('Give back')}</Button> : <Button disabled={!state?.running || !live} onClick={take}>{t('Take over')}</Button>}
+              </>}
             </div>
           </div>
         </div>

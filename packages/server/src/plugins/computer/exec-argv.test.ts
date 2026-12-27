@@ -28,7 +28,7 @@ const SRC = fs.readFileSync(new URL('./docker.ts', import.meta.url), 'utf8')
 
 test('execArgv: the argv reaches docker as separate elements, with no shell', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   const hostile = '$(touch /tmp/x) "q" \'s\' `t` ; && a b'
   const r = await box.execArgv!('a1', ['printf', '%s', hostile])
   assert.equal(r.exitCode, 0)
@@ -41,7 +41,7 @@ test('execArgv: the argv reaches docker as separate elements, with no shell', as
 
 test('execArgv: input goes to stdin (-i), never argv', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   await box.execArgv!('a1', ['cat'], { input: 'SECRET-TEXT' })
   const c = f.last()
   assert.equal(c[1], '-i')
@@ -53,7 +53,7 @@ test('execArgv: input goes to stdin (-i), never argv', async () => {
 
 test('execArgv: timeout is clamped to 1..600 seconds', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   const sec = () => f.last()[f.last().indexOf('timeout') + 3]
   await box.execArgv!('a1', ['true'], { timeoutSec: 0 }); assert.equal(sec(), '1')
   await box.execArgv!('a1', ['true'], { timeoutSec: 9999 }); assert.equal(sec(), '600')
@@ -62,31 +62,31 @@ test('execArgv: timeout is clamped to 1..600 seconds', async () => {
 
 test('execArgv: detach adds -d; a detached start that fails is an error', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   const r = await box.execArgv!('a1', ['sleep', '5'], { detach: true })
   assert.equal(r.exitCode, 0)
   assert.equal(f.last()[1], '-d')
   const bad: DockerFn = async (args) => (args[0] === 'exec' && args.includes('-d') ? { stdout: '', stderr: 'detach not supported', combined: '', code: 125 } : f.docker(args))
-  const box2 = createDockerBox('img', { docker: bad })
+  const box2 = createDockerBox('img', { lazyStart: true, docker: bad })
   await assert.rejects(box2.execArgv!('a2', ['sleep', '5'], { detach: true }), /not supported/)
 })
 
 test('execArgv: as bot is user box, as screen is user chrome, a non-isolated box has no -u', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   await box.execArgv!('a1', ['id'], { as: 'bot' }); assert.deepEqual(f.last().slice(1, 3), ['-u', 'box'])
   await box.execArgv!('a1', ['id'], { as: 'screen' }); assert.deepEqual(f.last().slice(1, 3), ['-u', 'chrome'])
   await box.execArgv!('a1', ['id']); assert.deepEqual(f.last().slice(1, 3), ['-u', 'box'])
   // The only non-isolated box still allowed: the plain node image (it runs as its own user, so there is no -u).
   const g = fake(false, true)
-  const plain = createDockerBox(DEFAULT_BOX_IMAGE, { docker: g.docker })
+  const plain = createDockerBox(DEFAULT_BOX_IMAGE, { lazyStart: true, docker: g.docker })
   await plain.execArgv!('a1', ['id'])
   assert.ok(!g.last().includes('-u'))
 })
 
 test('execArgv: a non-isolated box on any other image is refused at start, and nothing runs in it', async () => {
   const g = fake(false)
-  const box = createDockerBox('img', { docker: g.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: g.docker })
   await assert.rejects(box.execArgv!('a1', ['id'], { as: 'bot' }), /no isolation step \(box-provision\)/)
   await assert.rejects(box.execArgv!('a1', ['id']), /no isolation step \(box-provision\)/)
   assert.ok(!g.calls.some((c) => c[0] === 'exec' && c.includes('id')), 'no command ran in the box')
@@ -94,7 +94,7 @@ test('execArgv: a non-isolated box on any other image is refused at start, and n
 
 test('execArgv: an empty argv, a non-string element and a NUL are rejected before docker runs', async () => {
   const f = fake()
-  const box = createDockerBox('img', { docker: f.docker })
+  const box = createDockerBox('img', { lazyStart: true, docker: f.docker })
   await assert.rejects(box.execArgv!('a1', []))
   await assert.rejects(box.execArgv!('a1', ['ls', 5 as unknown as string]))
   await assert.rejects(box.execArgv!('a1', ['ls', 'a\0b']))

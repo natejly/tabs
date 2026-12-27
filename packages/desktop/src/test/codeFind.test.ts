@@ -10,3 +10,9 @@ test('findRows matches owner, reply and plan text case-insensitively over the wh
   assert.equal(holder(items, 2), 1)
   assert.equal(holder(items, 9), -1)
 })
+
+test('find matches a rendered page by its title, caption and visible words', () => {
+  const rows = [{ kind: 'media', seq: 7, caption: 'Weekly', items: [{ id: 'a', name: 'Sales.html', kind: 'text', mime: 'text/plain', size: 1, page: true, text: 'Total 42' }] }] as never
+  for (const q of ['sales', 'weekly', 'total 42']) assert.deepEqual(findRows(rows, q), [7])
+  assert.deepEqual(findRows(rows, 'nothing'), [])
+})

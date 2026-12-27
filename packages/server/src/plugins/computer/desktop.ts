@@ -172,7 +172,7 @@ export const desktopTool: ToolDef = {
     const box = c.ctx.bridge.resolveBox(c.t.agent, c.ctx.settings.get())
     if (!box) throw new Error("The owner's Mac is offline right now.")
     if (box.fallbackFrom || (box.machine.platform ?? 'darwin') !== 'darwin') throw new Error('Native Mac control works only on a Mac, and it is not the one your tools are set to.')
-    if (!c.ctx.bridge.canReceiveSecrets(box.machine)) throw new Error(`Native Mac control is not allowed on ${box.machine.label}. Turn on "Can use saved secrets" for it in Settings › Devices.`) // screen contents are as sensitive as a secret
+    if (!c.ctx.bridge.canReceiveSecrets(box.machine)) throw new Error(`Native Mac control is not allowed on ${box.machine.label}. Turn on "Can use saved secrets" for it in Settings › Serving.`) // screen contents are as sensitive as a secret
     const { _sensitive: _s, _element: _e, _ad: _a, device: _d, deviceId: _id, ...rest } = input // never trust model-supplied truth
     // Resolve the ref once: the card, the classification and the click all use this one element, even if a snapshot renumbers things before the owner answers.
     let _ad: string | undefined

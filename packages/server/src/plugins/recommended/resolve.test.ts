@@ -68,7 +68,7 @@ test('Recommended no longer lists the rows the integrations catalog replaces or 
   for (const r of CATALOG) if (r.how.kind === 'mcp') assert.ok(!/\/sse$/.test(r.how.url))
 })
 
-test('Context7 and DeepWiki open their Settings > Integrations card instead of the generic Add dialog (INT-5-2)', () => {
+test('Context7 and DeepWiki open their Settings > Connections card instead of the generic Add dialog (INT-5-2)', () => {
   for (const id of ['context7', 'deepwiki']) {
     const r = CATALOG.find((x) => x.id === `mcp-${id}`)!
     assert.deepEqual(r.how, { kind: 'navigate', target: `settings:integrations/${id}`, label: 'Connect' })

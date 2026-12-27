@@ -6,7 +6,7 @@ import { join } from 'node:path'
 // avatar.css and downloads.css are lazy chunks (not on the page until their surface mounts), so those rules are checked in source.
 const css = (rel: string) => readFileSync(join(import.meta.dirname, '../../src/renderer/src', rel), 'utf8')
 
-// Motion pass: one ease-out curve, keyboard-driven changes stay still, reduced motion keeps fades and spinners.
+// Motion pass: one ease-out curve, keyboard-driven changes stay still, reduced motion stops everything but spinners.
 const probe = (page: Page, html: string, sel: string, prop: string) => page.evaluate(([h, s, p]) => {
   const host = document.createElement('div'); host.className = 'motion-probe'; host.innerHTML = h; document.body.appendChild(host)
   const v = getComputedStyle(host.querySelector(s)!).getPropertyValue(p); host.remove(); return v.trim()
@@ -49,9 +49,9 @@ test('thought bubble never starts from scale(0); the downloads bar slides on tra
 
 test.describe('reduced motion', () => {
   test.beforeEach(async ({ page }) => { await page.emulateMedia({ reducedMotion: 'reduce' }) })
-  test('spinners keep turning and first-time fades survive; movement is gone', async ({ page }) => {
+  test('spinners keep turning; movement and fades are gone', async ({ page }) => {
     expect(await probe(page, '<span class="spinner"></span>', '.spinner', 'animation-name')).toBe('spin')
-    expect(await probe(page, '<div class="greet-ava"></div>', '.greet-ava', 'animation-name')).toBe('fade')
+    expect(await probe(page, '<div class="greet-ava"></div>', '.greet-ava', 'animation-name')).toBe('none')
     expect(await probe(page, '<div class="greet-opt"></div>', '.greet-opt', 'transform')).toBe('none')
   })
 })

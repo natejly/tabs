@@ -77,7 +77,7 @@ for (const how of ['real', 'cdp'] as const) {
       test.setTimeout(120_000)
       await start(page, env)
       await openNewTab(page)
-      await page.getByText('New terminal', { exact: true }).click()
+      await page.getByRole('option', { name: 'New terminal', exact: true }).click()
       await expect(page.getByTestId('terminal-tab').locator('.xterm-helper-textarea')).toBeFocused()
       await check(page, env.app, await page.locator(TABS).count(), how)
     })

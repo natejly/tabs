@@ -2,8 +2,11 @@ import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
 import { rememberSecret, redact } from '@boathouse/protocol/redact'
+import { t } from '../shared/i18n'
+import path from 'node:path'
 import { redactToken } from './logic'
 import { serverToken, serverUrl } from './server'
+import { newerBuild, readSource, updateCommand } from './updaterLinux'
 import { channelFrom, channelOptions, checkDue, dialogFor, UPDATE_CHECK_MS, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
 /**
@@ -51,6 +54,7 @@ export async function checkForUpdates(): Promise<DesktopUpdateStatus> {
   const channel = await readChannel()
   const base = { ...updateStatus(), channel }
   if (!app.isPackaged) return publish({ ...base, phase: 'manual', manual: 'unpackaged' })
+  if (process.platform === 'linux') return checkLinux(base)
   if (!token) return publish({ ...base, phase: 'manual', manual: 'no-token' })
   rememberSecret(token)
   wire()
@@ -66,6 +70,21 @@ export async function checkForUpdates(): Promise<DesktopUpdateStatus> {
   } catch (e) { log((e as Error).message) /* the error event already published it */ }
   return updateStatus()
 }
+async function checkLinux(base: DesktopUpdateStatus): Promise<DesktopUpdateStatus> {
+  const source = readSource(path.dirname(process.execPath))
+  const { next: _n, how: _h, error: _e, ...rest } = base
+  const how = updateCommand(source?.root)
+  if (!source) return publish({ ...rest, phase: 'manual', manual: 'linux', how })
+  publish({ ...rest, phase: 'checking' })
+  try {
+    const next = await newerBuild(source)
+    return publish(next ? { ...rest, phase: 'manual', manual: 'linux', next, how, checkedAt: Date.now() } : { ...rest, phase: 'up-to-date', checkedAt: Date.now() })
+  } catch (e) {
+    log((e as Error).message)
+    return publish({ ...rest, phase: 'error', error: t('Could not ask the source folder for new builds. To update, run: {how}', { how }), checkedAt: Date.now() })
+  }
+}
+
 export async function downloadUpdate(): Promise<DesktopUpdateStatus> {
   if (status.phase === 'available') { try { await autoUpdater.downloadUpdate() } catch (e) { log((e as Error).message) } }
   return updateStatus()

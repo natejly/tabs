@@ -20,7 +20,7 @@ import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
 import { listenRecording } from '../lib/tabRecorder'
-import { floatOnly } from '../lib/floatPreview'
+import { agentPageClosed } from '../lib/agentPages'
 import { t } from '../../../shared/i18n'
 import './botweb.css'
 
@@ -134,8 +134,9 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   const step = state?.steps.find((s) => s.state === 'current')
   // The action's own step names its target ("Clicking Add to cart"); a read after it must not hide that while the ring is up.
   const acting = fresh && act ? [...(state?.steps ?? [])].reverse().find((s) => (act.kind === 'click' ? /^Clicked /.test(s.text) : /^Typing/.test(s.text))) : undefined
-  const driving = lit && !mine && working && !down && !you // presence: cursor, edge and pill while the Bot acts here and the relay is up
-  const caption = !down && lit && !mine && !you && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
+  const asked = !!state?.asks?.some((a) => a.tab === tab) // waiting on you: not driving
+  const driving = lit && !mine && working && !down && !you && !asked // presence: cursor, edge and pill while the Bot acts here and the relay is up
+  const caption = !down && lit && !mine && !you && !asked && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
   const rect = !down && lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
   const takeOver = () => { feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
   const paused = you && lit && !mine && working && !down // you are on the page the Bot was acting on: it waits
@@ -191,7 +192,6 @@ export function BotWebHost() {
   recPrefs.current = { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }
   useEffect(() => listenRecording(() => recPrefs.current), []) // a Bot's recording_start / recording_stop, and the input of any tab being recorded
   const wb = useStage()
-  const autoFloat = useRef(false); autoFloat.current = settings.autoFloatPreview === true
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   useEffect(() => { setEl(layer.current); setBotWebLayer(layer.current); return () => setBotWebLayer(null) }, [])
@@ -199,8 +199,8 @@ export function BotWebHost() {
     const d = window.desktop.botweb
     if (!d) return
     const offs = [
-      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }); if (autoFloat.current) floatOnly(itemId('botweb', m.key)) }), // Auto-show floating preview: the page the Bot opened floats over the chat
-      d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
+      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }), // whether it shows: lib/agentPages.ts, once the server says who opened it
+      d.onClose((m) => { agentPageClosed(itemId('botweb', m.key)); removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
       d.onAct((m) => setBotWebAct(m.key, m)),
       d.onRelayClosed(() => clearBotWebPresence()),

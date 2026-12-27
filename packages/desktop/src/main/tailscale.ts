@@ -1,11 +1,13 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { isTailnetBindHost, isTailnetIpv4, type TailscaleStatus } from '@boathouse/protocol'
+import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleStatus } from '@boathouse/protocol'
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
 const port = () => String(process.env.PORT ?? 4000)
+/** Started outside a terminal, the Mac app's binary may open its window instead of answering; this makes it a command. */
+const cliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, TAILSCALE_BE_CLI: '1' })
 
 /** The app bundle (matches the running daemon), else `tailscale` on PATH, else the usual install paths. */
 export function findCli(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string | undefined {
@@ -72,10 +74,9 @@ export function parseStatus(statusJson: unknown, serveJson: unknown, p = port())
 type Run = (cli: string, args: string[]) => Promise<string>
 const run: Run = (cli, args) =>
   new Promise<string>((resolve, reject) =>
-    execFile(cli, args, { timeout: 3000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
+    execFile(cli, args, { timeout: 3000, maxBuffer: 8_000_000, env: cliEnv() }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
 
-export async function status(exec: Run = run): Promise<TailscaleStatus> {
-  const cli = findCli()
+export async function status(exec: Run = run, cli = findCli()): Promise<TailscaleStatus> {
   if (!cli) return { installed: false, connected: false, funnel: false }
   let st: unknown
   try { st = JSON.parse(await exec(cli, ['status', '--json'])) } catch { return { installed: true, connected: false, funnel: false } }
@@ -84,14 +85,65 @@ export async function status(exec: Run = run): Promise<TailscaleStatus> {
   return parseStatus(st, sv)
 }
 
+export interface Peer { name: string; os: string; online: boolean; ip: string; dns?: string }
+const COMPUTER_OS = new Set(['macOS', 'linux', 'windows'])
+
+/** Pure: the owner's other computers in `status --json`. Phones, and machines other people shared in, are left out; a tagged machine (a server) has no user and stays. */
+export function parsePeers(statusJson: unknown): Peer[] {
+  const s = rec(statusJson)
+  if (s.BackendState !== 'Running') return []
+  const me = rec(s.Self).UserID
+  const out: Peer[] = []
+  for (const v of Object.values(rec(s.Peer))) {
+    const p = rec(v)
+    const ip = (Array.isArray(p.TailscaleIPs) ? p.TailscaleIPs : []).find((x): x is string => typeof x === 'string' && isTailnetIpv4(x))
+    const tagged = Array.isArray(p.Tags) && p.Tags.length > 0
+    if (!ip || typeof p.OS !== 'string' || !COMPUTER_OS.has(p.OS) || p.ShareeNode === true || (!tagged && (me === undefined || p.UserID !== me))) continue
+    const dns = typeof p.DNSName === 'string' && p.DNSName ? p.DNSName.replace(/\.$/, '') : undefined
+    out.push({ name: dns?.split('.')[0] || String(p.HostName || ip), os: p.OS, online: p.Online === true, ip, ...(dns ? { dns } : {}) })
+  }
+  return out
+}
+
+const answers = async (url: string): Promise<boolean> => {
+  try {
+    const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500), redirect: 'error' })
+    return r.ok && rec(await r.json()).ok === true
+  } catch { return false }
+}
+
+/** Does the server at this tailnet address pair the owner's computers without a code? */
+const pairsAlone = async (url: string): Promise<boolean> => {
+  try { return rec(await (await fetch(`${url}/pair/tailnet`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json()).on === true } catch { return false }
+}
+
+/** The owner's other computers, ones with a Tabs that answers first. Only /health is asked, and no token is sent. `known`: the servers already in the list, with their addresses. */
+export async function computers(known: readonly { id: string; urls: readonly string[] }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<boolean> } = {}): Promise<TailnetComputer[]> {
+  const cli = d.cli ?? findCli()
+  if (!cli) return []
+  let peers: Peer[]
+  try { peers = parsePeers(JSON.parse(await (d.run ?? run)(cli, ['status', '--json']))) } catch { return [] }
+  const ask = d.answers ?? answers
+  const list = await Promise.all(peers.map(async (p): Promise<TailnetComputer> => {
+    const urls = [...(p.dns ? [`https://${p.dns}`] : []), `http://${p.ip}:4000`] // `tailscale serve`, then the listener "Let other computers use this server" opens
+    const ok = p.online ? await Promise.all(urls.map(ask)) : []
+    const direct = urls.at(-1)!
+    const auto = !!ok.at(-1) && await (d.auto ?? pairsAlone)(direct) // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
+    const url = auto ? direct : urls.find((_, i) => ok[i])
+    const mine = known.find((k) => k.urls.some((u) => urls.includes(u)))
+    return { name: p.name, os: p.os, online: p.online, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id } : {}), ...(auto ? { auto } : {}) }
+  }))
+  const rank = (c: TailnetComputer) => (c.url ? 0 : c.online ? 1 : 2)
+  return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
 export interface ServeDeps { spawn?: typeof spawn; run?: Run; cli?: string; timeoutMs?: number }
-const ENABLE_URL = /https:\/\/login\.tailscale\.com\/\S+/
 const clean = (t: string) => t.split(/\r?\n/).filter((l) => !/client version .* != tailscaled server version/i.test(l)).join('\n').trim()
 
-/** Runs a serve command, watching output as it arrives. Kills the child on timeout or once the enable URL shows up. */
-function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: number | null; out: string; enableUrl?: string }> {
+/** Runs a serve command. Kills the child on timeout. */
+function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve, reject) => {
-    const child = (d.spawn ?? spawn)(cli, args)
+    const child = (d.spawn ?? spawn)(cli, args, { env: cliEnv() })
     let out = ''
     let done = false
     const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); fn() }
@@ -99,11 +151,7 @@ function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: nu
       child.kill()
       reject(new Error('Tailscale did not respond. Open the Tailscale app and try again.'))
     }), d.timeoutMs ?? 15000)
-    const onData = (b: Buffer | string) => {
-      out += b.toString()
-      const enableUrl = out.match(ENABLE_URL)?.[0]
-      if (enableUrl) finish(() => { child.kill(); resolve({ code: null, out, enableUrl }) })
-    }
+    const onData = (b: Buffer | string) => { out += b.toString() }
     child.stdout?.on('data', onData)
     child.stderr?.on('data', onData)
     child.on('error', (e) => finish(() => reject(e)))
@@ -111,24 +159,12 @@ function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: nu
   })
 }
 
-/** `tailscale serve --bg <port>` (tailnet only). Refuses while Funnel is on. */
-export async function serve(p = port(), d: ServeDeps = {}): Promise<TailscaleStatus> {
-  const cli = d.cli ?? findCli()
-  if (!cli) throw new Error('Tailscale is not installed')
-  if ((await status(d.run)).funnel) throw new Error('Funnel is on. Turn it off first: tailscale funnel off')
-  const r = await runServe(cli, ['serve', '--bg', p], d)
-  const st = await status(d.run)
-  if (r.enableUrl) return { ...st, enableUrl: r.enableUrl }
-  if (st.serveUrl || r.code === 0) return st
-  throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
-}
-
-/** `tailscale serve --https=443 off`. */
+/** `tailscale serve --https=443 off`: for a computer that turned phone access on before Tabs listened on the tailnet itself. */
 export async function unserve(p = port(), d: ServeDeps = {}): Promise<TailscaleStatus> {
   const cli = d.cli ?? findCli()
   if (!cli) throw new Error('Tailscale is not installed')
   const r = await runServe(cli, ['serve', '--https=443', 'off'], d)
-  const st = await status(d.run)
+  const st = await status(d.run, cli)
   if (r.code !== 0 && st.serveUrl) throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
   return st
 }

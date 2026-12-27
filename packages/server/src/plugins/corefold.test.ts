@@ -29,7 +29,8 @@ test('a narrow stored list still gets every folded plugin and its tools; boot an
     migrateFold(ctx)
     ctx.plugins.syncInstalled()
     const stored = ctx.agents.get(a.id)!
-    assert.deepEqual(stored.plugins, ['core'])
+    const theirs = ctx.plugins.everyBotIds()
+    assert.deepEqual(stored.plugins!.filter((i) => !theirs.includes(i)), ['core']) // connections are added; Core's union is not written
     for (const id of FOLDED) assert.ok(ctx.plugins.idsFor(stored).includes(id), id)
     const names = buildSnapshot(ctx, stored, { all: true }).defs.map((d) => d.name)
     for (const id of FOLDED) for (const t of ctx.plugins.get(id)!.tools.filter((d) => !d.when)) assert.ok(names.includes(t.name), `${id}:${t.name}`) // `when` hides a tool until the owner opts in

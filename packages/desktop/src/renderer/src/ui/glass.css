@@ -104,8 +104,9 @@ html.glass[data-theme-id='midnight'] {
   --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
 }
 
-/* Off macOS there is nothing behind the window: fills run about 10 points more opaque and the sidebar is the solid frame colour. */
+/* With no see-through window (an older Windows, or BOATHOUSE_OPAQUE_WINDOW): fills run about 10 points more opaque and the sidebar is the solid frame colour. */
 html.glass:not(.vibrant) { --glass-boost: .10; --material-sidebar: var(--glass-rail-bg); }
+html.glass.backdrop-clear[data-theme] { --material-sidebar: transparent; } /* the frame's own tint (glass.css) is the whole material: a second layer over it made the sidebar a different shade from the rest of the frame */
 
 /* ---------- the window and sidebar get their material ---------- */
 html.glass .rail { background: var(--material-sidebar); }
@@ -198,14 +199,14 @@ html.glass.glass-solid .rail-tile { background-image: none; }
   .cshell.cshell,
   .fp,
   .web-find,
-  .chat-edge,
+  .chat-edge:hover, .chat-edge:focus-visible,
   .sp-dock,
   html.glass .sp-dock,
   .top-rail { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .top-rail { background: var(--bg-sunk); }
   .sp-dock { background: var(--surface); }
 }
-html.glass-solid :is(.g-surface, .g-panel, .settings-scrim, .quick-card, .cshell.cshell, .fp, .web-find, .chat-edge, .sp-dock, .top-rail) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass-solid :is(.g-surface, .g-panel, .settings-scrim, .quick-card, .cshell.cshell, .fp, .web-find, .chat-edge:hover, .chat-edge:focus-visible, .sp-dock, .top-rail) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass-solid .top-rail { background: var(--bg-sunk); }
 html.glass-solid .sp-dock { background: var(--surface); }
 /* NM-060 end */
@@ -222,7 +223,3 @@ html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:
 /* An unfocused window composites no blur. */
 html.glass.inactive .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } }
-
-/* Settings: the Glass opacity slider and its value */
-html.glass .g-opacity { display: flex; align-items: center; gap: 10px; width: 200px; }
-html.glass .g-opacity span { min-width: 3ch; text-align: right; font: 400 var(--t-13)/16px var(--font); color: var(--text-2); }

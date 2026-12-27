@@ -1,9 +1,9 @@
-import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { shotsDir } from '../shots'
 import { PANEL } from '../stage'
 
 // New tab slash shortcuts: `/c`, `/t`, `/l` (and longer aliases) jump to the same rows a click would use.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/newtab-slash'
+const SHOTS = shotsDir('newtab-slash')
 const box = (page: import('@playwright/test').Page) => page.getByTestId('newtab').getByRole('combobox')
 async function open(page: import('@playwright/test').Page, bot: string) {
   await page.reload(); await page.locator('.rail').waitFor()
@@ -47,7 +47,6 @@ test('/l Enter opens the Library; a path is still a path', async ({ page, env })
 })
 
 test('screenshot: / typed', async ({ page, env, theme }) => {
-  mkdirSync(SHOTS, { recursive: true })
   await open(page, env.throwaway)
   await box(page).fill('/')
   await expect(page.getByTestId('newtab').getByRole('option').first()).toContainText('/c')

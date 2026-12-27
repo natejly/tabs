@@ -86,5 +86,9 @@ export function loadViews(raw: string | null): SavedView[] {
 }
 export const sameFilters = (a: Filters, b: Filters): boolean => (Object.keys(DEFAULT_FILTERS) as (keyof Filters)[]).every((k) => a[k] === b[k])
 
+const SIGNS: Record<string, string> = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' }
+/** GitHub's name for a reaction (REST `+1`, GraphQL `THUMBS_UP`) as its sign. */
+export const reactionSign = (c: string): string => SIGNS[c === 'THUMBS_UP' ? '+1' : c === 'THUMBS_DOWN' ? '-1' : c.toLowerCase()] ?? c
+
 /** A merge button's guard: a PR that is a draft, closed, or has failing checks needs the owner to mean it. */
 export const mergeRisk = (r: Pick<Row, 'checks' | 'decision' | 'mergeable'>): string => (r.checks === 'failed' ? 'Checks are failing. ' : r.mergeable === 'conflicting' ? 'It has conflicts. ' : r.decision === 'changes requested' ? 'Changes were requested. ' : '')

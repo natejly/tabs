@@ -27,7 +27,7 @@ test('a run left "running" by a dead server is closed at boot', () => {
   } finally { cleanup() }
 })
 
-test('a cron routine cut off by quit leaves a notice in its chat', () => {
+test('a cron routine cut off by quit puts a Run again card in its chat', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
   try {
     const main = ctx.agents.ensureMain().id
@@ -35,7 +35,7 @@ test('a cron routine cut off by quit leaves a notice in its chat', () => {
     putRun(ctx, r.id, main, { id: 'a', startedAt: 1, status: 'running' })
     closeStaleRuns(ctx)
     const sid = ctx.agents.get(main)!.currentSessionId
-    assert.ok(ctx.tx.page(main, undefined, 100, sid).some((e) => JSON.stringify(e).includes('Digest') && JSON.stringify(e).includes('partly run')))
+    assert.ok(ctx.tx.page(main, undefined, 100, sid).some((e) => JSON.stringify(e).includes('Digest did not run: the app closed while it ran')))
   } finally { cleanup() }
 })
 

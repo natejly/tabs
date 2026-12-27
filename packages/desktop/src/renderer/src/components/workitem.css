@@ -26,7 +26,7 @@
 .wi-outs-head { height: 30px; display: flex; align-items: center; gap: 8px; }
 .wi-count { font-size: var(--t-11); font-weight: 400; padding: 1px 7px; border-radius: 8px; background: var(--surface); color: var(--text); }
 .wi-all { margin-left: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: 12px; font: inherit; font-size: var(--t-12); font-weight: 400; background: var(--surface); color: var(--text-3); cursor: default; }
-.wi-all.on { background: var(--accent); color: var(--accent-fg); }
+.wi-all.on { background: var(--accent-fill); color: var(--accent-fill-fg); }
 .wi-chips { display: flex; flex-direction: column; gap: 8px; }
 .wi-chip { position: relative; display: flex; align-items: center; border-radius: 12px; background: var(--surface); border: var(--hairline) solid var(--border); max-width: 100%; }
 .wi-chip:hover, .wi-chip:focus-within { border-color: var(--border-strong); }

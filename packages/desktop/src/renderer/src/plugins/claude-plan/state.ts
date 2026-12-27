@@ -1,7 +1,8 @@
-import type { ClaudePlanStatus, PlanWindow } from '@boathouse/protocol'
+import type { ClaudeModelList, ClaudePlanStatus, PlanWindow } from '@boathouse/protocol'
 import type { BarWindow } from '../../components/PlanBars'
 import type { Badge } from '../../lib/providerStates'
-import { localeTag } from '../../../../shared/i18n'
+import { dateClock } from '../../lib/timeFormat'
+import { localeTag, t } from '../../../../shared/i18n'
 
 export interface ClaudeState {
   badge: Badge
@@ -43,9 +44,17 @@ export function windowLines(st: ClaudePlanStatus, fmt: (ms: number) => string = 
   })
 }
 
+/** One sentence for the Model list row: where the models come from and how fresh that is. */
+export function modelListLine(l: ClaudeModelList): string {
+  if (!l.listed) return t('Claude Code did not answer, so this is the built-in list.')
+  const when = l.at ? dateClock(l.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+  if (l.failed) return when ? t('Claude Code did not answer, so this is its list from {when}.', { when }) : t('Claude Code did not answer, so this is its last list.')
+  return l.builtIn ? t('{listed} from Claude Code and {builtIn} built in, updated {when}.', { listed: l.listed, builtIn: l.builtIn, when }) : t('{listed} from Claude Code, updated {when}.', { listed: l.listed, when })
+}
+
 export const CLAUDE_LOGIN = 'claude auth login'
 export const CLAUDE_INSTALL_URL = 'https://claude.com/claude-code'
-export const CLAUDE_LIMITS = "Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits."
+export const CLAUDE_LIMITS = "Chats and background work count against your plan's limits."
 
 /** The plan's windows in the shared bar shape: a real label for each, and only those with a number. */
 export const claudePlanWindows = (st: ClaudePlanStatus | null | undefined): PlanWindow[] => (st?.state === 'signed_in' ? st.windows ?? [] : []).filter((w) => w.percent !== undefined).map((w) => ({ kind: w.kind, label: w.label ?? WINDOW_NAMES[w.kind] ?? (w.kind[0]!.toUpperCase() + w.kind.slice(1).replace(/_/g, ' ')), percent: w.percent!, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) }))

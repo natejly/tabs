@@ -59,7 +59,8 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
   const live = !!plan && showCard(rows)
   const { done, total } = progress(rows)
   const cur = rows.find((r) => r.status === 'running' || r.status === 'needs') ?? rows.find((r) => r.status === 'next' || r.status === 'stopped' || r.status === 'failed')
-  const expanded = open && !approval // an approval card to answer comes first
+  const expanded = open
+  useEffect(() => { if (approval?.approvalId) setOpen(false) }, [approval?.approvalId]) // a card to answer comes first: it folds the plan once, then the owner's click wins
 
   // The plan just finished (it had open steps a moment ago): say so briefly, then hide.
   useEffect(() => {

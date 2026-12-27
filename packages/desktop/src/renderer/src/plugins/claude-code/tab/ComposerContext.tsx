@@ -35,6 +35,15 @@ export function useSessionContext(s: CodeSession, enabled = true): { d: Details 
   return { d, reload: () => setN((x) => x + 1) }
 }
 
+/** The computer the session runs on, in the tab's header. Only a session on the server's own computer lacks `machineLabel`; its name comes from Details, fetched once. */
+export function HostLabel({ s }: { s: CodeSession }) {
+  const [own, setOwn] = useState<string | null>(null)
+  useEffect(() => { if (s.machineLabel) return; let live = true; void detailsApi.get(s.id).then((r) => { if (live) setOwn(r.machine) }).catch(() => undefined); return () => { live = false } }, [s.id, s.machineLabel])
+  const name = s.machineLabel ?? own
+  if (!name) return null
+  return <span className="hint ct-host" data-testid="ct-host" aria-label={`Runs on ${name}`}><Icon name="laptop" size={14} /><span className="truncate">{name}</span></span>
+}
+
 /**
  * The branch toolbar under the composer: host, workspace and branch. The host and workspace are fixed once a session exists (a menu says so and offers Continue on); the branch is a searchable switch, refused while the session is
  * working (the server checks too). `narrow`: only the branch stays here; the other two move into the More menu.

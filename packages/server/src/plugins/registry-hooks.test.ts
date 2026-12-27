@@ -66,7 +66,7 @@ test('hook 2: autoEnable:false is on no Bot after a live register, a new Bot, or
   assert.ok(ctx.plugins.idsFor(b).includes('mcp:control'))
   assert.ok(!ctx.plugins.defaultIds().includes('mcp:manual'))
   assert.equal(defaultOn(ctx.plugins.get('mcp:manual')!), false)
-  assert.ok(seenSet(ctx).includes('mcp:manual')) // seen, so a reboot does not treat it as new
+  assert.ok(!seenSet(ctx).includes('mcp:manual')) // never handed out, so it is when its setting changes
   ctx.plugins.syncInstalled()
   for (const ids of botIds(ctx)) assert.ok(!ids.includes('mcp:manual'))
   cleanup()
@@ -81,7 +81,7 @@ test('hook 2: syncInstalled (first boot with untouched-default Bots, and a later
   const ids = () => ctx.plugins.idsFor(ctx.agents.get(fresh.id)!)
   assert.ok(ids().includes('mcp:control'))
   assert.ok(!ids().includes('mcp:manual'))
-  assert.ok(seenSet(ctx).includes('mcp:manual'))
+  assert.ok(!seenSet(ctx).includes('mcp:manual'))
   ctx.plugins.syncInstalled() // later boot
   assert.ok(!ids().includes('mcp:manual'))
   cleanup()

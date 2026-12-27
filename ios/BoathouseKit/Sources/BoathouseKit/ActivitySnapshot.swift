@@ -42,7 +42,7 @@ public struct PlanUsage: Codable, Equatable, Sendable, Identifiable {
     }
     public var providerName: String { provider == "claude" ? "Claude" : provider == "codex" ? "Codex" : provider.capitalized }
 
-    /// Claude and Codex only; the 5-hour window is "session", the 7-day one "weekly".
+    /// Claude and Codex only (the two shown); the 5-hour window is "session", the 7-day one "weekly".
     public static func make(from r: UsageLimitsResponse) -> [PlanUsage] {
         r.accounts.filter { $0.provider == "claude" || $0.provider == "codex" }.compactMap { a in
             func pick(_ weekly: Bool) -> UsageLimitsResponse.Window? {
@@ -73,18 +73,17 @@ public struct ActivitySnapshot: Codable, Equatable, Sendable {
     public var runs: [Run]
     public var waiting: Int
     public var todayUsd: Double?
-    public var budgetUsd: Double?
     public var plans: [PlanUsage]
-    public init(updatedAt: Date = Date(), runs: [Run] = [], waiting: Int = 0, todayUsd: Double? = nil, budgetUsd: Double? = nil, plans: [PlanUsage] = []) {
-        self.updatedAt = updatedAt; self.runs = runs; self.waiting = waiting; self.todayUsd = todayUsd; self.budgetUsd = budgetUsd; self.plans = plans
+    public init(updatedAt: Date = Date(), runs: [Run] = [], waiting: Int = 0, todayUsd: Double? = nil, plans: [PlanUsage] = []) {
+        self.updatedAt = updatedAt; self.runs = runs; self.waiting = waiting; self.todayUsd = todayUsd; self.plans = plans
     }
 
     /// Busy Bots first those that need you, then thinking/working. Idle Bots are left out; `max` caps the list.
-    public static func make(agents: [Agent], waiting: Int, todayUsd: Double?, budgetUsd: Double?, approvalBots: Set<String> = [], plans: [PlanUsage] = [], now: Date = Date(), max: Int = 4) -> ActivitySnapshot {
+    public static func make(agents: [Agent], waiting: Int, todayUsd: Double?, approvalBots: Set<String> = [], plans: [PlanUsage] = [], now: Date = Date(), max: Int = 4) -> ActivitySnapshot {
         let busy = agents.filter { $0.status != .idle && $0.archived != true }
         let ranked = busy.sorted { ($0.status == .waiting ? 0 : 1) < ($1.status == .waiting ? 0 : 1) }
         let runs = ranked.prefix(max).map { Run(id: $0.id, name: $0.name, state: $0.status.call, phase: AgentPhase.of($0.status, hasApproval: approvalBots.contains($0.id), wasBusy: true) ?? .running) }
-        return ActivitySnapshot(updatedAt: now, runs: runs, waiting: waiting, todayUsd: todayUsd, budgetUsd: budgetUsd, plans: plans)
+        return ActivitySnapshot(updatedAt: now, runs: runs, waiting: waiting, todayUsd: todayUsd, plans: plans)
     }
 
     public func isStale(now: Date = Date()) -> Bool { now.timeIntervalSince(updatedAt) > Self.staleAfter }
@@ -92,11 +91,6 @@ public struct ActivitySnapshot: Codable, Equatable, Sendable {
     public func phase(of r: Run, now: Date = Date()) -> AgentPhase { r.phase.isBusy && isStale(now: now) ? .stale : r.phase }
 
     public var isBusy: Bool { !runs.isEmpty || waiting > 0 }
-    /// 0...1 of today's budget, nil without a budget.
-    public var budgetFraction: Double? {
-        guard let t = todayUsd, let b = budgetUsd, b > 0 else { return nil }
-        return min(1, t / b)
-    }
     /// One line for the small widget.
     public var headline: String {
         if waiting > 0 { return waiting == 1 ? "1 needs you" : "\(waiting) need you" }

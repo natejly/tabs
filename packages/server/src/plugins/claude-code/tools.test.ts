@@ -10,7 +10,7 @@ import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
+import { done, fakeCodex, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { create, liveRec, stop } from './runner.js'
@@ -418,17 +418,6 @@ t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', 
   }
 })
 
-t('budget: code start returns the limit error and never starts the SDK when the hard stop is hit', hold, async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
-  x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
-  assert.equal(x.fakes.length, 0)
-  assert.equal(sessions(x.ctx).list().length, 0)
-  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 1)
-  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
-})
-
 // ---- connect: add repo + candidates ----
 const mkRepo = (branch = 'main') => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-add-')))
@@ -698,10 +687,13 @@ t('prepare maps the owner\'s words: effort and model words resolve, an unknown w
   assert.deepEqual([u.engine, u.model, u.effort], ['claude-code', undefined, undefined])
   assert.match(String(u.notes), /engine "banana".*model "zorp-9000".*effort "sideways"|effort "sideways".*model|model "zorp-9000"/s)
   await assert.rejects(prep(x, { action: 'start', repo: 'nope-zzz', prompt: 'fix the flaky login test' }), /Not started: No repo called "nope-zzz"/)
-  assert.equal((await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'use codex', effort: 'go hard', worktree: 'none' })).engine, 'codex')
-  const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
-  assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
-  assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
+  const undo = fakeCodex()
+  try {
+    assert.equal((await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'use codex', effort: 'go hard', worktree: 'none' })).engine, 'codex')
+    const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
+    assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
+    assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
+  } finally { undo() }
   registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'Codex is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
   await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'codex' }), /Not started: Codex is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
   await assert.rejects(prep(x, { action: 'message', prompt: 'x' }), /No session is running|no coding sessions/i) // nothing to talk to

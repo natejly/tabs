@@ -3,7 +3,8 @@ import { itemId, type StageItem } from './stage'
 
 /** The live page card's state line. One per Bot page; see components of plugins/boathouse-browser/PageCard.tsx. */
 export type PageState = 'driving' | 'yours' | 'needs' | 'done' | 'idle'
-export const PAGE_STATE_LABEL: Record<PageState, string> = { driving: 'Driving', yours: 'Your turn', needs: 'Needs you', done: 'Done', idle: 'Idle' }
+/** The same words in the chat card and the tab's bar. */
+export const pageStateLabel = (s: PageState, name: string): string => (s === 'driving' ? `${name} is driving` : { yours: "You're driving", needs: 'Needs you', done: 'Done', idle: 'Idle' }[s])
 /** Driving, Your turn and Needs you show the live thumbnail; Done folds to one line. */
 export const pageExpanded = (s: PageState): boolean => s === 'driving' || s === 'yours' || s === 'needs'
 /** An Idle page has nothing to say in the chat: no card. Display only, the page and its tab stay; the card is back as soon as the state changes. */
@@ -14,8 +15,9 @@ export const pageShown = (s: PageState): boolean => s !== 'idle'
  * (`acted`); every other page of that Bot is Done (its run ended there) or Idle. PR 2.2 / 2.3 make these per tab.
  * `held` is already per page (the caller reads the tab's own hold), so Your turn does not need `acted`: a page the owner holds never reads Idle.
  */
-export function pageState(i: { held: boolean; needs: boolean; working: boolean; done: boolean; acted: boolean }): PageState {
+export function pageState(i: { held: boolean; needs: boolean; working: boolean; done: boolean; acted: boolean; /** A handoff waits on this very tab. */ asked?: boolean }): PageState {
   if (i.held) return 'yours'
+  if (i.asked) return 'needs'
   if (i.needs && i.acted) return 'needs'
   if (i.working && !i.held && i.acted) return 'driving'
   return i.done && !i.held && !i.working && !i.needs ? 'done' : 'idle'

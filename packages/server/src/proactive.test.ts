@@ -401,7 +401,7 @@ test('P7: conversation_search finds the past', async () => {
     await ctx.loop.idle(main.id)
     const conv = toolCalls(ctx, main.id).find((t) => t.name === 'conversation_search')!.output ?? ''
     assert.match(conv, /\[owner\].*relocation/)
-    assert.match(conv, /^\d{4}-\d\d-\d\d \d\d:\d\d /)
+    assert.match(conv, /^\d{4}-\d\d-\d\d \d\d:\d\d #\d+ /)
   })
 })
 

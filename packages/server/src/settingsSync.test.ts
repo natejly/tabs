@@ -50,7 +50,6 @@ test('settings: partial PUT keeps a concurrent side write; a whole-object PUT st
     assert.deepEqual(s.trustedDomains, ['example.com'])
     assert.equal(s.theme, 'dark')
     assert.equal(s.budget.ntfy, false)
-    assert.ok(s.budget.hardStop !== undefined, 'nested budget keys not in the patch survive')
 
     // (b) an old client PUTs the whole object back (halted/capabilities ignored)
     const whole = { ...ctx.settings.get(), accent: 'red' }

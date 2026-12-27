@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { botAuth } from './botAuth'
 import { authStatus } from '../shared/pageDialogs'
 import path from 'node:path'
-import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, clipboardChord, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
 import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
@@ -76,6 +76,8 @@ export interface ShimHost {
   /** Where the tool stages files for this Bot's uploads (`<data root>/boathouse-browser/uploads/<agentId>`). DOM.setFileInputFiles takes nothing outside it. */
   uploadsDir?(agentId: string): string
   /** Console messages and failed loads of a Bot's own tab, as they happen. Returns the undo. */
+  /** Whether a request this tab made a moment ago is still in flight. */
+  busy?(wc: BotWc): boolean
   watchPage?(wc: BotWc, cb: (e: PageLog) => void): () => void
   /** What happened to this Bot's tabs outside its own call (a download asked about, declined or refused), drained: text only (main/botDownloads.ts). */
   notesOf?(agentId: string): string[]
@@ -100,7 +102,7 @@ const MARK_MAX_MS = 2000
 const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
 /** Per Bot tab: what the page logged since the Bot last drained it (bounded) and the JS dialog it is blocked on, if any. Dropped with the tab. */
-interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; chooser?: { multiple: boolean }; listening?: boolean }
+interface PageState { off(): void; logs: string[]; dropped: number; seq: number; dialog?: { type: string; message: string; defaultPrompt?: string }; chooser?: { multiple: boolean }; listening?: boolean }
 export const MAX_LOGS = 200
 export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
@@ -167,10 +169,11 @@ export class BotShim {
   private trackPage(wc: BotWc): PageState {
     const have = this.pages.get(wc)
     if (have) return have
-    const st: PageState = { off: () => {}, logs: [], dropped: 0 }
+    const st: PageState = { off: () => {}, logs: [], dropped: 0, seq: 0 }
     st.off = this.host.watchPage?.(wc, (e) => {
       const line = e.kind === 'fail' ? `[network] ${oneLine(e.text, MAX_LOG_CHARS)}` : `[${oneLine(e.level || 'log', 12)}] ${oneLine(e.text, MAX_LOG_CHARS)}${e.src ? ` (${oneLine(e.src, 100)})` : ''}`
       st.logs.push(line)
+      st.seq++
       if (st.logs.length > MAX_LOGS) { st.logs.shift(); st.dropped++ }
     }) ?? (() => {})
     this.pages.set(wc, st)
@@ -341,7 +344,10 @@ export class BotShim {
       if (onPreview && method === 'Page.navigate') { if (!agentPreviews.granted(agentId, previewKey(p.url)) || this.host.isAppUrl?.(p.url)) throw new Error('A preview only opens a localhost address the owner approved: call preview_open') }
       else await this.host.checkUrl(p.url)
     }
-    if (method === 'Input.dispatchKeyEvent') { const why = keyCommandsDenied(p); if (why) throw new Error(why) } // any tab, the owner's too
+    if (method === 'Input.dispatchKeyEvent') { // any tab, the owner's too
+      const why = keyCommandsDenied(p); if (why) throw new Error(why)
+      if (clipboardChord(p) === 'paste') p.windowsVirtualKeyCode = 0 // the page sees the key, nothing pastes. Copy stays: the owner's live view sends it.
+    }
 
     switch (method) {
       case 'Target.createTarget': {
@@ -451,6 +457,13 @@ export class BotShim {
         const st = this.trackPage(t.wc), entries = st.logs.splice(0), dropped = st.dropped
         st.dropped = 0
         return { entries, dropped }
+      }
+      case 'Boathouse.errors': {
+        const t = this.own(agentId, p.targetId)
+        if (t.owner) throw new Error('console is not available on your tab')
+        const st = this.trackPage(t.wc)
+        const fresh = typeof p.since === 'number' ? Math.min(st.logs.length, Math.max(0, st.seq - p.since)) : 0
+        return { seq: st.seq, entries: st.logs.slice(st.logs.length - fresh).filter((l) => /^\[(network|error)\]/.test(l)).slice(-5), busy: this.host.busy?.(t.wc) === true }
       }
       case 'Boathouse.releaseAll': { agentPreviews.endRun(agentId); const released = this.revokeAgent(agentId, 'run-ended'); void this.resetView(agentId).catch(() => {}); return { released } } // revoke first: a hung tab must not keep the owner-tab grants alive
       case 'Boathouse.resetView': { if (p.targetId !== undefined) this.own(agentId, p.targetId); await this.resetView(agentId, typeof p.targetId === 'string' ? p.targetId : undefined); return {} }

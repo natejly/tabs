@@ -1,5 +1,5 @@
-export type InspectKind = 'archive' | 'sqlite' | 'epub' | 'font' | 'audio'
-const EXT: Record<string, InspectKind> = { zip: 'archive', jar: 'archive', tar: 'archive', gz: 'archive', tgz: 'archive', dmg: 'archive', sqlite: 'sqlite', sqlite3: 'sqlite', db: 'sqlite', epub: 'epub', woff: 'font', woff2: 'font', ttf: 'font', otf: 'font', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', oga: 'audio', flac: 'audio', aac: 'audio' }
+export type InspectKind = 'archive' | 'sqlite' | 'epub' | 'font' | 'audio' | 'video'
+const EXT: Record<string, InspectKind> = { zip: 'archive', jar: 'archive', tar: 'archive', gz: 'archive', tgz: 'archive', dmg: 'archive', sqlite: 'sqlite', sqlite3: 'sqlite', db: 'sqlite', epub: 'epub', woff: 'font', woff2: 'font', ttf: 'font', otf: 'font', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', oga: 'audio', flac: 'audio', aac: 'audio', mp4: 'video', m4v: 'video', mov: 'video', webm: 'video' }
 export const inspectKind = (name: string): InspectKind | undefined => EXT[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '']
 /** A font is only shown after its leading bytes say it is one (woff, woff2, TrueType, OpenType, TrueType collection), and never past 10 MB. */
 export function fontOk(b: ArrayBuffer): boolean {

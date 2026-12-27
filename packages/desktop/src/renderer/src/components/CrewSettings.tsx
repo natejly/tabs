@@ -8,7 +8,7 @@ import { t } from '../../../shared/i18n'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
 
-/** Crew settings: name, color, shared instructions, shared files, members. */
+/** Crew settings: name, color, purpose (the shared instructions), shared files, members. */
 export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
   const { crews, setCrews, agents, refreshAgents, navigate, selectedId } = useApp()
   const crew = crews.crews.find((s) => s.id === id)
@@ -72,7 +72,7 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
             )}</Field>
           )}
         </fieldset>
-        <Field label={t('Instructions')}>{(fid) => (
+        <Field label={t('Purpose')}>{(fid) => (
           <>
             <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder={t('A brief every Bot in this crew reads before it replies.')}
               onChange={(e) => setText(e.target.value)} />

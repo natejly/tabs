@@ -17,13 +17,15 @@ export const counter = (i: number, n: number): string => `${i + 1} of ${n}`
 
 const ext = (t: string) => /\.([a-z0-9]+)$/i.exec(t)?.[1]?.toLowerCase() ?? ''
 const TEXT = new Set('txt csv tsv json log yaml yml toml xml ini env py ts tsx js jsx mjs cjs sh bash zsh go rs java kt swift c h cpp rb php sql css'.split(' '))
-export type PreviewMode = 'image' | 'audio' | 'video' | 'md' | 'text' | 'thumb' | 'office' | 'legacy'
-/** What the large preview is: the picture itself, a player, readable text, or the server's thumbnail (PDF and Office pages, canvases, anything else). */
+export type PreviewMode = 'image' | 'audio' | 'video' | 'md' | 'text' | 'thumb' | 'office' | 'legacy' | 'pdf'
+/** What the large preview is: the picture itself, a player, readable text, the real viewer (Office, PDF), or the server's thumbnail (canvases, anything else). */
 export function previewMode(i: Pick<LibraryItem, 'title' | 'open'>): PreviewMode {
   const e = ext(i.title)
   if (i.open?.type === 'canvas') return 'thumb'
+  if (i.open?.type === 'ui') return 'text'
   if (i.open?.type === 'file' && /^(docx|xlsx|pptx)$/.test(e)) return 'office' // the real read-only viewer, in place
   if (i.open?.type === 'file' && /^(doc|xls|ppt|rtf|odt|ods|odp)$/.test(e)) return 'legacy' // LibreOffice PDF when installed
+  if (i.open?.type === 'file' && e === 'pdf') return 'pdf'
   if (i.open?.type === 'doc') return 'md'
   if (i.open?.fileKind === 'image' || /^(png|jpe?g|gif|webp|svg|avif|bmp)$/.test(e)) return 'image'
   if (/^(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/.test(e)) return 'audio'
@@ -32,7 +34,7 @@ export function previewMode(i: Pick<LibraryItem, 'title' | 'open'>): PreviewMode
   if (TEXT.has(e) || ['txt', 'csv', 'json'].includes(i.open?.fileKind ?? '')) return 'text'
   return 'thumb'
 }
-const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', aiff: 'audio/aiff', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' }
+const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', aiff: 'audio/aiff', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' }
 export const mediaType = (title: string): string => MEDIA[ext(title)] ?? 'application/octet-stream'
 /** The first part of a text file, cut at a line: a preview, not the file. */
 export function excerpt(text: string, max = 6000): { text: string; cut: boolean } {

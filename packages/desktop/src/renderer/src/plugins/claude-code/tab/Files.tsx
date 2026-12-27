@@ -23,9 +23,12 @@ import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
 import { useReviews } from './reviewComments'
 import { HOST, hostApi, viewApi, type FileEntry, type HostFolder, type Listing, type Preview } from './viewApi'
+import { EditConflict } from './EditConflict'
+import { PdfFile, previewKind, TableFile, ZipFile } from './FilePreviews'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
+import { onViewSetting } from '../viewPrefs'
 import { t } from '../../../../../shared/i18n'
 
 /** A viewer preference kept across files and restarts. */
@@ -138,9 +141,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrapDef, setWrapDef] = useState(true) // Settings > coding > Word wrap in the file viewer; the Wrap button below overrides it for good once pressed
+  const [wrapDef, setWrapDef] = useState(true) // the wrap setting; the Wrap button below overrides it until the setting changes
   useEffect(() => { void api.settings().then((x) => setWrapDef((x.plugins?.['claude-code'] as Record<string, unknown> | undefined)?.fileWrap !== false)).catch(() => {}) }, [])
   const [wrapSet, setWrapSet] = useState<boolean | null>(() => { try { const x = localStorage.getItem('fv.wrap'); return x === null ? null : x === '1' } catch { return null } })
+  useEffect(() => onViewSetting((s) => { if (s.setting === 'fileWrap') { setWrapDef(s.value !== false); setWrapSet(null) } }), [])
   const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
   const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
@@ -156,6 +160,16 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       const r = await viewApi.saveFile(session.id, path, sent, p.version)
       setP((x) => (x ? { ...x, text: sent, size: r.size, version: r.version } : x)); if (!auto) setDraft(null); setSaved(true); setTimeout(() => setSaved(false), 2500)
     } catch (e) { setSaveErr(saveFailure(e)) } finally { inflight.current = false; setSaving(false); setTick((t) => t + 1) }
+  }
+  /** Saves the owner's text over the version they were just shown; a newer one still refuses, and asks again. */
+  const keepMine = async (theirs: Preview) => {
+    if (draft === null || !p || !theirs.version || inflight.current) return
+    inflight.current = true; setSaving(true)
+    const sent = restoreEndings(p.text, draft)
+    try {
+      const r = await viewApi.saveFile(session.id, path, sent, theirs.version)
+      setP({ ...theirs, text: sent, size: r.size, version: r.version }); setSaveErr(null); setSaved(true); setTimeout(() => setSaved(false), 2500)
+    } catch (e) { setSaveErr(saveFailure(e)) } finally { inflight.current = false; setSaving(false) }
   }
   useEffect(() => { // autosave 500 ms after the last keystroke (a failed save waits for the next edit)
     if (!autosave || draft === null || !dirty || (saveErr && !saveErr.retry)) return
@@ -189,6 +203,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [svgSrc, setSvgSrc] = useState(false) // an SVG shows as an image; this shows and edits its source
   const media = svgSrc ? null : mediaKind(name)
   const mdFile = isMarkdownName(name), mmdFile = isMermaidName(name), nbFile = isNotebookName(name)
+  const doc = previewKind(name)
+  const [table, setTable] = usePref('fv.table', true) // CSV / TSV: the table or the source
+  const whole = doc === 'pdf' || doc === 'zip' // bytes, not text: nothing to copy, wrap or edit
+  const asTable = doc === 'table' && table && draft === null && !!p && !p.binary && !p.truncated
   const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr(saveFailure(e))) }
   const saveAs = () => void viewApi.download(session.id, path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => setErr(errText(x)))
   const ta = useRef<HTMLTextAreaElement>(null)
@@ -211,11 +229,12 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
           </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label={t('Unsaved changes')} title={t('Unsaved changes')}> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">{t('Saved')}</span>}
-        {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
+        {p && !p.binary && !media && !whole && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
         {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? t('Image') : t('Source')}</Button>}
-        {p && !p.binary && !media && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
+        {p && !p.binary && !media && !whole && !asTable && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
         {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? t('Source') : t('Preview')}</Button>}
-        {p?.version && !gone && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
+        {doc === 'table' && draft === null && p && !p.binary && !p.truncated && <Button size="sm" variant="ghost" aria-pressed={table} data-testid="files-table-toggle" onClick={() => setTable(!table)}>{table ? t('Source') : t('Table')}</Button>}
+        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
           <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: t('Discard your changes?'), body: `${name} has unsaved edits.`, confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>{t('Cancel')}</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
@@ -226,11 +245,15 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
       {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">{t('This file was renamed or deleted. It is shown as it was.')}</Banner></div>}
       {p?.encoding && <p className="hint fv-note" data-testid="files-encoding">{t('Not UTF-8: decoded as {v0}. Read only.', { v0: p.encoding.toUpperCase() })}</p>}
-      {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now (drops your edit)')}</Button>}</div>}
+      {saveErr?.stale && draft !== null ? <EditConflict read={() => viewApi.file(session.id, path)} mine={draft} at={saveErr} onKeep={(x) => void keepMine(x)} onTake={(x) => { setP(x); setDraft(null); setSaveErr(null) }} />
+        : saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now')}</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">{t('The session is working. If it changes this file first, your save is refused and nothing is overwritten.')}</p>}
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
         : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
+        : doc === 'pdf' ? <PdfFile sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} />
+        : doc === 'zip' ? <ZipFile sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} />
+        : asTable ? <TableFile name={name} text={p.text} />
         : p.binary ? <p className="hint fv-note" data-testid="files-binary">{t('No preview for this file. Binary, {size}.', { size: kb(p.size) })} <Button size="sm" variant="ghost" onClick={saveAs}>{t('Save')}</Button></p>
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
@@ -299,10 +322,17 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
     return () => { live = false; clearTimeout(h) }
   }, [q, id])
   useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted
-    const take = () => { const f = takeOpenFile(id); if (f) void leave().then((ok) => { if (ok) { setSel(f.path); setLine(f.line) } }) }
+    const take = () => { const f = takeOpenFile(id); if (f) void leave().then(async (ok) => {
+      if (!ok) return
+      // a link in a reply may name a folder: only the server knows, and listing a file fails
+      const dirs = f.line === undefined && f.path ? f.path.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : []
+      const folder = f.path === '' || (dirs.length > 0 && await viewApi.files(id, f.path, ignored).then(() => true, () => false))
+      if (!folder) { setSel(f.path); setLine(f.line); return }
+      setHidden(false); setSel(null); setOpen((o) => new Set([...o, ...dirs])); for (const d of dirs) void load(d)
+    }) }
     take()
     return on('code:open-file', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
-  }, [id, leave])
+  }, [id, leave]) // eslint-disable-line react-hooks/exhaustive-deps -- load and ignored only matter at the moment of the pick
   const pick = async (path: string) => { if (path !== sel && !(await leave())) return; setLine(undefined); setSel(path) }
   const toggle = async (e: FileEntry) => {
     if (e.kind !== 'dir') return pick(e.path)
@@ -375,6 +405,15 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
     ...(here ? [{ label: t('Open with'), icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
     ...(e.kind !== 'dir' && !host ? ['sep' as const, { label: t('Download'), icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
   ]
+  const treeMenu: MenuEntry[] = [
+    { label: t('Show ignored'), checked: ignored, onSelect: () => setIgnored((v) => !v) },
+    'sep',
+    { label: t('Expand all'), icon: 'expand', disabled: busy, onSelect: () => void expandAll() },
+    { label: t('Collapse all'), icon: 'collapse', onSelect: collapseAll },
+    { label: t('Refresh'), icon: 'redo', onSelect: reloadAll },
+    'sep',
+    { label: t('Hide file tree'), icon: 'panel', onSelect: () => setHidden(true) },
+  ]
   const rows = (dir: string, depth: number): ReactNode => {
     const n = nodes[dir]
     if (!n || n === 'loading') return depth === 0 ? <Skeleton lines={5} /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>{t('Loading…')}</li>
@@ -388,7 +427,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
           <Button size="sm" variant="ghost" className="fv-row" data-path={e.path} data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} data-multi={multi.has(e.path) || undefined} aria-selected={multi.size ? multi.has(e.path) : undefined} disabled={e.blocked}
             draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
             onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
-            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e); if (!host && e.kind !== 'dir' && !e.blocked) openFileTab(session, e.path, true) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
+            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
             <span className="truncate">{label}</span>
@@ -408,11 +447,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
         <div className="fv-bar">
           {head ?? <strong className="truncate">{t('Files')}</strong>}
           <span className="grow" />
-          <Checkbox checked={ignored} onChange={setIgnored} label={t('Show ignored')} />
-          <Tip label={t('Expand all folders (up to 150)')}><Button size="sm" variant="ghost" icon="expand" aria-label={t('Expand all')} disabled={busy} onClick={() => void expandAll()} /></Tip>
-          <Tip label={t('Collapse all folders')}><Button size="sm" variant="ghost" icon="collapse" aria-label={t('Collapse all')} onClick={collapseAll} /></Tip>
-          <Tip label={t('Hide the file tree')}><Button size="sm" variant="ghost" icon="panel" aria-label={t('Hide file tree')} onClick={() => setHidden(true)} /></Tip>
-          <Tip label={t('Read the folder again')}><Button size="sm" variant="ghost" icon="redo" aria-label={t('Refresh files')} onClick={reloadAll} /></Tip>
+          <MenuTrigger label={t('File tree options')} items={treeMenu} align="end">{(p) => <Button {...p} size="sm" variant="ghost" icon="moreH" aria-label={t('File tree options')} tip={t('Options')} />}</MenuTrigger>
         </div>
         {!host && <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files')} aria-label={t('Search files')} spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>}
         {hits ? (

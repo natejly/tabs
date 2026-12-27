@@ -10,7 +10,7 @@ const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings-qa', SHOTS)
 
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
-const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
 
 async function setDev(page: Page, on: boolean) {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
@@ -60,7 +60,7 @@ test('general rows; the voice controls are gone', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0)
   await setDev(page, true)
   await openSettings(page)
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click() // the briefings card is in the Meetings app detail
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
