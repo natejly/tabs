@@ -231,6 +231,18 @@ t('a rejected sign-in and a denial are never run again by Tabs', async (x) => {
   assert.equal(x.claude.calls.length, calls)
 })
 
+t('a chat the Bot has left is not answered later: the retry belongs to the open chat only', async (x) => {
+  const i = await failTurn(x, overloaded())
+  x.st.fail = undefined
+  const calls = x.claude.calls.length
+  x.ctx.agents.fresh(x.main)
+  assert.equal(x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: x.sid, source: 'user', history: i.history!, by: 'owner' }), undefined)
+  x.ctx.agents.switchTo(x.main, x.sid)
+  assert.equal(x.claude.calls.length, calls)
+  await x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: x.sid, source: 'user', history: i.history!, by: 'owner' }) // back in it: the message is still the unanswered one
+  assert.equal(x.claude.calls.length, calls + 1)
+})
+
 t('Ask first on the Bot, and a message from another Bot, are never retried by Tabs', async (x) => {
   on(x)
   const again = (over: { source?: 'user' | 'agent'; messageId: string }) => { failures.turnFailed!(x.ctx, { agentId: x.main, sessionId: x.sid, own: true, source: 'user', message: 'overloaded', code: 'overloaded', history: x.ctx.msgs.load(x.sid).length, ...over }); return get(x)!.retryAt }
@@ -298,7 +310,6 @@ t('the loop refuses to run a turn again once the chat has moved on, is busy or i
   x.ctx.settings.setHalted(true)
   assert.equal(x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: x.sid, source: 'user', history: i.history! }), undefined)
   x.ctx.settings.setHalted(false)
-  assert.equal(x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: 'another-chat', source: 'user', history: i.history! }), undefined) // the Bot has another chat open now
   // The chat moved on (something was added after the failure): the planned retry starts nothing and goes to the owner.
   x.ctx.msgs.append(x.sid, { role: 'assistant', content: [{ type: 'text', text: 'the owner got an answer another way' }] })
   x.ctx.msgs.append(x.sid, { role: 'user', content: [{ type: 'text', text: 'something else' }] })
