@@ -14,7 +14,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
-import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
+import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type LeftOut, type Mode } from './engine.js'
 
 /** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
 export const deps: { keys?: KeyStore; home: string; volumes: string; platform: NodeJS.Platform } = { home: os.homedir(), volumes: '/Volumes', platform: process.platform }
@@ -28,7 +28,8 @@ interface Config {
   id: 'main'; repoId?: string; enabled: boolean; mode: Mode; intervalHours: number; keep: number; kdf?: Kdf
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
-interface Run { skipped?: number; at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
+const LEFT_SHOWN = 20
+interface Run { /** How many files were left out, and the first LEFT_SHOWN of them. */ skipped?: number; left?: LeftOut[]; at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
 const FULL_VERIFY_MS = 24 * 3600_000
 interface Runs { id: 'runs'; at: number; targets: Partial<Record<TargetId, Run>> }
 
@@ -55,6 +56,11 @@ export function backupStale(ctx: Ctx, now = Date.now()): boolean {
   if (!c.enabled || !r.at) return false
   const ok = Math.max(0, ...Object.values(r.targets).filter((x) => x?.status === 'ok').map((x) => x!.at))
   return !ok || now - ok > 2 * c.intervalHours * 3600_000
+}
+/** Why the last run left files out, each reason once. Empty when it did not, or backups are off. */
+export function leftOutWhy(ctx: Ctx): LeftOut['why'][] {
+  if (!config(ctx).enabled) return []
+  return [...new Set(Object.values(runs(ctx).targets).flatMap((r) => r?.left ?? []).map((f) => f.why))].sort()
 }
 const runs = (ctx: Ctx): Runs => (store(ctx).get('runs') as Runs | undefined) ?? { id: 'runs', at: 0, targets: {} }
 
@@ -123,7 +129,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
         if (v.ok) prune(repo, key, c.keep)
         else quarantine(repo, res.snapshot, v.errors)
         const fullAt = v.ok && full ? at : lastFull
-        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
+        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length, left: res.skipped.slice(0, LEFT_SHOWN) } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
       } catch (e) { r.targets[t] = { at, status: 'error', message: redact(errMsg(e)) } }
     }
   } finally {

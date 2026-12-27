@@ -10,7 +10,7 @@ import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
 import { keychain, sealedKeys, seal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
-import { deps, sweepStaleTmp, tick } from './index.js'
+import { deps, leftOutWhy, sweepStaleTmp, tick } from './index.js'
 
 disk.free = () => Infinity // a nearly-full dev machine must not skip the scheduler tests
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
@@ -464,6 +464,31 @@ test('a damaged database is an error on every target: no snapshot is written and
     assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
     assert.notDeepEqual(snapshots(s.local), before[0])
   } finally { s.ctx.db.backup = backup; s.cleanup() }
+})
+
+test('files left out are counted and named in the run (20 at most), for the page and the health check; a clean run has nothing extra', async () => {
+  const s = setup()
+  const files = Array.from({ length: 23 }, (_, i) => path.join(s.root, 'files', `no-${i}.txt`)), big = path.join(s.root, 'files', 'big.bin')
+  try {
+    await s.enable()
+    const run = async () => { await sleep(10); await s.call('POST', '/run', {}); return (await s.call('GET', '')).json.lastRuns.local }
+    const clean = await run()
+    assert.deepEqual([clean.status, clean.skipped, clean.left, leftOutWhy(s.ctx)], ['ok', undefined, undefined, []])
+
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 2 ** 31)
+    const one = await run()
+    assert.deepEqual([one.status, one.skipped, one.left, leftOutWhy(s.ctx)], ['ok', 1, [{ path: 'files/big.bin', why: 'large' }], ['large']])
+    fs.rmSync(big)
+
+    for (const f of files) fs.writeFileSync(f, 'x', { mode: 0 })
+    const many = await run()
+    assert.deepEqual([many.status, many.skipped, many.left.length, new Set(many.left.map((f: { why: string }) => f.why))], ['ok', 23, 20, new Set(['read'])])
+    assert.ok(many.left.every((f: { path: string }) => /^files\/no-\d+\.txt$/.test(f.path)))
+
+    for (const f of files) fs.chmodSync(f, 0o600)
+    assert.deepEqual([(await run()).left, leftOutWhy(s.ctx)], [undefined, []])
+  } finally { s.cleanup() }
 })
 
 test('stale backup-tmp-* folders are swept, other folders kept', () => {
