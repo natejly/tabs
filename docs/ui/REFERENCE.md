@@ -73,8 +73,10 @@ Target use: 8 controls (`--radius-sm`), 12 cards (`--radius-md`), 16 panels, mod
 | `--row-h-medium` | `32px` |
 | `--row-h-large` | `40px` |
 | `--hairline` | `1px` |
+| `--frame-pad` | `var(--s-2)` |
+| `--frame-head-h` | `var(--row-h-medium)` |
 
-Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. The `size` prop on the controls follows in NM-029 to NM-033.
+Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. Cards in the chat (the live page card, the UI card) take their inset from `--frame-pad`, and a header row its height from `--frame-head-h`. The `size` prop on the controls follows in NM-029 to NM-033.
 
 ### Spacing
 | Token | Value |

@@ -53,8 +53,8 @@ export const ORCHESTRATE = 'Several independent coding tasks: one code start eac
 const GUIDE = [
   'Claude Code is only for real multi-file coding in a repo: start sessions with the code tool (start, message, finish, stop); the owner can also start one from the Coding pane (Cmd+Shift+C). You may read and steer any session code_status shows.',
   'Take the repo, engine, model and effort words and the follow-up from what the owner said, and write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. The server adds the branch and pull-request instructions.',
-  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub, and you are woken when it fails or the owner stops it (then tell them in plain words and offer to retry). A finish, a question and a permission are already on cards the owner sees: do not retell them and do not poll. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
-  'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.', // the bypass mode is explained in the code tool, where it is passed
+  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub, and you are woken when it fails or the owner stops it (then tell them in plain words and offer to retry). A finish, a question and a permission are already on cards the owner sees: do not retell them and do not poll. Follow-ups go to the running session with message, never a stop or restart.',
+  'Only the owner answers a permission card; you cannot approve for them.', // the bypass mode is explained in the code tool, where it is passed
   'You do not merge. Never claim a push, pull request or merge happened unless code_status says so.',
 ].join(' ')
 
@@ -169,6 +169,7 @@ const plugin: PluginManifest = {
     const offRemote = startRemoteTasks(ctx) // helpers a linked server runs wake their parent here (delegatemachine.ts)
     return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove(), offRemote())
   },
+  ownsRoutine: (ctx, id) => { const r = ctx.scheduler.get(id); return !!r?.createdBySession && r.code?.destination !== 'new' }, // a session's own next prompt (schedule_task)
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
       const others = botsOf(s).filter((b) => b !== agentId && ctx.agents.get(b))

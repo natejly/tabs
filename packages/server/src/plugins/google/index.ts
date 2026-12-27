@@ -102,6 +102,7 @@ const google: PluginManifest = {
   },
   onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id), places(ctx).delByAgent(id)),
   onRoutineRemove: (ctx, id) => void places(ctx).del(id),
+  onAgentCopy: (ctx, from, to) => { const p = prefs(ctx).get(from.id); if (p) prefs(ctx).put({ ...p, id: to.id, agentId: to.id }) }, // no row = every account
   start: (ctx) => startOutbox(ctx),
 }
 export default google

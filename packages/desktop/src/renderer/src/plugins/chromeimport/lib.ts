@@ -91,6 +91,10 @@ export function loginStatus(l: ChromeLogin, now: number): string {
   return l.expiresAt ? expiryText(l.expiresAt, now) : 'No expiry'
 }
 export const loginLine = (l: ChromeLogin, now: number): string => `${sourceLabel(l.source)} · ${loginStatus(l, now)}`
+/** Settings > Browser has a row for each login a Bot can use now. Copied ones come from their own list. */
+export const listed = (l: ChromeLogin): boolean => (l.source === 'web-tab' || l.source === 'chrome') && l.status === 'active'
+/** The Bots, A-Z, that hold a login with no row there: one the site signed out, one that expired, or one signed in on the Bot's computer. "Sign out everywhere" ends those too. */
+export const unlistedBots = (rows: ChromeLogin[]): string[] => [...new Set(rows.filter((l) => l.source !== 'copied' && l.status !== 'revoking' && !listed(l)).map((l) => l.agentName))].sort((a, b) => a.localeCompare(b))
 /** Rows grouped by Bot, Bots A-Z, sites A-Z. */
 export function groupByBot(rows: ChromeLogin[]): { agentId: string; agentName: string; rows: ChromeLogin[] }[] {
   const m = new Map<string, { agentId: string; agentName: string; rows: ChromeLogin[] }>()

@@ -90,11 +90,11 @@ test('keychain key: k1 seals under the Keychain key, old v1 still opens, failure
   const kc = new Map<string, string>()
   const calls: string[][] = []
   deps.enabled = () => true
-  deps.sec = (a) => {
+  deps.sec = (a, input) => {
     calls.push(a)
-    const acct = a[a.indexOf('-a') + 1]!
-    if (a[0] === 'find-generic-password') { const v = kc.get(acct); if (!v) throw Object.assign(new Error('nf'), { status: 44 }); return `${v}\n` }
-    kc.set(acct, a[a.indexOf('-w') + 1]!)
+    if (a[0] === 'find-generic-password') { const v = kc.get(a[a.indexOf('-a') + 1]!); if (!v) throw Object.assign(new Error('nf'), { status: 44 }); return `${v}\n` }
+    const [, acct, key] = /^add-generic-password -s 'boathouse\.vault' -a '(\w+)' -w '(.+)'\n$/.exec(a[0] === '-i' ? input! : '')!
+    kc.set(acct!, key!)
     return ''
   }
   try {
@@ -108,6 +108,7 @@ test('keychain key: k1 seals under the Keychain key, old v1 still opens, failure
     const k1 = sealV(s.ctx, 'hello')
     assert.match(k1, /^k1:/)
     assert.equal(kc.size, 1)
+    assert.ok(!calls.flat().join(' ').includes([...kc.values()][0]!)) // never in argv, where `ps` shows it
     assert.equal(openV(s.ctx, k1), 'hello')
     assert.equal(openV(s.ctx, v1), 'x')
     resetKeys() // a restart reads the same key back instead of making another
@@ -118,7 +119,7 @@ test('keychain key: k1 seals under the Keychain key, old v1 still opens, failure
     resetKeys(); kc.clear(); calls.length = 0
     deps.sec = (a) => { calls.push(a); throw Object.assign(new Error('denied'), { status: 51 }) }
     assert.match(sealV(s.ctx, 'y'), /^v1:/)
-    assert.ok(!calls.some((a) => a[0] === 'add-generic-password'))
+    assert.ok(calls.length && calls.every((a) => a[0] === 'find-generic-password'))
     assert.throws(() => openV(s.ctx, k1), /Keychain/)
     assert.ok(calls.every((a) => !a.join(' ').includes(s.root))) // the account is a hash, not the path
   } finally { Object.assign(deps, orig); resetKeys(); s.cleanup() }

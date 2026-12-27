@@ -31,7 +31,7 @@ export const triggerLabels = (plugins: PluginInfo[]): Record<string, string> =>
   Object.fromEntries(plugins.flatMap((p) => (p.triggers ?? []).map((t) => [`${p.id}.${t.event}`, t.label] as const)))
 
 /** The short chip: `Weekdays at 9:00 AM`, `Once · Tue 3:00 PM`, `Webhook`, `New email`, `15 minutes before a calendar event`. */
-export function triggerChip(r: Routine, labels: Record<string, string> = {}): string {
+export function triggerChip(r: Pick<Routine, 'trigger' | 'triggerText'>, labels: Record<string, string> = {}): string {
   const t = r.trigger
   if (t.kind === 'cron') return humanCron(t.cron) ?? 'Custom schedule'
   if (t.kind === 'once') return `Once · ${when(t.at)}`
@@ -39,13 +39,16 @@ export function triggerChip(r: Routine, labels: Record<string, string> = {}): st
   return r.triggerText ?? labels[`${t.pluginId}.${t.event}`] ?? t.event
 }
 
+/** `Once October 21 at 8:00 PM`. */
+const onceText = (ms: number): string => { const d = new Date(ms); return `Once ${d.toLocaleString(localeTag(), { month: 'long', day: 'numeric' })} at ${d.toLocaleString(localeTag(), { hour: 'numeric', minute: '2-digit' })}` }
+
 /** The muted line under a routine name: `Paused`, `Every 10 minutes`, `Once October 21 at 8:00 PM`. */
 export function routineSubtitle(r: Routine, labels: Record<string, string> = {}): string {
   if (r.needs) return r.needs
   if (r.state === 'done') return 'Done'
   if (r.state === 'paused') return 'Paused'
   const t = r.trigger
-  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(localeTag(), { month: 'long', day: 'numeric' })} at ${d.toLocaleString(localeTag(), { hour: 'numeric', minute: '2-digit' })}` }
+  if (t.kind === 'once') return onceText(t.at)
   return triggerChip(r, labels)
 }
 
@@ -128,10 +131,14 @@ export function routineBlocker(o: { name: string; text: string; reminderMode: bo
 }
 
 /** What the Add routine dialog starts with: a field set, and a schedule only when the suggestion's cron is one the picker can show. */
-export interface RoutinePrefill { name: string; prompt: string; schedule?: { freq: Frequency; time: string; dow: string } }
+export interface RoutinePrefill { name: string; prompt: string; schedule?: { freq: Frequency; time: string; dow: string }; /** One set time instead of a schedule. */ at?: number }
+
+/** When a suggested routine runs, in words; null for a cron without a simple shape. */
+export const suggestionWhen = (p: { cron: string; at?: number }): string | null => (p.at !== undefined ? onceText(p.at) : humanCron(p.cron))
 
 /** A routine suggestion's name, prompt and cron as dialog fields. A cron the picker cannot express (every 5 minutes) leaves the schedule at its default for the owner to pick. */
-export function suggestionPrefill(p: { name: string; prompt: string; cron: string }): RoutinePrefill {
+export function suggestionPrefill(p: { name: string; prompt: string; cron: string; at?: number }): RoutinePrefill {
+  if (p.at !== undefined) return { name: p.name, prompt: p.prompt, at: p.at }
   const schedule = parseCron(p.cron)
   return { name: p.name, prompt: p.prompt, ...(schedule ? { schedule } : {}) }
 }

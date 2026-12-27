@@ -9,6 +9,8 @@ export interface WebBar {
   url: string
   title: string
   loading: boolean
+  /** Whether the page can go back and forward (a pinned tile's menu greys out what cannot run). */
+  nav: { back: boolean; fwd: boolean }
   /** An HTML file shown as a page: it has no address to open elsewhere and no sign-ins, and View source swaps the page for the file's text. */
   file?: { name: string; source(): void }
   /** Saved Chrome logins that match this page, and sign-in shares for this site, for the ⋯ menu. */

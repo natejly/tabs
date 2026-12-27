@@ -146,7 +146,8 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   ]
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isMain = (): boolean => { try { return !!process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href } catch { return false } } // realpath: a server runs it through a link, /opt/tabs/current
+if (isMain()) {
   loadEnvFiles() // the server's own .env may set PORT or the data root
   const o = parseArgs(process.argv.slice(2))
   if ('error' in o) { console.error(o.error); process.exit(2) }

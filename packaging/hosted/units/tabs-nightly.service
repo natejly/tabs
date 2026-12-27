@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart Tabs services that still use a library an update replaced
+
+[Service]
+Type=oneshot
+# Waits for running turns.
+TimeoutStartSec=30min
+ExecStart=/usr/local/sbin/tabs-server nightly

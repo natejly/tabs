@@ -124,12 +124,13 @@ export class Scheduler {
       else delete next.triggerBy
     }
     if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
-    if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy } // any explicit pause/resume replaces the Stop-all tag
+    if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy; next.errStreak = 0 } // any explicit pause/resume replaces the tag of an automatic one, and its error count starts again
     next.paused = next.state !== 'active'
     if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone, t && { agentId: r.agentId, ...(by ? {} : { by: 'bot' as const }) })
     this.save(next)
     this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) }, ...by })
     if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')
+    if (next.pausedBy !== r.pausedBy) this.ctx.triggers.syncPaused(id)
     return next
   }
 
