@@ -3,18 +3,19 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { HIDDEN, knownSecrets, redactSecrets } from '@boathouse/protocol/redact'
+import { secretRefText } from '@boathouse/protocol'
+import { canHide, HIDDEN, knownSecrets, redactSecrets } from '@boathouse/protocol/redact'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { fixture } from '../claude-code/gitfix.js'
+import { launchOfAsync, writeLaunch } from '../claude-code/enginelaunch.js'
 import { newRec, setup as codeSetup } from '../claude-code/fakesdk.js'
 import { gitView, suggestMessage } from '../claude-code/routes.git.js'
 import { save } from '../claude-code/runner.js'
 import { addEvent, events } from '../claude-code/store.js'
 import { boxTools } from '../computer/tools.js'
-import { addProvider } from '../secrets/providers.js'
-import { canHide } from './hide.js'
+import { addProvider, derefSecret } from '../secrets/providers.js'
 import vault from './index.js'
 import { deps, sealV } from './secure.js'
 import { byName, FIELDS, fieldsOf, secrets, upsert, type SecretInput, type SecretKind } from './store.js'
@@ -47,7 +48,7 @@ function setup() {
 const forms = (v: string): string[] => [...new Set([v, encodeURIComponent(v), JSON.stringify(v).slice(1, -1), Buffer.from(v).toString('base64'), Buffer.from(v).toString('base64url')])].filter(Boolean)
 
 /** Values that are in every text. Each is stored below as a password, and none may be looked for in any form. */
-const NEVER = ['', ' ', 'a', '7', 'é', 'ok', '42', '{}', '[]', '""', "''", '=>', 'null', 'NULL', ' null ', 'undefined', 'None', 'N/A', 'true', 'false', '===', '...', '({})', '!==', '=>{', '});', '...)', '<!--', '"",', '***', '!!!!!', '********', '--------', '-=-=-=-=', '        ', '   a    ', '\n\n']
+const NEVER = ['', ' ', 'a', '7', 'é', 'ok', '42', '{}', '[]', '""', "''", '=>', 'null', 'NULL', ' null ', 'undefined', 'None', 'N/A', 'true', 'false', '===', '...', '({})', '!==', '=>{', '});', '...)', '<!--', '"",', '***', '!!!!!', '+/-', '********', '--------', '-=-=-=-=', '        ', '   a    ', '\n\n']
 /** One text with all of them in it, in every form, and the JSON of every empty shape of a secret. */
 const EMPTY_JSON = [...['login', 'card', 'contact'] as const].flatMap((k) => [{}, Object.fromEntries(FIELDS[k]!.map((f) => [f, '']))]).concat([{ password: '' }, { number: '' }]).map((f) => JSON.stringify(f))
 const ORDINARY = [...NEVER, ...EMPTY_JSON].flatMap(forms).map((f) => `x ${f} y(${f});`).join('\n') + '\nconst o = {}, l = [], s = "", n = null; if (a === 7) cb({}, [], o) // ok'
@@ -90,7 +91,7 @@ test('a real secret is hidden in every form, down to 3 characters', () => {
   const s = setup()
   try {
     // 3 to 5 characters: as a whole token. The shortest real one is a card's security code.
-    const REAL = ['123', 'abc', 'x9!', '4821', 'p@5s', '12/27', 'hunter', 'sunshine', 'null-Pw-1', 'nullable', 'trueblue', '!@#$%', '#?!*', '!@#$%^&*', '€uro-pässword', 'pa"ss\\word$&(1)', 'ghp_SuperSecretValue1234567890', ' padded pass ']
+    const REAL = ['123', 'abc', 'x9!', '4821', 'p@5s', '12/27', 'hunter', 'sunshine', 'null-Pw-1', 'nullable', 'trueblue', '!@#$%', '#?!*', '!@#$%^&*', '!@#$%()', '€uro-pässword', 'pa"ss\\word$&(1)', 'ghp_SuperSecretValue1234567890', ' padded pass ']
     for (const v of REAL) {
       for (const [kind, f] of [['login', 'password'], ['card', 'cvc'], ['contact', 'phone'], ['api_key', '']] as const) {
         const x = s.raw('x', kind, f ? { [f]: v } : v)
@@ -106,6 +107,9 @@ test('a real secret is hidden in every form, down to 3 characters', () => {
     }
     s.raw('x', 'login', { password: '482' })
     assert.equal(s.all('482 (482) "482" 4820 a482 482_'), '{{vault:x.password}} ({{vault:x.password}}) "{{vault:x.password}}" 4820 a482 482_')
+    // A short password of signs alone is no part of a word, so a letter next to it does not save it. Nor does another sign: the guide says so.
+    s.raw('y', 'login', { password: '!@#$%' })
+    assert.equal(s.all('mysql -p!@#$% db; https://u:!@#$%@h "!@#$%^&*()" 5!@#$%5 !@#$'), 'mysql -p{{vault:y.password}} db; https://u:{{vault:y.password}}@h "{{vault:y.password}}^&*()" 5{{vault:y.password}}5 !@#$')
   } finally { s.cleanup() }
 })
 
@@ -137,6 +141,37 @@ test('the call that uses a secret follows the same rule, for a login\'s username
       assert.equal(knownSecrets().has(v), real, JSON.stringify(v))
       assert.equal(redactSecrets(`${ORDINARY} ${v}`), `${ORDINARY} ${real ? HIDDEN : v}`, JSON.stringify(v))
     }
+  } finally { deps.op = op; s.cleanup() }
+})
+
+test('a value read through a provider: a real one is known from the read alone, and no later use brings back one that is not', async () => {
+  const s = setup()
+  const op = deps.op
+  try {
+    addProvider(s.ctx, { name: 'me', mode: 'desktop' })
+    const ref = secretRefText('me', 'op://v/i/f')
+    // Webhook secrets, MCP tokens and search keys rely on this read alone.
+    deps.op = async () => 'only-Read-33x'
+    assert.equal(await derefSecret(s.ctx, ref), 'only-Read-33x')
+    assert.equal(redactSecrets('k only-Read-33x'), `k ${HIDDEN}`)
+    // Others hand the value on once more, as a coding engine's variables do: from a provider, from the vault, and typed in.
+    const launch = async (value: string, sensitive = false) => {
+      writeLaunch(s.ctx, 'claude-code', 'default', { env: [{ key: 'X', value, sensitive }] })
+      return (await launchOfAsync(s.ctx, { engine: 'claude-code' })).env.X
+    }
+    for (const [i, v] of ['undefined', '--------', '        '].entries()) {
+      deps.op = async () => v
+      s.raw(`v${i}`, 'other', v)
+      assert.equal(await launch(ref), v)
+      assert.equal(await launch(`{{vault:v${i}}}`), v)
+      if (v.trim()) assert.equal(await launch(v, true), v)
+      assert.equal(redactSecrets(ORDINARY), ORDINARY, JSON.stringify(v))
+    }
+    assert.equal(await launch('typed-Key-44x', true), 'typed-Key-44x')
+    upsert(s.ctx, { name: 'acme', kind: 'login', fields: { username: 'sam@example.com', password: 'launch-Pw-55x' } })
+    assert.equal(await launch('{{vault:acme.username}}'), 'sam@example.com')
+    assert.equal(await launch('{{vault:acme.password}}'), 'launch-Pw-55x')
+    assert.equal(redactSecrets('typed-Key-44x sam@example.com launch-Pw-55x'), `${HIDDEN} sam@example.com ${HIDDEN}`, 'a username is ordinary text')
   } finally { deps.op = op; s.cleanup() }
 })
 

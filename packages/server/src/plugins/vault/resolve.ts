@@ -1,6 +1,6 @@
+import { canHide } from '@boathouse/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
-import { canHide } from './hide.js'
 import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
@@ -35,13 +35,15 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** encodeURIComponent throws on half of a surrogate pair. */
 const uri = (v: string): string => { try { return encodeURIComponent(v) } catch { return v } }
 interface Swap { find: string | RegExp; ph: string }
-/** Every form of `value`, longest first, with the placeholder that takes its place; none when hiding it would hide ordinary text (canHide). Values under 6 characters only match as whole tokens. */
+/** Every form of `value`, longest first, with the placeholder that takes its place; none when hiding it would hide ordinary text (canHide).
+ * One under 6 characters with a letter or digit in it ("abc", "482") is also part of words and numbers, so it matches only where no letter, digit or _ touches it. One of signs alone is hidden wherever it is, in "-p!@#$%" and in "!@#$%^&*()" too: from the text around it nobody can tell the password from a longer row of signs, and a shown password is worse than a changed row. */
 function swapsOf(name: string, value: string, field?: string): Swap[] {
   if (!canHide(value)) return []
+  const whole = value.length < 6 && /[\p{L}\p{N}]/u.test(value)
   const ph = `{{vault:${name}${field ? `.${field}` : ''}}}`
   const forms = new Set([value, uri(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
   return [...forms].filter(canHide).sort((a, b) => b.length - a.length)
-    .map((f) => ({ find: value.length < 6 ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g') : f, ph }))
+    .map((f) => ({ find: whole ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g') : f, ph }))
 }
 const swap = (text: string, swaps: Swap[]): string => swaps.reduce((s, x) => s.replaceAll(x.find, () => x.ph), text)
 /** Replace every form of `value` in `text` with the placeholder. */

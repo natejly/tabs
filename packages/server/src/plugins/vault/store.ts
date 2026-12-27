@@ -1,8 +1,8 @@
+import { canHide } from '@boathouse/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'
 import { readRef } from '../secrets/providers.js'
-import { canHide } from './hide.js'
 import { deps, openV, sealV } from './secure.js'
 
 export const KINDS = ['password', 'api_key', 'login', 'card', 'contact', 'other'] as const
@@ -56,7 +56,7 @@ export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
 export async function load(ctx: Ctx, s: VaultSecret): Promise<Record<string, string>> {
   if (s.source !== 'op') return fieldsOf(ctx, s)
   const v = s.provider ? await readRef(ctx, s.provider, s.ref!) : await deps.op(s.ref!)
-  if (canHide(v)) rememberSecret(v)
+  rememberSecret(v)
   return { value: v }
 }
 /** One field, default per kind. Throws when this secret has no such field. */

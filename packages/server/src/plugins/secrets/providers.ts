@@ -3,7 +3,6 @@ import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
-import { canHide } from '../vault/hide.js'
 import { deps, type OpOptions } from '../vault/secure.js'
 
 interface Row { id: string; name: string; mode: SecretProviderMode; account?: string; host?: string; /** sealed service-account or Connect token */ sealed?: string; createdAt: number }
@@ -56,7 +55,7 @@ export async function readRef(ctx: Ctx, provider: string, ref: string): Promise<
   if (!OP_REF.test(ref)) throw new Error('The reference must look like op://vault/item/field')
   let v: string
   try { v = await deps.op(ref, optsOf(ctx, r)) } catch (e) { throw new Error(opFailure(e, provider)) }
-  if (canHide(v)) rememberSecret(v) // a field that holds "undefined" or "--------" would be hidden in every chat
+  rememberSecret(v)
   return v
 }
 const opFailure = (e: unknown, provider: string): string => {
