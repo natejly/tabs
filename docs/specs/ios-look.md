@@ -97,7 +97,7 @@ extension View { func tapTarget() -> some View { frame(minWidth: Metrics.tap, mi
 - Recording: keep the line, text "Listening" on phone (⌘D/Esc hint only with hardware keyboard or iPad).
 - Halted: red line with `stop.circle.fill`. Slash menu `.subheadline`/`.footnote`, rows 44.
 - Keep iPad Return / Shift+Return.
-- From the fourth line, an expand button (label "Edit full screen") above the mic and Send opens the same draft on the whole screen: a `TextEditor` on the composer's own text, its attachments below, Done and Send. No copy of the draft, so closing it loses nothing. `LongDraft` (BoathouseKit) decides when.
+- From the fourth line, an expand button (label "Edit full screen") above the mic and Send opens the same draft on the whole screen: a `TextEditor` on the composer's own text, its attachments below, Done and Send, and the "Replying will skip the pending card" caption under the bar when the composer has it. No copy of the draft, so closing it loses nothing. `LongDraft` (BoathouseKit) decides when.
 
 ## Bot details — C
 `BotDetailsView.swift` (signature unchanged), `List` `.insetGrouped` in a sheet with Done:

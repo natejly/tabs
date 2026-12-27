@@ -3,22 +3,23 @@ import Foundation
 /// What a "Run now" tap came to, with the run it is about: once the row shows a newer run, these words would sit under a result they do not explain.
 public struct RunNote: Equatable, Sendable {
     public var text: String
-    /// The run it is about, or the newest one in the log when it is about none. Server times (epoch milliseconds); nil = no log to go by.
+    /// The run it is about, or the newest one known at the tap when it is about none. Server times (epoch milliseconds), 0 = never ran.
+    /// nil = it asked for a run it cannot see: only a result is news, since that run moves the row's last run at once.
     public var startedAt: Double?
     public var endedAt: Double?
 
-    public init(_ text: String, about run: RoutineRun? = nil) {
+    /// `row` is the routine as it was at the tap: what to go by when the log has no run to name, or could not be read.
+    public init(_ text: String, about run: RoutineRun?, on row: Routine) {
         self.text = text
-        startedAt = run?.startedAt
-        endedAt = run?.endedAt
+        startedAt = run?.startedAt ?? row.lastRunAt ?? 0
+        endedAt = run == nil ? row.lastResult?.at : run?.endedAt
     }
 
     /// True once `r` has a run or a result newer than the one this is about.
     public func isOld(for r: Routine) -> Bool {
-        guard let startedAt else { return false }
-        if let last = r.lastRunAt, last > startedAt { return true }
+        if let startedAt, let last = r.lastRunAt, last > startedAt { return true }
         guard let result = r.lastResult else { return false }
-        guard let endedAt else { return result.at > startedAt }
+        guard let endedAt else { return result.at > startedAt ?? 0 }
         return result.at > endedAt + 1000 // the server writes a run's result and its log line a moment apart
     }
 }
@@ -35,10 +36,11 @@ public enum RunNow {
     /// The most one look counts for: a request's 30 s and the wait before it. The rest of a longer gap was the app asleep in the background.
     static let longestLook: TimeInterval = 35
 
-    /// `runs` and `start` throw `CancellationError` once the app is on another server; every other error is the request's own.
+    /// `row` is the routine as the tapped row showed it. `runs` and `start` throw `CancellationError` once the app is on another server; every other error is the request's own.
     /// `started` runs when the server took the tap, `say` shows a line while this watches. Returns the last word, nil for none.
     @MainActor
     public static func follow(
+        _ row: Routine,
         runs: () async throws -> [RoutineRun],
         start: () async throws -> Void,
         started: () async -> Void,
@@ -49,14 +51,18 @@ public enum RunNow {
         let logBefore = try? await runs()
         let going = logBefore?.first(where: { $0.status == "running" })
         if going != nil {
-            say(RunNote("Already running.")) // another tap would only queue a second run
+            say(RunNote("Already running.", about: going, on: row)) // another tap would only queue a second run
         } else {
             do { try await start() }
             catch is CancellationError { return nil }
-            catch { return RunNote(OwnerOnly.text(error), about: logBefore?.first) }
+            catch { return RunNote(OwnerOnly.text(error), about: logBefore?.first, on: row) }
             await started()
         }
-        guard let before = logBefore else { return RunNote("Asked to run.") }
+        guard let before = logBefore else {
+            var asked = RunNote("Asked to run.", about: nil, on: row)
+            asked.startedAt = nil
+            return asked
+        }
 
         let known = Set(before.map { $0.id })
         var seen: RoutineRun? = going
@@ -73,8 +79,8 @@ public enum RunNow {
             let log: [RoutineRun]
             do { log = try await runs() }
             catch is CancellationError { return nil }
-            catch APIError.unauthorized { return RunNote(OwnerOnly.text(APIError.unauthorized)) }
-            catch APIError.notFound { return RunNote("This routine was deleted.") }
+            catch APIError.unauthorized { return RunNote(OwnerOnly.text(APIError.unauthorized), about: seen ?? before.first, on: row) }
+            catch APIError.notFound { return RunNote("This routine was deleted.", about: seen ?? before.first, on: row) }
             catch { continue } // out of reach says nothing about the run
 
             if let going {
@@ -84,13 +90,13 @@ public enum RunNow {
             }
             guard let run = RoutineText.started(log, known: known) else {
                 missed += 1
-                if missed >= startLooks { return RunNote("Did not start. Check that the Bot is not paused.", about: before.first) }
+                if missed >= startLooks { return RunNote("Did not start. Check that the Bot is not paused.", about: before.first, on: row) }
                 continue
             }
             seen = run
-            if run.status != "running" { return RunNote(RoutineText.finished(run), about: run) }
+            if run.status != "running" { return RunNote(RoutineText.finished(run), about: run, on: row) }
         }
-        guard let unfinished = seen else { return RunNote("Could not check how it went.", about: before.first) }
-        return RunNote("Still running.", about: unfinished)
+        guard let unfinished = seen else { return RunNote("Could not check how it went.", about: before.first, on: row) }
+        return RunNote("Still running.", about: unfinished, on: row)
     }
 }

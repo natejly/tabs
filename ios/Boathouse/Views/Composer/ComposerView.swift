@@ -30,6 +30,8 @@ struct ComposerView: View {
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
     }
+    /// Sent now, a message steers the turn, and the server skips the card it is waiting on. Said wherever Send is: the full-screen editor covers the card.
+    private var skipWarning: String? { busy && pendingApproval ? "Replying will skip the pending card" : nil }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -46,7 +48,7 @@ struct ComposerView: View {
             }
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
-            if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
+            if let skipWarning { Text(skipWarning).font(.caption).foregroundStyle(Theme.text3) }
             inputBar
         }
         .padding(.vertical, 6)
@@ -132,6 +134,7 @@ struct ComposerView: View {
             text: $text,
             title: state.name(of: agentId),
             canSend: hasContent && !state.halted,
+            warning: skipWarning,
             attachments: images.isEmpty && files.isEmpty ? nil : AnyView(chips),
             done: { editing = false },
             send: { editing = false; submit(busy ? .steer : .send) })
@@ -406,6 +409,7 @@ private struct DraftEditor: View {
     @Binding var text: String
     let title: String
     let canSend: Bool
+    let warning: String?
     let attachments: AnyView?
     let done: () -> Void
     let send: () -> Void
@@ -414,6 +418,7 @@ private struct DraftEditor: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if let warning { Text(warning).font(.caption).foregroundStyle(Theme.text3).padding(.horizontal, Metrics.gutter).padding(.vertical, Metrics.tight) }
                 TextEditor(text: $text)
                     .font(.body).foregroundStyle(Theme.text).scrollContentBackground(.hidden)
                     .focused($focused)

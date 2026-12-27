@@ -1,11 +1,21 @@
 import XCTest
 @testable import BoathouseKit
 
+private func routine(lastRunAt: Double? = nil, result: RoutineResult? = nil) -> Routine {
+    var r = try! JSONDecoder().decode(Routine.self, from: Data(#"{"id":"r","agentId":"a1","name":"Morning","state":"active"}"#.utf8))
+    r.lastRunAt = lastRunAt
+    r.lastResult = result
+    return r
+}
+
 /// A run log that answers from a script, on a clock that moves only when the code under test waits.
 @MainActor
 private final class FakeServer {
+    /// The row as it was at the tap.
+    var row = routine()
     /// The log before the tap, then one answer per look; the last one repeats.
     var before: [RoutineRun] = []
+    var beforeError: Error?
     var looks: [Result<[RoutineRun], Error>] = []
     /// Seconds each look takes to answer.
     var lookTakes: TimeInterval = 0
@@ -21,7 +31,11 @@ private final class FakeServer {
     private var clock: TimeInterval = 0
 
     private func log() throws -> [RoutineRun] {
-        guard asked else { asked = true; return before }
+        guard asked else {
+            asked = true
+            if let beforeError { throw beforeError }
+            return before
+        }
         clock += lookTakes
         if looked == asleepAt { clock += 3 * 3600 }
         let i = min(looked, looks.count - 1)
@@ -34,6 +48,7 @@ private final class FakeServer {
     }
     func follow() async -> RunNote? {
         await RunNow.follow(
+            row,
             runs: { try self.log() },
             start: { try self.begin() },
             started: { self.reloads += 1 },
@@ -46,12 +61,6 @@ private final class FakeServer {
 final class RunNowTests: XCTestCase {
     private func logged(_ id: String, _ at: Double, _ status: String, _ summary: String? = nil) -> RoutineRun {
         RoutineRun(id: id, startedAt: at, endedAt: status == "running" ? nil : at + 5, status: status, summary: summary)
-    }
-    private func routine(lastRunAt: Double?, result: RoutineResult?) throws -> Routine {
-        var r = try JSONDecoder().decode(Routine.self, from: Data(#"{"id":"r","agentId":"a1","name":"Morning","state":"active"}"#.utf8))
-        r.lastRunAt = lastRunAt
-        r.lastResult = result
-        return r
     }
 
     @MainActor
@@ -166,17 +175,53 @@ final class RunNowTests: XCTestCase {
         XCTAssertEqual(s.looked, 0)
     }
 
-    func testAnOutcomeIsNotShownUnderANewerResult() throws {
-        let done = RunNote("Done", about: logged("mine", 10_000, "ok")) // ended at 10_005
-        XCTAssertFalse(done.isOld(for: try routine(lastRunAt: nil, result: nil)), "the row is not reloaded yet")
-        XCTAssertFalse(done.isOld(for: try routine(lastRunAt: 10_000, result: RoutineResult(at: 10_006, outcome: "ok", text: nil))), "its own result, written a moment after the log")
-        XCTAssertTrue(done.isOld(for: try routine(lastRunAt: 90_000, result: RoutineResult(at: 10_004, outcome: "ok", text: nil))), "a newer run is going")
-        XCTAssertTrue(done.isOld(for: try routine(lastRunAt: 10_000, result: RoutineResult(at: 90_000, outcome: "rejected", text: "skipped"))), "a newer run was skipped, which moves only the result")
+    func testAnOutcomeIsNotShownUnderANewerResult() {
+        let done = RunNote("Done", about: logged("mine", 10_000, "ok"), on: routine()) // ended at 10_005
+        XCTAssertFalse(done.isOld(for: routine(lastRunAt: nil, result: nil)), "the row is not reloaded yet")
+        XCTAssertFalse(done.isOld(for: routine(lastRunAt: 10_000, result: RoutineResult(at: 10_006, outcome: "ok", text: nil))), "its own result, written a moment after the log")
+        XCTAssertTrue(done.isOld(for: routine(lastRunAt: 90_000, result: RoutineResult(at: 10_004, outcome: "ok", text: nil))), "a newer run is going")
+        XCTAssertTrue(done.isOld(for: routine(lastRunAt: 10_000, result: RoutineResult(at: 90_000, outcome: "rejected", text: "skipped"))), "a newer run was skipped, which moves only the result")
 
-        let still = RunNote("Still running.", about: logged("mine", 10_000, "running"))
-        XCTAssertFalse(still.isOld(for: try routine(lastRunAt: 10_000, result: RoutineResult(at: 5_000, outcome: "ok", text: nil))))
-        XCTAssertTrue(still.isOld(for: try routine(lastRunAt: 10_000, result: RoutineResult(at: 60_000, outcome: "ok", text: nil))), "it ended")
+        let still = RunNote("Still running.", about: logged("mine", 10_000, "running"), on: routine())
+        XCTAssertFalse(still.isOld(for: routine(lastRunAt: 10_000, result: RoutineResult(at: 5_000, outcome: "ok", text: nil))))
+        XCTAssertTrue(still.isOld(for: routine(lastRunAt: 10_000, result: RoutineResult(at: 60_000, outcome: "ok", text: nil))), "it ended")
+    }
 
-        XCTAssertFalse(RunNote("Asked to run.").isOld(for: try routine(lastRunAt: 90_000, result: nil)), "no log to go by")
+    /// With no run to name, a note goes by the row as it was at the tap: it stays under that row and goes with the next run or result.
+    @MainActor
+    func testANoteAboutNoRunGoesWithTheNextRun() async {
+        let never = routine()
+        let ranBefore = routine(lastRunAt: 50_000, result: RoutineResult(at: 55_000, outcome: "ok", text: nil))
+        let offline = APIError.transport("The server did not answer.")
+        for row in [never, ranBefore] {
+            let refused = FakeServer(), silent = FakeServer(), lost = FakeServer(), unpaired = FakeServer()
+            for s in [refused, silent, lost, unpaired] { s.row = row }
+            refused.beforeError = offline
+            refused.startError = offline
+            silent.looks = [.success([])]
+            lost.looks = [.failure(offline)]
+            unpaired.looks = [.failure(APIError.unauthorized)]
+            for (server, text) in [(refused, "The server did not answer."), (silent, "Did not start. Check that the Bot is not paused."), (lost, "Could not check how it went."), (unpaired, "This phone was unpaired.")] {
+                guard let note = await server.follow() else { XCTFail("no note: \(text)"); continue }
+                XCTAssertEqual(note.text, text)
+                XCTAssertFalse(note.isOld(for: row), "nothing new: \(text)")
+                XCTAssertTrue(note.isOld(for: routine(lastRunAt: 90_000, result: row.lastResult)), "a newer run is going: \(text)")
+                XCTAssertTrue(note.isOld(for: routine(lastRunAt: row.lastRunAt, result: RoutineResult(at: 90_000, outcome: "rejected", text: "skipped"))), "a newer run was skipped: \(text)")
+            }
+        }
+    }
+
+    /// The log could not be read before the tap, so the run it started cannot be told from another. That run moves the row's last run at once; the line stays until there is a result.
+    @MainActor
+    func testAskedToRunStaysUntilThereIsAResult() async {
+        let s = FakeServer()
+        let result = RoutineResult(at: 55_000, outcome: "ok", text: nil)
+        s.row = routine(lastRunAt: 50_000, result: result)
+        s.beforeError = APIError.transport("The server did not answer.")
+        let note = await s.follow()
+        XCTAssertEqual(note?.text, "Asked to run.")
+        XCTAssertEqual(s.starts, 1)
+        XCTAssertEqual(note?.isOld(for: routine(lastRunAt: 90_000, result: result)), false)
+        XCTAssertEqual(note?.isOld(for: routine(lastRunAt: 90_000, result: RoutineResult(at: 95_000, outcome: "ok", text: nil))), true)
     }
 }

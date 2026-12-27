@@ -179,11 +179,12 @@ struct RoutineCard: View {
 
     private func run() {
         guard let server = state.creds, !running else { return }
-        let app = state, id = routine.id, reload = changed
+        let app = state, row = routine, id = routine.id, reload = changed
         app.routineNotes[id] = nil
         app.runningRoutines.insert(id)
         Task { @MainActor in
             let note = await RunNow.follow(
+                row,
                 runs: { try await app.call(on: server) { try await $0.routineRuns(id) } },
                 start: { try await app.call(on: server) { try await $0.runRoutine(id) } },
                 started: { await reload() },
