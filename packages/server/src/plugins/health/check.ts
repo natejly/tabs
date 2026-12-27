@@ -14,7 +14,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
 
 /** `parts`: what makes up this finding; a new part re-alerts just like a new id. */
-export interface Finding { id: string; title: string; summary: string; parts?: string[]; /** A button on the morning card: label and the in-app link it follows (see NAVIGATE in inbox.ts). */ go?: { label: string; navigate: string }; /** Something not set up yet (not broken): held back on a fresh install, see `forOwner`. */ setup?: boolean }
+export interface Finding { id: string; title: string; summary: string; parts?: string[]; /** A button on the morning card: label and the in-app link it follows (only what `navigable` in inbox.ts lets through). */ go?: { label: string; navigate: string }; /** Something not set up yet (not broken): held back on a fresh install, see `forOwner`. */ setup?: boolean }
 
 export interface Bins { claude: boolean }
 

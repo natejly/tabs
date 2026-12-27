@@ -10,6 +10,8 @@ export const MOVED_APP_VIEWS: Record<string, { page: string; label: string }> = 
   briefings: { page: 'connections', label: 'Meetings' },
   'boathouse-browser': { page: 'browser', label: 'Browser' },
   backup: { page: 'data', label: 'Backup & storage' },
+  librarybackup: { page: 'data', label: 'Backup & storage' },
+  cloudsync: { page: 'data', label: 'Backup & storage' },
   vault: { page: 'safety', label: 'Safety' },
 }
 export type AppMod = { appView: AppView; showWhenNotReady?: boolean }

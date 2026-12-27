@@ -302,12 +302,15 @@ function CleanNow() {
 }
 
 const CTX_OPTIONS = ['3', '10', '25', '100'].map((v) => ({ value: v, label: `${v} lines` }))
-const DIFF_TOGGLES = [
+/** Right under "Wrap long code lines", whose text says it uses these two while it is off. */
+const WRAP_TOGGLES = [
   { setting: 'coding.diff-wrap', key: 'diffWrap', get label() { return t('Wrap long lines in diffs') }, get desc() { return t('Off: a long line scrolls sideways.') } },
+  { setting: 'coding.file-wrap', key: 'fileWrap', get label() { return t('Wrap lines in files') }, get desc() { return t('Off: a long line scrolls sideways.') } },
+] as const
+const DIFF_TOGGLES = [
   { setting: 'coding.diff-whitespace', key: 'diffIgnoreWs', get label() { return t('Hide whitespace changes in diffs') }, get desc() { return t('A line that was only re-indented is left out.') } },
   { setting: 'coding.diff-hide-tests', key: 'diffHideTests', get label() { return t('Hide test files in diffs') }, get desc() { return t('Test files fold into one line you can open.') } },
   { setting: 'coding.diff-colorblind', key: 'diffColorblind', get label() { return t('Colour-blind colours in diffs') }, get desc() { return t('Blue and orange instead of green and red.') } },
-  { setting: 'coding.file-wrap', key: 'fileWrap', get label() { return t('Wrap lines in files') }, get desc() { return t('Off: a long line scrolls sideways.') } },
 ] as const
 /** The view switches stored as the plugin's settings. A change also drops the choice a view's own toolbar remembered. */
 function useViewSettings() {
@@ -321,22 +324,24 @@ function useViewSettings() {
   return { vals, set, err }
 }
 
-/** What the Diff and file views start with. */
+/** What the Diff and file views start with: wrapping first, next to the switch that overrides it. */
 export function DiffRows() {
   const { vals, set, err } = useViewSettings()
+  const toggles = (list: readonly { setting: string; key: string; label: string; desc: string }[]) => list.map(({ setting, key, label, desc }) => (
+    <SettingRow key={setting} setting={setting} label={label} desc={desc}>
+      <Switch checked={vals[key] === undefined ? key === 'fileWrap' : vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
+    </SettingRow>
+  ))
   return (
     <>
+      {toggles(WRAP_TOGGLES)}
       <SettingRow setting="coding.diff-layout" label={t('Diff layout')} desc={t('Split shows old and new side by side when there is room.')}>
         <Select label={t('Diff layout')} value={vals.diffLayout === 'split' ? 'split' : 'stacked'} options={[{ value: 'stacked', label: t('Stacked') }, { value: 'split', label: t('Split') }]} onChange={(v) => void set('diffLayout', v)} />
       </SettingRow>
       <SettingRow setting="coding.diff-context" label={t('Lines around each change')} desc={t('Unchanged lines shown above and below a change.')}>
         <Select label={t('Lines around each change')} value={typeof vals.diffContext === 'string' ? vals.diffContext : '3'} options={CTX_OPTIONS} onChange={(v) => void set('diffContext', v)} />
       </SettingRow>
-      {DIFF_TOGGLES.map(({ setting, key, label, desc }) => (
-        <SettingRow key={setting} setting={setting} label={label} desc={desc}>
-          <Switch checked={vals[key] === undefined ? key === 'fileWrap' : vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
-        </SettingRow>
-      ))}
+      {toggles(DIFF_TOGGLES)}
       {err && <Banner kind="error">{err}</Banner>}
     </>
   )

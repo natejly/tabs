@@ -95,7 +95,7 @@ export function PermissionList({ config, save, error }: { config: CodeConfig; sa
     <>
       <PermissionDefaultField initial={config.defaultMode} />
       <SettingRow setting="coding.permission-act" label={t('When a session wants to act')} desc={`${t(MODES.find((m) => m.value === p.mode)!.hint)}. ${t('Force-push and hard reset always ask.')}`}>
-        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>}
+        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{t(m.label)}</option>)}</select>}
       </SettingRow>
       {p.mode === 'allowed' && (
         <SettingRow setting="coding.allowed-tools" label={t('Allowed tools')} desc={t('Run without asking.')} block>

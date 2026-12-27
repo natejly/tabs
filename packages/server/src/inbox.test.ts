@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { InboxPublish } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, SETTINGS_REGISTRY, type InboxPublish } from '@boathouse/protocol'
+import { navigable } from './inbox.js'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -82,6 +83,24 @@ test('untrusted text is cleaned and secrets redacted; bad links are dropped', ()
     assert.equal(/[‮\n]|sk-ant/.test(d.data.title), false)
     assert.equal(d.data.actions[0]!.url, undefined)
     assert.equal(d.data.actions[0]!.navigate, undefined)
+  } finally { s.cleanup() }
+})
+
+test('a card link opens an app or a real Settings page, at a row that is on one; anything else is dropped', () => {
+  for (const x of Object.keys(SETTINGS_PAGE_LABELS)) assert.equal(navigable(`settings:${x}`), true, x)
+  for (const x of SETTINGS_REGISTRY) assert.equal(navigable(`settings:data#${x.id}`), !x.section.startsWith('bot/'), x.id) // a row in the Bot editor is on no Settings page
+  for (const x of ['connect:google', 'connect:google:a%40b.c']) assert.equal(navigable(x), true, x)
+  for (const x of [
+    'settings', 'settings:', 'settings:nope', 'settings:bots', 'settings:health', 'settings:constructor', 'settings:Data', 'settings:data/', 'settings:data?x=1', ' settings:data', 'settings:data\n',
+    'settings:data#', 'settings:data#no.such-row', 'settings:nope#about.database', 'settings:data#about.database#x', 'settings:data#about.database\n', 'settings:integrations/x',
+    'https://x.test', 'javascript:alert(1)', 'chat:x', 'pref:full-urls', 'bot:memory', 'connect:', 'connect:../x', 'connect:google:a b', 'connect:google\n',
+  ]) assert.equal(navigable(x), false, x)
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ items: [{ text: 'Disk', label: 'Open', navigate: 'settings:data#about.database' }, { text: 'Bad', label: 'Open', navigate: 'settings:nope' }], actions: [{ id: 'a', label: 'Open', navigate: 'settings:safety' }, { id: 'b', label: 'Bad', navigate: 'settings:data#nope' }] }))
+    const d = (s.cards()[0]!.body as { data: { items: { navigate?: string; label?: string }[]; actions: { navigate?: string }[] } }).data
+    assert.deepEqual(d.items.map((i) => [i.navigate, i.label]), [['settings:data#about.database', 'Open'], [undefined, undefined]])
+    assert.deepEqual(d.actions.map((a) => a.navigate), ['settings:safety', undefined])
   } finally { s.cleanup() }
 })
 

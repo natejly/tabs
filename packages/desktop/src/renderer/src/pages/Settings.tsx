@@ -4,7 +4,7 @@ import { errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { Banner, Dialog, Button, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
-import { SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { shownError } from '../lib/visibility'
 import { isManaged, useManaged } from '../lib/managed'
 import { AppearancePage } from '../components/appearance/AppearancePage'
@@ -65,12 +65,14 @@ function RestoreDefaults() {
 }
 
 export function Settings() {
-  const { patchSettings, devMode, page, setPage, setView } = useApp()
+  const { patchSettings, devMode, setDevMode, page, setPage, setView } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const managed = useManaged()
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
+  // A link (a health notice, the daily digest) can ask for a Dev mode page while Dev mode is off: say so instead of landing on General in silence.
+  const hidden = !devMode && ADVANCED_PAGES.includes(page)
 
   // Keyboard users start inside Settings, on the current page's nav item. Esc (in the Dialog) closes it; a field, menu or dialog that wants Esc keeps it.
   useEffect(() => { document.querySelector<HTMLElement>('.set-nav [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }) }, [])
@@ -128,6 +130,7 @@ export function Settings() {
           </select>
           {managed.managed && <Banner kind="info" data-testid="managed-notice">{managed.organization ? `${t('Some settings are managed by your organization and cannot be changed here.')} (${managed.organization})` : t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
+          {hidden && <Banner kind="info" onDismiss={() => setPage('general')} retryLabel={t('Turn on Dev mode')} onRetry={() => void setDevMode(true).catch((e) => setErr(errText(e)))}>{t('{page} is only shown in Dev mode.', { page: t(CORE_PAGES[page].label) })}</Banner>}
           <UpdateReady />
           <Page key={cur} save={save} devMode={devMode} />
         </div>

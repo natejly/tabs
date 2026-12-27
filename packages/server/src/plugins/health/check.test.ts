@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor, sealRefresh } from '../google/client.js'
@@ -431,6 +432,20 @@ test('the morning card is a checklist: plain sentences, a Connect Google button,
   } finally {
     cleanup()
   }
+})
+
+test('every button a finding offers is still on the card the owner gets', () => {
+  const src = readFileSync(new URL('./check.ts', import.meta.url), 'utf8')
+  const to = [...new Set([...src.matchAll(/navigate: (['`])(.+?)\1/g)].map((m) => m[2]!.replace(/\$\{[^}]+\}/g, 'a%40b.c')))]
+  assert.ok(to.length >= 8 && to.includes('settings:data') && to.includes('settings:data#apps.view.backup'), to.join(' '))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.agents.ensureMain()
+    for (const navigate of to) {
+      publishHealth(ctx, [{ id: 'x', title: 'Broken', summary: 'Fix: open it.', go: { label: 'Open it', navigate } }])
+      assert.deepEqual(ctx.inbox.get('health:daily')!.items, [{ text: 'Broken', hint: 'Open it.', navigate, label: 'Open it' }], navigate)
+    }
+  } finally { cleanup() }
 })
 
 test('hintOf reads "Fix: open X." as "Open X."', () => {

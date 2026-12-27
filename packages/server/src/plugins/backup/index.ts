@@ -283,7 +283,7 @@ const manifest: PluginManifest = {
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   // No `suggestable: false`: that would hide it from Settings > Apps. With no tools the Bot is never offered it anyway.
   collections: ['backup_config'],
-  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
+  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: `Turn on backups in ${SETTINGS_PATHS.backups}.` }),
   routes,
   halt: () => 0, // a running backup is a local data copy that never acts for the owner; Stop all lets it finish
   start: (ctx) => {

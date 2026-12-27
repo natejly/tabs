@@ -4,7 +4,7 @@
 
 ## Routines
 
-Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
+Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > General > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
 
 A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. Each routine shows what it used.
 
@@ -12,7 +12,7 @@ A routine only speaks up when there is something to say. A read-only run that fa
 
 A **watch** wakes a Bot only when something really changes. **Check-ins** (off by default) read your mail, calendar and tasks every few hours and tell you what needs you. **Heartbeat** lets one Bot look in on its own, within active hours. All are in Bot settings.
 
-Set your own quiet hours for phone alerts in **Settings > General > Quiet hours**: a start, an end and the days. Alerts wait until they end; approvals and reminders still arrive. With quiet hours off, each Bot's active hours decide.
+Set your own quiet hours for phone alerts in **Settings > Notifications > Quiet hours**: a start, an end and the days. Alerts wait until they end; approvals and reminders still arrive. With quiet hours off, each Bot's active hours decide.
 
 ## Workflows
 

@@ -1,4 +1,4 @@
-import type { CloudState } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CloudState } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -240,7 +240,7 @@ const manifest: PluginManifest = {
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   collections: [COLL],
   capabilities: ['host_shell'], // ctx.bridge only, through claude-code's create (Continue here)
-  status: (ctx) => (conn(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Connect it in Settings > Connections > Tabs Cloud.' }),
+  status: (ctx) => (conn(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: `Connect it in ${SETTINGS_PATHS.cloud}.` }),
   routes,
   ownConnectRoutes: true,
   jobs: [{ id: 'cloudsync', every: 60_000, run: (ctx) => sync(ctx) }],

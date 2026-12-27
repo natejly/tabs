@@ -113,7 +113,9 @@ for (const name of PAGES.filter((n) => n !== 'Advanced')) { // the one free choi
     for (const c of changed) {
       const l = loc(page, c)
       if (!(await l.count())) continue // the row is only there while another one is set a certain way
-      const after = await read(l, c.kind)
+      // Saved values arrive a moment after the page draws, later still on a busy computer.
+      let after = await read(l, c.kind)
+      for (let i = 0; after !== c.now && i < 50; i++) { await page.waitForTimeout(100); after = await read(l, c.kind).catch(() => after) }
       if (after !== c.now) lost.push(`${c.id} (${c.kind}): set ${c.now}, reads ${after} after reload`)
     }
     console.log(`${name}: ${changed.length} of ${found.length} controls changed and re-read`)

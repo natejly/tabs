@@ -47,10 +47,12 @@ export const SETTINGS_WHERE = {
   devices: ['backends', 'Paired devices'],
   data: ['data'],
   backups: ['data', 'Backups'],
+  libraryBackup: ['data', 'Library backup'],
+  cloud: ['data', 'Tabs Cloud'],
   memoryFiles: ['data', 'Memory files'],
   services: ['advanced', 'Services'],
+  advanced: ['advanced'],
   botComputerSetup: ['advanced', 'Setup'],
-  botComputers: ['advanced', 'Bot computers'],
   unsignedPlugins: ['labs', undefined, 'dev'],
   context: ['advanced/tuning', 'Context', 'dev'],
   agentLoop: ['advanced/tuning', 'Agent loop', 'dev'],
@@ -69,6 +71,6 @@ const where = (k: SettingsPlace): string => {
 /** "Settings > Models > Connect" and so on, ready to drop into a sentence. */
 export const SETTINGS_PATHS = Object.fromEntries((Object.keys(SETTINGS_WHERE) as SettingsPlace[]).map((k) => [k, where(k)])) as Record<SettingsPlace, string>
 
-/** Where a capability's provider is picked: next to what it affects, else Advanced > Services. */
-const SLOT_WHERE: Partial<Record<string, SettingsPlace>> = { sandbox: 'botComputers', browser: 'botsBrowser', transcriber: 'voice', 'credential-store': 'secretProviders', 'local-runtime': 'localModels' }
+/** Where a capability's provider is picked: next to what it affects, else Advanced > Services. Bot computers: the page alone, because the choice sits in a different part of it on a Mac than elsewhere. */
+const SLOT_WHERE: Partial<Record<string, SettingsPlace>> = { sandbox: 'advanced', browser: 'botsBrowser', transcriber: 'voice', 'credential-store': 'secretProviders', 'local-runtime': 'localModels' }
 export const slotPath = (slot: string): string => SETTINGS_PATHS[SLOT_WHERE[slot] ?? 'services']

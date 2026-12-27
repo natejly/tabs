@@ -1,8 +1,8 @@
 import { NATURAL_WPM, TALK_SILENCE_MAX, TALK_SILENCE_MIN, TALK_WPM_MAX, TALK_WPM_MIN, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, type AppleSpeechPrefs, type ExistingModel, type LocalWhisperStatus, type TalkListen, type TranscriptionInfo, type VoiceDevice, type VoiceIdleUnload } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, errText, existingWhisperModels, linkWhisperModel, removeWhisperModel, setWhisperModel, transcriptionInfo, transcriptionLocal, unloadWhisper } from '../../api'
 import { Placed } from '../../components/PluginSurfaces'
-import { TranscriberFields } from '../../components/TranscriberFields'
+import { modelError, TranscriberFields } from '../../components/TranscriberFields'
 import { useApp } from '../../context'
 import { showToast } from '../../lib/toast'
 import { MoreBlocks, Sec, type Save } from '../../pages/common'
@@ -47,6 +47,11 @@ export function VoicePage({ save }: { save: Save }) {
     const t = setInterval(() => { transcriptionLocal().then((l) => { setLocal(l); if (!l.download) refresh() }).catch(() => {}) }, 1000)
     return () => clearInterval(t)
   }, [local?.download, refresh])
+  // A failed model download is told under More, so More opens for it, and stays open when Download is pressed again (that clears the error).
+  const failed = modelError(local)
+  const [look, setLook] = useState(false)
+  useEffect(() => { if (failed) setLook(true) }, [failed])
+  const told = failed && <div className="error-text" role="alert">{errText(failed)}</div> // under the model it is about, or last when the filter hides that one
   const act = async (fn: () => Promise<LocalWhisperStatus | unknown>) => { setErr(null); try { const r = await fn(); if (r && typeof r === 'object' && 'models' in r) setLocal(r as LocalWhisperStatus) } catch (e) { setErr(errText(e)) } refresh() }
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   const talk = window.desktop?.talk
@@ -96,7 +101,7 @@ export function VoicePage({ save }: { save: Save }) {
         </Sec>
       )}
       <Placed title={t('Voice')} place="voice" split />
-      <MoreBlocks>
+      <MoreBlocks defaultOpen={look}>
       <Sec title={t('Live text')}>
         <SettingRow setting="voice.streaming" label={t('Streaming transcription')} desc={t('Words appear as you speak. Local models only.')}>
           <Switch checked={settings.voiceStreaming} label={t('Streaming transcription')} onChange={(v) => void save({ voiceStreaming: v })} />
@@ -113,10 +118,13 @@ export function VoicePage({ save }: { save: Save }) {
         {models.map((m) => {
           const on = local!.model === m.id, dl = local!.download?.model === m.id ? local!.download : null
           return (
-            <SettingRow key={m.id} label={m.label} desc={dl ? `Downloading ${Math.round(dl.received / 1e6)}${dl.total ? ` of ${Math.round(dl.total / 1e6)}` : ''} MB` : `${m.mb} MB · ${m.ready ? (m.linked ? 'Your own file' : 'Downloaded') : 'Not downloaded'}${on ? ' · In use' : ''}`}>
+            <Fragment key={m.id}>
+            <SettingRow label={m.label} desc={dl ? `Downloading ${Math.round(dl.received / 1e6)}${dl.total ? ` of ${Math.round(dl.total / 1e6)}` : ''} MB` : `${m.mb} MB · ${m.ready ? (m.linked ? 'Your own file' : 'Downloaded') : 'Not downloaded'}${on ? ' · In use' : ''}`}>
               {on && m.ready ? <span className="hint">{t('In use')}</span> : <Button size="sm" disabled={!!local!.download} onClick={() => void act(() => setWhisperModel(m.id))}>{m.ready ? t('Use model') : t('Download')}</Button>}
               {m.ready && !on && <Button size="sm" variant="ghost" onClick={() => void act(() => removeWhisperModel(m.id))}>{m.linked ? t('Unlink') : t('Delete')}</Button>}
             </SettingRow>
+            {on && told}
+            </Fragment>
           )
         })}
         {existing.map((f) => (
@@ -129,6 +137,7 @@ export function VoicePage({ save }: { save: Save }) {
           <input className="input" aria-label={t('Path to a model file')} placeholder={t('/path/to/ggml-base.bin')} style={{ minWidth: 200 }} value={linkPath} onChange={(e) => setLinkPath(e.target.value)} />
           <Button size="sm" disabled={!linkPath.trim()} onClick={() => void act(() => linkWhisperModel(linkId, linkPath.trim()).then((r) => { setLinkPath(''); return r }))}>{t('Link')}</Button>
         </SettingRow>
+        {!models.some((m) => m.id === local?.model) && told}
         {err && <div className="error-text" role="alert">{err}</div>}
       </Sec>
       {window.desktop?.restartAudioService && (

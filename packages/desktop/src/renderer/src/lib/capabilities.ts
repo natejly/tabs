@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { macHost } from '../../../shared/platformWords'
 import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@boathouse/protocol'
 
 type Provider = CapabilitySlot['providers'][number]
@@ -21,8 +22,9 @@ export const optionLabel = (p: Provider): string => (p.available || !p.platforms
 export const optionDisabled = (p: Provider): boolean => !p.available || p.state === 'error' || p.state === 'needs_connection'
 
 /** The Settings row where a slot's provider is picked (its page comes from the registry, so it cannot go stale). */
-const SLOT_ROW: Partial<Record<SlotId, string>> = { sandbox: 'computer.runtime', browser: 'services.browser', transcriber: 'voice.transcribe-with', 'credential-store': 'services.secrets', 'local-runtime': 'models.local-backend' }
-export const slotRow = (slot: SlotId): string => SLOT_ROW[slot] ?? 'apps.engines'
+const SLOT_ROW: Partial<Record<SlotId, string>> = { browser: 'services.browser', transcriber: 'voice.transcribe-with', 'credential-store': 'services.secrets', 'local-runtime': 'models.local-backend' }
+/** Bot computers have a choice of runtime on a Mac only; elsewhere the Setup checklist has what there is to fix. */
+export const slotRow = (slot: SlotId): string => (slot === 'sandbox' ? (macHost() ? 'computer.runtime' : 'health.checklist') : SLOT_ROW[slot] ?? 'apps.engines')
 
 export const labelOf = (s: CapabilitySlot, id: string | undefined): string | undefined => (id ? (s.providers.find((p) => p.id === id)?.label ?? id) : undefined)
 

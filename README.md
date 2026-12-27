@@ -63,11 +63,11 @@ Do not run it while an installed Tabs is running: they use the same port and dat
 ## First-time setup
 
 1. Open Tabs. The setup page asks you to set up one agent: sign in to a Claude or ChatGPT plan, or install a coding agent from there. You can also start without one.
-2. The rest is optional: look, browser import, apps, phone, sync and your first Bot. Run it again any time with **Settings > General > Run setup again**.
+2. The rest is optional: look, browser import, apps, phone, sync and your first Bot. Run it again any time with **Run setup again** in **Settings > General > Get started**.
 3. To give Bots computers of their own, install Docker (or Apple containers on a Mac) and turn computers on for a Bot.
    Nothing starts until you say so.
 
-To use API keys instead, open **Settings > Models**, or copy `.env.example` to `.env` when running from source.
+Local models, and hosted ones that take an API key (OpenRouter, Gemini, DeepSeek, Groq, Together or any OpenAI-compatible address), are connected in **Settings > Models > Local models**.
 
 ## Where your data lives
 
@@ -75,7 +75,7 @@ To use API keys instead, open **Settings > Models**, or copy `.env.example` to `
 | --- | --- |
 | Chats, memory, files, settings, vault, logs | `~/.boathouse/` (set `BOATHOUSE_DATA_ROOT` to move it) |
 | Browser cookies, logins and window state | the app data folder named `Boathouse` (`~/.config/Boathouse` on Linux, `~/Library/Application Support/Boathouse` on macOS) |
-| Encrypted backups (when you turn them on) | a folder you can see in **Settings > Safety > Backups** |
+| Encrypted backups (when you turn them on) | a folder you can see in **Settings > Backup & storage > Backups** |
 
 The folder names keep the project's old name on purpose, so existing data is not lost. Keep `secrets.key` in the data folder with any copy you make; without it the stored secrets cannot be read.
 
@@ -142,4 +142,4 @@ Host (the computer that runs the agents):
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.boathouse/server.json`.
 
-Use it from the app on another computer with **Settings > Serving > Pair a new server** (a pairing code or join link; `tabs pair --owner` prints one). To lend another computer to this server, see [linked computers](docs/guide/linked-computers.md). Use the HTTPS Tailscale URL, not plain http, over a network.
+Use it from the app on another computer with **Settings > Serving > Pair another computer** (a pairing code or join link; `tabs pair --owner` prints one). To lend another computer to this server, see [linked computers](docs/guide/linked-computers.md). Use the HTTPS Tailscale URL, not plain http, over a network.

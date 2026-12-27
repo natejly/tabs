@@ -1,8 +1,11 @@
-import type { TranscriptionInfo } from '@boathouse/protocol'
+import type { LocalWhisperStatus, TranscriptionInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText, installWhisper, transcriptionLocal } from '../api'
 import { Button } from '../ui'
 import { t } from '../../../shared/i18n'
+
+/** Why the last speech-model download failed. Only once whisper itself is there (TranscriberFields says it until then), and gone as soon as the model in use is on disk. */
+export const modelError = (l: LocalWhisperStatus | undefined): string | undefined => (l?.binary && !l.ready ? l.error : undefined)
 
 /** Install local whisper, with the download's progress. Shown only until it is installed; the engine and the model are picked on Settings > Voice. */
 export function TranscriberFields({ info, setInfo, refresh }: { info: TranscriptionInfo | null; setInfo: (f: (i: TranscriptionInfo | null) => TranscriptionInfo | null) => void; refresh(): void }) {

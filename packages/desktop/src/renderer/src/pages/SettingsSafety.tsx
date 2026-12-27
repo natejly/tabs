@@ -10,7 +10,7 @@ import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
 import { AUTONOMY, botsWithOwnLevel, displayedAutonomy } from '../lib/nav'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { Activity } from './Activity'
-import { PageSections } from './blocks'
+import { GroupRows, PageSections } from './blocks'
 import { Sec, type PageProps, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
@@ -99,7 +99,7 @@ function StopAll() {
 /** Settings > Safety: what Bots may do, then your secrets (a plugin's). Per-area modes and the free-text rules are under More, which opens by itself while an area is custom. */
 export function SafetyPage(props: PageProps) {
   const { save, devMode } = props
-  const { settings, agents, setEditor, navigate } = useApp()
+  const { settings, agents, setEditor } = useApp()
   const shown = displayedAutonomy(settings)
   const own = botsWithOwnLevel(agents, settings.autonomy)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
@@ -129,9 +129,7 @@ export function SafetyPage(props: PageProps) {
       )}
       <div className="stack gap"><span className="item-title">{t('Always ask me before')}</span><DangerList save={save} /></div>
       <TrustedDomains save={save} />
-      <SettingRow label={t('Coding sessions')} desc={t('They have their own approvals.')}>
-        <Button size="sm" onClick={() => navigate('settings:coding/sessions#coding.permission-act')}>{t('Open Sessions')}</Button>
-      </SettingRow>
+      <GroupRows page="safety" group="bots" {...props} />
     </Sec>
   )
   return (

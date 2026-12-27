@@ -154,7 +154,7 @@ function Connected({ st, setting, act, busy, err }: { st: CloudState; setting?: 
   )
 }
 
-/** Settings > Connections > Tabs Cloud (also the plugin's app page in Dev mode): three steps to connect, then what syncs, the computers and the way out. */
+/** Settings > Backup & storage > Tabs Cloud: three steps to connect, then what syncs, the computers and the way out. */
 export function CloudSyncView({ setting }: { plugin?: AppRow; onChanged?(): void; setting?: string }) {
   const [st, setSt] = useState<CloudState | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)

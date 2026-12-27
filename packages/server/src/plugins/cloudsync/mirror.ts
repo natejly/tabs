@@ -160,7 +160,7 @@ function placeNew(file: string, data: Buffer): void {
   } finally { fs.rmSync(tmp, { force: true }) }
 }
 
-/** Writes a cloud repo into the local backups folder, where Settings > Backups lists and restores it. */
+/** Writes a cloud repo into the local backups folder, where Settings > Backup & storage > Backups lists and restores it. */
 export function download(ctx: Ctx, id: string): Promise<{ files: number }> {
   return lock(ctx, async () => {
     const l = need(ctx)

@@ -1,7 +1,7 @@
 import { useApp } from '../../context'
 import { Sec, type PageProps, type SettingsBlock } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
-import { Banner, Segmented, Switch } from '../../ui'
+import { Banner, Button, Segmented, Switch } from '../../ui'
 import { MergeMethodRow, PullsMoreRows } from '../pulls/PullsSettings'
 import { ArchivedSessions } from './ArchivedSessions'
 import { ClaudeSetupCard } from './ClaudeSetupCard'
@@ -29,6 +29,12 @@ function Permissions({ save }: PageProps) {
       </SettingRow>
     </Sec>
   )
+}
+
+/** A row of another page that leads to one of ours on Sessions. */
+function SessionsLink({ label, desc, row }: { label: string; desc: string; row: string }) {
+  const { navigate } = useApp()
+  return <SettingRow label={label} desc={desc}><Button size="sm" onClick={() => navigate(`settings:coding/sessions#${row}`)}>{t('Open Sessions')}</Button></SettingRow>
 }
 
 function InSession({ save }: PageProps) {
@@ -85,7 +91,12 @@ export const settingsPages: Record<string, SettingsBlock> = {
   longSessions: { page: 'coding/sessions', order: 50, more: true, Page: () => <Sec title={t('Long sessions')}><LongSessionRows /></Sec> },
   listDetails: { page: 'coding/sessions', order: 60, more: true, Page: () => <Sec title={t('Session list details')}><RowLayoutSettings /><SessionListSettings /></Sec> },
   // Projects & Git
-  projects: { page: 'coding/git', order: 10, Page: () => <Sec title={t('Projects')} setting="coding.projects"><ReposSettings /></Sec> },
+  projects: { page: 'coding/git', order: 10, Page: () => (
+    <Sec title={t('Projects')} setting="coding.projects">
+      <ReposSettings />
+      <SessionsLink label={t('Project overrides')} desc={t('One project\'s own merge method, commit wording, submodules and more.')} row="coding.scope" />
+    </Sec>
+  ) },
   worktrees: { page: 'coding/git', order: 20, Page: () => <Sec title={t('Worktrees')}><WorktreeRows /></Sec> },
   git: { page: 'coding/git', order: 30, Page: () => <Sec title={t('Git and pull requests')}><MergeMethodRow /><CommitRows /></Sec> },
   branches: { page: 'coding/git', order: 40, more: true, Page: () => <Sec title={t('Branches and folders')}><BranchRows /></Sec> },
@@ -95,6 +106,7 @@ export const settingsPages: Record<string, SettingsBlock> = {
   view: { page: 'coding/view', order: 10, Page: CodeView },
   terminal: { page: 'coding/view', order: 20, Page: () => <Sec title={t('Terminal')}><TerminalRows /></Sec> },
   // Parts of other pages
+  approvals: { page: 'safety', group: 'bots', Page: () => <SessionsLink label={t('Coding sessions')} desc={t('They have their own approvals.')} row="coding.permission-act" /> },
   archive: { page: 'archive', Page: () => <ArchivedSessions /> },
   notify: { page: 'notifications', order: 20, Page: () => <Sec title={t('Coding sessions')}><NotifySettings /></Sec> },
   kept: { page: 'data', group: 'kept', order: 20, Page: () => <RetentionRow /> },

@@ -7,7 +7,7 @@ A Bot can have its own Linux computer (a container on Docker, or Apple container
 A computer starts only when you say so: write something like "start the VM" or "start your computer", or press **Start** where the app offers it. A Bot that needs one asks with a card instead of starting it. Asking for a task that would need one is not a yes. A computer stops after 30 idle minutes and when Tabs quits; starting it again needs a new yes.
 
 1. Install Docker (or Apple containers).
-2. Turn computers on for the Bot (**Settings > Connections**, or the Bot's **Computer** tab in Bot settings) and start it. The image is built once, in the app or with `pnpm box:build`.
+2. Turn computers on for the Bot: with [Dev mode](BOATHOUSE.md#dev-mode) on, **Settings > Engines & plugins > Built-in features**, then **Core** and its **Computers** list. Then start it; the **Computer** tab in Bot settings shows its state. The image is built once, in the app or with `pnpm box:build`.
 3. Open **Computer** on the New tab, or type `/screen`, to watch. **Take over** gives you the mouse and keyboard and pauses the Bot.
 
 Clicking and typing on the Bot's screen is an action that can ask first. Files the Bot makes there are yours to see only once it delivers them, or when it saves them in its own files folder. A Bot can also keep a home folder on the server that outlives the app; its settings set its daily minutes and disk space, and how much it may do alone.

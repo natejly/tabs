@@ -119,7 +119,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'browser', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
   e('general.browser-device', 'Default device size', 'browser', { key: 'browserDevice', kw: ['device toolbar', 'viewport', 'responsive', 'phone', 'tablet', 'iphone', 'ipad', 'size', 'browser'] }),
   e('general.browser-appearance', 'Default page appearance', 'browser', { key: 'browserAppearance', kw: ['dark', 'light', 'prefers-color-scheme', 'color scheme', 'page theme', 'browser'] }),
-  e('general.browser-artifacts-days', 'Keep your page captures for', 'data', { was: ['Keep page captures for'], key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
+  e('general.browser-artifacts-days', 'Keep page captures and recordings for', 'data', { was: ['Keep page captures for', 'Keep your page captures for'], key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'recording', 'video', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
   // Voice
   e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
   e('voice.language', 'Spoken language', 'voice', { was: ['Language'], key: 'voiceLanguage', kw: ['dictation', 'speech', 'auto', 'detect', 'english', 'multilingual', 'translate'] }),

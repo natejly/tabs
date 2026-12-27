@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { SETTINGS_WHERE } from '@boathouse/protocol'
-import { expect, test } from '../fixtures'
+import { expect, stubApi, test } from '../fixtures'
 import { PAGE_LABELS, openFolds, openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 import { SETTINGS_GROUPS, type SettingsPage } from '../../src/renderer/src/lib/nav'
@@ -43,7 +43,7 @@ test('every page opens, fits, and shows each of its rows once; the places named 
     await page.waitForTimeout(400) // rows load from the server
     await openFolds(page)
     for (const [key, [p, section]] of Object.entries(SETTINGS_WHERE) as [string, readonly [SettingsPage, string?]][]) {
-      if (p === id && section && (key !== 'botComputers' || mac)) await expect(page.locator(S), `SETTINGS_WHERE.${key}: messages send people to "${section}" on ${p}`).toContainText(section) // Bot computers has a choice on a Mac only
+      if (p === id && section) await expect(page.locator(S), `SETTINGS_WHERE.${key}: messages send people to "${section}" on ${p}`).toContainText(section)
     }
     const got = await page.locator(S).evaluate((root) => {
       const wide = [...root.querySelectorAll('.set-row, .field')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => (e.querySelector('.set-row-label, label')?.textContent ?? '').trim())
@@ -130,5 +130,64 @@ test('a setting has one home: other pages link to it', async ({ page }) => {
   await page.locator(S).getByRole('button', { name: 'Open Sessions' }).click()
   await expect(crumb(page)).toHaveText('Sessions')
   await expect(page.locator(`${S} [data-setting="coding.permission-act"]`)).toBeInViewport()
+  await openSettingsPage(page, 'coding/git')
+  await page.locator(S).getByRole('region', { name: 'Projects', exact: true }).getByRole('button', { name: 'Open Sessions' }).click()
+  await expect(crumb(page)).toHaveText('Sessions')
+  await expect(page.locator(`${S} [data-setting="coding.scope"]`)).toBeInViewport()
+})
+
+test('a link to a Dev mode page while Dev mode is off says so and offers the switch', async ({ page, env }) => {
+  await navigate(env, 'settings:advanced/server')
+  await expect(crumb(page)).toHaveText(PAGE_LABELS.general)
+  const note = page.locator(`${S} .banner`, { hasText: 'only shown in Dev mode' })
+  await expect(note).toContainText(`${PAGE_LABELS['advanced/server']} is only shown in Dev mode.`)
+  await note.getByRole('button', { name: 'Turn on Dev mode' }).click()
+  await expect(crumb(page)).toHaveText(PAGE_LABELS['advanced/server'])
+  await expect(note).toHaveCount(0)
+  await setDev(page, false)
+  await navigate(env, 'settings:advanced/server')
+  await note.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(note).toHaveCount(0)
+})
+
+test('Dev mode: the Library backup and Tabs Cloud pages under Built-in features link to their section instead of repeating it', async ({ page }) => {
+  await setDev(page, true)
+  for (const [name, row] of [['Library backup', 'apps.library-backup'], ['Tabs Cloud', 'apps.cloud']] as const) {
+    await openSettingsPage(page, 'advanced/engines')
+    await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: new RegExp(name) }).first().click()
+    const app = page.locator('.app-detail')
+    await expect(app).toContainText('Its settings are under Backup & storage.')
+    await expect(app.getByRole('region', { name, exact: true }), `${name} is drawn once more`).toHaveCount(0)
+    await app.getByRole('button', { name: 'Open Backup & storage' }).click()
+    await expect(crumb(page)).toHaveText(PAGE_LABELS.data)
+    await expect(page.locator(`${S} [data-setting="${row}"]`)).toHaveCount(1)
+  }
+})
+
+test('names say what a row does: wrap switches together, two permission lists without a shared name, captures with recordings', async ({ page }) => {
+  await openSettingsPage(page, 'coding/view')
+  const rows = await page.locator(`${S} [data-setting]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-setting')))
+  const at = rows.indexOf('appearance.code-word-wrap')
+  expect(rows.slice(at, at + 3)).toEqual(['appearance.code-word-wrap', 'coding.diff-wrap', 'coding.file-wrap'])
+  await openSettingsPage(page, 'coding/sessions')
+  const act = page.locator(`${S} [data-setting="coding.permission-act"] select`)
+  await expect(act.locator('option')).toHaveText(['Ask', 'Allow edits', 'Allowed tools'])
+  await expect(act).toHaveValue('auto') // the stored word stays
+  await openSettingsPage(page, 'data')
+  await expect(page.locator(`${S} [data-setting="general.browser-artifacts-days"]`)).toContainText('Keep page captures and recordings for')
+})
+
+test('a speech model that could not be downloaded says so on Voice, with "More" open for it', async ({ page, env, theme, size }) => {
+  const FAILED = 'Downloading the model failed. Check the internet connection and try again.'
+  const info = (await (await fetch(`${env.url}/api/transcription`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { local: Record<string, unknown> }
+  await stubApi(page, /^\/api\/transcription$/, () => ({ json: { ...info, local: { ...info.local, binary: '/usr/bin/whisper-cli', ready: false, error: FAILED } } }))
+  await page.reload() // the stub is in the page from its next load
+  await page.locator('.rail').waitFor()
+  await navigate(env as never, 'settings:voice') // not openSettingsPage: that opens every fold itself
+  await expect(crumb(page)).toHaveText(PAGE_LABELS.voice)
+  const told = page.locator(S).getByRole('region', { name: 'Speech models' }).getByRole('alert')
+  await expect(told).toHaveText(FAILED)
+  await told.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: shotPath('feat-settings-rebuild', `voice-model-failed.${theme}.${size.width}.png`) })
 })
 

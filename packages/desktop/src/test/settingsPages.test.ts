@@ -46,3 +46,12 @@ test('rows a plugin adds to a named group are drawn: the page has a section that
   assert.ok(asked.length > 3)
   assert.deepEqual(asked.filter((g) => !drawn.has(g)), [])
 })
+
+test('the Safety page names no coding feature; the coding plugin adds its row to "What Bots can do"', () => {
+  assert.doesNotMatch(read('pages/SettingsSafety.tsx'), /Coding sessions|coding\/sessions|coding\.permission/)
+  assert.match(read('plugins/claude-code/settings.tsx'), /page: 'safety', group: 'bots'[^\n]*row="coding\.permission-act"/)
+})
+
+test('Projects links to the settings one project can override', () => {
+  assert.match(read('plugins/claude-code/settings.tsx'), /page: 'coding\/git'[^\n]*\n[^\n]*setting="coding\.projects">\s*<ReposSettings \/>\s*<SessionsLink [^\n]*row="coding\.scope"/)
+})

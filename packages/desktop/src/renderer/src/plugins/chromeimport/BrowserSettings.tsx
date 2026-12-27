@@ -265,11 +265,11 @@ export function BrowserSettings() {
   )
 }
 
-/** How long screenshots of your own Browser tabs stay (Settings > Backup & storage). */
+/** How long page screenshots and tab recordings stay (Settings > Backup & storage). They share one folder, so a Bot's recordings go with yours; a Bot's screenshots and logs are the server's (coding.retention). */
 export function CapturesRow() {
   const { settings, patchSettings } = useApp()
   return (
-    <SettingRow setting="general.browser-artifacts-days" label={t('Keep your page captures for')} desc={t('Older page screenshots are deleted.')}>
+    <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures and recordings for')} desc={t('Older page screenshots and tab recordings are deleted, a Bot\'s recordings too.')}>
       {(id) => (
         <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
           {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}

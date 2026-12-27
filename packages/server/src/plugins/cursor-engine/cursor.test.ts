@@ -787,7 +787,7 @@ t('not signed in: the session fails with the plain sign-in step and nothing runs
     const id = await x.start({ prompt: 'SHELL: echo x > x.txt' })
     await x.settle(id)
     assert.equal(x.get(id).state, 'failed')
-    assert.match(x.get(id).error ?? '', /isn't signed in.*Sign in with Cursor/)
+    assert.match(x.get(id).error ?? '', /isn't signed in.*Settings > Coding agents > Engine setup > Cursor SDK and choose Sign in with Cursor/) // the card with that button, not the Cursor CLI's
     assert.ok(!lines().some((l) => l.create || l.ran))
   } finally { delete process.env.FAKE_CURSOR_AUTH }
 })
