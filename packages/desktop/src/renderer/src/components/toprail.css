@@ -139,6 +139,7 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 
 /* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller, which (with its no-drag box) starts at y=0 here. */
 .native-fs .top-rail :is(.bs-scroll, .bs-bot, .bs-bot-list) { align-self: stretch; }
+.native-fs .top-rail .bs-sep { margin-top: 6px; } /* its box now starts 6px higher: still level with the tabs */
 .native-fs .top-rail .bs-tab .bs-body { position: relative; }
 .native-fs .top-rail .bs-tab .bs-body::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; }
 

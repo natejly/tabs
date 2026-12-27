@@ -107,11 +107,16 @@ test('every visible tab and group name answers a press, wherever the strip goes'
 test('macOS full screen: a press at the very top of the screen is the tab under it', async ({ page, env }) => {
   await width(env, page, 1600)
   await open(page, nums(3))
+  // the divider before a Bot's tabs, which shares the row's box (a real one needs a Bot with a page open)
+  await page.locator('.top-rail .bs-scroll').evaluate((s) => { const d = document.createElement('span'); d.className = 'bs-sep'; d.dataset.testid = 'probe-sep'; s.append(d) })
+  const sepY = async () => (await page.getByTestId('probe-sep').boundingBox())!.y, before = await sepY()
   await page.evaluate(() => document.documentElement.classList.add('native-fs')) // what main's full screen message sets; a real Space would take the screen
   await settled(page)
   expect((await mask(page)).dead).toEqual([])
   const b = (await named(page, 'Page-1').boundingBox())!
   expect(b.y, 'the tab itself did not move').toBeGreaterThan(3)
+  expect(await sepY(), 'nor did the divider').toBe(before)
+  await page.getByTestId('probe-sep').evaluate((d) => d.remove())
   await page.mouse.click(b.x + 20, 1)
   await expect(named(page, 'Page-1')).toHaveClass(/\bon\b/)
   await page.evaluate(() => document.documentElement.classList.remove('native-fs'))
