@@ -1,7 +1,8 @@
 // One scroll area for a command and its output, with a handle to resize it, as T3 Code's output panel has. See THIRD_PARTY_NOTICES.md.
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '../../../../../shared/i18n'
 import { OUT_MIN, outClamp, outKey, outMax } from './outputSize'
+import { Resized } from './resizedCtx'
 import './outputBox.css'
 
 const SLACK = 8 // this close to the foot still counts as following it
@@ -14,6 +15,8 @@ export function OutputBox({ children, live }: { children: ReactNode; live?: stri
   const last = useRef(size)
   const foot = useRef(true)
   const drag = useRef<{ id: number; offset: number } | null>(null)
+  const resized = useContext(Resized)
+  const resize = (h: number | null) => { if (h !== height && h !== size.now) resized?.(); setHeight(h) }
   const measure = () => {
     const el = box.current
     if (!el?.offsetHeight) return // folded away: keep what it was
@@ -35,10 +38,10 @@ export function OutputBox({ children, live }: { children: ReactNode; live?: stri
         onScroll={(e) => { const el = e.currentTarget; foot.current = el.scrollHeight - el.scrollTop - el.clientHeight <= SLACK }}>{children}</div>
       {(size.over || height !== null) && <div className="tl-outgrip" role="separator" aria-orientation="horizontal" aria-label={t('Resize command output')} aria-valuemin={OUT_MIN} aria-valuemax={Math.max(size.now, size.max)} aria-valuenow={size.now} tabIndex={0}
         onPointerDown={(e) => { if (e.button !== 0 || !box.current) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { id: e.pointerId, offset: e.clientY - box.current.offsetHeight } }}
-        onPointerMove={(e) => { if (drag.current?.id === e.pointerId) setHeight(outClamp(e.clientY - drag.current.offset, size.max)) }}
+        onPointerMove={(e) => { if (drag.current?.id === e.pointerId) resize(outClamp(e.clientY - drag.current.offset, size.max)) }}
         onLostPointerCapture={() => { drag.current = null }}
-        onDoubleClick={() => setHeight(null)}
-        onKeyDown={(e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; const h = outKey(e.key, size.now, size.max); if (h === undefined) return; e.preventDefault(); e.stopPropagation(); setHeight(h) }} />}
+        onDoubleClick={() => resize(null)}
+        onKeyDown={(e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; const h = outKey(e.key, size.now, size.max); if (h === undefined) return; e.preventDefault(); e.stopPropagation(); resize(h) }} />}
     </div>
   )
 }
