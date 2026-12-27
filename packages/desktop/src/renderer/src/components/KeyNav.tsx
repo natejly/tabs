@@ -7,6 +7,7 @@ import { toggleRail } from '../lib/railHidden'
 import { keyAction, listIndex, MODAL, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { ShortcutGroups } from './ShortcutList'
+import { flashRow } from '../lib/reveal'
 import { VIEWS } from '../lib/nav'
 import { untitledNote } from '../lib/library'
 import { Modal } from '../ui'
@@ -110,7 +111,7 @@ export function KeyNav() {
         const clamp = els[Math.min(els.length - 1, Math.max(0, i))]
         const el = short ? clamp : els[i]
         const hit = el ?? clamp // past either end the scroll goes to that end, and the first or last message flashes
-        if (hit) { navCur.set(sc, hit.id); hit.classList.remove('msg-flash'); void hit.offsetWidth; hit.classList.add('msg-flash'); setTimeout(() => hit.classList.remove('msg-flash'), 1200) }
+        if (hit) { navCur.set(sc, hit.id); flashRow(hit, 'msg-flash', 1200) }
         sc.scrollTo({ top: el ? tops[els.indexOf(el)]! - 16 : i < 0 ? 0 : sc.scrollHeight })
       }
       else if (a === 'list-next' || a === 'list-prev') {

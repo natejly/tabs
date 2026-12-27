@@ -269,7 +269,7 @@ hr { border: 0; border-top: var(--hairline) solid var(--border); margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .entry-flash { outline: 3px solid var(--accent); outline-offset: 2px; } /* no animation to carry the cue: keep a static highlight */
+  .entry-flash, .msg-flash { outline: 3px solid var(--accent); outline-offset: 2px; } /* no animation to carry the cue: keep a static highlight */
   .spinner { animation: spin 1.4s linear infinite !important; } /* a frozen ring reads as broken; slower, still turning */
 }
 
@@ -700,8 +700,6 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .chat .transcript { padding-inline: var(--chat-pad); }
 .chat .composer-wrap { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
 .load-earlier { color: var(--text-3); }
-.flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
-@keyframes flash { 0%, 40% { background: var(--accent-soft); } }
 
 /* messages */
 .row-user { display: flex; justify-content: flex-end; }

@@ -1,4 +1,5 @@
 import type { EntryBody } from '@boathouse/protocol'
+import { flashRow } from '../../lib/reveal'
 import { Tip } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
@@ -9,8 +10,7 @@ const jump = (entryId: string) => {
   const el = document.getElementById(`entry-${entryId}`)
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  el.classList.add('flash')
-  setTimeout(() => el.classList.remove('flash'), 1600)
+  flashRow(el)
 }
 
 export function DigestCard({ digest }: { digest: Digest }) {

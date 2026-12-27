@@ -22,7 +22,7 @@ export function CodingFind({ rows, root, show, onClose }: { rows: readonly Row[]
       if (!box) return
       const el = box.querySelector(`[data-seq="${seq}"]`)
       const target = paint(rangesIn(box, q), el ? rangesIn(el, q) : [])
-      ;(target ?? el)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      ;(target ?? el)?.scrollIntoView({ block: 'center' }) // a jump: a glide makes every match arrive late in a long thread
     }, 120)
     return () => clearTimeout(t)
   }, [seq, q, root]) // eslint-disable-line react-hooks/exhaustive-deps

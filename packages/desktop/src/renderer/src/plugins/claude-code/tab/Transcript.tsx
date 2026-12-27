@@ -276,7 +276,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  /** Jump to the owner message before/after the one at the top of the view. */
+  /** Jump to the owner message before/after the one at the top of the view. At once: a second press reads where the first one landed. */
   const stepTurn = (dir: -1 | 1) => {
     const b = box.current
     if (!b) return
@@ -284,8 +284,8 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const at = b.getBoundingClientRect().top
     const tops = [...b.querySelectorAll<HTMLElement>('.ct-owner:not(.ct-queue-row)')].map((el) => el.getBoundingClientRect().top - at)
     const t = dir < 0 ? tops.findLast((y) => y < -4) : tops.find((y) => y > 4)
-    if (t !== undefined) b.scrollTo({ top: b.scrollTop + t, behavior: 'smooth' })
-    else if (dir > 0) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' })
+    if (t !== undefined) b.scrollTo({ top: b.scrollTop + t })
+    else if (dir > 0) b.scrollTo({ top: b.scrollHeight })
   }
   const marks = useMemo(() => turnMarks(rows), [rows])
   const [onMark, setOnMark] = useState(0)

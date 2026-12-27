@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
+import { flashRow } from '../../lib/reveal'
 import { Icon } from '../icons'
 import { Button, Menu, Popover, Tip } from '../../ui'
 import { clock } from '../../lib/timeFormat'
@@ -66,10 +67,7 @@ function scrollToEntry(id: string) {
   const el = document.getElementById(`entry-${id}`)
   if (!el) return
   el.scrollIntoView({ block: 'center' })
-  el.classList.remove('entry-flash')
-  void el.offsetWidth
-  el.classList.add('entry-flash')
-  setTimeout(() => el.classList.remove('entry-flash'), 2200)
+  flashRow(el)
 }
 
 /** iMessage-style mini bubble above a reply, in the quoted message's own style and side, hooked to the reply; click jumps to the original. Nothing when the target is not loaded. */

@@ -27,7 +27,7 @@ export function ThreadFind({ agentId, sessionId, root, ensure, onClose }: { agen
       if (off || !root.current) return
       const el = root.current.querySelector(`[id="entry-${m.entryId}"]`)
       const target = paint(rangesIn(root.current, q), el ? rangesIn(el, q) : [])
-      ;(target ?? el)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      ;(target ?? el)?.scrollIntoView({ block: 'center' }) // a jump: a glide makes every match arrive late in a long thread
     }, 60))
     return () => { off = true }
   }, [matches, idx, q, root]) // eslint-disable-line react-hooks/exhaustive-deps

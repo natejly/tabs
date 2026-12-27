@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CodeSession } from '@boathouse/protocol'
+import { flashRow } from '../../../lib/reveal'
 import { Button } from '../../../ui'
 import { openView } from './CodeSessionTab'
 import { requestOpenFile } from './openFile'
@@ -16,7 +17,7 @@ export function jumpTo(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, i: Revi
   const row = i.msg ? (from.closest('.stage-item') ?? document).querySelector<HTMLElement>(`.ct-text[data-seq="${CSS.escape(i.msg)}"]`) : null
   if (!row) return
   row.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  row.classList.add('rc-flash'); setTimeout(() => row.classList.remove('rc-flash'), 1400)
+  flashRow(row)
 }
 
 function Chip({ s, r }: { s: CodeSession; r: ReviewItem }) {

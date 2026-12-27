@@ -56,6 +56,7 @@ import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
+import { flashRow } from '../lib/reveal'
 import { useGlass } from '../lib/glass'
 import { useChatFocus } from '../lib/chatFocus'
 import { BackgroundWorkers } from './Workers'
@@ -418,10 +419,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
     setFocusEntry(null)
     if (!el) return
     el.scrollIntoView({ block: 'center' })
-    el.classList.remove('entry-flash')
-    void el.offsetWidth // restart the animation if the same card is opened again
-    el.classList.add('entry-flash')
-    setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
+    flashRow(el)
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
   useEffect(() => { if (working) setPending(false) }, [working])
