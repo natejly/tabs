@@ -4,7 +4,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { ownerDirect } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { askFolder, folderState, forgetFolder, type FolderState } from '../../datafolder.js'
+import { askFolder, folderState, forgetFolder, handOver, type FolderState } from '../../datafolder.js'
 import { HttpError } from '../../util.js'
 import { deps } from './index.js'
 
@@ -40,7 +40,7 @@ export function folderRoutes(app: Hono, ctx: Ctx): void {
     gate(c)
     const { root } = z.object({ root: z.string().min(1).max(4000) }).parse(await c.req.json().catch(() => ({})))
     if (!view(ctx).others.some((o) => o.root === root)) throw new HttpError(400, 'Pick a backup you restored on this computer, or a folder Tabs used before')
-    await askFolder(ctx.cfg.dataRoot, ctx.db, root, where())
+    await askFolder(ctx.cfg.dataRoot, ctx.db, root, where(), { told: () => handOver(ctx), signal: c.req.raw.signal })
     publishFailed(ctx) // an earlier failure is over: its card goes
     ctx.audit.log('backup_use', undefined, { root })
     return c.json(view(ctx))

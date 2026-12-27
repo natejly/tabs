@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { FOLDER_FILE, readFolderChoice, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { LOCK_FILE } from '@boathouse/protocol/datalock'
-import { askFolder, folderState, forgetFolder, startFolder, type StartOptions } from './datafolder.js'
+import { askFolder, folderState, forgetFolder, isOwnData, startFolder, type StartOptions } from './datafolder.js'
 import { folder } from './datalock.helper.js'
 import { lockDataRoot } from './datalock.js'
 import { kvGet, kvSet, MIGRATIONS, openDb, seqMark, skippedSeqs, type DB } from './db.js'
@@ -213,11 +213,78 @@ describe('when it cannot be opened, the data used before is', () => {
     await use(h, h.other)
     await use(h, third)
     const opened: string[] = []
-    const s = (await h.start({ open: (d) => { opened.push(d); throw new Error('no') } }))!
-    assert.deepEqual(opened, [third, h.other])
+    const s = (await h.start({ open: (d) => { opened.push(d); if (d !== h.own) throw new Error('no') } }))!
+    assert.deepEqual(opened, [third, h.other, h.own])
     assert.equal(s.root, h.own)
+    assert.deepEqual([failure(h)!.root, failure(h)!.why], [third, 'no'], 'the owner reads about the one that was in use')
     s.lock.release()
   })
+  test('the chosen folder stays chosen when the earlier data cannot be opened either, and is used again once its drive is back', async () => {
+    const h = home()
+    await use(h, h.other)
+    const was = readFolderChoice(h.home)
+    fs.writeFileSync(path.join(h.own, 'server.db'), 'junk '.repeat(4000)) // what made the owner go to a backup
+    fs.renameSync(h.other, `${h.other} away`)
+    for (let i = 0; i < 2; i++) await assert.rejects(h.start(), /^Error: Tabs did not start: its data folder is .*Restored, but there is no Tabs data in it now\..*The earlier data could not be opened either: .*\.boathouse: its database is damaged.*Connect the drive and start Tabs again\.$/)
+    assert.deepEqual(readFolderChoice(h.home), was)
+    fs.renameSync(`${h.other} away`, h.other)
+    const s = (await h.start())!
+    assert.equal(s.root, h.other)
+    s.up(); s.lock.release()
+    assert.equal(owner(h.other), 'backup')
+  })
+  test('it also stays chosen when the rest of the start fails on the earlier data', async () => {
+    const h = home()
+    await use(h, h.other)
+    const was = readFolderChoice(h.home)
+    fs.renameSync(h.other, `${h.other} away`)
+    const s = (await h.start())!
+    assert.equal(s.root, h.own)
+    assert.equal(s.failed(new Error('a plugin threw')), false, 'the error is the owner\'s to read')
+    s.lock.release()
+    assert.deepEqual(readFolderChoice(h.home), was)
+  })
+  test('a switch asked for while the folder in use is gone: neither a crash nor a failure of it loses that folder', async () => {
+    const h = home(), third = data(path.join(h.home, 'Third'), 'third')
+    await use(h, h.other)
+    await h.ask(third)
+    fs.renameSync(h.other, `${h.other} away`)
+    const a = (await h.start())!
+    assert.equal(a.root, third)
+    a.lock.release() // cut off
+    assert.deepEqual([readFolderChoice(h.home).root, readFolderChoice(h.home).trying], [h.other, true])
+    const opened: string[] = []
+    const b = (await h.start({ open: (d) => { opened.push(d); throw new Error('no') } }).catch((e: Error) => e)) as Error
+    assert.deepEqual(opened, [h.own], 'the one that was cut off is not tried again')
+    assert.match(b.message, /did not start/)
+    assert.deepEqual([readFolderChoice(h.home).root, readFolderChoice(h.home).next], [h.other, undefined])
+  })
+})
+
+test('what the data in use has to say reaches the start that opens the other data, and is gone once that is up', async () => {
+  const h = home(), db = openDb(h.own, decl)
+  try { await askFolder(h.own, db, h.other, { env, home: h.home }, { told: () => ({ devices: [{ id: 'd1', at: 5 }] }) }) } finally { db.close() }
+  const s = (await h.start())!
+  assert.deepEqual(s.told, { devices: [{ id: 'd1', at: 5 }] })
+  s.up(); s.lock.release()
+  assert.doesNotMatch(fs.readFileSync(path.join(h.home, FOLDER_FILE), 'utf8'), /d1/)
+  const again = (await h.start())!
+  assert.equal(again.told, undefined)
+  again.lock.release()
+})
+
+test('only the owner\'s own data may claim what is outside it: also while it is being opened, never a copy opened beside it', async () => {
+  const h = home(), copy = data(path.join(h.home, 'copy'), 'copy'), at = { env, home: h.home }
+  assert.equal(isOwnData(h.own, at), true)
+  assert.equal(isOwnData(h.other, at), false)
+  assert.equal(isOwnData(copy, { env: { BOATHOUSE_DATA_ROOT: copy }, home: h.home }), false)
+  await h.ask(h.other)
+  assert.equal(isOwnData(h.other, at), false, 'only asked for')
+  const s = (await h.start())!
+  assert.equal(isOwnData(h.other, at), true)
+  assert.equal(isOwnData(copy, { env: { BOATHOUSE_DATA_ROOT: copy }, home: h.home }), false)
+  s.up(); s.lock.release()
+  assert.deepEqual([isOwnData(h.other, at), isOwnData(h.own, at)], [true, false])
 })
 
 describe('what is refused before anything changes', () => {
@@ -240,6 +307,12 @@ describe('what is refused before anything changes', () => {
     b.fill(0x5a, 4096, 12288)
     fs.writeFileSync(f, b)
     await no(h, h.other, /database is damaged/)
+  })
+  test('when the app that asked is gone by the time the check is over', async () => {
+    const h = home(), db = openDb(h.own, decl), c = new AbortController(), asked = askFolder(h.own, db, h.other, { env, home: h.home }, { signal: c.signal })
+    c.abort()
+    try { await assert.rejects(asked, /Nothing was changed/) } finally { db.close() }
+    assert.deepEqual(readFolderChoice(h.home), {})
   })
   test('a folder the owner names with BOATHOUSE_DATA_ROOT', async () => {
     const h = home(), set = data(path.join(h.home, 'mine'), 'mine')

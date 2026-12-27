@@ -1,4 +1,4 @@
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { holdsData, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
 import { redactLines, rotateLog } from './logic'
@@ -13,8 +13,14 @@ export function dataRoot(): string {
 
 export const dataFile = (name: string) => join(dataRoot(), name)
 
-export function logsDir(): string {
-  const d = join(dataRoot(), 'logs')
+/** The folder a server started now is going to open: the one a switch asks for, else the data folder. */
+export function startRoot(): string {
+  const root = dataRoot(), { next, trying } = readFolderChoice()
+  return next && !trying && isHomeFolder(lastingRoot(root)) && holdsData(next.root) ? next.root : root
+}
+
+export function logsDir(root = dataRoot()): string {
+  const d = join(root, 'logs')
   mkdirSync(d, { recursive: true, mode: 0o700 })
   return d
 }
@@ -35,9 +41,9 @@ export function packagedFork(env: Record<string, string>, resources: string, roo
 
 /**
  * Packaged: the bundle in Resources runs as an Electron utilityProcess (Node environment, child of this app, killed when it quits).
- * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to logs/<name>.log.
+ * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to <name>.log in `logs`.
  */
-export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
+export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>, logs = logsDir()): UtilityProcess {
   env = { ...env }
   delete env.BOATHOUSE_FAKE_PROVIDER // test-harness switches never reach a packaged build
   delete env.BOATHOUSE_NO_DAEMON
@@ -47,8 +53,8 @@ export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Rec
     stdio: 'pipe',
     serviceName: `boathouse-${name}`,
   })
-  rotateLog(join(logsDir(), `${name}.log`))
-  const log = createWriteStream(join(logsDir(), `${name}.log`), { flags: 'a', mode: 0o600 })
+  rotateLog(join(logs, `${name}.log`))
+  const log = createWriteStream(join(logs, `${name}.log`), { flags: 'a', mode: 0o600 })
   pipeToLog(child, log)
   return child
 }

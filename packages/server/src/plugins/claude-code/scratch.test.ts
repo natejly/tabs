@@ -19,7 +19,7 @@ import { classify, policyInput, touchesOwnerData } from './policy.js'
 import { beginTurn, endTurn } from './checkpoint.js'
 import * as gitMod from './git.js'
 import { save, stop } from './runner.js'
-import { dirBytes, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot, scratchRootProblem } from './scratch.js'
+import { claimScratch, dirBytes, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot, scratchRootProblem } from './scratch.js'
 import { checkDest, checkDestWarn, enforceCap, moveEnv } from './scratchops.js'
 import { shipAllowed } from './ship.js'
 import { config, DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
@@ -196,6 +196,34 @@ t('checkpoints and the diff work in a scratch folder', hold, async (x) => {
   assert.equal(d.status, 200, JSON.stringify(d.j))
   assert.ok(d.j.files.some((f: { path: string }) => f.path === 'a.txt'))
   assert.equal((await x.http(`/sessions/${id}/checkpoints`)).status, 200)
+})
+
+t('another data folder was used before this one: the folder names the repository of the data in use again, and git writes there', hold, async (x) => {
+  const id = await x.start(), s = await settle(x, id), root = x.ctx.cfg.dataRoot, other = path.join(x.home, 'Tabs Restore'), gf = path.join(s.cwd, '.git')
+  const names = (r: string) => fs.writeFileSync(gf, `gitdir: ${path.join(r, 'code-scratch-git', `${id}.git`)}\n`)
+  fs.cpSync(path.join(root, 'code-scratch-git'), path.join(other, 'code-scratch-git'), { recursive: true })
+  const heads = () => [root, other].map((r) => execFileSync('git', ['--git-dir', path.join(r, 'code-scratch-git', `${id}.git`), 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim())
+  names(other) // as the data used before left it
+  claimScratch(x.ctx, { env: { BOATHOUSE_DATA_ROOT: root }, home: x.home })
+  assert.match(fs.readFileSync(gf, 'utf8'), /Tabs Restore/, 'a copy of the data opened beside the owner\'s takes nothing from it')
+
+  fs.symlinkSync(root, path.join(x.home, '.boathouse')) // now it is the owner's own
+  const own = { env: {}, home: x.home }
+  claimScratch(x.ctx, own)
+  g(s.cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'here')
+  assert.deepEqual(heads(), ['2', '1'])
+
+  for (const [what, make] of Object.entries({ 'one Tabs did not write': () => fs.writeFileSync(gf, `gitdir: ${path.join(other, 'mine.git')}\n`), 'a repository of its own': () => { fs.rmSync(gf); fs.mkdirSync(gf) } })) {
+    make()
+    const was = fs.lstatSync(gf).isFile() && fs.readFileSync(gf, 'utf8')
+    claimScratch(x.ctx, own)
+    assert.equal(fs.lstatSync(gf).isFile() && fs.readFileSync(gf, 'utf8'), was, what)
+  }
+  fs.rmSync(gf, { recursive: true })
+  names(other)
+  fs.rmSync(gitDirOf(x.ctx, id), { recursive: true })
+  claimScratch(x.ctx, own)
+  assert.match(fs.readFileSync(gf, 'utf8'), /Tabs Restore/, 'no repository here to name')
 })
 
 t('turn into project: moves the folder, approves it as a repo, re-points the session, keeps history and git working', hold, async (x) => {

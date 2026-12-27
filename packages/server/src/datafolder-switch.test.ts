@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { dataRootId, FOLDER_FILE, readFolderChoice } from '@boathouse/protocol/dataroot'
 import { ChaosServer, freePort, waitUntil } from './chaos/harness.js'
-import { answers, boot, folder } from './datalock.helper.js'
+import { answers, boot, folder, serverDir } from './datalock.helper.js'
 import type { FolderView } from './plugins/backup/folder.js'
 
 // Real servers on a throwaway home folder: back up, restore, "Use this backup", and back. macOS keeps the backup's key in the login keychain, which a test must not touch.
@@ -48,6 +49,13 @@ class Server extends ChaosServer {
     await this.routine(bot, 'Test after')
     return { bot, file, dest: r.body.dest as string }
   }
+  /** Pairs a device; its token. */
+  async pair(label: string): Promise<string> {
+    const { code } = (await this.api('POST', '/api/devices/pair/start', { url: 'http://100.64.0.1:4000', grant: 'owner' })).body
+    return (await (await fetch(`${this.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label, platform: 'linux', machineId: `m-${label}` }) })).json() as { deviceToken: string }).deviceToken
+  }
+  gets = async (token: string) => (await fetch(`${this.url}/api/agents`, { headers: { authorization: `Bearer ${token}` } })).status
+  unpair = async (label: string) => assert.equal((await this.api('DELETE', `/api/devices/m-${label}`)).status, 200)
   bytes = async (file: string) => Buffer.from(await (await fetch(`${this.url}/api/files/${file}/blob`, { headers: { authorization: `Bearer ${this.token}` } })).arrayBuffer()).toString('base64')
   use = async (root: string) => { const r = await this.api('POST', '/api/apps/backup/use', { root }); assert.equal(r.status, 200, JSON.stringify(r.body)) }
 }
@@ -88,6 +96,52 @@ test('back up, restore, use it, and go back: chats, a file and a routine each ti
     const back = await s.folder()
     assert.deepEqual([back.next, back.failed, back.others.map((o) => [o.root, o.used])], [undefined, undefined, [[dest, true]]])
   } finally { await s.cleanup() }
+})
+
+test('a device that was removed stays removed on the other data, whichever of the two it was removed on and whenever', { skip, timeout: 240_000 }, async () => {
+  const s = new Server(fs.realpathSync(folder()))
+  try {
+    await s.start()
+    const kept = await s.pair('kept'), lost = await s.pair('lost'), late = await s.pair('late'), sold = await s.pair('sold')
+    await s.kill('SIGTERM')
+    const { dest } = await s.story() // the backup knows all four
+    assert.deepEqual(await Promise.all([kept, lost, late, sold].map(s.gets)), [200, 200, 200, 200])
+    await s.unpair('lost')
+    await s.use(dest)
+    await s.unpair('late') // asked for already, and still counts
+    await s.restart('SIGTERM')
+    assert.equal(await s.used(), dataRootId(dest))
+    assert.deepEqual(await Promise.all([kept, lost, late, sold].map(s.gets)), [200, 401, 401, 200])
+    assert.deepEqual((await s.api<{ label: string }[]>('GET', '/api/devices')).body.map((d) => d.label).sort(), ['kept', 'sold'])
+
+    const again = await s.pair('lost') // the owner lets it in again, here
+    await s.unpair('sold')
+    await s.use(s.own)
+    await s.restart('SIGTERM')
+    assert.equal(await s.used(), dataRootId(s.own))
+    assert.deepEqual(await Promise.all([kept, lost, late, sold, again].map(s.gets)), [200, 401, 401, 401, 401])
+  } finally { await s.cleanup() }
+})
+
+test('a data folder set in a .env file is used as it is, whatever folder was chosen in the app', { timeout: 120_000 }, async () => {
+  const home = fs.realpathSync(folder()), dev = path.join(home, 'dev'), other = path.join(home, 'Restored'), cwd = path.join(home, 'checkout'), own = path.join(home, '.boathouse')
+  for (const d of [own, other, cwd]) fs.mkdirSync(d)
+  const first = await freePort(), a = boot(other, first, undefined, { HOME: home }) // makes a database there
+  await waitUntil(() => answers(first), 30_000, 'the first server')
+  a.child.kill('SIGTERM')
+  await a.exit
+  const choice = JSON.stringify({ root: other, before: [own] })
+  fs.writeFileSync(path.join(home, FOLDER_FILE), choice)
+  const port = await freePort()
+  fs.writeFileSync(path.join(cwd, '.env'), `BOATHOUSE_DATA_ROOT=${dev}\nPORT=${port}\n`)
+  const { BOATHOUSE_DATA_ROOT: _, GROKBOT_DATA_ROOT: __, PORT: ___, ...env } = process.env
+  const c = spawn('node', ['--import', import.meta.resolve('tsx'), path.join(serverDir, 'src/main.ts')], { cwd, stdio: 'ignore', env: { ...env, HOME: home, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1' } })
+  const exit = new Promise((r) => c.once('exit', r))
+  try {
+    await waitUntil(() => answers(port), 30_000, 'the server on the port in the .env file')
+    assert.equal(((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { dataRootId: string }).dataRootId, dataRootId(dev))
+    assert.equal(fs.readFileSync(path.join(home, FOLDER_FILE), 'utf8'), choice)
+  } finally { c.kill('SIGTERM'); await exit }
 })
 
 test('a switch that fails, or is cut off halfway, ends on the current data and says why', { skip, timeout: 240_000 }, async () => {

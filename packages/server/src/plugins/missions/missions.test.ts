@@ -609,6 +609,42 @@ test('sec-7-09: the plan card lists each step workspace and baseRef; a worktree 
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 }))
 
+test('a step whose worktree is in another data folder (this data is a backup) works in a new one here, whether it was waiting or in the middle of a turn', run(async (s) => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { execFileSync } = await import('node:child_process')
+  const { config, saveConfig } = await import('../claude-code/store.js')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mission-other-'))), proj = path.join(root, 'proj'), mine = fs.realpathSync(s.ctx.cfg.dataRoot)
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: proj, encoding: 'utf8' }).trim()
+  fs.mkdirSync(proj)
+  git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'one')
+  try {
+    saveConfig(s.ctx, { ...config(s.ctx), repos: [{ id: 'r1', label: 'P', path: proj, base: 'main' }] })
+    const id = await launch(s, [planStep('Fix', 'Ann', { workspace: proj, baseRef: 'main' })], { start: false })
+    const branch = `mission/${id.slice(0, 8)}-s1`, old = path.join(root, 'old data', 'mission-worktrees', id, `${id.slice(0, 8)}-s1`)
+    git('worktree', 'add', '-q', '-b', branch, old, 'main') // made after the backup, from the data it was made of
+    patchMission(s.ctx, id, { steps: s.get(id).draft!.steps.map((x) => ({ ...x, review: false })) })
+    s.cast.say(s.a.id, { hang: true })
+    startMission(s.ctx, id)
+    await waitFor(() => s.cast.active === 1)
+    const first = s.step(id, 's1').worktree!
+    assert.notEqual(first.branch, branch, 'a branch of that name is there already')
+    assert.ok(fs.realpathSync(first.path).startsWith(mine + path.sep))
+
+    // The same step, saved with the other data's worktree, with its turn picked up again by the start.
+    const m = structuredClone(s.get(id))
+    m.plan[0]!.worktree = { repo: proj, branch, path: old }
+    missions(s.ctx).put(m)
+    s.cast.say(s.a.id, done())
+    recoverMissions(s.ctx)
+    await waitFor(() => s.step(id, 's1').status === 'done')
+    const then = s.step(id, 's1').worktree!
+    assert.ok(fs.realpathSync(then.path).startsWith(mine + path.sep))
+    assert.equal(new Set([branch, first.branch, then.branch]).size, 3)
+    const told = s.ctx.tx.page(s.a.id, undefined, 50, s.step(id, 's1').sessionId).flatMap((e) => (e.body.kind === 'user_message' ? [e.body.text] : []))
+    assert.ok(told.at(-1)!.includes(then.path) && !told.some((x) => x.includes(old)))
+    assert.notEqual(s.get(id).status, 'paused', 'nobody pressed Stop')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}))
+
 test('a step waits for its background job, but not for one being stopped: that sends no result, and its computer may not answer for a long time', run(async (s) => {
   const { task } = s.ctx.tasks.start(s.a.id, 'build', 'npm run build', undefined, { sessionId: 'step1', where: 'box', watchPid: true, boxAgentId: s.a.id })
   assert.equal(hasWork(s.ctx, 'step1'), true)

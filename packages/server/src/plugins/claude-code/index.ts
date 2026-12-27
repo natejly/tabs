@@ -15,7 +15,7 @@ import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
 import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
-import { removeScratchDir } from './scratch.js'
+import { claimScratch, removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
 import { remoteMcpRoutes } from './remotebrowser.js'
 import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
@@ -129,6 +129,7 @@ const plugin: PluginManifest = {
   status: (ctx) =>
     ({ state: 'ready' }),
   migrate: (ctx) => {
+    claimScratch(ctx)
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
     ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off

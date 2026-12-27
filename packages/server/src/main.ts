@@ -5,10 +5,10 @@ import { log } from './log.js';
 import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
 import { rememberEnvSecrets } from './redact.js'
-import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
+import { ensureToken, envPaths, loadConfig, loadEnvFiles, loadOuterEnv } from './config.js'
 import { IN_USE_EXIT } from '@boathouse/protocol/datalock'
 import { inUseText, lockDataRoot } from './datalock.js'
-import { startFolder } from './datafolder.js'
+import { startFolder, takeOver } from './datafolder.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { keyForBase, localBaseFor } from './plugins/local/index.js'
@@ -26,10 +26,12 @@ const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawn
 if (left) log.info('server', `[server] ${left}`)
 const split = dataRootWarning()
 if (split) log.error('server', `[server] ${split}`)
+const named = resolveDataRoot()
+loadOuterEnv(named) // these may set the data folder and the port, as the environment does
 const folder = await startFolder(Number(process.env.PORT ?? 4000)) // when another data folder was chosen: before that folder's .env is read
 /** A start that fails on a folder it opens for the first time notes why; whoever keeps the server running starts it again, on the folder used before. */
 const onFolder = async <T>(fn: () => T | Promise<T>): Promise<T> => { try { return await fn() } catch (e) { if (folder?.failed(e)) process.exit(1); throw e } }
-loadEnvFiles(folder?.root)
+loadEnvFiles(folder?.root ?? named)
 rememberEnvSecrets()
 const cfg = await onFolder(() => loadConfig(process.env, folder?.root))
 // Before the database is opened: recover() ends the jobs and replays the messages of a server that still runs.
@@ -41,6 +43,7 @@ if (lock.inUse) {
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
 ctx = await onFolder(() => createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) }))
+await onFolder(() => takeOver(ctx, folder?.told)) // first: recovery already talks to paired devices
 await onFolder(() => recover(ctx))
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)

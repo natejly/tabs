@@ -125,7 +125,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
     api.freshSession(agentId).catch((e) => setError(errText(e))) // a Bot keeps its one chat: the divider arrives as an entry
   }
 
-  const load = useCallback((force = false) => {
+  /** `reset`: the server said that what is held may not be its own any more. */
+  const load = useCallback((force = false, reset = false) => {
     let cancelled = false
     setError(null)
     shown.current = new Set([sessionId])
@@ -135,8 +136,11 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
     api.transcript(agentId, undefined, FETCH, sessionId)
       .then((r) => {
         if (cancelled) return
-        const { gap } = dropGap(base, [], r.entries, FETCH)
-        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
+        const { gap } = dropGap(base, [], r.entries, FETCH, reset)
+        if (gap) { // a hole before the page, or a cache from other data: start over from the page
+          setEntries((cur) => dropGap(base, cur, r.entries, FETCH, reset).entries)
+          if (!r.entries.length) putChat(chatKey(agentId, sessionId), { entries: [], hasMore: false, hasPrev: false }, true) // the effect below never stores an empty chat, so the old rows would come back
+        }
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
         const older = !gap && !!base?.[0] && !!r.entries[0] && base[0].seq < r.entries[0].seq // what is held already reaches further back
         if (!(older && !c)) setHasMore(older ? c!.hasMore : r.entries.length >= FETCH) // forced reload that holds older rows keeps hasMore
@@ -172,7 +176,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
       enabled: streamOk,
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
-      onResync: () => load(true),
+      onResync: () => load(true, true),
       onMessage: (m) => {
         if (m.channel === 'toolinput') { if (m.data.agentId === agentId && m.data.sessionId === sessionId) { toolStartedRef.current(agentId); setLive((l) => liveReduce(l, { t: 'input', ev: m.data })) } return }
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return

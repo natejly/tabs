@@ -36,8 +36,8 @@ export const FOLDER_FILE = '.boathouse-folder.json'
 export interface FolderChoice {
   /** The folder in use. Unset: the one in the home folder. */
   root?: string
-  /** What the next start opens instead. `seq`: the newest stream position clients may hold from the data in use when it was asked for. */
-  next?: { root: string; seq: number }
+  /** What the next start opens instead. `seq`: the newest stream position clients may hold from the data in use when it was asked for. `told`: what plugins have the other data know (`handOver`), by plugin id. */
+  next?: { root: string; seq: number; told?: Record<string, unknown> }
   /** `next` is being opened. Still set at a start: the last one ended before its server was up. */
   trying?: boolean
   /** Folders used before, the last one first. */
@@ -53,7 +53,7 @@ export function readFolderChoice(home = homedir()): FolderChoice {
   if (!c || typeof c !== 'object') return {}
   return {
     ...(isPath(c.root) && { root: c.root }),
-    ...(isPath(c.next?.root) && { next: { root: c.next.root, seq: Number(c.next.seq) || 0 }, ...(c.trying === true && { trying: true }) }),
+    ...(isPath(c.next?.root) && { next: { root: c.next.root, seq: Number(c.next.seq) || 0, ...(c.next.told && typeof c.next.told === 'object' && { told: c.next.told }) }, ...(c.trying === true && { trying: true }) }),
     ...(Array.isArray(c.before) && { before: c.before.filter(isPath) }),
     ...(isPath(c.failed?.root) && { failed: { root: c.failed.root, why: String(c.failed.why), at: Number(c.failed.at) || 0 } }),
   }

@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { chosenRoots } from '@boathouse/protocol/dataroot'
 import { log } from '../../log.js';
 import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { z } from 'zod'
@@ -45,8 +46,8 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
-  // Snapshot copies of Bots that no longer exist; never other volumes, since another Tabs data folder may share this Docker.
-  if (!underTest()) void box.removeOrphans?.(new Set(ctx.agents.list().map((a) => a.id)), { snapOnly: true }).catch(() => {})
+  // Snapshot copies of Bots that no longer exist; never other volumes, since another Tabs data folder may share this Docker. None at all once this computer has two of them: a Bot missing here may be in the other.
+  if (!underTest() && !chosenRoots().length) void box.removeOrphans?.(new Set(ctx.agents.list().map((a) => a.id)), { snapOnly: true }).catch(() => {})
   return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
 

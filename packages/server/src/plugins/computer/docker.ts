@@ -1,12 +1,14 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
 import type { ExecArgvOpts, ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { foregroundLaunch, stopInBox } from '../../jobs.js'
 import { Capture, errMsg } from '../../util.js'
+import { real } from '../claude-code/realpath.js'
 import { ComputerOff } from './off.js'
 import { dockerBackend, spawnCli, wrapBackend, type ComputerBackend } from './backend.js'
 
@@ -187,6 +189,8 @@ export function bindMount(host: string, dest: string): string[] {
   for (const p of [host, dest]) if (!p.startsWith('/') || /[,"\r\n\0]/.test(p)) throw new Error(`Cannot mount "${p.slice(0, 80)}" into a box: the path must be absolute and have no comma, quote or line break.`)
   return ['--mount', `type=bind,source=${host},target=${dest}`]
 }
+/** Is `source`, as the runtime reports a mount, the host folder `host`? Docker Desktop puts a prefix of its own VM before the path (`/host_mnt/Users/...`), which is no folder here. */
+const sameFolder = (source: string, host: string): boolean => real(source) === real(host) || ([host, real(host)].some((h) => source.endsWith(h)) && !existsSync(source))
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
@@ -271,6 +275,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   })
   const ensuring = new Map<string, Promise<void>>()
   const mounted = new Set<string>()
+  /** Bots whose box is known to have its host folders from the data folder in use. */
+  const ours = new Set<string>()
   /** Bots whose running box has no files mount yet: it is replaced as soon as nothing is running in it. */
   const stale = new Set<string>()
   const inflight = new Map<string, number>()
@@ -306,7 +312,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (inflight.get(agentId) || left > 0) return arm(agentId, inflight.get(agentId) ? idleMs : left)
     const name = boxName(agentId)
     try {
-      if ((await state(agentId)) !== 'running') return
+      if ((await boxState(agentId)) !== 'running') return
       if (await running(name)) return arm(agentId, idleMs)
       await preStop(agentId)
       const r = await run(['stop', name])
@@ -328,11 +334,34 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     }
   }
 
+  /** Does the box have another folder of this computer mounted where one of ours belongs? A container keeps its folders for life, so one made while another data folder was in use still reads and writes that one. Not when it cannot be told. */
+  async function elsewhere(agentId: string): Promise<boolean> {
+    const want = ours.has(agentId) ? [] : o.mounts?.(agentId) ?? []
+    if (!want.length) return false
+    let have: { Source?: unknown; Destination?: unknown }[]
+    try {
+      const m = await run(['inspect', '-f', '{{json .Mounts}}', boxName(agentId)])
+      have = m.code === 0 ? JSON.parse(m.stdout) as typeof have : []
+    } catch { return false }
+    if (!Array.isArray(have) || !have.length) return false
+    if (want.some((x) => have.some((h) => h?.Destination === x.dest && typeof h.Source === 'string' && !sameFolder(h.Source, x.host)))) return true
+    ours.add(agentId)
+    return false
+  }
+
+  /** What there is for this Bot now: a box that works in another data folder's files is not on, whatever it still runs. */
   async function state(agentId: string): Promise<BoxState> {
+    const s = await boxState(agentId)
+    return s === 'running' && (await elsewhere(agentId)) ? 'stopped' : s
+  }
+
+  async function boxState(agentId: string): Promise<BoxState> {
     try {
       const r = await run(['inspect', '-f', '{{.State.Running}}', boxName(agentId)], { killAfterMs: 30_000 })
       if (r.code === 0) return r.stdout.trim() === 'true' ? 'running' : 'stopped'
-      return /no such (object|container)/i.test(r.stderr) ? 'absent' : 'unavailable'
+      if (!/no such (object|container)/i.test(r.stderr)) return 'unavailable'
+      ours.delete(agentId) // the next one may be made by another server
+      return 'absent'
     } catch {
       return 'unavailable'
     }
@@ -375,9 +404,14 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const run: DockerFn = (args, ro) => base(args, { killAfterMs: START_MS, ...ro }) // a frozen daemon must not hang the turn forever
     await adopt(agentId)
     const name = boxName(agentId)
-    let s = await state(agentId)
+    let s = await boxState(agentId)
     if (!owner && s !== 'running') throw new ComputerOff()
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
+    // Not kept while something runs in it, as below: that is work of the other data, on the other data's files. The home volume stays.
+    if (s !== 'absent' && (await elsewhere(agentId))) {
+      if (!owner) throw new ComputerOff()
+      await run(['rm', '-f', name]); s = 'absent'; forget(agentId)
+    }
     const mounts = o.mounts?.(agentId) ?? []
     // A box made from an older display image has no `box`/`chrome` users: it is replaced (volumes kept) once nothing runs in it.
     if (s !== 'absent' && (!mounted.has(agentId) || onNode.has(agentId))) {
@@ -454,6 +488,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
         : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, ...(img !== DEFAULT_BOX_IMAGE ? ['-v', `${chromeVol}:/home/chrome`] : []), ...mounts.flatMap((x) => bindMount(x.host, x.dest)), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...(img === DEFAULT_BOX_IMAGE ? ['--user', NODE_USER] : []), ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
     if (img === DEFAULT_BOX_IMAGE) onNode.add(agentId)
+    if (s === 'absent') ours.add(agentId)
   }
 
   /**
@@ -603,11 +638,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (isPrivateBoxPath(p)) { o.onBlocked?.(agentId, tool, p); throw new PrivatePathError(`"${p}" is the browser's private data`) }
     return p
   }
-  const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId); onNode.delete(agentId) }
+  const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId); onNode.delete(agentId); ours.delete(agentId) }
   /** Stop the box, then copy its home and browser volumes into `<volume>-snap` volumes. */
   const snapshot = (agentId: string): Promise<void> => locked(agentId, () => snapshot0(agentId))
   async function snapshot0(agentId: string): Promise<void> {
-    const s = await state(agentId)
+    const s = await boxState(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available')
     if (s === 'absent') throw new Error('This computer has not been started yet, so there is nothing to snapshot')
     clearTimeout(idle.get(agentId)); idle.delete(agentId)
@@ -666,7 +701,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     async stop(agentId) {
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
-      if ((await state(agentId)) === 'running') await preStop(agentId)
+      if ((await boxState(agentId)) === 'running') await preStop(agentId)
       const r = await run(['stop', boxName(agentId)])
       if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
       iso.delete(agentId)

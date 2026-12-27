@@ -9,7 +9,7 @@ import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, ro
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
+import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir, startRoot } from './paths'
 import { sealedSpawn } from './spawnGuard'
 import { KEEPS_EXITING } from './windowLifecycleLogic'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
@@ -41,7 +41,7 @@ function isServer(pid: number): boolean {
   if (!pidAlive(pid)) return false
   try { return isServerCommand(execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 })) } catch { return false }
 }
-const startedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
+const startedPid = (file = pidFile()): number => { try { return Number(readFileSync(file, 'utf8')) } catch { return 0 } }
 const localPort = (): number => Number(new URL(LOCAL_URL).port) || 80
 /** Is a server that will answer on our port alive for this data folder? The one this app started (server.pid, left when the app was killed), or whichever one holds the folder (`pnpm dev`, the background service). */
 function otherServer(): boolean {
@@ -129,15 +129,18 @@ async function waitForOther(env: Record<string, string>): Promise<void> {
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
 function supervise(env: Record<string, string>): void {
   const started = Date.now()
+  // Settled now: this start may be the one that opens another data folder, and what `dataRoot` says changes under it.
+  const opens = startRoot(), logFile = join(logsDir(opens), 'server.log')
+  const pidFiles = [...new Set([pidFile(), join(opens, 'server.pid')])] // both: it stays on the first when it cannot open the other
   // The server runs for days and holds server.log open: cap it while it runs, not only at spawn.
-  const cap = setInterval(() => rotateLogInPlace(`${logsDir()}/server.log`), 60_000)
+  const cap = setInterval(() => rotateLogInPlace(logFile), 60_000)
   cap.unref()
   const onExit = (code: number | null, signal: string | null) => {
     clearInterval(cap)
     inUseSince = code === IN_USE_EXIT ? inUseSince || Date.now() : 0
     if (!inUseSince) reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
-    try { if (startedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
+    for (const f of pidFiles) try { if (startedPid(f) === pid) rmSync(f) } catch { /* already gone */ }
     if (stopping || lifecycle.isQuitting) return
     if (inUseSince) return void waitForOther(env) // not a crash
     failures = Date.now() - started > 60_000 ? 1 : failures + 1
@@ -145,13 +148,13 @@ function supervise(env: Record<string, string>): void {
   }
   let child: { kill(): unknown; pid?: number }
   if (app.isPackaged) {
-    const c = forkPackaged('server', [], env)
+    const c = forkPackaged('server', [], env, logsDir(opens))
     c.on('exit', (code) => onExit(code, null))
     child = c
   } else {
     // Log is an fd, not a pipe: the app reattaches to a still-running server via pidfile, and a piped child would get EPIPE and die when Electron exits. The server's own log.ts redacts.
-    rotateLog(`${logsDir()}/server.log`)
-    const log = openSync(`${logsDir()}/server.log`, 'a')
+    rotateLog(logFile)
+    const log = openSync(logFile, 'a')
     const l = launchSpec('server')
     const c = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
     closeSync(log)
@@ -161,7 +164,7 @@ function supervise(env: Record<string, string>): void {
   }
   spawned = child
   const pid = child.pid
-  if (pid) try { writeFileSync(pidFile(), String(pid)) } catch { /* lock is best effort */ }
+  if (pid) for (const f of pidFiles) try { writeFileSync(f, String(pid)) } catch { /* lock is best effort */ }
 }
 
 export function stopSpawnedServer(): void {

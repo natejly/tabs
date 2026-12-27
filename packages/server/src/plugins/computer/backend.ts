@@ -129,6 +129,12 @@ function digestOf(row: Record<string, unknown>): string {
   return typeof d === 'string' ? d : ''
 }
 
+/** Docker's own names for them. A named volume has no `source` that is a path of this computer's. */
+const sourcesOf = (row: Record<string, unknown>): { Source?: unknown; Destination?: unknown }[] => {
+  const m = config(row).mounts
+  return Array.isArray(m) ? m.map((x: { source?: unknown; destination?: unknown; target?: unknown } | null) => ({ Source: x?.source, Destination: x?.destination ?? x?.target })) : []
+}
+
 function mountsOf(row: Record<string, unknown>): string {
   const m = config(row).mounts
   if (!Array.isArray(m)) return ''
@@ -194,6 +200,7 @@ export const appleBackend: ComputerBackend = {
       // Apple has no image ID on a container; the image descriptor digest is the same value `image inspect` reports as the id.
       if (tmpl.includes('{{.Image}}')) return { ...result, stdout: digestOf(row), code: 0 }
       if (tmpl.includes('Config.Image')) return { ...result, stdout: imageOf(row), code: 0 }
+      if (tmpl.includes('json .Mounts')) return { ...result, stdout: JSON.stringify(sourcesOf(row)), code: 0 }
       if (tmpl.includes('Mounts') || tmpl.includes('Destination')) return { ...result, stdout: mountsOf(row), code: 0 }
     }
     if (args[0] === 'image' && args[1] === 'inspect' && args[2] === '-f' && (args[3] ?? '').includes('.Id')) {

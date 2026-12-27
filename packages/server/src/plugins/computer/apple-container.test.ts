@@ -58,6 +58,8 @@ test('apple inspect and list: JSON maps back to the docker fields the box manage
   assert.equal(image.stdout.trim(), 'boathouse-box-display:4')
   const mounts = appleBackend.normalize(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', 'boathouse-box-a1'], { ...ok, stdout: body })
   assert.deepEqual(mounts.stdout.split(' ').filter(Boolean), ['/home/box', '/home/chrome'])
+  const from = appleBackend.normalize(['inspect', '-f', '{{json .Mounts}}', 'boathouse-box-a1'], { ...ok, stdout: JSON.stringify([{ configuration: { id: 'boathouse-box-a1', mounts: [{ destination: '/home/box' }, { source: '/Users/u/Tabs Restore/files/a1', destination: '/home/box/files' }] }, status: 'running' }]) })
+  assert.deepEqual(JSON.parse(from.stdout), [{ Destination: '/home/box' }, { Source: '/Users/u/Tabs Restore/files/a1', Destination: '/home/box/files' }])
   const missing = appleBackend.normalize(['inspect', '-f', '{{.State.Running}}', 'nope'], { ...ok, code: 1, stderr: 'Error: container not found: nope' })
   assert.equal(missing.code, 1)
   assert.match(missing.stderr, /No such container/)

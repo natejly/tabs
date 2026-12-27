@@ -41,9 +41,21 @@ public enum StreamEvent {
 public enum TranscriptSync {
     /// After a resync the cached list may have a hole (entries the stream skipped). Keep only what is contiguous with the
     /// fresh newest page (cached entries at or after the page's first seq) and let `loadOlder` page back up from there.
-    public static func reload(existing: [Entry], page: [Entry]) -> [Entry] {
-        guard let first = page.map(\.seq).min() else { return existing }
-        return upsertEntries(existing.filter { $0.seq >= first }, page)
+    /// `held` is the list as it was when the page was asked for. The page is at least as new, so what was held is taken from
+    /// the page alone: after a switch to a backup the server has fewer messages, or others under the same seq. Only what
+    /// arrived since then is kept beside it.
+    public static func reload(existing: [Entry], page: [Entry], held: [Entry] = []) -> [Entry] {
+        let old = Dictionary(held.map { ($0.entryId, $0.updatedSeq) }, uniquingKeysWith: { a, _ in a })
+        let kept = existing.filter { old[$0.entryId] != $0.updatedSeq }
+        guard let first = page.map(\.seq).min() else { return kept }
+        return upsertEntries(kept.filter { $0.seq >= first }, page)
+    }
+
+    /// Is the cached list from other data than the server has now? The page is its newest entries whole, so one that was
+    /// held and falls in the page's range, but is not in it, tells. A phone that was away gets no resync for that.
+    public static func isFromOtherData(held: [Entry], page: [Entry]) -> Bool {
+        let first = page.map(\.seq).min() ?? .min, ids = Set(page.map(\.entryId))
+        return held.contains { $0.seq >= first && !ids.contains($0.entryId) }
     }
 }
 

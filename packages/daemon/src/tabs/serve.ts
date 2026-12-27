@@ -3,7 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { dataRootId, lastingRoot, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { encodeJoin } from '@boathouse/protocol/joinlink'
 import { isTailnetIpv4, type BindStatus, type CodeStartRes, type PairStartResponse } from '@boathouse/protocol'
 import { runningDaemon } from '../control.js'
@@ -31,6 +31,9 @@ export function serverLaunch(here: string): { cmd: string; args: string[]; cwd?:
   }
   return undefined
 }
+
+/** The server is told the lasting name of the data folder and finds the one used in its place itself: named by its own path, it would no longer be the one in use after a switch, but one the owner set. */
+export const serverEnv = (launch: { env: Record<string, string> }, port: string | number, dataRoot: string, home?: string): NodeJS.ProcessEnv => ({ ...process.env, ...launch.env, PORT: String(port), BOATHOUSE_DATA_ROOT: lastingRoot(dataRoot, home) })
 
 async function healthy(url: string, fetcher: typeof fetch = fetch): Promise<{ dataRootId?: string } | null> {
   try { const r = await fetcher(`${url}/health`, { signal: AbortSignal.timeout(2500) }); return r.ok ? ((await r.json()) as { dataRootId?: string }) : null } catch { return null }
@@ -81,15 +84,17 @@ export async function serve(argv: readonly string[], g: Global, here: string): P
   const launch = serverLaunch(here)
   if (!launch) throw new CliError('This copy of the `tabs` command has no server next to it. Run it from a Tabs install or a checkout (pnpm install).')
   mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
-  const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, stdio: 'inherit', env: { ...process.env, ...launch.env, PORT: String(port), BOATHOUSE_DATA_ROOT: dataRoot } })
+  const env = serverEnv(launch, port, dataRoot)
+  const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, stdio: 'inherit', env })
   const stop = (sig: NodeJS.Signals) => () => child.kill(sig)
   process.on('SIGINT', stop('SIGINT')); process.on('SIGTERM', stop('SIGTERM'))
   const exited = new Promise<number>((r) => child.on('exit', (code) => r(code ?? 0)))
   if (await waitUp(url, 90, child)) {
-    out(`\nTabs server running at ${url}\nData: ${dataRoot}`)
+    const used = resolveDataRoot(env) // this start may have been the one that switched
+    out(`\nTabs server running at ${url}\nData: ${used}`)
     if (f.values.tailscale || f.values.pair) {
       try {
-        const c = await connect({ url, dataRoot })
+        const c = await connect({ url, dataRoot: used })
         if (f.values.tailscale) { const b = await openToTailnet(c); out(`Also listening on ${b.tailnetIp}${b.restartRequired ? ' after a restart' : ''}.`) }
         if (f.values.pair) printCode(await mintCode(c))
       } catch (e) { out(`\n${(e as Error).message}`) }
@@ -108,7 +113,7 @@ export async function up(argv: readonly string[], g: Global, here: string): Prom
     const port = new URL(url).port || '4000'
     mkdirSync(join(dataRoot, 'logs'), { recursive: true, mode: 0o700 })
     const log = openSync(join(dataRoot, 'logs', 'tabs-serve.log'), 'a', 0o600)
-    const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, detached: true, stdio: ['ignore', log, log], env: { ...process.env, ...launch.env, PORT: port, BOATHOUSE_DATA_ROOT: dataRoot } })
+    const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, detached: true, stdio: ['ignore', log, log], env: serverEnv(launch, port, dataRoot) })
     child.unref(); closeSync(log)
     if (!(await waitUp(url, 90, child))) throw new CliError(`The server did not come up. Look at ${join(dataRoot, 'logs', 'tabs-serve.log')}`)
     out(`Started a background server (pid ${child.pid}). It stops when you log out or reboot; the Tabs app keeps its own running.`)

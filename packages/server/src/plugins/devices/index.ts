@@ -8,6 +8,7 @@ import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, is
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
+import { tellNext } from '../../datafolder.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
@@ -263,7 +264,31 @@ export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false
     ctx.audit.log('device_revoked', undefined, { deviceId: x, by, ...(x === id ? {} : { cascadeFrom: id }), ...(machineOnly ? { machineOnly: true } : {}) })
     if (row && rotatePhoneTopic(ctx, row)) reset = true
   }
+  tellNext(ctx)
   return { reset, revoked }
+}
+
+/** `computer`: only its connection was taken away (a computer with no device of its own here, or a stale one). */
+const Removed = z.array(z.object({ id: z.string(), at: z.number(), computer: z.literal(true).optional() }))
+/** Every device and computer that was removed here and is not back. */
+function removed(ctx: Ctx): z.infer<typeof Removed> | undefined {
+  const out: z.infer<typeof Removed> = rows(ctx).list().flatMap((d) => (d.revokedAt ? [{ id: d.id, at: d.revokedAt }] : []))
+  for (const e of ctx.audit.list({ kinds: ['device_revoked', 'machine_removed'], limit: 1000 })) { // a computer leaves no row behind
+    const id = e.kind === 'machine_removed' ? e.data.machineId : e.data.machineOnly ? e.data.deviceId : undefined
+    if (typeof id === 'string' && ctx.bridge.credentialSince(id) === undefined && !out.some((x) => x.id === id)) out.push({ id, at: e.ts, computer: true })
+  }
+  return out.length ? out : undefined
+}
+/** Another data folder of this computer was opened: what the owner removed in the last one stays removed, unless it was paired after that. */
+function removeAgain(ctx: Ctx, told: unknown): void {
+  const revoked: DeviceRow[] = []
+  for (const { id, at, computer } of Removed.parse(told)) {
+    const d = rows(ctx).get(id)
+    if (ctx.bridge.isHome(id)) continue
+    if (computer) { if ((ctx.bridge.credentialSince(id) ?? Infinity) <= at) ctx.bridge.removeMachine(id) }
+    else if (d && !d.revokedAt && d.createdAt <= at) revoked.push(...revokeTree(ctx, id, 'owner').revoked)
+  }
+  notifyRevoked(ctx, revoked)
 }
 
 function routes(app: Hono, ctx: Ctx): void {
@@ -329,6 +354,7 @@ function routes(app: Hono, ctx: Ctx): void {
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true
       }
+      tellNext(ctx)
       dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
       if (reset) return c.json({ ok: true, phoneTopicReset: true })
     }
@@ -394,6 +420,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = c.req.param('id')
     if (!ctx.bridge.machines.get(id)) throw new HttpError(404, 'No such computer')
     if (!ctx.bridge.removeMachine(id)) throw new HttpError(409, 'That computer is online or is the home computer')
+    tellNext(ctx)
     return c.json({ ok: true })
   })
   // "Commands on <computer>": Ask every time, Always allow, Never, match the other computer, or leave it to that computer's own setting. The daemon applies it; its own ceiling still caps it.
@@ -460,6 +487,7 @@ const devices: PluginManifest = {
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings', 'mesh_peers', 'mesh_outbox'],
   principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
   upgrades: (ctx) => tunnelUpgrades(ctx),
+  handOver: removed, takeOver: removeAgain,
   start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,

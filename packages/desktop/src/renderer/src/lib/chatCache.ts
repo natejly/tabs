@@ -14,6 +14,7 @@ const FRESH_MS = 30_000
 
 let mem = new Map<string, ChatSnap>()
 let hydrated = false
+let sealed = false // forgetChats: nothing more is kept for the next run
 let timer: ReturnType<typeof setTimeout> | undefined
 const inflight = new Set<string>()
 const pinned = new Map<string, number>() // chats on screen: never evicted
@@ -35,6 +36,7 @@ function hydrate() {
 
 function persist() {
   timer = undefined
+  if (sealed) return
   try {
     const out: Record<string, unknown> = {}
     for (const [k, s] of mem) out[k] = { e: s.entries.slice(-PERSIST_ENTRIES), m: s.hasMore || s.entries.length > PERSIST_ENTRIES, p: s.hasPrev }
@@ -91,10 +93,19 @@ export function saveScroll(key: string, scrollTop: number, atBottom: boolean) {
   if (s) { s.scrollTop = scrollTop; s.atBottom = atBottom }
 }
 
-/** A full fresh page that starts after everything we cached leaves a hole no pager fills: keep only entries inside the page's range. */
-export function dropGap(cached: Entry[] | undefined, cur: Entry[], page: Entry[], pageSize: number): { entries: Entry[]; gap: boolean } {
-  const gap = !!cached?.length && page.length >= pageSize && cached.every((e) => e.seq < page[0]!.seq)
-  return { entries: gap ? cur.filter((e) => e.seq >= page[0]!.seq) : cur, gap }
+/**
+ * May what was `held` when the page was asked for stay beside it? `gap`: no, start over from the page, with only what arrived in `cur` since. Two reasons:
+ * - A full page that starts after everything held leaves a hole no pager fills.
+ * - The page is the newest rows whole, so a held one from its range that it lacks is from other data: the server runs on an earlier backup now, or is back from one. With `reset` (the server said to load
+ *   everything again) so is a held row that is newer than the page's copy; without, the page may just have been read a moment earlier.
+ */
+export function dropGap(held: Entry[] | undefined, cur: Entry[], page: Entry[], pageSize: number, reset = false): { entries: Entry[]; gap: boolean } {
+  if (!held?.length) return { entries: cur, gap: false }
+  const from = page[0]?.seq ?? -Infinity, got = new Map(page.map((e) => [e.entryId, e.updatedSeq]))
+  const gap = (page.length >= pageSize && held.every((e) => e.seq < from)) || held.some((e) => e.seq >= from && (!got.has(e.entryId) || (reset && e.updatedSeq > got.get(e.entryId)!)))
+  if (!gap) return { entries: cur, gap }
+  const old = new Map(held.map((e) => [e.entryId, e.updatedSeq]))
+  return { entries: cur.filter((e) => e.seq >= from && old.get(e.entryId) !== e.updatedSeq), gap }
 }
 
 /** Warm a chat (sidebar hover). Merges into whatever is cached; skips when fresh or already loading. */
@@ -103,14 +114,23 @@ export async function prefetchChat(agentId: string, sessionId: string, fetchPage
   const c = getChat(key)
   if ((c && Date.now() - c.fetchedAt < FRESH_MS) || inflight.has(key)) return
   inflight.add(key)
+  const held = c?.entries
   try {
     const r = await fetchPage()
     const cur = getChat(key)
-    const { entries, gap } = dropGap(cur?.entries, cur?.entries ?? [], r.entries, pageSize)
+    const { entries, gap } = dropGap(held, cur?.entries ?? [], r.entries, pageSize)
     putChat(key, { entries: mergeEntries(entries, r.entries), hasMore: !gap && cur?.entries[0] && r.entries[0] && cur.entries[0].seq < r.entries[0].seq ? cur.hasMore : r.entries.length >= pageSize, hasPrev: gap ? false : cur?.hasPrev ?? false }, true)
   } catch { /* best effort */ } finally { inflight.delete(key) }
 }
 
+/** The app is about to start again on other data (an earlier backup): without this its chats would show as they are now until the first page is there. */
+export function forgetChats() {
+  sealed = true
+  mem = new Map()
+  hydrated = true
+  try { localStorage.removeItem(KEY) } catch { /* no storage */ }
+}
+
 /** Test hook. */
-export function resetChatCache() { mem = new Map(); pinned.clear(); hydrated = false; if (timer) clearTimeout(timer); timer = undefined; inflight.clear() }
+export function resetChatCache() { mem = new Map(); pinned.clear(); hydrated = sealed = false; if (timer) clearTimeout(timer); timer = undefined; inflight.clear() }
 export const flushChatCache = () => { if (timer) clearTimeout(timer); persist() }

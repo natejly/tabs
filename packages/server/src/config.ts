@@ -70,14 +70,19 @@ export const envPaths = (dataRoot = resolveDataRoot()): string[] => {
 }
 
 /** Load .env files in order. Never overrides vars already set. */
-export function loadEnvFiles(dataRoot?: string): void {
-  for (const f of envPaths(dataRoot)) {
+export function loadEnvFiles(dataRoot?: string, files = envPaths(dataRoot)): void {
+  for (const f of files) {
     try {
       if (fs.existsSync(f)) process.loadEnvFile(f)
     } catch {
       /* unreadable .env: ignore */
     }
   }
+}
+/** The ones that are not in the data folder, which may name it (BOATHOUSE_DATA_ROOT): read before anything decides which folder that is. */
+export function loadOuterEnv(dataRoot = resolveDataRoot()): void {
+  const real = (d: string): string => { try { return fs.realpathSync(d) } catch { return path.resolve(d) } }
+  loadEnvFiles(dataRoot, envPaths(dataRoot).filter((f) => real(path.dirname(f)) !== real(dataRoot))) // an app started from inside its bundle runs in the data folder
 }
 
 export const apiKey = (env: NodeJS.ProcessEnv = process.env): string | undefined =>

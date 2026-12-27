@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { isOwnData, type Where } from '../../datafolder.js'
 import { HttpError, errMsg } from '../../util.js'
 import { env as gitEnv, gitHasAttrSource } from './git.js'
 import { secretDest } from './secretpaths.js'
@@ -119,6 +120,21 @@ export async function makeScratch(ctx: Ctx, id: string): Promise<{ cwd: string; 
     fs.rmSync(gd, { recursive: true, force: true })
     throw new HttpError(500, `Could not make a scratch folder: ${errMsg(e).slice(0, 200)}`)
   }
+}
+
+/**
+ * A scratch folder is not in the data folder, but its `.git` names the repository that is. When another data folder was used before this one (a backup, or the data from before it), that is the other one's, and git run here would
+ * write to it. Before any session runs: each folder names the repository in this data again.
+ */
+export function claimScratch(ctx: Ctx, where?: Where): void {
+  const mine = sessions(ctx).list().filter((s) => s.scratch && isScratchDir(ctx, s.cwd))
+  if (!mine.length || !isOwnData(ctx.cfg.dataRoot, where)) return
+  for (const s of mine) try {
+    const f = path.join(s.cwd, '.git'), want = gitDirOf(ctx, s.id), st = fs.lstatSync(f)
+    const is = st.isFile() && st.size < 4096 ? /^gitdir: (.+)\n?$/.exec(fs.readFileSync(f, 'utf8'))?.[1] : undefined
+    if (!is || real(is) === real(want) || path.basename(is) !== path.basename(want) || path.basename(path.dirname(is)) !== path.basename(gitRoot(ctx)) || !fs.lstatSync(want).isDirectory()) continue // not as makeScratch wrote it, or nothing here to name
+    fs.writeFileSync(f, `gitdir: ${want}\n`)
+  } catch { /* the folder or its repository is gone */ }
 }
 
 /** Delete a scratch folder and its repository. Refuses anything that is not a direct child of the scratch root (so a record pointing elsewhere can never aim this at a real folder). */

@@ -133,6 +133,12 @@ export class Bridge {
     return !!this.machines.get(machineId) || !!this.db.prepare('SELECT 1 FROM credentials WHERE machine_id=?').get(machineId)
   }
 
+  /** When this machine got the credential it has now, if any. */
+  credentialSince(machineId: string): number | undefined {
+    const r = this.db.prepare('SELECT created_at FROM credentials WHERE machine_id=?').get(machineId) as { created_at: number } | undefined
+    return r && (Number(kvGet(this.db, `bridge_cred_born:${machineId}`)) || r.created_at)
+  }
+
   /** The home computer: its machine row says so, or its credential was minted as home (the row may not exist yet). */
   isHome(machineId: string): boolean {
     return this.machines.get(machineId)?.home === true || kvGet(this.db, `bridge_home:${machineId}`) === '1'

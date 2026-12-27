@@ -366,6 +366,24 @@ final class ResyncTests: XCTestCase {
     func testReloadWithEmptyPageKeepsWhatWeHave() {
         XCTAssertEqual(TranscriptSync.reload(existing: [e(1)], page: []).map(\.seq), [1])
     }
+    // The server runs on an earlier backup now, or is back from one.
+    func testReloadDropsWhatTheServerDoesNotHave() {
+        let held = [e(1), e(2), e(3)]                // e3 was said after the backup
+        XCTAssertEqual(TranscriptSync.reload(existing: held, page: [e(1), e(2)], held: held).map(\.seq), [1, 2])
+        XCTAssertEqual(TranscriptSync.reload(existing: held + [e(4)], page: [e(1), e(2)], held: held).map(\.seq), [1, 2, 4], "what arrived while the page was on its way stays")
+        XCTAssertEqual(TranscriptSync.reload(existing: held, page: [], held: held).map(\.seq), [])
+    }
+    func testReloadTakesThePagesCopyOfAnEntryThatChangedAfterTheBackup() {
+        var newer = e(2); newer.updatedSeq = 90
+        var older = e(2); older.updatedSeq = 5
+        XCTAssertEqual(TranscriptSync.reload(existing: [e(1), newer], page: [e(1), older], held: [e(1), newer]).map(\.updatedSeq), [e(1).updatedSeq, 5])
+    }
+    func testACacheFromOtherDataIsSeenWithoutAResync() {
+        XCTAssertTrue(TranscriptSync.isFromOtherData(held: [e(1), e(2), e(3)], page: [e(1), e(2)]))
+        XCTAssertTrue(TranscriptSync.isFromOtherData(held: [e(1)], page: []))
+        XCTAssertFalse(TranscriptSync.isFromOtherData(held: [e(1), e(2)], page: [e(2), e(3)]), "older than the page says nothing")
+        XCTAssertFalse(TranscriptSync.isFromOtherData(held: [], page: [e(1)]))
+    }
     func testStaleChatsAreReplacedOnce() {
         var s = StaleChats()
         s.markAll(["a", "b"])

@@ -902,9 +902,11 @@ final class AppState {
         #endif
         guard let api else { return }
         do {
+            let held = entries[id] ?? []
             let page = try await api.transcript(id, limit: 100)
-            // After a resync the cached list may have a hole; the fresh page then replaces what is not contiguous with it.
-            if staleChats.consume(id) { entries[id] = TranscriptSync.reload(existing: entries[id] ?? [], page: page) } else { merge(page, into: id) }
+            // After a resync the cached list may have a hole, or be from other data (the server runs on a backup now): the fresh page then replaces what is not contiguous with it.
+            let stale = staleChats.consume(id)
+            if stale || TranscriptSync.isFromOtherData(held: held, page: page) { entries[id] = TranscriptSync.reload(existing: entries[id] ?? [], page: page, held: held) } else { merge(page, into: id) }
             dirty.insert(id); scheduleSave()
             reconcileOutbox(page)
             transcriptErrors[id] = nil

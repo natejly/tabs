@@ -4,12 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { DATA_DIR, dataRootId, FOLDER_FILE, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { appCommand, pair, serverLaunch, tailscaleIp } from './serve.js'
+import { appCommand, pair, serverEnv, serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { mcpUrl } from './mcp.js'
 import { answerJson, thread } from './thread.js'
@@ -91,6 +91,20 @@ test('doctor local checks flag an old Node and a world-readable token; the serve
   assert.equal(c.find((x) => x.name === 'Node')!.ok, false)
   if (process.platform !== 'win32') assert.equal(c.find((x) => x.name === 'Owner token file')!.ok, false)
   assert.ok(serverLaunch(new URL('./main.ts', import.meta.url).pathname)?.args.includes('src/main.ts'))
+})
+
+test('a server started with a restored backup in use is given the home folder\'s name, so it still follows a later switch', () => {
+  const home = mkdtempSync(join(tmpdir(), 'tabs-serve-')), own = join(home, DATA_DIR), used = join(home, 'Tabs Restore')
+  for (const d of [own, used]) { mkdirSync(d); writeFileSync(join(d, 'server.db'), 'x') }
+  const choose = (c: object) => writeFileSync(join(home, FOLDER_FILE), JSON.stringify(c))
+  choose({ root: used, before: [own] })
+  assert.equal(resolveDataRoot({}, home), used)
+  const env = serverEnv({ env: { BOATHOUSE_RESOURCES: '/r' } }, 4100, used, home)
+  assert.deepEqual([env.BOATHOUSE_DATA_ROOT, env.PORT, env.BOATHOUSE_RESOURCES], [own, '4100', '/r'])
+  assert.equal(resolveDataRoot(env, home), used, 'it opens the one in use')
+  choose({ before: [used] }) // the owner went back
+  assert.equal(resolveDataRoot(env, home), own)
+  assert.equal(serverEnv({ env: {} }, 4100, join(home, 'mine'), home).BOATHOUSE_DATA_ROOT, join(home, 'mine'), 'one the owner set is passed on as it is')
 })
 
 test('tailscale ip: a missing binary and a non-tailnet answer give instructions', () => {

@@ -178,11 +178,15 @@ test('the app uses the folder its new server opened, also after that server cras
     await app.ensureServer()
     assert.equal(await used(), dataRootId(other))
     assert.equal(app.serverToken(), 'r'.repeat(64), 'and signs in with that folder\'s token')
+    assert.match(readFileSync(join(other, 'logs/server.log'), 'utf8'), /listening on .*Restored/, 'its log is where the app and its size limit look for it')
+    assert.doesNotMatch(readFileSync(join(own, 'logs/server.log'), 'utf8'), /Restored\)/)
+    assert.equal(Number(readFileSync(join(other, 'server.pid'), 'utf8')), JSON.parse(readFileSync(join(other, 'server.lock.json'), 'utf8')).pid)
     const pid = JSON.parse(readFileSync(join(other, 'server.lock.json'), 'utf8')).pid as number
     process.kill(pid, 'SIGKILL')
     await until('a new server', async () => (await answers(port)) && JSON.parse(readFileSync(join(other, 'server.lock.json'), 'utf8')).pid !== pid)
     assert.equal(await used(), dataRootId(other), 'the app started it with the same folder')
     await quit()
+    for (const d of [own, other]) assert.equal(existsSync(join(d, 'server.pid')), false, `no process of it is left named in ${d}`)
 
     rmSync(join(other, 'backups'), { recursive: true, force: true }) // with a daily copy left, the start would restore that instead
     writeFileSync(join(other, 'server.db'), 'junk '.repeat(4000))

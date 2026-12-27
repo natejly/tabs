@@ -283,6 +283,13 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * value that is already there. Return one plain line for the owner when some of this plugin's data in that folder will not open.
    */
   restoreSecrets?(ctx: Ctx, targetRoot: string, values: Record<string, string> | undefined): string | undefined | Promise<string | undefined>
+  /**
+   * The owner has the next start open another data folder in place of this one (an earlier backup, or the data used before it). Return what must also hold there though it happened here, such as a
+   * device that was removed: as JSON, with no secret in it. It is kept in a file in the home folder until then. Undefined when there is nothing. Call `tellNext` (datafolder.ts) when there is more to say later.
+   */
+  handOver?(ctx: Ctx): unknown
+  /** This data was just opened in place of other data. `told` is what this plugin's `handOver` returned there. Runs before `migrate` and before anything is served; a throw ends the switch, and the earlier data is opened again. */
+  takeOver?(ctx: Ctx, told: unknown): void | Promise<void>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */

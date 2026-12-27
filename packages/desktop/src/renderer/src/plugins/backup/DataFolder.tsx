@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { errText, req } from '../../api'
+import { forgetChats } from '../../lib/chatCache'
 import { SettingRow } from '../../pages/settingRow'
 import { askConfirm, Banner, Button } from '../../ui'
 import { localeTag, t } from '../../../../shared/i18n'
@@ -14,6 +15,9 @@ type Other = DataFolderState['others'][number]
 type Props = { folder: DataFolderState; onChange(f: DataFolderState): void }
 
 const USE = '/api/apps/backup/use'
+/** The server reads the whole database first and gives up after 10 minutes (ON_DEMAND_TIMEOUT_MS): its answer is waited for. Given up on here, the switch would still happen at the next start. */
+const CHECK_MS = 11 * 60_000
+const ask = (root: string) => req<DataFolderState>('POST', USE, { root }, undefined, false, CHECK_MS)
 /** Drops a switch that has not happened yet, and the note about one that failed. */
 const forget = () => req<DataFolderState>('DELETE', USE)
 const isBackup = (o: Other) => o.at !== undefined
@@ -21,13 +25,15 @@ const day = (o: Other) => new Date(o.made ?? o.at ?? 0).toLocaleString(localeTag
 /** This app started the server, so starting the app again is enough. */
 const appRestarts = (f: DataFolderState) => f.restart === 'app' && !!window.desktop.relaunch
 
+const relaunch = () => { forgetChats(); return window.desktop.relaunch!() }
+
 /** What the owner agrees to, one point a line. */
 function points(f: DataFolderState, o: Other): string[] {
   return [
     appRestarts(f) ? t('Tabs restarts now, and work in progress stops.') : t('Nothing changes until the Tabs server is restarted.'),
     o.used ? t('You get your data as it was when you left it. What was added since then is not in it.') : t('You get your data as it was when the backup was made. Anything newer is not in it.'),
     t('Your current data is not changed or deleted. It stays in {folder}, and you can go back to it on this page.', { folder: f.root }),
-    t('Phones and computers paired after that time have to be paired again.'),
+    t('Phones and computers paired after that time have to be paired again. Any you removed stay removed.'),
     t('Bots and routines carry on from that time, so they may repeat something they have already done.'),
     o.away ? t('{folder} is on another drive. Connect it before you start Tabs, or Tabs opens your earlier data.', { folder: o.root }) : t('Tabs keeps its data in {folder} from then on, so do not move or delete it.', { folder: o.root }),
   ]
@@ -62,8 +68,8 @@ export function DataFolders({ folder, onChange }: Props) {
     if (!ok) return
     setBusy(o.root); setErr(null)
     try {
-      onChange(await req<DataFolderState>('POST', USE, { root: o.root })) // checks the whole database first
-      if (now) await window.desktop.relaunch!()
+      onChange(await ask(o.root))
+      if (now) await relaunch()
     } catch (e) { fail(e) } finally { setBusy(null) }
   }
   return (
@@ -73,7 +79,7 @@ export function DataFolders({ folder, onChange }: Props) {
       {next && (
         <SettingRow label={t('Waiting for a restart')} desc={appRestarts(folder) ? t('Tabs opens {folder} when it starts again.', { folder: next }) : t('Restart the Tabs server to open {folder}, then quit Tabs and open it again.', { folder: next })}>
           <Button size="sm" onClick={() => { setErr(null); forget().then(onChange, fail) }}>{t('Cancel')}</Button>
-          {appRestarts(folder) && <Button size="sm" variant="primary" onClick={() => void window.desktop.relaunch!().catch(fail)}>{t('Restart Tabs')}</Button>}
+          {appRestarts(folder) && <Button size="sm" variant="primary" onClick={() => void relaunch().catch(fail)}>{t('Restart Tabs')}</Button>}
         </SettingRow>
       )}
       {folder.fixed && <span className="hint">{t('BOATHOUSE_DATA_ROOT sets this folder, so it cannot be changed here. To use a restored backup, set it to that folder and restart Tabs.')}</span>}
@@ -82,6 +88,7 @@ export function DataFolders({ folder, onChange }: Props) {
           {!folder.fixed && <Button size="sm" loading={busy === o.root} disabled={!!busy} onClick={() => void use(o)}>{isBackup(o) ? t('Use this backup') : t('Go back to this data')}</Button>}
         </SettingRow>
       ))}
+      {busy && !others.some((o) => o.root === busy && o.used) && <span className="hint" role="status">{t('Checking that data first. This can take a few minutes.')}</span>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
     </div>
   )

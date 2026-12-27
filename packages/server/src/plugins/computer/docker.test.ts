@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
 import { bindMount, boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
 import { dockerBackend } from './backend.js'
+import { ComputerOff } from './off.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -175,6 +176,80 @@ test('files folder: an old running box with something running in it is not repla
   const r2 = await box.exec('a1', 'ls')
   assert.ok(calls.some((c) => c[0] === 'rm') && calls.some((c) => c[0] === 'run'), 'idle now: replaced')
   assert.doesNotMatch(r2.output, /notice/)
+})
+
+/** One Docker shared by servers on different data folders. It keeps each container's mounts, as the real one does; `shown` is how it names a host folder. */
+function sharedDocker(shown = (host: string) => host) {
+  const boxes = new Map<string, { on: boolean; mounts: { Type: string; Source: string; Destination: string }[] }>()
+  let procs = 'ARGS\nsleep infinity\n'
+  const calls: string[][] = []
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }, name = args.find((a) => boxes.has(a)), b = name ? boxes.get(name) : undefined
+    if (args[0] === 'inspect') {
+      if (!b) return { ...ok, stderr: 'No such object', code: 1 }
+      if (args[2] === '{{.State.Running}}') return { ...ok, stdout: String(b.on) }
+      if (args[2] === '{{json .Mounts}}') return { ...ok, stdout: JSON.stringify(b.mounts) }
+      return { ...ok, stdout: b.mounts.map((m) => `${m.Destination} `).join('') }
+    }
+    if (args[0] === 'top') return { ...ok, stdout: procs }
+    if (args[0] === 'rm' && name) boxes.delete(name)
+    if (args[0] === 'stop' && b) b.on = false
+    if (args[0] === 'start' && b) b.on = true
+    if (args[0] === 'run') boxes.set(args[args.indexOf('--name') + 1]!, { on: true, mounts: [{ Type: 'volume', Source: '/var/lib/docker/volumes/boathouse-box-a1/_data', Destination: '/home/box' }, ...args.filter((_, i) => args[i - 1] === '--mount').map((m) => ({ Type: 'bind', Source: shown(/source=([^,]+)/.exec(m)![1]!), Destination: /target=([^,]+)/.exec(m)![1]! }))] })
+    return ok
+  }
+  const at = (root: string, lazyStart = false) => createDockerBox('img', { lazyStart, docker, mounts: (id) => [{ host: `${root}/files/${id}/files`, dest: '/home/box/files' }] })
+  return { at, calls, runs: (p: string) => { procs = `ARGS\nsleep infinity\n${p}\n` }, files: () => boxes.get('boathouse-box-a1')?.mounts.find((m) => m.Destination === '/home/box/files')?.Source, made: () => calls.filter((c) => c[0] === 'run').length }
+}
+
+test('files folder: a box made while another data folder was in use is made again on this one, there and back', async () => {
+  const d = sharedDocker(), OLD = '/home/u/.boathouse', NEW = '/home/u/Tabs Restore 2026-12-20' // the restored folder's name has spaces
+  await d.at(OLD).start!('a1')
+  await d.at(OLD).stop!('a1')
+  assert.equal(d.files(), `${OLD}/files/a1/files`)
+
+  const after = d.at(NEW)
+  assert.equal(await after.state('a1'), 'stopped')
+  await after.start!('a1')
+  assert.equal(d.files(), `${NEW}/files/a1/files`, 'its files are the ones of the data in use')
+  assert.ok(!d.calls.some((c) => c[0] === 'volume' && c[1] === 'rm'), 'the home volume stays')
+  assert.equal(await after.state('a1'), 'running')
+  await after.stop!('a1')
+  await after.start!('a1')
+  assert.equal(d.made(), 2, 'a box that is on the right folder is only started')
+
+  const back = d.at(OLD)
+  await back.start!('a1')
+  assert.equal(d.files(), `${OLD}/files/a1/files`)
+})
+
+test('files folder: a box still running on another data folder is off for a Bot, whatever runs in it, and the owner\'s Start makes it again', async () => {
+  const d = sharedDocker()
+  await d.at('/data/old').start!('a1')
+  d.runs('node build.js')
+  const box = d.at('/data/new'), before = d.calls.length
+  await assert.rejects(box.exec('a1', 'rm -rf ~/files/x'), ComputerOff)
+  assert.ok(!d.calls.slice(before).some((c) => c[0] === 'exec' || c[0] === 'rm' || c[0] === 'run'), 'nothing ran in it, and a Bot does not replace it')
+  assert.equal(await box.state('a1'), 'stopped', 'so the owner is offered Start')
+  await box.start!('a1')
+  assert.equal(d.files(), '/data/new/files/a1/files')
+  assert.equal(await box.state('a1'), 'running')
+  await box.exec('a1', 'ls')
+  assert.ok(d.calls.at(-1)!.includes('ls'))
+})
+
+test('files folder: a box is kept when its folder is the same under Docker Desktop\'s own name for it, or cannot be told', async () => {
+  const d = sharedDocker((h) => `/host_mnt${h}`)
+  await d.at('/Users/u/.boathouse').start!('a1')
+  const box = d.at('/Users/u/.boathouse')
+  assert.equal(await box.state('a1'), 'running')
+  await box.start!('a1')
+  assert.equal(d.made(), 1)
+  const { docker } = fakeDocker() // answers no mounts
+  const mounts = () => [{ host: '/data/x', dest: '/home/box/files' }]
+  await docker(['run'])
+  assert.equal(await createDockerBox('img', { docker, mounts }).state('a1'), 'running')
 })
 
 test('docker sandbox: label is the container name', () => {

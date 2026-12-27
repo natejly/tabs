@@ -6,9 +6,12 @@ import { log } from '../../log.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { outboundOf, type PluginManifest, type TurnDone } from '../types.js'
+import fs from 'node:fs'
 import path from 'node:path'
 import { postAsk, closeCard, postCard } from './card.js'
-import { addWorktree } from '../claude-code/git.js'
+import { addWorktree, git } from '../claude-code/git.js'
+import { real } from '../claude-code/realpath.js'
+import { under } from '../claude-code/secretpaths.js'
 import { stop as stopCoding } from '../claude-code/runner.js'
 import { viewPr } from '../claude-code/gh.js'
 import { expandWorkspace, workspaceProblem } from './workspace.js'
@@ -126,6 +129,14 @@ function stepText(ctx: Ctx, m: Mission, s: MissionStep, issue?: string): string 
 
 const busy = (ctx: Ctx, agentId: string): boolean => { const l = ctx.loop.chatLoad(agentId); return l.running.length > 0 || l.queued.length > 0 }
 
+/** Its own worktree is in another data folder: this data is a backup, or was in use before one, and the work there belongs to that. */
+const elsewhere = (ctx: Ctx, s: MissionStep): boolean => !!s.worktree && !under(real(s.worktree.path), real(ctx.cfg.dataRoot))
+/** `mission/<mission>-<step>` in the folder `dir`, or the same with a few letters after it when that was made from other data already. */
+async function freeBranch(repo: string, dir: string, name: string): Promise<string> {
+  const taken = fs.existsSync(path.join(dir, path.basename(name))) || (await git(repo, ['rev-parse', '-q', '--verify', `refs/heads/${name}`]).then(() => true, () => false))
+  return taken ? `${name}-${uid().replace(/\W/g, '').slice(0, 6)}` : name
+}
+
 async function startStep(ctx: Ctx, id: string, stepId: string): Promise<void> {
   const m = getMission(ctx, id)
   const s = m.plan.find((x) => x.id === stepId)
@@ -137,12 +148,13 @@ async function startStep(ctx: Ctx, id: string, stepId: string): Promise<void> {
     save(ctx, m)
     return
   }
-  if (s.workspace && s.baseRef && !s.worktree) { // a step's own worktree, off baseRef
+  if (s.workspace && s.baseRef && (!s.worktree || elsewhere(ctx, s))) { // a step's own worktree, off baseRef
     try {
       const bad = workspaceProblem(ctx, s.assigneeId, s.workspace)
       if (bad) throw new Error(bad)
       const repo = expandWorkspace(s.workspace)
-      const w = await addWorktree(repo, `mission/${m.id.slice(0, 8)}-${s.id}`, s.baseRef, { dir: path.join(ctx.cfg.dataRoot, 'mission-worktrees', m.id) })
+      const dir = path.join(ctx.cfg.dataRoot, 'mission-worktrees', m.id)
+      const w = await addWorktree(repo, await freeBranch(repo, dir, `mission/${m.id.slice(0, 8)}-${s.id}`), s.baseRef, { dir })
       s.worktree = { repo, branch: w.branch, path: w.path }
     } catch (e) {
       s.status = 'failed'; s.error = `Could not make a worktree: ${errMsg(e).slice(0, 300)}`; s.endedAt = Date.now()
@@ -721,7 +733,13 @@ export function recoverMissions(ctx: Ctx): void {
     let inflight: { step: MissionStep; tool: string } | undefined
     for (const s of m.plan) {
       if (s.status === 'waiting_bot') { s.status = 'pending'; continue }
-      if (s.status !== 'running' || !s.sessionId || live(ctx, s.assigneeId, s.sessionId)) continue
+      if (s.status !== 'running' || !s.sessionId) continue
+      const moved = elsewhere(ctx, s)
+      if (live(ctx, s.assigneeId, s.sessionId)) {
+        if (!moved) continue
+        aborting.add(m.id) // its turn is picked up again with the other data's worktree: ended, so that the step starts with its own
+        try { ctx.loop.interrupt(s.assigneeId, undefined, s.sessionId) } finally { aborting.delete(m.id) }
+      }
       const tool = unfinishedEffect(ctx, s)
       if (tool && !inflight) { inflight = { step: s, tool }; s.status = 'failed'; s.error = `Interrupted by a restart while ${tool} was running; it may have gone out.`; s.endedAt = Date.now(); note(ctx, m, 'step_failed', `"${s.title}" was interrupted while ${tool} was running`, s.id) }
       else { s.status = 'pending'; s.attempts = Math.max(0, s.attempts - 1); note(ctx, m, 'step_retry', `"${s.title}" restarts after a restart`, s.id) }

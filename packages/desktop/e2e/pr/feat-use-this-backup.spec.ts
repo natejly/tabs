@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, stubApi, test } from '../fixtures'
+import { expect, openBotChat, shownChat, stubApi, test } from '../fixtures'
 import { isMainUrl } from '../mainWindow'
 import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
@@ -17,15 +17,16 @@ const shot = (page: Page, info: TestInfo, name: string) => page.screenshot({ pat
 const section = (page: Page) => page.locator('.settings-page').getByRole('region', { name: 'Backups' })
 type Folder = { root: string; fixed: boolean; next?: string; failed?: object; restart: 'app' | 'server'; others: object[] }
 
-async function backups(page: Page, folder?: Folder) {
+async function backups(page: Page, folder?: Folder, checked?: Promise<void>) {
   const calls: unknown[] = []
   let f = folder
-  await stubApi(page, /^\/api\/apps\/backup(\/|$)/, ({ method, path, body }) => {
+  await stubApi(page, /^\/api\/apps\/backup(\/|$)/, async ({ method, path, body }) => {
     const p = path.slice('/api/apps/backup'.length)
     if (p === '/snapshots') return { json: [{ id: 'new', at: now - 60_000, repo: 'mine', current: true }] }
     if (p === '/restore') { f &&= { ...f, others: [{ root: body.dest, at: now, made: now - 60_000 }] }; return { json: { dest: body.dest, files: 12, warnings: [] } } }
     if (p === '/use') {
       calls.push(method === 'POST' ? body : method)
+      if (method === 'POST') await checked
       f = { ...f!, next: method === 'POST' ? body.root : undefined, failed: undefined }
       return { json: f }
     }
@@ -57,7 +58,7 @@ test('after a restore the backup can be chosen; the question says what happens, 
   await expect(r).toContainText(RESTORED)
   await r.getByRole('button', { name: 'Use this backup' }).click()
   const ask = page.getByRole('dialog').filter({ hasText: 'Use the backup from' })
-  for (const line of ['Nothing changes until the Tabs server is restarted.', 'Anything newer is not in it.', `Your current data is not changed or deleted. It stays in ${HOME}`, 'have to be paired again', 'may repeat something', `Tabs keeps its data in ${RESTORED}`]) await expect(ask.getByText(line)).toBeVisible()
+  for (const line of ['Nothing changes until the Tabs server is restarted.', 'Anything newer is not in it.', `Your current data is not changed or deleted. It stays in ${HOME}`, 'have to be paired again. Any you removed stay removed.', 'may repeat something', `Tabs keeps its data in ${RESTORED}`]) await expect(ask.getByText(line)).toBeVisible()
   await page.waitForTimeout(400) // the dialog's fade
   await shot(page, info, 'question')
   await ask.getByRole('button', { name: 'Cancel' }).click()
@@ -98,6 +99,26 @@ test('on a restored backup the page names the earlier data and the way back; a d
   const [s, b] = [(await sec.boundingBox())!, (await far.getByRole('button').boundingBox())!]
   expect(b.x + b.width, 'the button stays in the section').toBeLessThanOrEqual(s.x + s.width + 1)
   await shot(page, info, 'on-a-backup')
+})
+
+test('a check of the data that takes minutes is waited for, and the page says so', async ({ page }, info) => {
+  let done!: () => void
+  const { sec, calls } = await backups(page, { root: HOME, fixed: false, restart: 'server', others: [{ root: RESTORED, at: now, made: now - 60_000 }] }, new Promise((r) => { done = r }))
+  // The app's long waits pass 100 times as fast: 30 s, where it gave up before, is 0.3 s here. The switch it gave up on still happened at the next start.
+  await page.evaluate(() => { const real = window.setTimeout.bind(window); window.setTimeout = ((f: TimerHandler, ms = 0, ...a: unknown[]) => real(f, ms >= 30_000 ? ms / 100 : ms, ...a)) as typeof window.setTimeout })
+  const r = row(sec, 'Backup from'), says = sec.getByRole('status').filter({ hasText: 'Checking that data first. This can take a few minutes.' })
+  await r.getByRole('button', { name: 'Use this backup' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Use at the next restart' }).click()
+  await expect(says).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(says).toBeVisible()
+  await expect(sec.locator('.banner.error')).toHaveCount(0)
+  await says.scrollIntoViewIfNeeded()
+  await shot(page, info, 'checking')
+  done()
+  await expect(row(sec, 'Waiting for a restart')).toContainText(RESTORED)
+  await expect(says).toHaveCount(0)
+  expect(calls).toEqual([{ root: RESTORED }])
 })
 
 test('a switch that did not work says which folder, why, and what is open instead', async ({ page }, info) => {
@@ -151,18 +172,33 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     return { page, call }
   }
   const said = async (call: (m: string, p: string) => Promise<any>, bot: string) => ((await call('GET', `/api/agents/${bot}/transcript?limit=200`)).entries as { body: { kind: string; text: string } }[]).filter((e) => e.body.kind === 'user_message').map((e) => e.body.text)
+  // What the owner sees: the chat is drawn from the app's own copy first, and the server's page is merged into it.
+  const seen = async (page: Page, has: string[], not: string[]) => {
+    await openBotChat(page, 'Keeper')
+    const chat = shownChat(page).transcript
+    for (const text of has) await expect(chat.getByText(text, { exact: true })).toBeVisible()
+    for (const text of not) await expect(chat.getByText(text, { exact: true })).toHaveCount(0)
+  }
+  const copy = (page: Page) => page.evaluate(() => localStorage.getItem('boathouse.chatCache'))
   const lock = (root: string) => existsSync(join(root, 'server.lock.json'))
   try {
     const a = await open()
     await a.call('POST', '/api/onboarding/complete')
     const bot = (await a.call('POST', '/api/agents', { name: 'Keeper' })).id as string
-    const tell = async (text: string) => { await a.call('POST', '/api/sendPrompt', { agentId: bot, messageId: text, text }); await expect.poll(() => said(a.call, bot)).toContain(text) }
+    const tell = async (text: string, { call } = a) => {
+      await call('POST', '/api/sendPrompt', { agentId: bot, messageId: text, text })
+      await expect.poll(() => said(call, bot)).toContain(text)
+      await expect.poll(async () => (await call('GET', '/api/agents')).find((x: { id: string }) => x.id === bot).status).toBe('idle')
+    }
     await tell('before the backup')
     await a.call('PUT', '/api/apps/backup', { enabled: true, mode: 'passphrase', intervalHours: 24, keep: 14, targets: {}, passphrase: 'a long passphrase' })
     expect((await a.call('POST', '/api/apps/backup/run', {})).lastRuns.local.status).toBe('ok')
     await tell('after the backup')
     await a.page.reload()
     await a.page.locator('.rail').waitFor()
+    await seen(a.page, ['before the backup', 'after the backup'], [])
+    await expect.poll(() => copy(a.page)).toContain('after the backup')
+    const stale = (await copy(a.page))!
     await openSettingsPage(a.page, 'Safety')
     await restore(section(a.page), dest, 'a long passphrase')
     await row(section(a.page), 'Backup from').getByRole('button', { name: 'Use this backup' }).click()
@@ -175,6 +211,14 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     const b = await open()
     expect(await said(b.call, bot)).toEqual(['before the backup'])
     expect([lock(dest), lock(own)]).toEqual([true, false])
+    expect(await copy(b.page) ?? '', 'the app left its copy of the chats behind').not.toContain('after the backup')
+    await seen(b.page, ['before the backup'], ['after the backup'])
+    // The copy is still there when the server was switched on its own (a service, `tabs serve`), or the app was not started again from that page.
+    await b.page.evaluate((s) => { localStorage.setItem('boathouse.chatCache', s); location.reload() }, stale)
+    await b.page.locator('.rail').waitFor()
+    await seen(b.page, ['before the backup'], ['after the backup'])
+    await tell('on the backup', b)
+    await seen(b.page, ['before the backup', 'on the backup'], ['after the backup'])
     await openSettingsPage(b.page, 'Safety')
     await expect(row(section(b.page), 'In use now')).toContainText(dest)
     const earlier = row(section(b.page), 'Your earlier data')
@@ -186,6 +230,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
 
     const c = await open()
     expect(await said(c.call, bot)).toEqual(['before the backup', 'after the backup'])
+    await seen(c.page, ['before the backup', 'after the backup'], ['on the backup'])
     expect(JSON.parse(readFileSync(join(dir, '.boathouse-folder.json'), 'utf8'))).toEqual({ before: [dest] })
   } finally {
     await app?.close().catch(() => {})
