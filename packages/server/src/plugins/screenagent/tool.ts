@@ -8,11 +8,19 @@ import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRu
 /** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
 const spent = new WeakMap<TurnState, number>()
 
-/** The owner's /screenagent messages a run was started for, per turn. */
-const ran = new WeakMap<TurnState, Set<string>>()
+/** The owner's /screenagent messages a run was started for, per turn, each with the reply (`TurnState.round`) that started it. */
+const ran = new WeakMap<TurnState, Map<string, number>>()
 
-/** How many of the owner's messages the turn had read when the Bot was last asked whether a command still stands. */
-const asked = new WeakMap<TurnState, number>()
+/** Tasks the Bot was asked about because the owner had written on after a command (`changed`), each with the reply it came in. They hold until the turn reads another message (`read`: how many it had). */
+const asked = new WeakMap<TurnState, { read: number; tasks: Map<string, number> }>()
+/** Ask about this task, unless the Bot has read that question already: true when the task came in an earlier reply too. The same words twice in one reply are no answer. */
+function answered(turn: TurnState, read: number, task: string, now: number): boolean {
+  const q = asked.get(turn)
+  const { tasks } = q?.read === read ? q : asked.set(turn, { read, tasks: new Map<string, number>() }).get(turn)!
+  const at = tasks.get(flat(task)) ?? now
+  tasks.set(flat(task), at)
+  return at < now
+}
 
 /** A message of the owner's own that this turn has read: `task` when it is a /screenagent command. A hidden one (a reaction) has no `seq`. */
 interface Said { id: string; seq?: number; task?: string }
@@ -29,16 +37,16 @@ const wroteAfter = (all: Said[], cmd: Command): boolean => { const at = all.inde
 
 /**
  * The command a call answers: its text runs, not the Bot's version of it, so a limit the owner wrote is not lost. The only one left is meant whatever the Bot wrote, unless the owner
- * wrote something after it: that may correct or withdraw it, so the Bot is asked once (`changed`), and other words after that are a task of its own. Of several commands, only the one
- * it repeats word for word: a guess could run one the owner has replaced since. Once the newest has run, other words are the Bot's own too.
+ * wrote something after it: that may correct or withdraw it (`changed`), so the Bot is asked once about each task in other words, and one it then repeats is its own. Of several commands,
+ * only the one it repeats word for word: a guess could run one the owner has replaced since. Once the newest has run, other words are the Bot's own too.
  */
-function commandFor(all: Said[], done: ReadonlySet<string>, askedAt: number | undefined, task: string): Command | 'which' | 'changed' | undefined {
+function commandFor(all: Said[], done: ReadonlyMap<string, number>, task: string): Command | 'which' | 'changed' | undefined {
   const cmds = commandsIn(all)
   const newest = cmds.at(-1)
   const left = cmds.filter((m) => !done.has(m.id) && !taskTooLong(m.task))
   const same = left.find((m) => flat(m.task) === flat(task))
   if (same || !newest || left.at(-1) !== newest) return same
-  if (wroteAfter(all, newest)) return askedAt === all.length ? undefined : 'changed'
+  if (wroteAfter(all, newest)) return 'changed'
   return left.length === 1 ? newest : 'which'
 }
 
@@ -68,13 +76,14 @@ export const screenAgentTool: ToolDef = {
     const all = said(c)
     // The Bot may not start a shorter one of its own making.
     if (taskTooLong(commandsIn(all).at(-1)?.task ?? '')) return `Not started: the task in the owner's /screenagent message is over ${MAX_TASK_CHARS} characters. Do not shorten it yourself and do not do it another way; ask them to send a shorter one.`
-    const did = ran.get(c.turn) ?? new Set<string>()
-    const own = commandFor(all, did, asked.get(c.turn), task)
+    const did = ran.get(c.turn) ?? new Map<string, number>()
+    const now = c.turn.round ?? 0
+    const meant = commandFor(all, did, task)
+    const own = meant === 'changed' && answered(c.turn, all.length, task, now) ? undefined : meant
     if (own === 'which') return 'Not started: the owner sent more than one /screenagent command, and this task is none of them word for word. Call screenagent_run again with the text after "/screenagent" of the one to run now, unchanged.'
-    if (own === 'changed') {
-      asked.set(c.turn, all.length)
-      return 'Not started: the owner wrote again after their /screenagent command, and this task is not its text. If the command still stands, call screenagent_run again with the text after "/screenagent", unchanged. If what they wrote since changes it, call again with the task as they want it now, and keep every limit they set. If they took it back, do not run it.'
-    }
+    if (own === 'changed') return 'Not started: the owner wrote again after their /screenagent command, and this task is not its text. If the command still stands, call screenagent_run again with the text after "/screenagent", unchanged. If what they wrote since changes it, call again with the task as they want it now, and keep every limit they set. If they took it back, do not run it. If this task is what they want, or something else they asked for, call again with the same words. Any other words are asked about once like this.'
+    // Written before the Bot could read which task that run did: this may be the command again, without its limits.
+    if (!own && [...did.values()].includes(now)) return 'Not started: the owner\'s /screenagent command was run in this same reply of yours. Read what came of it first, then call again if there is something left to do.'
     if (!own && task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
     if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent
@@ -84,7 +93,7 @@ export const screenAgentTool: ToolDef = {
     const left = MAX_CALLS - (spent.get(c.turn) ?? 0)
     if (left <= 0) throw new Error(`The screen agent has used all ${MAX_CALLS} planning calls of this turn. Tell the owner what is done and what is left.`)
     const maxCalls = Math.min(left, Math.max(1, Math.round(optNum(input.max_calls) ?? DEFAULT_LIMITS.maxCalls)))
-    if (own) ran.set(c.turn, did.add(own.id))
+    if (own) ran.set(c.turn, did.set(own.id, now))
     const { view, done } = startRun(c.ctx, {
       t: c.t, turn: c.turn, ...(own ? { task: own.task, by: 'owner', messageId: own.id } : { task, by: 'bot' }), source: c.source, act: botAct(c), signal: c.signal, ...(c.steerSignal ? { steer: c.steerSignal } : {}), limits: { maxCalls },
       onEvent: (e) => { if (e.type === 'step') c.tail(`${e.status === 'running' ? '…' : e.status === 'done' ? '✓' : '✗'} ${e.label}`) },

@@ -1637,7 +1637,7 @@ export class Loop {
 
     for (let round = 0; round < maxRounds; round++) {
       end.rounds = round + 1
-      guard.round = round
+      guard.round = turn.round = round
       if (signal.aborted) { end.reason = 'aborted'; return finalText }
       ctx.trace.event({ type: 'step', round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child, sessionId: t.mSessionId })
       status('thinking')

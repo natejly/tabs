@@ -48,6 +48,8 @@ export interface TurnState {
    * to it). A message that a side turn answers is in that turn's list only. A hidden one (a reaction) has no transcript entry. A turn resumed after a restart starts with none.
    */
   read?: readonly string[]
+  /** Which of this turn's model replies the calls running now are from (0: the first). Calls of one reply were written together, before the Bot had read what any of them returned. */
+  round?: number
   /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
   task?: string
   taskAuthor?: 'owner' | 'bot'

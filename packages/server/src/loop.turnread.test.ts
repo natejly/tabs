@@ -1,4 +1,4 @@
-// `TurnState.read`: a tool learns which of the owner's messages its turn has read, and only those.
+// `TurnState.read` and `round`: a tool learns which of the owner's messages its turn has read, and only those, and which of the turn's replies a call came in.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { kvSet } from './db.js'
@@ -9,14 +9,15 @@ import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 /** A Bot with a tool that notes what its turn had read when it was called. */
 function rig(script: ConstructorParameters<typeof FakeClaude>[0]) {
   const got: string[][] = []
-  const tool: ToolDef = { name: 'zz_read', description: 'reads', properties: {}, required: [], summary: () => 'zz', async run(_i, c) { got.push([...c.turn.read ?? ['none']]); return `read ${got.length}` } }
+  const rounds: (number | undefined)[] = []
+  const tool: ToolDef = { name: 'zz_read', description: 'reads', properties: {}, required: [], summary: () => 'zz', async run(_i, c) { got.push([...c.turn.read ?? ['none']]); rounds.push(c.turn.round); return `read ${got.length}` } }
   const plugin: PluginManifest = { id: 'zzread', name: 'ZZ', icon: 'x', version: '1', description: 'zz', hot: ['zz_read'], outbound: [], defaultEnabled: false, tools: [tool] }
   const claude = new FakeClaude(script)
   const m = makeCtx(claude, undefined, [plugin])
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', plugin.id] })
   const send = (messageId: string, o: object = {}) => void m.ctx.loop.sendPrompt({ agentId: main.id, messageId, text: messageId, ...o })
-  return { ...m, main, claude, got, send, idle: () => m.ctx.loop.idle(main.id) }
+  return { ...m, main, claude, got, rounds, send, idle: () => m.ctx.loop.idle(main.id) }
 }
 let n = 0
 const READ = () => [toolUse(`r${n++}`, 'zz_read', {})]
@@ -32,6 +33,17 @@ test('a turn has read the message it answers, those that waited with it, and eac
     await s.idle()
     assert.deepEqual(s.got, [['first'], ['first', 'into'], ['first', 'into', 'thumb'], ['later', 'last']])
     assert.equal(s.ctx.tx.get('thumb'), undefined)
+  } finally { s.cleanup() }
+})
+
+test('calls of one reply have the same round, later ones a higher one, and the next turn starts over', async () => {
+  const s = rig([[...READ(), ...READ()], READ(), [text('ok')], READ(), [text('ok')]])
+  try {
+    s.send('first')
+    await s.idle()
+    s.send('second')
+    await s.idle()
+    assert.deepEqual(s.rounds, [0, 0, 1, 0])
   } finally { s.cleanup() }
 })
 

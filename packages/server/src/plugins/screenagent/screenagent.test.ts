@@ -11,6 +11,7 @@ import { useSandbox, type DisplayAction, type Sandbox } from '../computer/sandbo
 import { controlFor } from '../computer/control.js'
 import { ComputerOff } from '../computer/off.js'
 import { probes, timing } from '../computer/tool.js'
+import type { PluginManifest } from '../types.js'
 import screenagent from './index.js'
 import { startOwnerRun } from './routes.js'
 import { activeRun, getRun, listRuns, MAX_TASK_CHARS, polls, refusal, settled, stopRun, stopRuns, type RunView } from './runs.js'
@@ -46,14 +47,14 @@ function offBox(running = false) {
   return Object.assign(b, { world })
 }
 
-function setup(script: ConstructorParameters<typeof FakeClaude>[0], o: { skip?: boolean; on?: boolean; box?: ReturnType<typeof fakeBox>; /** Not the main Bot, so it can be deleted. */ extra?: boolean } = {}) {
+function setup(script: ConstructorParameters<typeof FakeClaude>[0], o: { skip?: boolean; on?: boolean; box?: ReturnType<typeof fakeBox>; /** Not the main Bot, so it can be deleted. */ extra?: boolean; /** One more plugin the Bot has. */ also?: PluginManifest } = {}) {
   const claude = new FakeClaude(script)
-  const m = makeCtx(claude)
+  const m = makeCtx(claude, undefined, o.also ? [o.also] : undefined)
   const box = o.box ?? fakeBox()
   useSandbox(m.ctx, box.sb)
   if (o.on !== false) m.ctx.settings.put({ plugins: { screenagent: { enabled: true } } }, 'owner')
   const main = o.extra ? m.ctx.agents.create({ name: 'Ada', plugins: ['core', 'computer'] }) : m.ctx.agents.ensureMain()
-  const bot = m.ctx.agents.update(main.id, { plugins: [...new Set([...m.ctx.plugins.idsFor(main), 'screenagent'])], skipPermissions: o.skip !== false })!
+  const bot = m.ctx.agents.update(main.id, { plugins: [...new Set([...m.ctx.plugins.idsFor(main), 'screenagent', ...(o.also ? [o.also.id] : [])])], skipPermissions: o.skip !== false })!
   const entries = (): Entry[] => m.ctx.tx.page(bot.id)
   const card = (): RunView | undefined => { const e = entries().find((x) => x.body.kind === 'widget' && x.body.type === 'screenagent.run'); return e?.body.kind === 'widget' ? e.body.data as RunView : undefined }
   const tools = () => entries().map((e) => e.body).filter((b) => b.kind === 'tool_call')
@@ -943,6 +944,68 @@ test('the owner writes something else after a command: the Bot is asked before a
     await s.done()
     assert.match(report(s, 0), /^Not started: .*If the command still stands, call screenagent_run again with the text after "\/screenagent", unchanged\./)
     assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], ['look at the form again', 'bot', 'done']])
+  } finally { await s.end() }
+})
+
+/** One reply with a run for each task. Its calls run side by side, so the Bot wrote every one of them before it read what any of them returned. */
+const RUNS = (...tasks: string[]) => tasks.map((task, i) => toolUse(`r${i}`, 'screenagent_run', { task }))
+
+test('several runs in one reply, after the owner wrote more: none starts before the Bot has read the question, so the limit in the command is not lost', async () => {
+  const task = 'fill in the form, but do NOT submit it', title = 'read the title of the page', more = 'and tell me the title of the page'
+  const NOT_YET = /^Not started: the owner wrote again after their \/screenagent command/
+  // Sent while the Bot is busy.
+  const s = setup([() => { for (const [i, t] of [`/screenagent ${task}`, more].entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: t }); return LOOK() }, RUNS(title, 'fill in the form', title), RUNS(title), [text('done "Form"')], RUN(task), [text('done "filled in"')], [text('Both done.')]], { box: fakeBox(moving()) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await s.done()
+    for (const n of [0, 1, 2]) assert.match(report(s, n), NOT_YET, String(n)) // the same words twice in one reply are not an answer either
+    assert.deepEqual(s.plans().map((c) => /^Task: (.*)$/m.exec(planText(c))![1]), [title, task])
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], [title, 'bot', 'done']])
+  } finally { await s.end() }
+  // Started over the API, and the owner wrote more before the Bot got to it: the run their client holds is the one that runs.
+  const api = setup([() => { void api.ctx.loop.sendPrompt({ agentId: api.bot.id, messageId: 'm2', text: more }); return LOOK() }, RUNS(title, 'fill in the form'), RUN(task), [text('done "filled in"')], [text('Filled in.')]])
+  try {
+    const run = await startOwnerRun(api.ctx, api.bot.id, task)
+    await api.done()
+    for (const n of [0, 1]) assert.match(report(api, n), NOT_YET, String(n))
+    assert.deepEqual(listRuns(api.ctx).map((r) => [r.id, r.task, r.by, r.status]), [[run.id, task, 'owner', 'done']])
+  } finally { await api.end() }
+})
+
+test('a script that starts two runs in one call: the second, written before the Bot could read that the first ran the owner\'s command, does not run a version without its limit', async () => {
+  const task = 'fill in the form, but do NOT submit it'
+  const script: PluginManifest = { id: 'zzscript', name: 'ZZ', icon: 'x', version: '1', description: 'zz', hot: ['zz_script'], outbound: [], defaultEnabled: false, tools: [{ name: 'zz_script', description: 'two runs', properties: {}, required: [], callsTools: true, summary: () => 'zz', async run(_i, c) { for (const t of ['read the title', 'fill in the form']) await c.callTool!('screenagent_run', { task: t }); return 'both called' } }] }
+  const s = setup([() => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${task}` }); return LOOK() }, [toolUse('z', 'zz_script', {})], [text('done "filled in"')], RUN('read the title'), [text('done "Form"')], [text('Both done.')]], { also: script, box: fakeBox(moving()) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'read the title of the page' })
+    await s.done()
+    assert.deepEqual(s.plans().map((c) => /^Task: (.*)$/m.exec(planText(c))![1]), [task, 'read the title'])
+    assert.match(report(s, 1), /^Not started: the owner's \/screenagent command was run in this same reply of yours/)
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], ['read the title', 'bot', 'done']])
+  } finally { await s.end() }
+})
+
+test('asking about one task does not answer for another: the Bot is asked about each once, and again when the owner writes again', async () => {
+  const task = 'fill in the form, but do NOT submit it', title = 'read the title of the page'
+  const s = setup([() => { for (const [i, t] of [`/screenagent ${task}`, 'and tell me the title of the page'].entries()) void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: `q${i}`, text: t }); return LOOK() }, RUN(title), RUN(title), [text('done "Form"')],
+    () => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: 'wait, leave the date empty' }); return RUN('fill in the form') }, RUN('fill in the form'), RUN(task), [text('done "filled in"')], [text('Both done.')]], { box: fakeBox(moving()) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await s.done()
+    assert.deepEqual([0, 1, 2, 3, 4].map((n) => /^Not started: the owner wrote again/.test(report(s, n))), [true, false, true, true, false])
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by, r.status]).sort(), [[task, 'owner', 'done'], [title, 'bot', 'done']])
+  } finally { await s.end() }
+})
+
+test('a command sent with Send now is the newest one, though the turn read it before an older one that waited: the older is not run in place of what comes next', async () => {
+  const older = 'delete the draft', newer = 'open the draft, delete nothing'
+  const s = setup([() => { void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm2', text: `/screenagent ${older}` }); void s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm3', text: `/screenagent ${newer}`, now: true }); return LOOK() }, LOOK(), RUN(newer), [text('done "opened"')], RUN('close it'), [text('done "closed"')], [text('Done.')]], { box: fakeBox(moving()) })
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.bot.id, messageId: 'm1', text: 'where is the pointer?' })
+    await s.done()
+    const read = s.claude.calls.map((c) => JSON.stringify(c.messages))
+    assert.deepEqual([older, newer].map((t) => read.findIndex((m) => m.includes(`/screenagent ${t}`))), [2, 1]) // the order it read them in
+    assert.deepEqual(listRuns(s.ctx).map((r) => [r.task, r.by]).sort(), [['close it', 'bot'], [newer, 'owner']])
   } finally { await s.end() }
 })
 
