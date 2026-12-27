@@ -132,7 +132,7 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBeg
   const [fresh, setFresh] = useState(() => isFresh(item.id)) // a tab that just opened in the background shows for a moment
   useEffect(() => { if (!fresh) return; const t = setTimeout(() => setFresh(false), FRESH_MS); return () => clearTimeout(t) }, [fresh])
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
-  // Entering counts as being over: a drag that enters an element gets no dragover there until the pointer moves again, so a tab let go at that moment was refused (Linux sends no repeats).
+  // Entering counts as being over: the first event on each element a drag crosses (the title, the x) is dragenter, and one left unanswered tells the system no, so on Linux a tab let go soon after was refused.
   const over = (e: DragEvent<HTMLElement>) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; setMark(after ? 'after' : 'before'); onDragOverTab(e, item.id, after) } }
   return (
     <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} data-pinned={isPinnedTab(item.id) || undefined} data-sel={selected || undefined} aria-selected={selected || undefined} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}

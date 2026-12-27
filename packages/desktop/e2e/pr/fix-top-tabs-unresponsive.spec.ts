@@ -11,7 +11,7 @@ let srv: Server, base = ''
 test.beforeAll(async () => {
   srv = createServer((req, res) => {
     const n = (req.url ?? '/').slice(1); res.setHeader('content-type', 'text/html')
-    res.end(`<!doctype html><title>${n}</title><body>${n}${n === 'Ticker' ? '<script>let i = 0; setInterval(() => { document.title = "Ticker " + i++ }, 100)</script>' : ''}`)
+    res.end(`<!doctype html><title>${n}</title><body>${n}${n === 'Ticker' ? '<script>let i = 0; setInterval(() => { document.title = "Ticker " + i++ }, 20)</script>' : ''}`)
   })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
@@ -91,8 +91,14 @@ test('every visible tab and group name answers a press, wherever the strip goes'
   await chip.click(); await expect(chip).toHaveAttribute('aria-expanded', 'false'); await check('a collapsed group')
   await chip.click(); await expect(chip).toHaveAttribute('aria-expanded', 'true')
 
+  // The tabs after a closed one slide over: they answer where they land.
+  for (const n of ['Page-4', 'Page-5']) {
+    await named(page, n).click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Close tab', exact: true }).click()
+    await expect(tabs(page).filter({ hasText: n })).toHaveCount(0); await page.mouse.move(700, 500); await check(`${n} closed from its menu`)
+  }
+
   // More tabs than fit: the ones scrolled out leave the bar beside the strip to the window.
-  await open(page, nums(20).slice(6))
+  await open(page, nums(22).slice(6))
   const strip = page.locator('.top-rail .bs-scroll')
   await expect.poll(() => strip.evaluate((s) => s.scrollWidth > s.clientWidth)).toBe(true)
   for (const at of ['start', 'end']) { await strip.evaluate((s, a) => { s.scrollLeft = a === 'end' ? s.scrollWidth : 0 }, at); await check(`20 tabs, scrolled to the ${at}`) }
@@ -111,7 +117,7 @@ test('macOS full screen: a press at the very top of the screen is the tab under 
   await page.evaluate(() => document.documentElement.classList.remove('native-fs'))
 })
 
-test('a busy page title during a resize does not throw the tabs out of the strip', async ({ page, env }) => {
+test('a busy page title does not throw the tabs out of the strip', async ({ page, env }) => {
   test.setTimeout(120_000)
   await width(env, page, 1600)
   await open(page, [...nums(4), 'Ticker'])
@@ -124,6 +130,8 @@ test('a busy page title during a resize does not throw the tabs out of the strip
   const d = (await page.getByRole('separator', { name: 'Resize Stage' }).boundingBox())!, x = d.x + d.width / 2
   await page.mouse.move(x, 400); await page.mouse.down(); await page.mouse.move(x - 160, 400, { steps: 16 }); await page.mouse.up()
   for (let w = 1600; w >= 1200; w -= 25) { await setMainSize(env.app, page, w, 900); await page.waitForTimeout(16) }
+  await settled(page)
+  await named(page, 'Page-2').click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Close tab', exact: true }).click() // the tabs after it slide
   await settled(page)
   // The title keeps changing, so the strip keeps rendering: a slide that fed on itself never came back.
   for (let i = 0; i < 10; i++) { expect(await tabs(page).evaluateAll((els) => els.filter((e) => getComputedStyle(e).transform !== 'none').length), 'tabs out of place').toBe(0); await page.waitForTimeout(150) }
@@ -149,9 +157,13 @@ test('a press on a tab right after closing a pane lands', async ({ page, env }) 
   }
 })
 
-test('a dragged tab let go the moment it enters its new place lands there', async ({ page, env }) => {
+test('a dragged tab lands where it is let go, even the moment it enters its new place', async ({ page, env }) => {
   await width(env, page, 1600)
   await open(page, nums(4))
+  // The system asks on entering an element, and on Linux not again until the pointer moves: a no there is a refused drop. (CDP's drags always ask twice, so the drags below cannot show it.)
+  const takes = await page.evaluate(() => ['.bs-tab .bs-title', '.bs-tab .bs-x', '.bs-scroll'].map((sel) => { const dt = new DataTransfer(); dt.setData('application/x-boathouse-tab', 'x'); return !document.querySelector(`.top-rail ${sel}`)!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt })) }))
+  expect(takes, 'a tab, its x and the strip take a tab on entering').toEqual([true, true, true])
+  await page.reload(); await page.locator('.rail').waitFor()
   const order = () => tabs(page).locator('.bs-title').allTextContents()
   for (const [from, to, side, want] of [['Page-1', 'Page-3', 0.8, ['Page-2', 'Page-3', 'Page-1', 'Page-4']], ['Page-4', 'Page-2', 0.2, ['Page-4', 'Page-2', 'Page-3', 'Page-1']]] as const) {
     const a = (await named(page, from).boundingBox())!, b = (await named(page, to).boundingBox())!, y = a.y + a.height / 2
