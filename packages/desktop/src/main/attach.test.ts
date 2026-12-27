@@ -29,6 +29,7 @@ const open = new Map<string, ServerResponse>()
 let slow = false
 const program: Server = createServer((q, s) => {
   const u = new URL(q.url!, 'http://x')
+  if (u.pathname === '/favicon.ico' && !q.headers.authorization) return void s.writeHead(404).end() // another copy of Tabs on this computer looks for a new web server's icon
   got.push({ path: u.pathname, key: q.headers.authorization })
   open.set(u.pathname, s)
   if (u.pathname === '/events' && reply === own) return void s.writeHead(200, { 'content-type': 'text/event-stream' }).write(': hello\n\n') // stays open, as the real one does
@@ -52,6 +53,15 @@ after(async () => {
   for (const d of [root, home]) rmSync(d, { recursive: true, force: true })
 })
 const here = `(?: \\(\\w+, process ${process.pid}\\))?` // named when lsof or ss is there to ask
+
+test("the stand-in leaves out another app's look for an icon, and only while that carries no key", async () => {
+  const icon = `http://127.0.0.1:${port}/favicon.ico`
+  await fetch(icon)
+  assert.deepEqual(got, [])
+  await fetch(icon, { headers: { authorization: 'Bearer x' } })
+  assert.deepEqual(got, [{ path: '/favicon.ico', key: 'Bearer x' }])
+  got = []
+})
 
 test('no other program on the port is connected to or given the key; the owner is told what it is, and Try again connects to the real server', { timeout: 90_000 }, async () => {
   const others: [name: string, answer: typeof reply, told: RegExp][] = [

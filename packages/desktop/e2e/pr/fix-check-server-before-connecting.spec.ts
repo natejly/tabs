@@ -13,10 +13,10 @@ import { shotsDir } from '../shots'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const freePort = () => new Promise<number>((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as AddressInfo).port; s.close(() => r(p)) }) })
-/** A web project: a page for every request, and a note of each one with the key it carried. */
+/** A web project: a page for every request, and a note of each one with the key it carried. Not noted: another copy of Tabs on this computer that looks for a new web server's icon, without a key. */
 function webProject() {
   const got: string[] = []
-  const site = createServer((q, s) => { got.push(`${q.method} ${q.url!.replace(/=.*/, '')} ${q.headers.authorization ?? 'no key'}`); s.setHeader('content-type', 'text/html').end('<!doctype html><title>My site</title>') })
+  const site = createServer((q, s) => { if (q.url !== '/favicon.ico' || q.headers.authorization) got.push(`${q.method} ${q.url!.replace(/=.*/, '')} ${q.headers.authorization ?? 'no key'}`); s.setHeader('content-type', 'text/html').end('<!doctype html><title>My site</title>') })
   return {
     got,
     open: (port: number, host = '127.0.0.1') => new Promise<number>((r, no) => { site.once('error', no).listen(port, host, () => r((site.address() as AddressInfo).port)) }),
@@ -92,6 +92,7 @@ test('a web project on the port is named and never given the key; Try again conn
     const port = await site.open(0)
     const app = await pc.launch(port)
     await expect.poll(async () => (await app.asked()).length, { timeout: 20_000 }).toBe(1) // the app gives the port 4 s before it asks
+    await fetch(`http://127.0.0.1:${port}/favicon.ico`) // as another copy of Tabs may
     const [q] = await app.asked()
     expect(q!.message).toBe('Tabs could not start its server')
     expect(q!.detail).toMatch(new RegExp(`^Another program( \\(\\S+, process ${process.pid}\\))? is using port ${port}, which Tabs needs\\. Close it, then try again\\.$`))
