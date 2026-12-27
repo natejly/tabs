@@ -1,15 +1,17 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
-import { gotoUrl, openNewTab, showChat } from '../stage'
+import { gotoUrl, openNewTab, openStagePanel, showChat } from '../stage'
 
 // A normal web tab keeps its address bar and Back / Forward in view: after a navigation, a tab switch, a window resize and in macOS full screen (where it used to slide away).
 // A pinned site still shows no bar (Cmd+L brings it, with Back and Forward in it); Back and Forward are also in its sidebar tile's menu and follow the menu bar's History items.
 // Full screen here is the renderer's own signal (main's 'desktop:fullscreen'), not a real macOS Space. 127.0.0.1 fixtures only.
 let srv: Server, port = 0
+const loads: Record<string, number> = {}
 test.beforeAll(async () => {
   srv = createServer((req, res) => {
     const p = (req.url ?? '/').split('?')[0]!
+    loads[p] = (loads[p] ?? 0) + 1
     res.setHeader('content-type', 'text/html')
     if (p === '/favicon.ico') { res.statusCode = 404; return void res.end() }
     res.end(`<title>Page ${p}</title><body style="font:20px sans-serif;margin:0"><h1>${p}</h1><a id="next" href="${p}/next">next</a><div style="height:2000px">tall</div>`)
@@ -197,4 +199,51 @@ test('a pinned site keeps its bar hidden (also in full screen); Cmd+L brings it 
   await tile.click()
   await expect(item).toBeVisible()
   await hidden()
+})
+
+test('with a pinned site in front the menu bar drives it: Reload is on, Back and Forward only when they can run, and the Bot tabs behind it stay put', async ({ page, env }) => {
+  test.setTimeout(240_000)
+  const botTile = await openBot(env, page)
+  await openNewTab(page); await gotoUrl(page, `http://127.0.0.1:${port}/menu`)
+  await expect.poll(() => guestOf(env, '/menu'), { timeout: 20_000 }).not.toBeNull()
+  await page.locator('.bs-tab', { hasText: 'Page /menu' }).click({ button: 'right' })
+  await page.locator('.bs-menu-item', { hasText: 'Pin to sidebar' }).click()
+  await expect(page.locator('.bs-tab', { hasText: 'Page /menu' })).toHaveCount(0)
+
+  // Behind the site: two of the Bot's own tabs, neither a page, so the app's own Back has somewhere to go.
+  await openStagePanel(page, 'Details'); await openStagePanel(page, 'Library')
+  const front = page.locator('.chat-stage .stage-item:not(.kept)[data-tab]')
+  await expect(front).toHaveCount(1)
+  const behind = await front.getAttribute('data-tab')
+  /** Reload, Back, Forward as the real application menu has them. */
+  const menu = () => env.app.evaluate(({ Menu }) => ['view.reload', 'history.back', 'history.forward'].map((id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.enabled))
+  await expect.poll(menu).toEqual([false, true, true])
+
+  const tile = page.locator('.rail [data-list="sites"]').first()
+  await tile.click()
+  await expect(page.locator('.pws-item.on')).toBeVisible()
+  await expect.poll(() => guestOf(env, '/menu'), { timeout: 20_000 }).not.toBeNull()
+  const g = (await guestOf(env, '/menu'))!
+  await settled(env, g)
+  await expect.poll(menu).toEqual([true, false, false])
+
+  await clickLink(env, g)
+  await expect.poll(() => path(env, g), { timeout: 20_000 }).toBe('/menu/next')
+  await settled(env, g)
+  await expect.poll(menu).toEqual([true, true, false])
+
+  // Reload is the one item that replays its key into the window (main/appKeys.ts replayChord).
+  const before = loads['/menu/next']!, mac = await env.app.evaluate(() => process.platform === 'darwin')
+  await toWindow(env, 'web:key', { key: 'r', code: 'KeyR', shift: false, meta: mac, control: !mac, alt: false })
+  await expect.poll(() => loads['/menu/next'], { timeout: 20_000 }).toBeGreaterThan(before)
+  await settled(env, g)
+
+  await toWindow(env, 'web:nav', 'back')
+  await expect.poll(() => path(env, g), { timeout: 20_000 }).toBe('/menu')
+  await expect.poll(menu).toEqual([true, false, true])
+
+  await botTile.click()
+  await expect(page.locator('.pws-item.on')).toHaveCount(0)
+  await expect(front).toHaveAttribute('data-tab', behind!)
+  await expect.poll(menu).toEqual([false, true, true])
 })
