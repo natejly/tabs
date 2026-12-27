@@ -719,6 +719,8 @@ public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var endedAt: Double?
     public var retryable: Bool?
     public var retriedAt: Double?
+    /// A stop was asked for and the Bot's computer has not confirmed it yet.
+    public var stoppingAt: Double?
 }
 extension TaskItem {
     /// Failed, retryable and not yet retried: the same gate as desktop `canRetry`.
@@ -730,6 +732,7 @@ public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var
 public struct RoutineRun: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var startedAt: Double
+    public var endedAt: Double?
     public var status: String
     public var summary: String?
 }

@@ -32,6 +32,20 @@ test('redactSecrets leaves paths and request ids alone; redact does not', () => 
   assert.equal(redact('/home/bob/a'), '~/a')
 })
 
+test('rememberSecret takes no value that ordinary text is full of', () => {
+  for (const v of ['undefined', ' undefined ', '--------', '********', '-=-=-=-=', '          ', '   a      ']) {
+    rememberSecret(v)
+    assert.equal(redactSecrets(`x ${v} y`), `x ${v} y`, JSON.stringify(v))
+  }
+  rememberSecret('!@#$%^&*')
+  assert.equal(redactSecrets('x !@#$%^&* y'), `x ${H} y`)
+})
+
+test('a remembered value that is part of a longer one does not leave the rest of it to read, whichever came first', () => {
+  for (const v of ['Winter-2026', 'Winter-2026-longer', 'Spring-2026-longer', 'Spring-2026']) rememberSecret(v)
+  for (const v of ['Winter-2026', 'Winter-2026-longer', 'Spring-2026', 'Spring-2026-longer']) assert.equal(redactSecrets(`x ${v} y`), `x ${H} y`, v)
+})
+
 test('redact also hides remembered secrets; redactDeep maps nested strings and Errors', () => {
   rememberSecret('known_value_0123456789')
   rememberSecret('short')

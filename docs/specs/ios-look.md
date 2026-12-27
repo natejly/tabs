@@ -97,12 +97,13 @@ extension View { func tapTarget() -> some View { frame(minWidth: Metrics.tap, mi
 - Recording: keep the line, text "Listening" on phone (⌘D/Esc hint only with hardware keyboard or iPad).
 - Halted: red line with `stop.circle.fill`. Slash menu `.subheadline`/`.footnote`, rows 44.
 - Keep iPad Return / Shift+Return.
+- From the fourth line, an expand button (label "Edit full screen") above the mic and Send opens the same draft on the whole screen: a `TextEditor` on the composer's own text, its attachments below, Done and Send, and the "Replying will skip the pending card" caption under the bar when the composer has it. No copy of the draft, so closing it loses nothing. `LongDraft` (BoathouseKit) decides when.
 
 ## Bot details — C
 `BotDetailsView.swift` (signature unchanged), `List` `.insetGrouped` in a sheet with Done:
 1. Centred avatar `heroAvatar`, name `.title2.bold()`, status `.subheadline`.
 2. Computer (`display`, "Active" while working; sets `state.screen` after `dismiss()`), Library (`books.vertical`, same as chat's `openLibrary`).
-3. Routines: `RoutineCard` rows from `api.routines(agentId:)`; hidden when empty.
+3. Routines: `RoutineCard` rows from `api.routines(agentId:)`; hidden when empty. "Run now" follows the run it started (`RunNow` in BoathouseKit); the page reloads its rows when that run ends (`reloadsRoutines`).
 4. Context row, Model, Permissions, Bot settings; standing approvals with Revoke.
 Line 30 -> text style; ring 34 pt uses `@ScaledMetric`.
 - `BotControls.swift`: `SubtitleRow` chevron (50) `.footnote`; sheets otherwise as is.

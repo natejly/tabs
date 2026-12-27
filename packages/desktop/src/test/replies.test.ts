@@ -71,3 +71,13 @@ test('showsQuote: shown once, and not at all when the owner reply bubble already
   assert.equal(showsQuote(owned, 'x', '1'), false)
   assert.equal(showsQuote(owned, 'y', '1'), false)
 })
+
+test('showsQuote: a steer acknowledgement answers nothing, so it neither shows a quote nor makes another reply look out of order', () => {
+  const ack = (id: string, to: string) => ({ entryId: id, body: { kind: 'assistant_text', text: 'Got it.', streaming: false, replyTo: to, ack: true } }) as unknown as Entry
+  const steered = [u('1'), u('2'), ack('k', '2'), a('x', false, '1')]
+  assert.equal(showsQuote(steered, 'x', '1'), false) // the steered turn still answers 1, in order
+  const late = [u('1'), u('2'), u('3'), ack('k', '2'), a('z', false, '3'), a('y', false, '2')]
+  assert.equal(showsQuote(late, 'y', '2'), true) // out of order: its own acknowledgement was not the first answer to it
+  const two = [u('1'), u('2'), ack('k2', '2'), ack('k1', '1')]
+  assert.equal(showsQuote(two, 'k1', '1'), false)
+})

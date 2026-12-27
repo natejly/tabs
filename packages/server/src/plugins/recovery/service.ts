@@ -80,7 +80,7 @@ export function install(dataRoot: string, port: number): ServiceStatus {
   fs.writeFileSync(st.file!, plist(specOf(dataRoot, port)))
   const domain = `gui/${deps.uid}`
   try { deps.run('launchctl', ['bootout', `${domain}/${st.label}`]) } catch { /* not loaded yet */ }
-  // This server still holds the port: the service copy exits and launchd retries every 10 s, so it takes over once this one stops.
+  // This server still holds the data folder: the service copy exits and launchd retries every 10 s, so it takes over once this one stops.
   try { deps.run('launchctl', ['bootstrap', domain, st.file!]) } catch (e) { throw new HttpError(500, `launchctl bootstrap failed: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`) }
   return status(dataRoot)
 }
