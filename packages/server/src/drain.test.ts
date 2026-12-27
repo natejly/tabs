@@ -281,6 +281,63 @@ test('crews: an open room ends on its own; a message to a quiet one waits in its
   } finally { s.end() }
 })
 
+/** A crew of two whose room is open: Ann is answering when the server is told to stop. */
+async function openRoom(...ben: Parameters<Cast['say']>[1][]) {
+  const cast = new Cast(), s = site(cast)
+  const ctx = await s.up()
+  ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner')
+  const [a, b] = ['Ann', 'Ben'].map((name) => ctx.agents.create({ name, instructions: `${name} helps.` }).id) as [string, string]
+  const crew = createCrew(ctx, { name: 'Trip', memberIds: [a, b] }).id
+  cast.say(a, { text: 'Ann first', delay: 400 }).say(b, ...ben)
+  await ctx.loop.sendPrompt({ agentId: crew, messageId: 'r1', text: 'thoughts?' })
+  await waitFor(() => cast.active > 0)
+  /** What the model was told in the calls of one Bot, from call `n` on. */
+  const asked = (id: string, n = 0) => cast.calls.slice(n).filter((c) => c.agentId === id).map((c) => JSON.stringify(c.messages.at(-1)))
+  const spoke = (c: Ctx) => c.tx.page(crew).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
+  return { cast, s, ctx, a, b, crew, asked, spoke }
+}
+
+test('crews: the open room takes a message that arrives during the stop, with its @mention, and nobody is asked again after the start', async () => {
+  const { cast, s, ctx, b, crew, asked, spoke } = await openRoom({ text: 'Booked it.' })
+  try {
+    const done = drain(ctx, 60_000)
+    await ctx.loop.sendPrompt({ agentId: crew, messageId: 'r2', text: '@Ben BOOK THE HOTEL please' })
+    assert.equal(await done, true)
+    assert.deepEqual(spoke(ctx), ['Ann first', 'Booked it.'])
+    s.down(ctx)
+
+    const n = cast.calls.length
+    cast.say(b, { text: 'Booked it again.' })
+    const next = await s.up()
+    await sleep(300)
+    await roomIdle(next, crew)
+    assert.deepEqual([cast.calls.length, spoke(next)], [n, ['Ann first', 'Booked it.']])
+    assert.equal(asked(b).length, 1)
+    assert.match(asked(b)[0]!, /BOOK THE HOTEL.*You were @mentioned, so reply/, 'and he could not have passed')
+  } finally { s.end() }
+})
+
+test('crews: a turn on such a message that the stop cuts off is not a turn on it: it is asked again after the start', async () => {
+  const { cast, s, ctx, b, crew, asked, spoke } = await openRoom({ text: 'too late', hang: true })
+  try {
+    const done = drain(ctx, 60_000)
+    await ctx.loop.sendPrompt({ agentId: crew, messageId: 'r2', text: 'AND THE HOTEL?' })
+    await waitFor(() => asked(b).length === 1)
+    assert.match(asked(b)[0]!, /AND THE HOTEL/)
+    roomOf(ctx, crew)!.stop()
+    await done
+    s.down(ctx)
+
+    const n = cast.calls.length
+    cast.say(b, { text: 'The hotel is booked' })
+    const next = await s.up()
+    await waitFor(() => spoke(next).includes('The hotel is booked'))
+    await roomIdle(next, crew)
+    assert.match(asked(b, n)[0]!, /AND THE HOTEL/)
+    assert.equal(asked(b, n).length, 1)
+  } finally { s.end() }
+})
+
 /** Stubs isolated runs for contexts made from now on (a routine that is due runs inside `recover`); returns how to take it off. */
 function stubRuns(seen: string[]): () => void {
   const proto = Loop.prototype as unknown as { runIsolated: unknown }, was = proto.runIsolated

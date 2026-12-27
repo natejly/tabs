@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { ThreadDriver } from '../types.js'
 import { isStop } from './mentions.js'
-import { Room, type RoomMsg } from './room.js'
+import { hasRead, Room, type RoomMsg } from './room.js'
 import { crews } from './store.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { cancelAllTyped } from '../agents/cancelall.js'
@@ -27,7 +27,7 @@ const serial = <T,>(ctx: Ctx, crewId: string, fn: () => Promise<T>): Promise<T> 
 const quiet = new CtxWeakMap<Set<string>>()
 const quietSet = (ctx: Ctx) => quiet.get(ctx) ?? (quiet.set(ctx, new Set()), quiet.get(ctx)!)
 
-/** Messages a crew got while the server was on hold or stopping, by crew: no room may open then, so they wait on disk for the next start. */
+/** Messages a crew got while the server was on hold or stopping, by crew: no room may open then, so they wait on disk for the next start. Also one that a still open room may answer: the stop can cut that room off. */
 const WAITING = 'crewwaiting'
 const waiting = (ctx: Ctx): Record<string, RoomMsg[]> => JSON.parse(kvGet(ctx.db, WAITING) || '{}') as Record<string, RoomMsg[]>
 const drop = (ctx: Ctx, crewId?: string): void => {
@@ -42,12 +42,15 @@ function openRoom(ctx: Ctx, crew: Crew, msg: RoomMsg): Room {
   void room.done.finally(() => { work.end(); if (map.get(crew.id) === room) map.delete(crew.id) })
   return room
 }
-/** At the start: each crew that got messages meanwhile opens one room, on the owner's last one if there is any. The others join it, so a Bot that wrote still gets its answer. */
+/**
+ * At the start: each crew that got messages meanwhile opens one room, on the owner's last one if there is any. The others join it, so a Bot that wrote still gets its answer.
+ * A room that was open during the stop may have dealt with a message already: a Bot that had its turn on it is not asked again.
+ */
 export function openWaiting(ctx: Ctx): void {
   const all = waiting(ctx)
   drop(ctx)
-  for (const [id, msgs] of Object.entries(all)) {
-    const crew = crews(ctx).get(id)
+  for (const [id, kept] of Object.entries(all)) {
+    const crew = crews(ctx).get(id), msgs = crew ? kept.map((m) => ({ ...m, read: crew.memberIds.filter((b) => hasRead(ctx, crew, b, m.id)) })) : []
     if (!crew || !msgs.length || of(ctx).get(id)?.active || ctx.settings.get().halted) continue
     const first = msgs.filter((m) => m.by === 'owner').at(-1) ?? msgs[0]!
     const room = openRoom(ctx, crew, first)
@@ -82,6 +85,10 @@ export const crewThreads: ThreadDriver = {
       undefined, req.messageId,
     )
     const stopWords = owner && (isStop(req.text) || cancelAllTyped(req))
+    const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]
+    const msg: RoomMsg = { id: entry.entryId, by: owner ? 'owner' : from ? from.agentId : initiator, text: req.text, chips: owner ? chips : undefined, ...(from ? { from } : {}), ...(taint.length ? { taint } : {}) }
+    // A server that is stopping lets an open room finish, and that room reads the thread: it answers this one too. Told in the same step as the message is stored, so no Bot reads it without its @mention (and could pass).
+    if (owner && !stopWords && ctx.boot.quiet) roomOf(ctx, crew.id)?.mention(msg)
     return serial(ctx, crew.id, async () => {
       const map = of(ctx)
       const open = map.get(crew.id)
@@ -99,8 +106,6 @@ export const crewThreads: ThreadDriver = {
         if (from) completeExchange(ctx, from, { id: crew.id, name: crew.name }, '')
         return { dispatched: true, mode: 'queued' as const }
       }
-      const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]
-      const msg: RoomMsg = { id: entry.entryId, by: owner ? 'owner' : from ? from.agentId : initiator, text: req.text, chips: owner ? chips : undefined, ...(from ? { from } : {}), ...(taint.length ? { taint } : {}) }
       if (!owner && open?.active) {
         open.inject(msg)
         return { dispatched: true, mode: 'queued' as const }
