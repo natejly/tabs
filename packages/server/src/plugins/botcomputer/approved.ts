@@ -7,7 +7,7 @@ import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { inTheWay, isWorkingPath } from './gitfiles.js'
 import { resolveIn } from './home.js'
-import { fold, inRepository, isGitName, paced, partsOf, repositorySearch, topOf } from './nested.js'
+import { fold, inRepository, isGitName, paced, partsOf, repositorySearch, SEARCH, topOf } from './nested.js'
 import { movesOf, plainSteps, tripsOf, type Move, type Trip } from './plaincommand.js'
 import { pathValues, segments } from './policy.js'
 
@@ -144,45 +144,86 @@ async function checkIndex(home: string, dir: string, trees: string[], named: str
   })
   const refuse = (p: string): never => { throw new Error(`The index of the repository ${nameOf(dir)} names ${p.slice(0, 150) || 'a file without a name'}, which is not in its working folder, so nothing was run. Take it out of the index and ask again.`) }
   const folders = new Set<string>()
-  for (const l of list.split('\0').slice(0, -1)) { const p = l.slice(l.indexOf('\t') + 1); if (!isWorkingPath(p)) refuse(p); folders.add(l.startsWith('160000 ') ? p : path.posix.dirname(p)) } // mode, object, stage, tab, path
+  for (const l of list.split('\0').slice(0, -1)) { await pace(0); const p = l.slice(l.indexOf('\t') + 1); if (!isWorkingPath(p)) refuse(p); folders.add(l.startsWith('160000 ') ? p : path.posix.dirname(p)) } // mode, object, stage, tab, path
   if (!links.size) return
-  const ways = new Map<string, string[]>() // each folder on the way to a file, and the folders of files that are behind it
-  for (const f of folders) { const names = fold(f).split('/'); for (let i = 1; i <= names.length; i++) { const way = names.slice(0, i).join('/'), behind = ways.get(way); if (behind) behind.push(f); else ways.set(way, [f]) } }
-  for (const [way, behind] of ways) for (const l of links.get(path.posix.basename(way)) ?? []) {
+  const behind = new Map<string, string[]>(), names = new Set<string>() // behind: the folders of files, by how a disk can spell them, each with a `/` at its end. names: those of links that are on the way to one
+  for (const f of folders) {
     await pace(0)
-    const tree = way.split('/').reduce((d) => path.dirname(d), l), itsOwn = trees.includes(tree)
-    if (fold(path.relative(tree, l)) !== path.normalize(way) || !(itsOwn || !named || named.includes(tree))) continue
-    for (const f of behind) {
-      await pace()
-      if (under(real(path.join(tree, f)), home)) continue
-      if (itsOwn) refuse(f)
-      throw new Error(`${path.relative(home, path.join(tree, f)).slice(0, 150)} leads outside the Bot's computer, and the repository ${nameOf(dir)} has files in ${f.slice(0, 150)}, so nothing was run. Remove that link and ask again.`)
+    const as = `${fold(f)}/`, same = behind.get(as); let on = false
+    for (const n of as.split('/')) if (links.has(n)) { names.add(n); on = true }
+    if (same) same.push(f); else if (on) behind.set(as, [f])
+    if (behind.size > SEARCH.folders) throw new Error(`The index of the repository ${nameOf(dir)} has more than ${SEARCH.folders} folders to check, so nothing was run.`)
+  }
+  const sorted = [...behind.keys()].sort(), itsOwn = new Set(trees), any = named && new Set(named)
+  for (const n of names) for (const l of links.get(n)!) for (let tree = path.dirname(l); ; tree = path.dirname(tree)) {
+    await pace(0)
+    if (itsOwn.has(tree) || !any || any.has(tree)) {
+      const way = `${fold(path.relative(tree, l)).split(path.sep).join('/')}/`
+      let i = 0; for (let end = sorted.length; i < end;) { const mid = (i + end) >> 1; if (sorted[mid]! < way) i = mid + 1; else end = mid }
+      for (; sorted[i]?.startsWith(way); i++) for (const f of behind.get(sorted[i]!)!) {
+        await pace(1 + (f.split('/').length >> 4)) // one that is not there is looked for from the end, folder by folder
+        if (under(real(path.join(tree, f)), home)) continue
+        if (itsOwn.has(tree)) refuse(f)
+        throw new Error(`${path.relative(home, path.join(tree, f)).slice(0, 150)} leads outside the Bot's computer, and the repository ${nameOf(dir)} has files in ${f.slice(0, 150)}, so nothing was run. Remove that link and ask again.`)
+      }
     }
+    if (tree === path.dirname(tree)) break
   }
 }
 
 /**
- * `git mv` goes through a link too, in the place it moves to. What it moves is the link itself, or a file that the index names, which checkIndex looks at. `moves`: those in the command, from one of `folders`, and undefined when one cannot be told:
- * then no link in `trees`, undefined for the whole home, may lead to a folder outside.
+ * `git mv` goes through a link too, in the place it moves to. What it moves is the link itself, or a file that the index names, which checkIndex looks at. `moves`: those in the command, and undefined when one cannot be told:
+ * then no link in `trees`, undefined for the whole home, may lead to a folder outside. One that is not `sure` can run in any of `folders`. `worksIn`: the working folder of a repository around a folder that is outside it, where names count from then.
  */
-async function checkMoves(home: string, moves: Move[] | undefined, folders: string[], trees: string[] | undefined, links: Map<string, string>, pace: Pace): Promise<void> {
-  const isFolderAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory() } catch { return false } }
-  const moved = new Map<string, { n: number; from: string }>() // the folders and links that a `git mv` before this one gave another name
-  /** Where what is at `p` by then is now. */
-  const now = (p: string): string => {
-    let last: { n: number; from: string; to: string } | undefined
-    for (let to = p; under(to, home); to = path.dirname(to)) { const m = moved.get(to); if (m && m.n > (last?.n ?? -1)) last = { ...m, to } }
-    return last ? path.join(last.from, path.relative(last.to, p)) : p
-  }
-  for (const [n, { from, to }] of (moves ?? []).entries()) {
-    const next: [string, string][] = []
-    for (const f of folders) { // git takes the `..` out of a name before it looks, and refuses one that then leaves the working folder
-      await pace()
-      const p = path.resolve(f, to), at = now(p), into = isFolderAt(at)
-      if ((path.isAbsolute(to) || under(p, home)) && !under(real(into ? at : path.dirname(at)), home)) throw new Error(`This command moves a file to ${to.slice(0, 150)}, which leads to a folder outside the Bot's computer, so nothing was run.`)
-      for (const name of from) { await pace(); const s = path.resolve(f, name), was = now(s); if (isFolderAt(was)) next.push([into ? path.join(p, path.basename(s)) : p, was]) }
+async function checkMoves(home: string, moves: Move[] | undefined, folders: string[], worksIn: (dir: string) => string[], trees: string[] | undefined, links: Map<string, string>, pace: Pace): Promise<void> {
+  const isFolderAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory() } catch { return false } }, isFileAt = (p: string): boolean => { try { return fs.statSync(p).isFile() } catch { return false } }
+  const linkAt = (p: string): string | undefined => { try { return fs.readlinkSync(p) } catch { return undefined } }
+  const moved = new Map<string, { n: number; from: string }[]>(), left = new Set<string>(); let longest = 0 // the names that the `git mv`s before this one gave to a folder or a link, with the names they had then; left: names that something was moved or taken away from. By `fold`, some disks take each spelling for the same name
+  const goneFrom = (p: string): boolean => { for (let d = p; under(d, home); d = path.dirname(d)) if (left.has(fold(d))) return true; return false }
+  /** Where on the disk what has the name `p` before the `n`th `git mv` can be now: there, or where one of those before it took it, or a folder around it, from. Each of them may have failed, so none says for sure. */
+  const was = async (p: string, n: number): Promise<string[]> => {
+    const seen = new Map([[p, n]])
+    for (const todo = moved.size ? [p] : []; todo.length;) {
+      const at = todo.pop()!, before = seen.get(at)!
+      for (let to = at.length > longest ? at.slice(0, at.lastIndexOf(path.sep, longest)) : at; under(to, home); to = path.dirname(to)) for (const m of moved.get(fold(to)) ?? []) {
+        const from = m.from + at.slice(to.length)
+        if (m.n < before && !(seen.get(from)! >= m.n)) { await pace(); seen.set(from, m.n); todo.push(from) }
+      }
     }
-    for (const [place, was] of next) moved.set(place, { n, from: was })
+    return [...seen.keys()]
+  }
+  /** The places that `p` leads to before the `n`th `git mv`, over links as they are by then: a relative one that was moved leads somewhere else. For a link at the end only when it leads to a folder, git replaces another one. As for the system, 40 links are the end of it. */
+  const leads = async (p: string, n: number): Promise<string[]> => {
+    const ends = new Set<string>(), seen = new Set<string>(), start = under(p, home) ? home : path.parse(p).root
+    for (const todo: { dir: string; names: string[]; over: number; link?: string }[] = [{ dir: start, names: partsOf(p.slice(start.length)), over: 0 }]; todo.length;) {
+      const { dir, names: [name, ...names], over, link } = todo.pop()!, state = `${dir}\0${[name, ...names].join('/')}`
+      if (seen.has(state)) continue
+      seen.add(state); await pace((names.length + dir.length) >> 8) // one with thousands of names in it costs more
+      if (name === undefined) { ends.add(link && !(await was(dir, n)).some(isFolderAt) ? link : dir); continue }
+      if (!name || name === '.' || name === '..') { todo.push({ dir: name === '..' ? path.dirname(dir) : dir, names, over, link }); continue }
+      const at = path.join(dir, name), targets = (await was(at, n)).map(linkAt)
+      if (targets.includes(undefined) || left.has(fold(at))) todo.push({ dir: at, names, over, link })
+      for (const to of targets) if (to !== undefined && over < 40) { await pace(); todo.push({ dir: path.isAbsolute(to) ? path.parse(to).root : dir, names: [...partsOf(to), ...names], over: over + 1, link: names.length ? link : link ?? at }) }
+    }
+    return [...ends]
+  }
+  for (const [n, { from, to, at, sure, gone }] of (moves ?? []).entries()) {
+    const own = new Set<string>(), next: [string, string][] = []
+    for (const d of gone) for (const x of [d, ...await leads(d, n)]) left.add(fold(x))
+    for (const d of at) for (const f of await leads(d, n)) if (under(f, home)) for (const x of [f, ...worksIn(f)]) own.add(x)
+    for (const f of new Set([...own, ...sure ? [] : folders])) { // git takes the `..` out of a name before it looks, and refuses one that then leaves the working folder
+      const p = path.resolve(f, to), ends = path.isAbsolute(to) || under(p, home) ? await leads(p, n) : []
+      for (const end of ends) if ((await was(end, n)).some((d) => !under(real(isFolderAt(d) ? d : path.dirname(d)), home))) throw new Error(`This command moves a file to ${to.slice(0, 150)}, which leads to a folder outside the Bot's computer${own.has(f) ? '' : ` from ${path.relative(home, f) || 'the home folder'}`}, so nothing was run.`)
+      for (const name of from) {
+        const s = path.resolve(f, name)
+        if ((await was(s, n)).every(isFileAt)) continue // nothing is behind it
+        for (const end of ends) {
+          next.push([path.join(end, path.basename(s)), s])
+          if (from.length === 1 && (!isFolderAt(end) || goneFrom(end))) next.push([end, s])
+        }
+      }
+    }
+    for (const [place, s] of next) { left.add(fold(s)); longest = Math.max(longest, 3 * place.length); const m = { n, from: s }, name = fold(place), same = moved.get(name); if (same) same.push(m); else moved.set(name, [m]) } // three times: in another spelling it can be longer
   }
   if (!moves) for (const [l, to] of links) {
     if (under(to, home)) continue
@@ -237,7 +278,8 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
   const folders = [...new Set([...at, ...trees, ...may.named ?? above])] // where a name in a setting, a note or a `git mv` can start. When that can be any folder: those from which it can go over a link out of the home
   for (const [dir, settings] of all) for (const s of settings) if (await readsOutside(s, home, folders, pace)) throw new Error(`The repository ${nameOf(dir)} has the git setting ${s.key}, which names a file outside the Bot's computer, or in a way that cannot be checked, so nothing was run. Remove it there and ask again.`)
   for (const { name, dir, folder } of search.notes) if (await outsideFrom(home, [dir, ...folders], folder, pace)) throw new Error(`${name} names a folder outside the Bot's computer, where git could write or delete files, so nothing was run. Remove it and ask again.`) // older versions of git go from the folder they work in
-  await checkMoves(home, may.moves, folders, may.named && [...trees, ...may.named], search.links, pace)
+  const around = [...tops].map(([dir, to]) => ({ to, from: [dir, ...search.trees.get(dir) ?? []] })), worksIn = (f: string): string[] => around.filter((r) => !under(f, r.to) && r.from.some((d) => under(f, d))).map((r) => r.to)
+  await checkMoves(home, may.moves?.map((m) => ({ ...m, sure: m.sure && may.named?.length === 0 })), folders, worksIn, may.named && [...trees, ...may.named], search.links, pace)
   const byName = new Map<string, string[]>() // empty when no link leads out of the home: git cannot get out through one then
   if (out.length) for (const l of search.links.keys()) { const n = fold(path.basename(l)), same = byName.get(n); if (same) same.push(l); else byName.set(n, [l]) }
   await each([...all.keys()], (dir) => checkIndex(home, dir, tops.has(dir) ? [tops.get(dir)!] : [...search.trees.get(dir) ?? []], may.named, byName, env, pace))
@@ -330,7 +372,7 @@ export async function approvedGit(env: Env, homeDir: string, cwd: string, comman
   for (const d of at) here.push(await settingsAt(d, reads) ?? [])
   // a command that is not plain can go anywhere in the home, and do anything there
   const runs = (...subs: string[]): boolean => !trips || !!steps?.some((w) => w[0] === 'git' && subs.some((s) => w.includes(s)))
-  const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips, named: trips ? [] : workFolders(home, at, steps, words), moves: movesOf(command, steps, !!trips) }
+  const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips, named: trips ? [] : workFolders(home, at, steps, words), moves: movesOf(command, steps, !!trips, start) }
   const owner = here[0]!.filter(own), each = [...here.map((h) => h.filter((s) => !own(s))), ...await repositorySettings(home, trips ? at : [...at, home], reads, allowed, may)]
   const theirs = each.flat(), off = new Map<string, [string, string][]>()
   for (const settings of each) for (const [k, v] of execPairsOf(settings.map((s) => `${s.scope}\0${s.key}\0`).join(''))) {

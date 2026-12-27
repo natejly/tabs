@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { clones, git, ownerSet, repo, stopped } from './approved.testutil.js'
-import { SEARCH } from './nested.js'
+import { paced, SEARCH } from './nested.js'
 
 // An approved command does not change, delete or show files of the owner's because something in the Bot's repository names them.
 
@@ -68,12 +68,46 @@ test('a link out of the Bot\'s computer can itself be moved', async (t) => {
   const s = await clones(t), d = papers(s), at = (p: string): string => path.join(s.mine, p); fs.symlinkSync(d, at('data')); fs.mkdirSync(at('in')); fs.symlinkSync(d, at('in/out')); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'links')
   // but nothing goes through it by its new name
   for (const c of ['git mv data data2 && git mv a.txt data2/', 'git mv data docs/ && git mv a.txt docs/data/', 'git mv in in2 && git mv in2 in3 && git mv a.txt in3/out/', 'git mv data x && git mv in data && git mv a.txt x/', 'cd docs && git mv ../data ../x && cd .. && git mv a.txt x/']) { await stopped(s, c, s.mine, /moves a file to .*, which leads to a folder outside/); untouched(d, c) }
+  // also when the folder that holds it is moved after it, or before it, and over a link in the home
+  fs.symlinkSync('docs', at('near')); fs.symlinkSync(path.relative(s.mine, d), at('in/up')); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'more links'); assert.ok(!fs.existsSync(at('in/up')), 'it leads nowhere yet')
+  for (const c of [
+    'git mv data docs/ && git mv docs papers && git mv a.txt papers/data/', 'git mv in docs/ && git mv docs tmp && git mv a.txt tmp/in/out/', 'git mv docs papers && git mv data papers/ && git mv papers x && git mv a.txt x/data/', 'git mv data docs/ && git commit -qm m && git mv docs papers && git mv a.txt papers/data/', 'git mv data docs/ && git mv docs papers && npm --version && git mv a.txt papers/data/',
+    'git mv data x && git mv x y && git mv docs x && git mv y x/ && git mv x z && git mv a.txt z/y/', // a name that two things had
+    'mkdir -p n/k && git mv data n/k/ && git mv n m && git mv a.txt m/k/data/', 'mkdir n && cd n && git mv ../a.txt ../data/', 'git mv in/out near/ && git mv a.txt docs/out/', 'git mv in x && cd x && git mv ../a.txt out/',
+    'git mv docs old; git mv in docs; git mv a.txt docs/out/', 'git rm -rqf docs && git mv in docs && git mv a.txt docs/out/', 'git mv near x && git mv in near && git mv a.txt near/out/', // a name that was free by then
+    'git mv in/up up && git mv a.txt up/', // the path in it starts from another folder
+    'git mv data docs/ && git mv a.txt DOCS/Data/', // one name for some disks
+  ]) { await stopped(s, c, s.mine, /moves a file to .*, which leads to a folder outside the Bot's computer, so/); untouched(d, c) }
+  // what has a name now counts, not what gets it later, and a link to a file is replaced
+  fs.symlinkSync(path.join(d, 'a.md'), at('one'))
+  for (const c of ['git mv docs papers && git mv data docs && git mv a.txt papers/', 'git mv -f a.txt one', 'git mv one two && git mv -f a.txt two', 'git rm -q in/up && git mv data docs/ && git mv a.txt docs/']) { git(s.mine, 'add', '-A'); const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`); untouched(d, c); git(s.mine, 'reset', '-q', '--hard'); fs.rmSync(at('one'), { force: true }); fs.symlinkSync(path.join(d, 'a.md'), at('one')) }
+  fs.rmSync(at('one')); git(s.mine, 'reset', '-q', '--hard', 'HEAD~1')
   // a file that is tracked behind a link is not the link
   fs.renameSync(at('docs'), at('kept')); fs.symlinkSync(d, at('docs')); await stopped(s, 'git mv docs/a.md b.md', s.mine, /index of the repository mine names docs, which is not in its working folder/); untouched(d, 'from behind a link'); fs.rmSync(at('docs')); fs.renameSync(at('kept'), at('docs'))
   let r = await s.approve('git mv data data2 && git status -s', s.mine); assert.equal(r.status, 'done', r.result); assert.match(r.result ?? '', /R {2}data -> data2/)
   r = await s.approve('git mv data2 in docs/ && git mv a.txt docs/in/', s.mine); assert.equal(r.status, 'done', r.result); assert.deepEqual([fs.readlinkSync(at('docs/data2')), fs.existsSync(at('docs/in/a.txt'))], [d, true])
   // the word in a message moves nothing
   r = await s.approve('git commit -qm "mv a to b"; echo $HOME >/dev/null', s.mine); assert.equal(r.status, 'done', r.result); assert.equal(git(s.mine, 'log', '-1', '--format=%s'), 'mv a to b\n'); untouched(d, 'afterwards')
+})
+
+test('a git mv counts from the folder that it runs in', async (t) => {
+  const s = await clones(t), d = papers(s), other = repo(path.join(s.home, 'repos/other')), at = (p: string): string => path.join(s.mine, p), again = (): void => { git(s.mine, 'reset', '-q', '--hard'); git(s.mine, 'clean', '-qfd') }
+  fs.symlinkSync(d, path.join(other, 'docs')); fs.mkdirSync(at('sub')); fs.writeFileSync(at('sub/b.md'), 'x'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'sub'); git(s.mine, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo(path.join(s.home, 'work/from')), 'lib'); git(s.mine, 'commit', '-qm', 'lib'); fs.symlinkSync(d, at('lib/docs'))
+  // a link of the same name in another repository, or in one inside this one, is not in the way
+  for (const c of ['git mv a.txt docs/ && npm --version', 'npm --version && git mv a.txt docs/', 'git mv a.txt docs/', 'cd sub && npm --version; git mv b.md ../docs/', 'git mv docs papers && cd papers && git mv ../a.txt ./ && npm --version', 'git rm -q sub/b.md && git mv a.txt docs/ && npm --version']) { const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`); again() }
+  for (const c of ['cd ../other && npm --version && git mv a.txt docs/', 'git -C ../other mv a.txt docs/ && npm --version', 'git -C lib mv a.txt docs/', 'cd docs && git -C ../../other mv a.txt docs/']) { await stopped(s, c, s.mine, /moves a file to docs\/, which leads to a folder outside the Bot's computer, so/); untouched(d, c) }
+  // when it can be another folder by then, the message names the place
+  await stopped(s, 'npm --version && cd sub && git mv b.md docs/', s.mine, /moves a file to docs\/, which leads to a folder outside the Bot's computer from repos\/(?:other|mine\/lib), so/)
+  // the working folder that the settings of the repository name
+  const g = path.join(s.home, 'work/g'), w = path.join(s.home, 'work/w'); git(s.home, 'clone', '-q', other, g); fs.mkdirSync(w); for (const f of ['a.txt', 'x.txt']) fs.writeFileSync(path.join(w, f), 'one'); fs.symlinkSync(d, path.join(w, 'out')); git(g, 'config', 'core.worktree', w); await stopped(s, 'git mv a.txt out/ && npm --version', g, /moves a file to out\//); untouched(d, 'core.worktree')
+})
+
+test('git by another name is found, and words that are only a message are not a git mv', async (t) => {
+  const s = await clones(t), d = papers(s), why = /The link repos\/mine\/data leads to a folder outside the Bot's computer, and this command can move a file there/; fs.symlinkSync(d, path.join(s.mine, 'data')); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'link')
+  for (const c of ['alias g=git\ng mv a.txt data/', 'ln -s "$(command -v git)" g; ./g mv a.txt data/', "git commit --allow-empty -m \"$(cat <<E\n$(git mv a.txt data/)\nE\n)\"", "export GIT_EDITOR=sh; git commit --allow-empty -em 'git mv a.txt data/'"]) { await stopped(s, c, s.mine, why); untouched(d, c) }
+  const text = "Move the docs\n\nUsed git mv, so the history stays (it's all there)."
+  for (const c of [`git commit --allow-empty -m "$(cat <<'EOF'\n${text}\nEOF\n)"`, `git commit --allow-empty -F - <<'EOF'\n${text}\nEOF`]) { const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`); assert.equal(git(s.mine, 'log', '-1', '--format=%B').trim(), text) }
+  const r = await s.approve("echo 'done with git mv' && npm --version", s.mine); assert.equal(r.status, 'done', r.result); untouched(d, 'afterwards')
 })
 
 test('the note that git keeps for a worktree does not name a folder outside', async (t) => {
@@ -151,4 +185,32 @@ test('names that a Bot wrote do not keep the server from its other work', async 
   fs.rmSync(many, { recursive: true }); fs.appendFileSync(path.join(s.mine, '.git/config'), `[mailmap]\n${'\tfile = docs/a.md\n'.repeat(300)}`); await go(); assert.ok(all > 3000, String(all)); assert.ok(most < 1000, `${most} of ${all}`)
   SEARCH.lookups = 500; await stopped(s, 'npm --version', s.mine, /too many links and file names to follow/); Object.assign(SEARCH, limits)
   put('.git', `gitdir: ${s.mine}/.git\n`); SEARCH.ways = 200; await stopped(s, 'npm --version', s.mine, /more than 200 files and links that lead to a git folder/)
+})
+
+test('an index with very long or very many names does not take the memory of the server', async (t) => {
+  const limits = { ...SEARCH }; t.after(() => { Object.assign(SEARCH, limits) })
+  const s = await clones(t), d = papers(s), blob = git(s.mine, 'rev-parse', 'HEAD:a.txt').trim(), deep = (n: number, first = 'a'): string => `${first}/${'a/'.repeat(n)}f`, add = (p: string): string => git(s.mine, 'update-index', '--add', '--cacheinfo', `100644,${blob},${p}`)
+  // a link to a file is enough for the names to be followed
+  fs.symlinkSync(path.join(d, 'a.md'), path.join(s.home, 'work/a'))
+  const look = 'v=1; git status --porcelain -uno' // in the whole home
+  add(deep(2000)); let r = await s.approve(look, s.mine); assert.equal(r.status, 'done', r.result)
+  add(deep(5000)); await stopped(s, 'git status', s.mine, /index of the repository mine names a\/a\/.*, which is not in its working folder/); git(s.mine, 'reset', '-q', '--hard')
+  // only the folders behind a name that a link has count
+  for (let i = 0; i < 12; i++) add(`${i % 2 ? 'a' : 'b'}/${i}/f`)
+  SEARCH.folders = 120; r = await s.approve(look, s.mine); assert.equal(r.status, 'done', r.result)
+  for (let i = 0; i < 125; i++) add(`b/${i}/f`)
+  r = await s.approve(look, s.mine); assert.equal(r.status, 'done', r.result); for (let i = 0; i < 125; i++) add(`a/${i}/f`)
+  await stopped(s, look, s.mine, /index of the repository mine has more than 120 folders to check/)
+  // behind a link, and one with an in-between folder that is a link
+  Object.assign(SEARCH, limits); fs.symlinkSync('../../work', path.join(s.mine, 'b')); r = await s.approve('git status --porcelain -uno', s.mine); assert.equal(r.status, 'done', r.result)
+  fs.symlinkSync(d, path.join(s.home, 'work/8')); await stopped(s, 'git rm -rqf .', s.mine, /index of the repository mine names b\/8, which is not in its working folder/); untouched(d, 'over two links')
+})
+
+test('one long look counts as many', async () => {
+  let other = false; setImmediate(() => { other = true }); const pace = paced(); await pace(150); assert.equal(other, false); await pace(150); assert.equal(other, true)
+})
+
+test('links that lead into themselves end the look at a git mv', async (t) => {
+  const s = await clones(t), d = papers(s); fs.symlinkSync('l/l', path.join(s.mine, 'l')); fs.symlinkSync('m/m/m', path.join(s.mine, 'k')); fs.symlinkSync('k/k/k', path.join(s.mine, 'm')); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'links')
+  const before = process.cpuUsage(), r = await s.approve('git mv a.txt l/x; git mv a.txt k/x; git mv k n; git mv a.txt n/x; true', s.mine); assert.equal(r.status, 'done', r.result); assert.ok(process.cpuUsage(before).user < 5_000_000); untouched(d, 'afterwards')
 })

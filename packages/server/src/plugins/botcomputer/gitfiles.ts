@@ -23,8 +23,10 @@ const STRATEGIES: [string, (text: string) => string[]][] = [
   ['sequencer/opts', (t) => [...t.matchAll(/(?<![\w-])strategy[ \t]*(?:=([^\n]*))?(?=\n|$)/gi)].map((m) => (m[1] ?? '').replace(/^[ \t]+|[ \t\r]+$/g, ''))],
 ]
 
+/** No system takes a longer path, so git finds no file by one. */
+const PATH_MAX = 4096
 /** Is this a path, from the top of the working folder, that git would take into an index? The file systems of macOS and Windows have more names for `.git`. */
-export const isWorkingPath = (p: string): boolean => !path.isAbsolute(p) && partsOf(p).every((s) =>
+export const isWorkingPath = (p: string): boolean => p.length <= PATH_MAX && !path.isAbsolute(p) && partsOf(p).every((s) =>
   s && s !== '.' && s !== '..' && !/^(?:\.git|git~1)[ .]*(?:[:\\]|$)/i.test(s.replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, '')))
 
 /** Why an approved command must not run with the git folder `dir`, to follow the repository's name. Undefined when nothing is in the way. `goesOn`: it can go on with a rebase, a cherry-pick or a revert. */

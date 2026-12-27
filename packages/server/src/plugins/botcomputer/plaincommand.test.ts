@@ -43,7 +43,7 @@ test('every push, fetch and pull is found with the folders it can run in, or the
 })
 
 test('what a git mv gets is known, or the command says that it is not', () => {
-  const moves = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h')) }
+  const moves = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h'), '/h')?.map(({ from, to }) => ({ from, to })) }
   assert.deepEqual(moves('git add mv && git mv -f a x "b c/" ; git -C x mv d e'), [{ from: ['a', 'x'], to: 'b c/' }, { from: ['d'], to: 'e' }])
   for (const c of ['git mv a b -f', 'npm test; git mv -- a b', 'npm test && git --git-dir g mv a -- b']) assert.deepEqual(moves(c), [{ from: ['a'], to: 'b' }], c)
   assert.deepEqual(moves('git mv -- -a -b'), [{ from: ['-a'], to: '-b' }])
@@ -51,6 +51,9 @@ test('what a git mv gets is known, or the command says that it is not', () => {
     'git commit -m "git mv a b"', 'echo git mv a b', 'mv a b && git status', 'npm test && git mvx a', 'x=1; mv a $x; git status', 'gh pr create --title "git mv"',
     // the word in a message, the name of a branch or a folder, or for another program
     'git commit -qm "mv a to b"; echo $HOME >/dev/null', 'git -C "$d" commit -m "git mv a b"', 'git commit -m "$(cat <<\'E\'\nmv a to b\nE\n)"', 'if git tag -m "mv" v1; then echo $x; fi', 'env git commit -m "mv $x"', 'git push origin fix-mv; echo $x', 'npm test && git worktree add ../fix-mv -b fix-mv', 'git clone https://x.test/mv.git && npm i',
+    // the words of a here-document that are only a message, and what is only shown
+    'git commit -m "$(cat <<\'E\'\nMove it\n\nUsed git mv, so it\'s all there.\nE\n)" && git push origin x', "git add *.md; git commit -F - <<'E'\nUsed git mv\nE", 'gh pr create --title "$t" --body "$(cat <<\'E\'\nUsed git mv\nE\n)"',
+    "echo 'done with git mv' && npm --version", 'npm test && echo "a -> b: git mv a b" | head -1', "x=$(date); printf 'git mv a b' > /dev/null", 'npm test && gh pr create --title x --body "git mv a b" 2>&1 | tail -1', "grep -r 'git mv' docs; echo $HOME", 'GIT_EDITOR=true git commit -m "git mv a b"; echo $x',
     'cd "$d" && git status; mv a b', 'x=$(git rev-parse HEAD); mv a b', '$tool run; mv a b', '[ -f a ] && mv a $b && git add -A',
   ]) assert.deepEqual(moves(c), [], c)
   for (const c of [
@@ -62,5 +65,33 @@ test('what a git mv gets is known, or the command says that it is not', () => {
     'export V=mv; git --config-env=alias.x=V x a b/', 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=mv; git x a b/', "GIT_EDITOR='git mv a b/; true' git commit",
     // another program that starts it
     "python3 -c \"import subprocess as s; s.run(['git', 'mv', 'a', 'b/'])\"", 'find . -name a -exec git add {} \\; -exec git mv {} b/ \\;', '/usr/lib/git-core/git-mv a b/', "sh <<'E'\nc=mv\ngit $c a b/\nE",
+    // git by another name
+    'alias g=git\ng mv a b/', 'G=git; alias g="$G"\ng mv a b/', 'alias g=$(which git)\ng mv a b/', "sh -c 'alias g=git\ng mv a b/'", 'hash -p /usr/bin/git g; g mv a b/', 'cp /usr/bin/git g && ./g mv a b/', 'ln -s "$x/git" g; ./g mv a b/', 'git mv<<E a b/\nE',
+    // words that are shown to another program, or that come back
+    'echo "git mv a b/" | sh', 'echo "git mv a b/" | cat | sh', 'for i in 1; do echo "git mv a b/"; done | sh', '(echo "git mv a b/") | sh', 'echo "git mv a b/" > x; sh x', 'sh <(echo "git mv a b/")', '$(echo "git mv") a b/', 'npm x; gh pr view --json x -q "git mv a b/" | sh', "printf -v x 'git mv'; $x a b/", 'echo "git mv a b/" | tee x; sh x', 'echo "git mv a b/" | cat | tee x; sh x', 'for i in 1; do\necho "git mv a b/"\ndone | tee x; sh x', 'git commit -m "$(case x in x) git mv a b/;; esac)"', 'git commit -m "$(echo \')\'; git mv a b/)"', 'echo "$(echo \')\'; git mv a b/; echo \'(\')"', 'echo "$(case x in x) git mv a b/;; esac)"',
+    "sh -c \"$(cat <<'E'\ngit mv a b/\nE\n)\"", "eval \"$(cat <<'E'\ngit mv a b/\nE\n)\"", "git commit -m \"$(cat <<E\n$(git mv a b/)\nE\n)\"", "git commit -F - <<'E'\ngit mv a b/\nE\ngit log -1 --format=%B | sh",
+    "export GIT_EDITOR=sh; git commit -em 'git mv a b/'", "export GIT_EDITOR=sh; git commit -eF - <<'E'\ngit mv a b/\nE", "git config core.editor sh; sh -c 'git commit -em \"git mv a b/\"'", "git commit -m 'git mv a b/'; $_",
   ]) assert.equal(moves(c), undefined, c)
+})
+
+test('the folders that a git mv can run in are known, or it says that they are not', () => {
+  const at = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h'), '/h')?.map((m) => [m.at.join(' '), m.sure, m.gone.join(' ')]) }
+  for (const [c, folders] of [
+    ['git mv a b', '/h'], ['npm ci && FOO=1 npm test; git mv a b', '/h'], ['set -e; cd x && git add . && git mv a b', '/h /h/x'], ['cd x && cd .. && git mv a b', '/h /h/x /'], ['cd x && git -C y --no-pager -C z mv a b', '/h/y/z /h/x/y/z'], ['git -C ../y mv a b', '/h/../y'], ['git -C /y mv a b && npm test', '/y'],
+  ] as const) assert.deepEqual(at(c), [[folders, true, '']], c)
+  // a folder that can be another one by then, or a step that can go to one
+  for (const c of ['npm ci && cd x && git mv a b', 'git checkout y && git -C x mv a b', 'cd -P x; git mv a b', 'cd; git mv a b', 'pushd x; git mv a b', 'eval "cd x"; git mv a b', '. ./x; git mv a b', "alias n='cd x'\nn\ngit mv a b", 'X=1 eval y; git mv a b', 'if cd x; then pwd; fi; git mv a b', 'export CDPATH=/y; cd x; git mv a b', 'git --git-dir=x mv a b', 'set -P; git mv a b']) assert.equal(at(c)?.[0]?.[1], false, c)
+  // what is taken away since the one before
+  assert.deepEqual(at('git rm -rq x y && git mv a b; cd z; rm -r w; git -C v rm u; git mv c d')?.map((m) => m[2]), ['/h/x /h/y', '/h/w /h/z/w /h/v/u /h/z/v/u'])
+  // more folders than are followed: only a command without a `git mv` is known then
+  const far = 'abcdef'.split('').map((d) => `cd ${d}`).join('; '); assert.deepEqual([at(`${far}; git mv a b`), at(`${far}; ls`)], [undefined, []])
+})
+
+test('a line in a line in a line is read once', () => {
+  const inside = (levels: number, start: string, end = ''): string => { let c = 'true'; for (let i = 0; i < levels; i++) c = `${start} $'${c.replace(/[\\']/g, (x) => (x === "'" ? '\\x27' : '\\x5c'))}'${end}`; return c }
+  for (const [start, end] of [['eval'], ['eval', ' ""'], ['env -S'], ['sh -c'], ['X="a b" eval', ' "" ""']]) {
+    const c = inside(20, start!, end), before = process.cpuUsage(); assert.ok(c.length < 4000, String(c.length)); assert.deepEqual(movesOf(c, undefined, false, '/h'), [], c.slice(0, 40)) // twice at each level takes seconds
+    const ms = process.cpuUsage(before).user / 1000; assert.ok(ms < 1000, `${start}: ${ms} ms`)
+    assert.equal(movesOf(inside(20, start!, end).replace('true', 'git mv a b/'), undefined, false, '/h'), undefined)
+  }
 })

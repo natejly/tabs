@@ -16,7 +16,7 @@ export function paced(): (lookups?: number) => Promise<void> {
   let n = 0, turns = 0
   return async (lookups = 1) => {
     if ((n += lookups) > SEARCH.lookups) throw new Error('There are too many links and file names to follow in the Bot\'s repositories, so nothing was run.')
-    if (++turns % 200 === 0) await new Promise<void>((r) => { setImmediate(r) })
+    if ((turns += lookups || 1) >= 200) { turns = 0; await new Promise<void>((r) => { setImmediate(r) }) }
   }
 }
 /** Folders read at the same time. */
