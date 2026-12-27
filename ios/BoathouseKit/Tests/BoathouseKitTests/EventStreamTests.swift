@@ -142,6 +142,14 @@ private final class Recorder: @unchecked Sendable {
     func times(_ s: EventStream.State) -> [Date] { states.filter { $0.0 == s }.map(\.1) }
 }
 
+/// The backoff steps a stream asked for, with the wait each one got.
+private final class Waits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked: [(step: Int, wait: TimeInterval)] = []
+    var asked: [(step: Int, wait: TimeInterval)] { lock.lock(); defer { lock.unlock() }; return _asked }
+    func add(_ step: Int, _ wait: TimeInterval) { lock.lock(); _asked.append((step, wait)); lock.unlock() }
+}
+
 /// One GET /events over a real URLSession, streamed byte by byte, mapped like `BoathouseAPI.openEvents` (401 -> unauthorized).
 private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
@@ -184,9 +192,13 @@ private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable
 }
 
 final class EventStreamTests: XCTestCase {
-    private func stream(_ port: @escaping @Sendable () -> UInt16, _ rec: Recorder, stall: TimeInterval = 35, stallCheck: TimeInterval = 5, stableAfter: TimeInterval = 10, base: Double = 0.1, cap: Double = 0.8) -> EventStream {
+    private func stream(_ port: @escaping @Sendable () -> UInt16, _ rec: Recorder, stall: TimeInterval = 35, stallCheck: TimeInterval = 5, stableAfter: TimeInterval = 10, base: Double = 0.1, cap: Double = 0.8, waits: Waits? = nil) -> EventStream {
         EventStream(stallSeconds: stall, stallCheckSeconds: stallCheck, stableAfter: stableAfter,
-                    backoff: { Backoff.delay(attempt: $0, base: base, cap: cap) }, // the real formula (doubling + up to 30% jitter), just smaller
+                    backoff: { step in // the real formula (doubling + up to 30% jitter), just smaller
+                        let wait = Backoff.delay(attempt: step, base: base, cap: cap)
+                        waits?.add(step, wait)
+                        return wait
+                    },
                     open: { since, _ in try await Fetch.open(port: port(), since: since) },
                     since: { rec.last }, onEvent: rec.event, onState: rec.state)
     }
@@ -218,13 +230,18 @@ final class EventStreamTests: XCTestCase {
         let srv = try TinyServer { _, c in c.open(); c.close() } // answers 200 and hangs up
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
-        let es = stream({ port }, rec, base: 0.1, cap: 0.4); es.start(); defer { es.stop() }
-        _ = await eventually(4) { srv.requests.count >= 5 }
+        let waits = Waits()
+        let es = stream({ port }, rec, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
+        _ = await eventually(10) { srv.requests.count >= 5 }
         let t = srv.requests.map(\.at)
-        XCTAssertGreaterThanOrEqual(t.count, 5)
+        let asked = waits.asked
+        guard t.count >= 5, asked.count >= 4 else { return XCTFail("only \(t.count) connects, \(asked.count) waits") }
+        XCTAssertEqual(asked.prefix(4).map { $0.step }, [0, 1, 2, 3], "every hang-up moves one backoff step on")
+        XCTAssertLessThan(asked[0].wait, 0.2, "first retry after ~base")
+        XCTAssertGreaterThan(asked[2].wait, 0.3, "later retries wait longer")
+        // Only a lower bound on the clock: a slow machine connects late, never early.
         let gaps = zip(t.dropFirst(), t).map { $0.timeIntervalSince($1) }
-        XCTAssertLessThan(gaps[0], 0.2, "first retry after ~base")
-        XCTAssertGreaterThan(gaps[2], 0.3, "later retries wait longer, not 1 s hammering: \(gaps)")
+        for (gap, a) in zip(gaps.prefix(4), asked) { XCTAssertGreaterThanOrEqual(gap, a.wait - 0.02, "step \(a.step) really waited: \(gaps)") }
     }
 
     // (2) Half-open: the server stops talking but keeps the socket. The watchdog notices and reconnects.
