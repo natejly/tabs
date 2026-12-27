@@ -25,6 +25,7 @@ const watches: PluginManifest = {
   jobs: [{ id: 'watch-poll', every: 30_000, run: (ctx, signal) => runWatches(ctx, signal) }],
   routes: watchRoutes,
   onAgentDelete: (ctx, id) => { for (const w of watchesOf(ctx).list(id)) { try { removeWatch(ctx, w) } catch (e) { log.warn('watches', `[watches] ${errMsg(e)}`) } } },
+  ownsRoutine: (ctx, id) => watchesOf(ctx).list().some((w) => w.routineId === id), // a schedule watch
   inbox: {
     act: async (ctx, item, action) => { decideWatch(ctx, item.id.replace(/^watch:/, ''), action.id === 'approve' ? 'approve' : 'deny') },
     reconcile: (ctx) => watchesOf(ctx).list().filter((w) => w.paused === 'approval').map(approvalItem),
