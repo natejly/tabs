@@ -191,7 +191,7 @@ public enum RoutineText {
         case "cron": return humanCron(r.trigger?["cron"]?.stringValue ?? r.cron ?? "") ?? "Custom schedule"
         case "once": return "Once"
         case "webhook": return "Webhook"
-        case "event": return r.trigger?["event"]?.stringValue ?? "On event"
+        case "plugin": return r.trigger?["event"]?.stringValue ?? "On event"
         default: return r.cron.flatMap(humanCron) ?? "Scheduled"
         }
     }
@@ -203,12 +203,13 @@ public enum RoutineText {
     public static func canTogglePause(_ r: Routine) -> Bool { r.state != "done" }
     public static func isActive(_ r: Routine) -> Bool { r.state == "active" }
 
+    /// `now` is epoch milliseconds, like the server's times.
     public static func nextText(_ r: Routine, now: Double) -> String {
         if r.state == "done" { return "Done" }
+        if let n = r.needs, !n.isEmpty { return n }
         if r.state != "active" { return "Paused" }
-        if r.trigger?["kind"]?.stringValue == "event" { return "On event" }
-        guard let next = r.nextRunAt else { return "Not scheduled" }
-        let diff = next - now
+        guard let next = r.nextRunAt else { return "On event" }
+        let diff = (next - now) / 1000
         if diff < 0 { return "Overdue" }
         if diff < 60 { return "< 1 min" }
         if diff < 3600 { return "in \(Int(diff / 60)) min" }
@@ -216,12 +217,33 @@ public enum RoutineText {
         return "in \(Int(diff / 86400)) d"
     }
 
+    /// The outcome of the last run. Nil while a newer run is going: the server moves `lastRunAt` at the start and `lastResult` at the end, so in between the two belong to different runs.
+    private static func result(_ r: Routine) -> RoutineResult? { r.lastResult.flatMap { $0.at >= (r.lastRunAt ?? 0) ? $0 : nil } }
+
+    /// Why the last run failed, in the server's words.
+    public static func failure(_ r: Routine) -> String? {
+        guard let l = result(r), l.outcome == "error", let t = l.text, !t.isEmpty else { return nil }
+        return t
+    }
+
     public static func lastText(_ r: Routine, now: Double) -> String {
         guard let last = r.lastRunAt else { return "Never run" }
-        let diff = now - last
+        let diff = (now - last) / 1000
         let ago = diff < 60 ? "< 1 min ago" : diff < 3600 ? "\(Int(diff / 60)) min ago" : diff < 86400 ? "\(Int(diff / 3600)) hr ago" : "\(Int(diff / 86400)) d ago"
-        if let outcome = r.lastResult?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
+        if let outcome = result(r)?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
         return ago
+    }
+
+    /// The run a "Run now" tap started: the one the log did not have before. By id, not by time: the phone's clock may be off from the server's.
+    public static func started(_ runs: [RoutineRun], known: Set<String>) -> RoutineRun? { runs.first { !known.contains($0.id) } }
+
+    /// How a run ended: "Done", "Failed: No plan".
+    public static func finished(_ run: RoutineRun) -> String {
+        let what: String
+        switch run.status { case "ok": what = "Done"; case "queued": what = "Queued"; case "skipped": what = "Skipped"; default: what = "Failed" }
+        guard let s = run.summary, !s.isEmpty else { return what }
+        if s.lowercased().hasPrefix(what.lowercased()) { return s } // the server's own "Skipped: Claude plan limit"
+        return "\(what): \(s)"
     }
 }
 

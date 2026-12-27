@@ -9,8 +9,13 @@ extension AppState {
     @discardableResult
     func attempt(_ f: () async throws -> Void) async -> Bool {
         guard canWrite else { show("You are offline. Try again when you are back at the dock."); return false }
-        do { try await f(); return true } catch { show(Visibility.errorText(error.localizedDescription)); return false }
+        do { try await f(); return true } catch { show(OwnerOnly.text(error)); return false }
     }
+}
+
+extension View {
+    /// Off and dimmed on a phone the server would refuse. Rows here set their own text color, so `disabled` alone would leave them looking live.
+    func needsFullControl(_ limited: Bool) -> some View { disabled(limited).opacity(limited ? 0.4 : 1) }
 }
 
 /// One-tap Retry for a failed, retryable job; a failure shows as a toast, then `done` refreshes.
@@ -57,13 +62,13 @@ struct Pill: View {
     }
 }
 
-/// Inline load error with a retry, and an empty message.
 /// Why the controls beside it are off on a phone paired without an owner code.
 struct LimitedNote: View {
     let what: String
-    var body: some View { Text(OwnerOnly.limited(what)).font(.footnote).foregroundStyle(Theme.text3) }
+    var body: some View { Text(.init(OwnerOnly.limited(what))).font(.footnote).foregroundStyle(Theme.text3) } // markdown: the command shows as code
 }
 
+/// Inline load error with a retry, and an empty message.
 struct LoadNote: View {
     let error: String?
     let empty: String?
@@ -109,8 +114,14 @@ struct RoutineCard: View {
     /// Reload after the toggle: the row draws the routine it was given.
     var changed: () async -> Void = {}
     @State private var expanded = false
+    /// How the last "Run now" went. In the card: a toast would sit behind the sheet this card is often in.
+    private var note: String? {
+        guard let n = state.routineNotes[routine.id] else { return nil }
+        return n.hasPrefix("Failed") && RoutineText.failure(routine) != nil ? nil : n // the red line says it already
+    }
+    private var running: Bool { state.runningRoutines.contains(routine.id) }
     var body: some View {
-        let now = Date().timeIntervalSince1970
+        let now = Date().timeIntervalSince1970 * 1000
         let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
         let preview = routine.reminder ?? routine.prompt ?? ""
         VStack(alignment: .leading, spacing: Metrics.tight) {
@@ -127,6 +138,7 @@ struct RoutineCard: View {
             Text(sub).font(.caption).foregroundStyle(Theme.text2).lineLimit(1)
             Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
                 .font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            if let why = RoutineText.failure(routine) { Text(why).font(.caption).foregroundStyle(Theme.bad) }
             if !preview.isEmpty {
                 Button { expanded.toggle() } label: {
                     Text(preview).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.leading)
@@ -137,8 +149,48 @@ struct RoutineCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
+            if running || note != nil { Text(running ? "Running…" : note ?? "").font(.caption).foregroundStyle(Theme.text2) }
+            Button { run() } label: { Label("Run now", systemImage: "play").tapTarget() }
+                .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite || state.halted)
+                .accessibilityLabel("Run \(routine.name) now")
         }
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
+        .onChange(of: running) { _, on in if !on { Task { await changed() } } } // here, so the card on screen reloads even if another one started the run
+        .onDisappear { if !running { state.routineNotes[routine.id] = nil } }
+    }
+
+    private func run() {
+        guard let api = state.api, !running else { return }
+        let id = routine.id
+        state.routineNotes[id] = nil
+        state.runningRoutines.insert(id)
+        Task {
+            state.routineNotes[id] = await follow(api, id)
+            state.runningRoutines.remove(id)
+        }
+    }
+
+    /// Starts the routine and watches its run log, like desktop `runNow.ts`: the server answers before it knows whether the run may start.
+    private func follow(_ api: BoathouseAPI, _ id: String) async -> String {
+        let before = try? await api.routineRuns(id)
+        if let before, before.contains(where: { $0.status == "running" }) { return "Already running." } // another tap would only queue a second run
+        do { try await api.runRoutine(id) } catch { return OwnerOnly.text(error) }
+        await changed()
+        guard let before else { return "Asked to run." }
+        let known = Set(before.map { $0.id })
+        var missed = 0, seen = false
+        for _ in 0..<400 { // about 10 minutes of looking; time asleep in the background does not count
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let runs = try? await api.routineRuns(id) else { continue } // out of reach says nothing about the run
+            guard let run = RoutineText.started(runs, known: known) else {
+                missed += 1
+                if missed > 6 { return "Did not start. Check that the Bot is not paused." }
+                continue
+            }
+            seen = true
+            if run.status != "running" { return RoutineText.finished(run) }
+        }
+        return seen ? "Still running." : "Could not check how it went."
     }
 
     private func toggle() {
