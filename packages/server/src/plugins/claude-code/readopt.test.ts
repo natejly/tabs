@@ -35,6 +35,9 @@ function t(name: string, scripts: Step[][], fn: (x: H) => Promise<void>): void {
       p.ready.catch(() => {})
       return p
     }) as never
+    // While it is online the computer answers a command, as a real daemon does (here: not a git repo). Left unanswered, the server's git facts wait out their own 20 s before the resume: as long as these tests wait for it.
+    const request = ctx.bridge.request.bind(ctx.bridge)
+    ctx.bridge.request = (async (f: Parameters<typeof request>[0], o: Parameters<typeof request>[1]) => (f.type === 'exec' && ctx.bridge.isOnline('box') ? { type: 'control', requestId: f.requestId, exitCode: 128 } : request(f, o))) as typeof request
     hello(ctx); unplug(ctx) // known and paired, but not talking right now: the server just booted
     const agentId = ctx.agents.ensureMain().id
     try {
