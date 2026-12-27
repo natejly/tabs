@@ -337,17 +337,23 @@ test('New tabs opened one after another never ask too soon, also when the server
   const away = async () => { await tile.click(); await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0) }
   /** Opens a New tab and waits until its first look is on its way. */
   const look = async () => { const n = (await scr(page)).shots; await openNewTab(page); await expect.poll(async () => (await scr(page)).shots, { timeout: 4000, intervals: [50] }).toBeGreaterThan(n) }
-  // Handled 1.6 s after it was sent; the next page opens as soon as the answer is in.
+  // Handled 1.6 s after it was sent. The next page opens as soon as the answer is in, and its look is handled at once.
   await set(page, { shotMs: 1600 })
   await look()
   await expect(peek).toBeVisible()
   await away()
+  await set(page, { shotMs: 0 })
   await look()
+  await away()
+  expect((await scr(page)).early).toBe(0)
   // Closed with its look unanswered: the next page waits for that answer, and then gets its picture without waiting for a whole refresh.
+  await set(page, { shotMs: 1600 })
+  await look()
   await away()
   const { oks } = await scr(page)
+  await set(page, { shotMs: 0 })
   await openNewTab(page)
-  await expect.poll(async () => (await scr(page)).oks, { timeout: 8000 }).toBeGreaterThanOrEqual(oks + 2)
+  await expect.poll(async () => (await scr(page)).oks, { timeout: PEEK_MS }).toBeGreaterThanOrEqual(oks + 2)
   await expect(peek).toBeVisible()
   expect((await scr(page)).early).toBe(0)
 })
