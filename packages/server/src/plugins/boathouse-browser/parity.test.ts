@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, utimesSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { afterEach, test } from 'node:test'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor, ownerInput, take } from './control.js'
 import { createFile } from '../files/tools.js'
@@ -139,7 +140,9 @@ test('upload: always one sensitive card naming the file and the site; never gran
   assert.match(set.params.files[0], /boathouse-browser\/uploads\/bot1\/[0-9a-f]{16}\/q3\.txt$/)
   // nothing outside the library: absolute paths, parents, other Bots' files and unknown names never reach the page
   const before = calls.length
-  for (const text of ['/etc/passwd', '~/.ssh/id_rsa', '../../x', 'C:\\x', 'nope.txt', '']) await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), /files folder|between folders|absolute|No such file|Name one of|\.\./, text)
+  const refused = /files folder|between folders|absolute|start with a dot|No such file|Name one of|\.\./
+  const places = [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY].flatMap((p) => [p, `~/${p}`, `/home/someone/${p}`, `../../${p}/x`]) // the shared list of protected places
+  for (const text of ['/etc/passwd', '~/.ssh/id_rsa', '../../x', 'C:\\x', 'nope.txt', '', ...places]) await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), refused, text)
   assert.equal(calls.slice(before).some((x) => x.method === 'DOM.setFileInputFiles'), false)
   assert.equal(existsSync('/etc/passwd') && !calls.some((x) => JSON.stringify(x.params ?? {}).includes('/etc/passwd')), true)
 })
