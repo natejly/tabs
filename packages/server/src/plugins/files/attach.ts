@@ -83,20 +83,20 @@ const webBlock = (a: Attachment, w: WebPageRef): string =>
 export const refOf = (a: Attachment): AttachmentRef => ({ id: a.id, name: a.name, kind: a.kind, size: a.size, ...(a.pages ? { pages: a.pages } : {}), ...(a.web ? { web: a.web } : {}) })
 
 /** Every blob a files or attachments row still points at. Undefined when that cannot be told right now. */
-const referenced = (ctx: Ctx): Set<string> | undefined => {
-  const older = diskFiles(ctx).versionBlobs()
+const referenced = (ctx: Ctx, now: number): Set<string> | undefined => {
+  const older = diskFiles(ctx).versionBlobs(now)
   return older && new Set([...diskFiles(ctx).meta().map((f) => f.blobId), ...diskFiles(ctx).trashedBlobs(), ...older, ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
 }
 let batches = 0
 /** Remove the blobs nothing points at; none while it cannot be told which those are. */
-export const sweep = (ctx: Ctx): number => { const keep = batches ? undefined : referenced(ctx); return keep ? sweepBlobs(ctx.cfg.dataRoot, keep) : 0 }
+export const sweep = (ctx: Ctx, now = Date.now()): number => { const keep = batches ? undefined : referenced(ctx, now); return keep ? sweepBlobs(ctx.cfg.dataRoot, keep) : 0 }
 /** Many deletes in one go (`fn` runs without a pause): one sweep after the last, not one for each. */
 export const sweepOnce = <T>(ctx: Ctx, fn: () => T): T => { batches++; try { return fn() } finally { batches--; sweep(ctx) } }
 
 /** Hourly: unsent attachments older than 24 h go, then unreferenced blobs. */
 export function expire(ctx: Ctx, now = Date.now()): void {
   for (const a of attachments(ctx).list()) if (!a.sentAt && now - a.createdAt > UNSENT_TTL_MS) { attachments(ctx).del(a.id); unmaterialize(ctx, a) } // the copy carries no source, so it must not outlive its row
-  sweep(ctx)
+  sweep(ctx, now)
 }
 
 export interface Prepared { name: string; d: Detected; size: number; blobId?: string; text: string; pages?: number; sheets?: string[] }

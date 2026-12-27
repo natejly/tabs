@@ -13,9 +13,9 @@ import { stage } from '../boathouse-browser/upload.js'
 import { fileBytes } from '../librarybackup/engine.js'
 import { expire, serial, sweep } from './attach.js'
 import { adoptDelivered, storeDelivered } from './deliver.js'
-import { diskFiles, FileStore } from './disk.js'
+import { diskFiles, FileStore, KEEP_VERSIONS, WAIT_DAYS } from './disk.js'
 import { libraryBytes } from './export.js'
-import { filesDir, type OwnerRef } from './paths.js'
+import { filesDir, indexFile, type OwnerRef } from './paths.js'
 import { createFile, deleteFile, files, inlinedFiles, transferFile, versions, writeFile } from './tools.js'
 
 // A file too big to read whole must never turn into an empty one: not in the Library, not on disk, not in a copy.
@@ -326,7 +326,15 @@ test('copies for a computer or a web page: a file that cannot be read is an erro
 
 const csvOf = (n: string) => Buffer.from(`a,b\n${`${n},2\n`.repeat(300_000)}`)
 /** An index written before it kept which originals each history holds. */
-const forget = (ctx: Ctx) => { for (const o of diskFiles(ctx).all()) for (const e of [...o.entries.values(), ...[...o.trashRecs.values()].map((r) => r.entry)]) delete e.held }
+const forget = (ctx: Ctx) => { for (const o of diskFiles(ctx).all()) { for (const e of [...o.entries.values(), ...[...o.trashRecs.values()].map((r) => r.entry)]) delete e.held; o.save() } }
+/** The files part of a server start: everything the store knows comes from disk again. */
+const restart = (ctx: Ctx) => {
+  const d = diskFiles(ctx), { adopted } = d
+  for (const o of d.all()) { o.watcher?.close(); clearTimeout(o.timer); clearTimeout(o.settle) }
+  Object.assign(d, new FileStore(ctx), { adopted })
+  d.reconcileAll(); d.sweepTrash(); expire(ctx)
+}
+const listOf = (dir: string, name: string) => path.join(dir, '.history', name, 'meta.json')
 const originals = (ctx: Ctx, id: string) => versions(ctx).list(id).map((v) => [v.version, (v as { blobId?: string }).blobId]).filter(([, b]) => b)
 /** A Word file uploaded and then saved in the app: only its first version still holds the upload. */
 const savedTwice = async (ctx: Ctx, app: ReturnType<typeof createApp>, agentId: string, name = 'memo.docx') => {
@@ -703,20 +711,20 @@ test('a stored PDF over the size that is read whole keeps its original when its 
 }))
 
 const asRoot = process.getuid?.() === 0 // no folder is closed to root
-for (const [what, block, known] of [
+for (const [what, block, known, rounds = [true, false]] of [
   ['its history cannot be opened', (dir) => { fs.chmodSync(path.join(dir, '.history'), 0); return () => fs.chmodSync(path.join(dir, '.history'), 0o755) }],
   ['its folder cannot be entered', (dir) => { fs.chmodSync(dir, 0o644); return () => fs.chmodSync(dir, 0o755) }],
   ['the list of its versions cannot be read', (dir) => { const f = path.join(dir, '.history', 'memo.docx', 'meta.json'); fs.chmodSync(f, 0); return () => fs.chmodSync(f, 0o644) }],
-  ['the list of its versions is cut short', (dir) => { const f = path.join(dir, '.history', 'memo.docx', 'meta.json'), b = fs.readFileSync(f); fs.writeFileSync(f, b.subarray(0, 20)); return () => fs.writeFileSync(f, b) }],
+  ['the list of its versions is cut short', (dir) => { const f = path.join(dir, '.history', 'memo.docx', 'meta.json'), b = fs.readFileSync(f); fs.writeFileSync(f, b.subarray(0, 20)); return () => fs.writeFileSync(f, b) }, true, [true]], // (one nobody read before it was damaged: see the test below)
   ['its folder is away', (dir) => { fs.renameSync(dir, `${dir}-away`); return () => { fs.rmSync(dir, { recursive: true, force: true }); fs.renameSync(`${dir}-away`, dir) } }],
   ['a file sits where a history folder belongs', (dir) => { fs.rmSync(path.join(dir, '.history', 'sub'), { recursive: true, force: true }); fs.writeFileSync(path.join(dir, '.history', 'sub'), 'x'); return () => fs.rmSync(path.join(dir, '.history', 'sub')) }, true],
-] as [string, (dir: string) => () => void, boolean?][]) {
+] as [string, (dir: string) => () => void, boolean?, boolean[]?][]) {
   test(`one Bot's folder never stops the rest of the server, and no original is lost over it: ${what}`, { skip: asRoot && /cannot be/.test(what), timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => {
     const b = ctx.agents.create({ name: 'Second' }).id, dir = filesDir(ctx.cfg.dataRoot, { id: b, shared: false }), root = ctx.cfg.dataRoot
     createFile(ctx, b, 'sub/x.md', 'x', 'agent')
     const memo = await savedTwice(ctx, app, b), gone: string[] = []
     ctx.hub.subscribe((ch, p) => { if (ch === 'canvas' && (p as { type: string }).type === 'deleted') gone.push((p as { id: string }).id) })
-    for (const learned of [true, false]) {
+    for (const learned of rounds) {
       const note = createFile(ctx, a, `note ${learned}.md`, 'x', 'owner')
       await upload(app, a, 'report.pdf', hello())
       const junk = putBlob(root, Buffer.from(`nobody has this ${learned}`))
@@ -750,7 +758,7 @@ test('an upload whose name a file too big to store took is not lost when the fol
     const started = new FileStore(ctx).versionBlobs() // a server that starts while it is away
     fs.renameSync(`${dir}-away`, dir)
     assert.ok(readBlob(ctx.cfg.dataRoot, up.blobId!))
-    assert.deepEqual(started, [up.blobId], 'the index knows it by itself')
+    assert.deepEqual(started, learned ? [up.blobId] : undefined, 'the index knows it by itself, or that it cannot be told yet')
   }
   assert.ok(!('held' in files(ctx).get(up.id)!), 'and keeps it to itself')
   const r = await post(app, `/api/files/${up.id}/restore`, { version: up.version })
@@ -856,4 +864,173 @@ test('versions: a stored file that was not what its name says comes back as the 
   assert.equal(r.status, 200, await r.clone().text())
   await same('restored over the too big one')
   leave(); await same('and once more')
+}))
+
+/** A PDF uploaded, deleted and gone from the Trash too: its original. */
+const deletedForGood = async (ctx: Ctx, app: ReturnType<typeof createApp>, agentId: string, tail: string) => {
+  const f = await upload(app, agentId, 'secret.pdf', Buffer.concat([hello(), Buffer.from(`% ${tail}`)]))
+  for (const url of [`/api/files/${f.id}`, `/api/files/trash?agentId=${agentId}`]) assert.equal((await post(app, url, undefined, 'DELETE')).status, 200)
+  return () => !!readBlob(ctx.cfg.dataRoot, f.blobId!)
+}
+
+test('a list of versions that is damaged before anybody read it counts as none: it holds up nothing, and its file stays as it is', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => {
+  const b = ctx.agents.create({ name: 'Second' }).id, dir = filesDir(ctx.cfg.dataRoot, { id: b, shared: false })
+  const memo = await savedTwice(ctx, app, b), f = listOf(dir, 'memo.docx'), whole = fs.readFileSync(f)
+  for (const [what, damaged] of [['empty', ''], ['cut short', whole.subarray(0, 20)], ['no list', '[]'], ['nothing', 'null'], ['too long to read', Buffer.alloc(8_000_001, 32)]] as const) {
+    forget(ctx)
+    fs.writeFileSync(f, damaged)
+    const kept = await deletedForGood(ctx, app, a, what)
+    assert.equal(kept(), false, `${what}: a file deleted for good is gone`)
+    assert.deepEqual(versions(ctx).list(memo.id), [], `${what}: none of its versions can be shown anyway`)
+    assert.ok((await bytesAt(app, memo.id)).equals(memo.second), what)
+  }
+  const cur = files(ctx).get(memo.id)!
+  const r = await app.request(`/api/files/${memo.id}/office?baseVersion=${cur.version}`, { method: 'PUT', headers: A, body: new Uint8Array(docx()) })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.equal(originals(ctx, memo.id).length, 2, 'and the next save starts a new list')
+}))
+
+test('a files folder that is gone for good holds up the cleanup of the whole server for some days, not for ever, also across restarts', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => {
+  const b = ctx.agents.create({ name: 'Second' }).id, bRef = { id: b, shared: false }, dir = filesDir(ctx.cfg.dataRoot, bRef), DAY = 86_400_000
+  const memo = await savedTwice(ctx, app, b), index = () => JSON.parse(fs.readFileSync(indexFile(ctx.cfg.dataRoot, bRef), 'utf8')) as { closedSince?: number }
+  forget(ctx)
+  fs.renameSync(dir, `${dir}-away`)
+  const from = Date.now(), kept = await deletedForGood(ctx, app, a, 'away')
+  assert.equal(kept(), true, 'nobody can tell yet whether a version needs it')
+  restart(ctx)
+  expire(ctx, from + (WAIT_DAYS - 1) * DAY)
+  assert.deepEqual([kept(), !!readBlob(ctx.cfg.dataRoot, memo.first)], [true, true])
+  fs.renameSync(`${dir}-away`, dir) // back in time: read, and the wait is over
+  sweep(ctx)
+  assert.deepEqual([kept(), !!readBlob(ctx.cfg.dataRoot, memo.first), index().closedSince], [false, true, undefined])
+  forget(ctx)
+  fs.rmSync(dir, { recursive: true })
+  const again = await deletedForGood(ctx, app, a, 'gone'), now = Date.now(), o = diskFiles(ctx).all().find((x) => x.ref.id === b)!
+  o.closedSince = now - 2 * DAY; o.save() // it began two days ago
+  restart(ctx)
+  expire(ctx, now + (WAIT_DAYS - 3) * DAY)
+  assert.equal(again(), true)
+  expire(ctx, now + (WAIT_DAYS - 1) * DAY)
+  assert.equal(again(), false, 'the wait is over, and no restart began it again')
+  assert.ok((await bytesAt(app, memo.id)).equals(memo.second), 'what is there now stays')
+  fs.renameSync(path.dirname(dir), `${path.dirname(dir)}-away`) // with its index
+  diskFiles(ctx).all().find((o) => o.ref.id === b)!.closedSince = undefined
+  sweep(ctx)
+  assert.equal(fs.existsSync(path.dirname(dir)), false, 'and no other folder is made where one is away')
+}))
+
+test('the index stays small and is always read whole, whatever the Bot writes into the hidden history: a file from the web stays one', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir }) => {
+  const rows = (id: (i: number) => string, key: (i: number) => string) => Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [key(i), { x: { blobId: id(i) } }]))
+  const hex = (i: number) => i.toString(16).padStart(64, '0'), index = indexFile(ctx.cfg.dataRoot, ref)
+  createFile(ctx, a, 'page.md', 'from a page', 'agent', 'web')
+  const known = [createFile(ctx, a, 'a.md', 'a', 'owner'), createFile(ctx, a, 'b.md', 'b', 'owner')]
+  const forge = (name: string, list: object) => { fs.mkdirSync(path.dirname(listOf(dir, name)), { recursive: true }); fs.writeFileSync(listOf(dir, name), JSON.stringify(list)) }
+  const held = () => (JSON.parse(fs.readFileSync(index, 'utf8')) as { entries: { path: string; held?: object }[] }).entries.map((e) => [e.path, Object.values(e.held ?? {}).length]).sort()
+  const check = (when: string, want: [string, number][], max = 20_000) => {
+    restart(ctx)
+    assert.deepEqual(held(), want, when)
+    assert.ok(fs.statSync(index).size < max, `${when}: ${fs.statSync(index).size} bytes`)
+    assert.deepEqual([files(ctx).byPath(ref, 'page.md')?.source, files(ctx).get(known[0]!.id)?.path], ['web', 'a.md'], when)
+    assert.deepEqual(fs.readdirSync(path.dirname(index)).filter((n) => n.includes('.bad-')), [], when)
+  }
+  const noVersion = rows(() => 'z'.repeat(64), (i) => `x${i}`), badId = rows(() => 'z'.repeat(64), (i) => `${i + 1}`), many = rows(hex, (i) => `${i + 1}`)
+  for (const [i, f] of known.entries()) { forge(f.path!, i ? badId : noVersion); quiet(path.join(dir, f.path!), Buffer.from(`${f.path} changed`)) }
+  diskFiles(ctx).reconcile(ref)
+  check('files whose list changed', [['a.md', 0], ['b.md', 0], ['page.md', 0]])
+  forge('a.md', many); forge('b.md', noVersion); forge('c.bin', many); forge('d.bin', badId); forge('e.md', { 999999999: { x: { blobId: 'z' } } })
+  forget(ctx); sweep(ctx) // an index from before it kept what a history holds
+  for (const n of ['c.bin', 'd.bin']) quiet(path.join(dir, n), Buffer.from([0, 1])) // and new files that find a list there
+  quiet(path.join(dir, 'e.md'), Buffer.from('e'))
+  diskFiles(ctx).reconcile(ref)
+  const e = files(ctx).byPath(ref, 'e.md')!
+  assert.deepEqual([e.version, versions(ctx).get(`${e.id}:1`)?.text], [1, 'e'], 'a number no file gets to is not counted on from')
+  check('lists read for the first time', [['a.md', KEEP_VERSIONS], ['b.md', 0], ['c.bin', KEEP_VERSIONS], ['d.bin', 0], ['e.md', 0], ['page.md', 0]])
+  fs.writeFileSync(index, JSON.stringify({ ...JSON.parse(fs.readFileSync(index, 'utf8')), pad: 'x'.repeat(9_000_000) })) // long in some other way (a Trash of very many files)
+  check('a long index', [['a.md', KEEP_VERSIONS], ['b.md', 0], ['c.bin', KEEP_VERSIONS], ['d.bin', 0], ['e.md', 0], ['page.md', 0]], Infinity)
+}))
+
+test('versions: a damaged index loses no original: the versions of a file adopted again can all be restored, and new ones do not take their place', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  quiet(path.join(dir, 'memo.docx'), docx())
+  const row = await adoptDelivered(ctx, a, 'memo.docx'), second = docx({ 'docProps/app.xml': '<x/>' })
+  const saved = await app.request(`/api/files/${row.id}/office?baseVersion=${row.version}`, { method: 'PUT', headers: A, body: new Uint8Array(second) })
+  assert.equal(saved.status, 200, await saved.clone().text())
+  quiet(path.join(dir, 'plan.md'), Buffer.from('one')); diskFiles(ctx).reconcile(ref)
+  quiet(path.join(dir, 'plan.md'), Buffer.from('one two')); diskFiles(ctx).reconcile(ref)
+  const before = originals(ctx, row.id), index = indexFile(ctx.cfg.dataRoot, ref)
+  assert.equal(before.length, 2)
+  fs.writeFileSync(index, fs.readFileSync(index).subarray(0, 100))
+  restart(ctx)
+  await until(() => files(ctx).byPath(ref, 'memo.docx')?.kind === 'docx', 'the file is read again')
+  const memo = files(ctx).byPath(ref, 'memo.docx')!, plan = files(ctx).byPath(ref, 'plan.md')!
+  assert.notEqual(memo.id, row.id)
+  assert.deepEqual(originals(ctx, memo.id), before)
+  for (const [i, bytes] of [docx(), second, docx()].entries()) {
+    const r = await post(app, `/api/files/${memo.id}/restore`, { version: before[i % 2]![0] })
+    assert.equal(r.status, 200, await r.clone().text())
+    sweep(ctx)
+    assert.ok((await bytesAt(app, memo.id)).equals(bytes), `restore ${i + 1}`)
+  }
+  assert.deepEqual(originals(ctx, memo.id).slice(0, 2), before)
+  assert.deepEqual(versions(ctx).list(plan.id).map((v) => [v.version, versions(ctx).get(v.id)!.text]), [[1, 'one'], [2, 'one two'], [3, 'one two']])
+  assert.equal(plan.version, 3)
+}))
+
+test('versions: one saved while the folder with the earlier ones is away does not cost them their originals; one that is pruned lets go of its own', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, dir, app }) => {
+  const memo = await savedTwice(ctx, app, a), before = originals(ctx, memo.id), third = docx({ 'docProps/app.xml': '<y/>' })
+  fs.renameSync(dir, `${dir}-away`)
+  const r = await app.request(`/api/files/${memo.id}/office?baseVersion=${files(ctx).get(memo.id)!.version}`, { method: 'PUT', headers: A, body: new Uint8Array(third) })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.ok(fs.existsSync(dir), 'the save made a new folder')
+  fs.rmSync(dir, { recursive: true }); fs.renameSync(`${dir}-away`, dir)
+  restart(ctx)
+  assert.deepEqual(originals(ctx, memo.id), before)
+  const back = await post(app, `/api/files/${memo.id}/restore`, { version: memo.version })
+  assert.equal(back.status, 200, await back.clone().text())
+  assert.ok((await bytesAt(app, memo.id)).equals(docx()))
+  const at = files(ctx).get(memo.id)!.version, blobs = Array.from({ length: KEEP_VERSIONS }, (_, i) => putBlob(ctx.cfg.dataRoot, Buffer.from(`version ${i}`)))
+  const save = (i: number) => versions(ctx).put({ id: '', agentId: memo.id, fileId: memo.id, version: at + 1 + i, text: 'x', name: 'memo.docx', createdAt: 1, author: 'owner', blobId: blobs[i]! })
+  const stored = () => [memo.first, before[1]![1] as string, ...blobs].map((b) => !!readBlob(ctx.cfg.dataRoot, b))
+  for (let i = 0; i < KEEP_VERSIONS - 1; i++) save(i)
+  assert.ok(versions(ctx).del(`${memo.id}:${at + 1}`))
+  save(KEEP_VERSIONS - 1)
+  files(ctx).put({ ...files(ctx).get(memo.id)!, blobId: blobs[9]! }) // so only versions can still need the others
+  restart(ctx)
+  assert.deepEqual(stored(), [true, false, false, ...blobs.slice(1).map(() => true)], 'the oldest was pruned, and one deleted; the first original is also in the version that brought it back')
+  assert.equal(originals(ctx, memo.id).length, KEEP_VERSIONS)
+  for (let i = 0; i < KEEP_VERSIONS; i++) versions(ctx).put({ id: '', agentId: memo.id, fileId: memo.id, version: at + KEEP_VERSIONS + 1 + i, text: 'x', name: 'memo.docx', createdAt: 1, author: 'owner' })
+  restart(ctx)
+  assert.deepEqual(stored(), [false, false, ...blobs.map((_, i) => i === 9)], 'and also when the versions that pushed them out hold none')
+}))
+
+test('versions: a restore takes nothing from the hidden history that a version does not hold', () => withCtx(async ({ ctx, a, dir, app }) => {
+  const memo = await savedTwice(ctx, app, a), f = listOf(dir, 'memo.docx'), whole = fs.readFileSync(f, 'utf8')
+  for (const forged of [{ kind: { a: 1 } }, { kind: 'pdf' }, { kind: 'docx ' }, { id: 'x', agentId: 'x', version: 7, text: { a: 1 }, size: '1', mediaType: 2, pages: [] }]) {
+    const list = JSON.parse(whole) as Record<string, { x: object }>
+    Object.assign(list[memo.version]!.x, forged)
+    fs.writeFileSync(f, JSON.stringify({ ...list, 3000: null, x: { x: {} } }))
+    const r = await post(app, `/api/files/${memo.id}/restore`, { version: memo.version })
+    assert.equal(r.status, 200, await r.clone().text())
+    const now = files(ctx).get(memo.id)!
+    assert.deepEqual([now.kind, now.agentId, now.blobId, typeof now.text, typeof (now.mediaType ?? ''), now.pages], ['docx', a, memo.first, 'string', 'string', undefined], JSON.stringify(forged))
+    assert.ok((await bytesAt(app, memo.id)).equals(docx()))
+  }
+}))
+
+test('versions: the originals of a file that went to the Trash because an upload took its name stay with it', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'data.csv'), up = await upload(app, a, 'data.csv', csvOf('1'))
+  sparse(abs); diskFiles(ctx).reconcile(ref)
+  quiet(abs, Buffer.from('a,b\n1,2\n')); diskFiles(ctx).reconcile(ref)
+  const next = await upload(app, a, 'data.csv', csvOf('2'))
+  assert.equal(next.id, up.id)
+  restart(ctx)
+  const [short] = trashed(ctx, ref)
+  assert.equal(String(short?.bytes), 'a,b\n1,2\n')
+  assert.ok(readBlob(ctx.cfg.dataRoot, up.blobId!), 'the first upload is still stored')
+  assert.ok((await bytesAt(app, up.id)).equals(csvOf('2')))
+  assert.ok(deleteFile(ctx, up.id)) // its name is free again
+  const back = diskFiles(ctx).restore(ref, short!.tid)
+  sweep(ctx)
+  const r = await post(app, `/api/files/${back.id}/restore`, { version: up.version })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.ok((await bytesAt(app, back.id)).equals(csvOf('1')))
 }))
