@@ -79,8 +79,8 @@ test('a named preview page is reported without waiting for printed output', asyn
 test('Stop reaches a child that missed the first signal, once its shell is gone', { skip: process.platform === 'win32' }, async () => {
   let stop = () => {}, ready = () => {}
   const up = new Promise<void>((r) => { ready = r })
-  // the child lets the first signal pass, as one that was not there yet would, and ends by itself after about 6 s
-  const child = `trap 'trap - TERM' TERM; echo http://localhost:4111/; for i in 1 2 3 4 5 6; do sleep 1; done`
+  // deaf to the first signal, as a child that was not there yet would be; ends by itself after about 6 s
+  const child = `trap '' TERM; echo http://localhost:4111/; sleep 0.5; trap - TERM; for i in 1 2 3 4 5 6; do sleep 1; done`
   const done = runCommand({ id: 'd', name: 'D', command: `sh -c "${child}" & wait`, autoOpenPreview: true }, process.cwd(), {}, 8000, { onSpawn: (f) => { stop = f }, onPreview: () => ready() })
   await up
   const at = Date.now()
