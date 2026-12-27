@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { readEnv, repoExecPairs, repoExecPairsSync } from './gitenv.js'
 import type { Task, TaskKind } from '@boathouse/protocol'
+import type { ExecOpts, Sandbox } from './slots.js'
 
 export const DEFAULT_STALL_MIN = 10
 const BOX_LOG = /^\/tmp\/bh-[0-9a-f-]{16,}\.log$/i
@@ -29,13 +30,28 @@ export const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
  */
 const ADOPT = `adopt=(); perl -e 1 2>/dev/null && adopt=(env PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; my $n = {x86_64 => 157, aarch64 => 167}->{+shift}; syscall $n, 36, 1 if $n; exec @ARGV' "$(uname -m)")`
 
+const logPath = (id: string): string => {
+  if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error('bad job id')
+  return `/tmp/bh-${id}.log`
+}
+
 /** Detach a box command, log it, and print the wrapper pid. The pid is what we reattach to. */
 export function backgroundLaunch(id: string, command: string, timeoutSec = 3600): { cmd: string; log: string } {
-  if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error('bad job id')
   const sec = Math.max(1, Math.min(86_400, Math.floor(timeoutSec)))
-  const log = `/tmp/bh-${id}.log`
+  const log = logPath(id)
   const script = `timeout -k 5 ${sec} bash -lc ${shQuote(command)}\necho $? > ${shQuote(`${log}.exit`)}\n`
   return { log, cmd: `${ADOPT}; "\${adopt[@]}" setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
+}
+
+/**
+ * A box command the caller waits for, launched so that `boxStopScript` can end it like a background one: under a shell that adopts what the command detaches and has
+ * the job's log path in its arguments. There is no log file; output, stdin, exit code and time limit are the command's own. The shell writes its pid as the
+ * first line of stderr, before the command starts: `pid` reads that line. Its own stderr is closed after that, or bash would report a killed `timeout` in the output.
+ */
+export function foregroundLaunch(id: string, command: string, timeoutSec: number): { argv: string[]; log: string; pid: (line: string) => number | undefined } {
+  const log = logPath(id)
+  const script = `echo "$0 $$" >&2; ${ADOPT}; exec "\${adopt[@]}" bash -c 'exec 3>&2 2>/dev/null; timeout -k 5 "$1" bash -lc "$2" 2>&3 3>&-; exit $?' "$0" "$@"`
+  return { log, argv: ['bash', '-c', script, log, String(timeoutSec), command], pid: (line) => (line.startsWith(`${log} `) ? parsePid(line.slice(log.length)) : undefined) }
 }
 
 /** What a script printed. A computer waiting to be rebuilt adds a notice of its own after every command's output. */
@@ -109,6 +125,15 @@ echo LEFT`
 }
 
 export const boxStopped = (output: string): boolean => answer(output).trim().split('\n').at(-1)?.trim() === 'GONE'
+
+/** Ends a command in a Bot's computer. Resolves once nothing of it is left there; throws when that is not known. */
+export async function stopInBox(box: Pick<Sandbox, 'state' | 'exec'>, agentId: string, pid: number, log: string, as?: ExecOpts['as']): Promise<void> {
+  const state = await box.state(agentId)
+  if (state === 'stopped' || state === 'absent') return // a computer that is off runs nothing
+  if (state !== 'running') throw new Error('the computer did not answer')
+  const r = await box.exec(agentId, boxStopScript(pid, log), { timeoutSec: 20, ...(as ? { as } : {}) })
+  if (!boxStopped(r.output)) throw new Error(`exit ${r.exitCode}: ${r.output.trim().slice(-200) || 'no output'}`)
+}
 
 export function readTail(file: string | undefined, max = 4000): string {
   if (!file) return ''
