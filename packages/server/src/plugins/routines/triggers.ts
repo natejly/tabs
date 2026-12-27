@@ -645,7 +645,7 @@ export class Triggers {
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.', o)
     else if (stopped && !report && payload?.refs && holdOf(ctx, cur.id)?.events.length) flag(ctx, this.notifier, cur, 'stopped', 'it was stopped', 'The event it was handling is kept.', o)
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
-    if (!failed && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id, this.now(), skips !== this.skipsOf(r.id))
+    if (ok && !timedOut && !skipped.length) clearFailures(ctx, cur.id, this.now(), skips !== this.skipsOf(r.id))
     if (notice && !(failed && needsModel)) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 

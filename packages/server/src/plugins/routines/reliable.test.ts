@@ -65,6 +65,20 @@ test('Dismiss drops the kept event and the card', async () => {
   } finally { s.cleanup() }
 })
 
+test('a stopped run clears nothing: an earlier failure keeps its card', async () => {
+  const s = setup()
+  try {
+    const r = s.cron()
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id)
+    assert.equal(cards(s.ctx).length, 1)
+    s.ctx.loop.runIsolated = (async (o: { onStopped: () => void }) => { o.onStopped(); return '' }) as never
+    await s.ctx.triggers.fireRoutine(r.id)
+    assert.equal(s.ctx.scheduler.get(r.id)!.lastResult!.text, 'Stopped')
+    assert.deepEqual(cards(s.ctx).map((c) => c.title), ['Brief did not run: it failed'])
+  } finally { s.cleanup() }
+})
+
 test('a run that changed something is not retried, and the card says so before "Run again"', async () => {
   const s = setup()
   try {
