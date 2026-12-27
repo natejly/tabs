@@ -84,7 +84,7 @@ export interface ShimHost {
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
   /** Start or stop recording this Bot tab to a file (main/webRecording.ts; the renderer encodes). */
-  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }>
+  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }>
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }

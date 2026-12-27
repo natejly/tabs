@@ -48,6 +48,10 @@ const REF_ACTS = new Set(['click', 'type', 'hover', 'select', 'drag', 'upload'])
 const OWN_TAB_ONLY = new Set(['upload', 'dialog', 'console', 'resize', 'appearance', 'evaluate', 'recording_start', 'recording_stop'])
 const TEXT_ROLES = new Set(['textbox', 'searchbox', 'spinbutton', 'combobox', 'listbox'])
 const TOGGLE_ROLES = new Set(['checkbox', 'radio', 'switch'])
+/** What the app says of a recording it saved. `why`: what ended one that stopped by itself (an older app does not say). */
+type Recorded = { path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' }
+const stoppedEarly = (r: Recorded): string => !r.truncated ? '' : r.why === 'size' ? ' (stopped early: it reached the size limit)'
+  : r.why === 'disk' ? " (stopped early: the owner's disk is nearly full or could not be written to; tell them)" : ' (stopped early: it reached the size limit, or the disk is nearly full)'
 const MAX_FILL = 30
 type TypedField = { ref: string; text: string }
 const fieldsOf = (v: unknown): { ref: string; text: string }[] => {
@@ -615,9 +619,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'recording_start': case 'recording_stop': {
           if (!s.l.desktop) return 'Screen recording is done by tabs in the app; this browser is the hidden one.'
-          const r = await relayOf(ctx).call(id, act === 'recording_start' ? 'Boathouse.recStart' : 'Boathouse.recStop', { targetId: t.targetId }) as { path?: string; bytes?: number; secs?: number; truncated?: boolean }
+          const r = await relayOf(ctx).call(id, act === 'recording_start' ? 'Boathouse.recStart' : 'Boathouse.recStop', { targetId: t.targetId }) as Recorded
           if (act === 'recording_start') return 'Recording this tab. Do your steps, then call recording_stop for the file. A cursor is drawn over what you click.'
-          return `Recording saved${r.truncated ? ' (stopped early at the 50 MiB limit)' : ''}: ${r.path ?? '(no path)'} (${((r.bytes ?? 0) / 1048576).toFixed(1)} MiB, ${r.secs ?? 0} s). It is a file on the owner's computer.`
+          return `Recording saved${stoppedEarly(r)}: ${r.path ?? '(no path)'} (${((r.bytes ?? 0) / 1048576).toFixed(1)} MiB, ${r.secs ?? 0} s). It is a file on the owner's computer.`
         }
         case 'scroll': {
           const held = !atPoint(args) && typeof args.ref === 'string' ? B.refOf(s, epoch, args.snapshotId, args.ref, t.targetId) : undefined

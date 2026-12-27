@@ -8,7 +8,7 @@ import type { IpcHandle } from './ipc'
 
 const active = new Map<number, () => void>() // guest id -> stop watching input
 const pending = new Map<string, { res(v: Rec): void; t: NodeJS.Timeout }>()
-type Rec = { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }
+type Rec = { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }
 let seq = 0
 
 /** A webview of the main window (the owner's page or a Bot's tab): the only things that can be recorded. */
