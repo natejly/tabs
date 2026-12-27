@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
-import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
+import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
 /** `{{vault:name}}` or `{{vault:name.field}}`. */
@@ -31,16 +31,19 @@ export const hostMatches = (host: string, sites: string[]): boolean => {
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Replace every form of `value` in `text` with the placeholder. Values under 6 characters only match as whole tokens. */
-export function scrubValue(text: string, name: string, value: string, field?: string): string {
+/** encodeURIComponent throws on half of a surrogate pair. */
+const uri = (v: string): string => { try { return encodeURIComponent(v) } catch { return v } }
+interface Swap { find: string | RegExp; ph: string }
+/** Every form of `value`, longest first, with the placeholder that takes its place. Values under 6 characters only match as whole tokens. */
+function swapsOf(name: string, value: string, field?: string): Swap[] {
   const ph = `{{vault:${name}${field ? `.${field}` : ''}}}`
-  const forms = new Set([value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
-  let out = text
-  for (const f of [...forms].filter(Boolean).sort((a, b) => b.length - a.length)) {
-    out = value.length < 6 ? out.replace(new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g'), () => ph) : out.split(f).join(ph)
-  }
-  return out
+  const forms = new Set([value, uri(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
+  return [...forms].filter(Boolean).sort((a, b) => b.length - a.length)
+    .map((f) => ({ find: value.length < 6 ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g') : f, ph }))
 }
+const swap = (text: string, swaps: Swap[]): string => swaps.reduce((s, x) => s.replaceAll(x.find, () => x.ph), text)
+/** Replace every form of `value` in `text` with the placeholder. */
+export const scrubValue = (text: string, name: string, value: string, field?: string): string => swap(text, swapsOf(name, value, field))
 
 type Call = Parameters<VaultHooks['resolve']>[0]
 
@@ -64,11 +67,34 @@ export async function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: str
   }
 }
 
+const fieldSwaps = (name: string, f: Record<string, string>, structured: boolean): Swap[] =>
+  [...(structured ? swapsOf(name, JSON.stringify(f)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, structured ? k : undefined))]
 /** Scrub every field of a secret, and its whole JSON blob, out of `text`. */
-export function scrubFields(text: string, name: string, f: Record<string, string>, structured: boolean): string {
-  let out = structured ? scrubValue(text, name, JSON.stringify(f)) : text
-  for (const [k, v] of Object.entries(f)) out = scrubValue(out, name, v, structured ? k : undefined)
-  return out
+export const scrubFields = (text: string, name: string, f: Record<string, string>, structured: boolean): string => swap(text, fieldSwaps(name, f, structured))
+
+/**
+ * What scrubAll looks for, per saved secret and in order. Kept until the database changes: scrubAll runs on every string a coding session stores or streams, and opening a full vault each time holds up the server's only thread.
+ * SQLite's own change counters (this connection's, and the one other connections move) decide, so no write can be missed. After a change only new or changed secrets are opened again.
+ */
+function savedSwaps(ctx: Ctx): () => { key: string; op?: string; swaps: Swap[] }[] {
+  let kept: { at: string; rows: ReturnType<ReturnType<typeof savedSwaps>> } | undefined
+  let version: { get(): unknown } | undefined
+  return () => {
+    version ??= ctx.db.prepare("SELECT total_changes() || '-' || data_version FROM pragma_data_version").pluck()
+    const at = version.get() as string
+    if (kept?.at === at) return kept.rows
+    const old = new Map(kept?.rows.map((r) => [r.key, r]))
+    let keep = !ctx.db.inTransaction // a rollback takes rows back without counting as a change
+    const rows = secrets(ctx).list().flatMap((s) => {
+      const key = `${s.name} ${s.sealed}`
+      if (s.source === 'op') return [{ key, op: s.name, swaps: [] }]
+      const hit = old.get(key)
+      if (hit) return [hit]
+      try { return [{ key, swaps: fieldSwaps(s.name, hiddenOf(s.kind, fieldsOf(ctx, s)), !!s.fields) }] } catch { keep = false; return [] } // unreadable for now (a locked Keychain): nothing to match, so ask again next time
+    })
+    kept = { at: keep ? at : '', rows }
+    return rows
+  }
 }
 
 export function makeHooks(ctx: Ctx): VaultHooks {
@@ -77,6 +103,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
   // 1Password values are never stored; scrubAll can only hide them while a recent call has one in memory.
   // ponytail: 2 minute TTL instead of a call-end hook; a streamed echo after that is still hidden by the redactor's remembered values.
   const ops = new Map<string, { f: Record<string, string>; exp: number }>()
+  const saved = savedSwaps(ctx)
   return {
     async resolve(call: Call) {
       const { t, def, turn, input } = call
@@ -125,17 +152,14 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       return out
     },
     scrubAll(text) {
-      let out = text
       const now = Date.now()
-      for (const s of secrets(ctx).list()) {
-        try {
-          const o = s.source === 'op' ? ops.get(s.name) : undefined
-          if (o && o.exp < now) { ops.delete(s.name); continue }
-          const f = s.source === 'op' ? o?.f : fieldsOf(ctx, s)
-          if (f) out = scrubFields(out, s.name, hiddenOf(s.kind, f), !!s.fields)
-        } catch { /* unreadable secret: nothing to match */ }
-      }
-      return out
+      return saved().reduce((out, r) => {
+        if (!r.op) return swap(out, r.swaps)
+        const o = ops.get(r.op)
+        if (o && o.exp >= now) return scrubFields(out, r.op, o.f, false)
+        ops.delete(r.op)
+        return out
+      }, text)
     },
   }
 }
@@ -148,11 +172,13 @@ export async function approve(ctx: Ctx, call: Pick<Call, 't' | 'def' | 'turn' | 
   const strength = touchid ? 'touchid' : 'normal'
   let authorizedBy = 'standing'
   if (ask) {
+    // In the summary, and early in it: a waiting card shows only that line, cut at its end, and the secret's name does not say which of two accounts this is.
+    const who = s.kind === 'login' && s.fields?.includes('username') ? hintsOf(ctx).get(s.id) : ''
     const g = await ctx.gate.ask({
       t, surface: 'outbound', toolName: 'vault_use', toolUseId: call.toolUseId, toolEntryId: call.toolEntryId,
       input: { vault: s.name, tool: def.name, ...(host ? { host } : {}), ...(field ? { field } : {}) },
-      summary: `${field ? `Fill ${field} from` : 'Use'} "${s.name}"${host ? ` on ${host}` : ` in ${def.name}`}`,
-      detail: `Tool: ${def.name}\n${field ? `Field: ${field}\n` : ''}${s.kind === 'login' && s.fields?.includes('username') ? `Account: ${s.hint}\n` : ''}${host ? `Site: ${host}\n` : ''}(the value is not shown)${turn.tainted ? '\nThis turn read untrusted content.' : ''}`,
+      summary: `${field ? `Fill ${field}${who && ` for ${who}`} from "${s.name}"` : `Use "${s.name}"${who && ` for ${who}`}`}${host ? ` on ${host}` : ` in ${def.name}`}`,
+      detail: `Tool: ${def.name}\n${field ? `Field: ${field}\n` : ''}${who ? `Account: ${who}\n` : ''}${host ? `Site: ${host}\n` : ''}(the value is not shown)${turn.tainted ? '\nThis turn read untrusted content.' : ''}`,
       signal: call.signal, source: call.source, strict: true, title: 'Use a saved secret', strength,
       verify: (nonce, proof) => verifyProof(ctx, nonce, proof), card: { vault: { secret: s.name } }, secret: true,
     })

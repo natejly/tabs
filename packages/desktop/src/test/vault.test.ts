@@ -71,11 +71,11 @@ test('logLine: names, tool, site and field; never a value', () => {
   assert.equal(logLine({ id: '4', ts: 0, kind: 'vault_import', count: 1 }), 'Imported 1 login')
 })
 
-test('CSV import: everything new starts ticked except plain passwords and accounts with two; nothing when it does not fit', () => {
-  const l = (i: number, o: { common?: true; clash?: true } = {}) => ({ i, sites: [`s${i}.example`], name: `n${i}`, username: 'sam', ...o })
-  const p = (room: number) => ({ logins: [l(0), l(3, { common: true }), l(4), l(5, { clash: true }), l(6, { clash: true })], duplicates: 0, changed: [], skipped: 0, archived: 0, room })
-  assert.deepEqual([...firstPicks(p(5))], [0, 4])
-  assert.deepEqual([...firstPicks(p(4))], [])
+test('CSV import: everything new starts ticked except plain passwords, ones that may be wrong and accounts with two; nothing when it does not fit', () => {
+  const l = (i: number, o: { common?: true; clash?: true; coded?: true } = {}) => ({ i, sites: [`s${i}.example`], name: `n${i}`, username: 'sam', ...o })
+  const p = (room: number) => ({ logins: [l(0), l(3, { common: true }), l(4), l(5, { clash: true }), l(6, { clash: true }), l(7, { coded: true })], duplicates: 0, changed: [], skipped: 0, archived: 0, room })
+  assert.deepEqual([...firstPicks(p(6))], [0, 4])
+  assert.deepEqual([...firstPicks(p(5))], [])
 })
 
 test('CSV import: two logins for one site are noticed', () => {

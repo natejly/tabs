@@ -26,8 +26,8 @@ const CUT = 'This file is cut off or damaged: a quoted value is never closed. Ex
 
 interface Row { i: number; hosts: string[]; title: string; username: string; password: string }
 /** A login this file adds. `i` names it in the import request; `fields` never leaves this module except into the vault. */
-interface NewLogin { i: number; hosts: string[]; name: string; common: boolean; /** The file has another password for this account. */ clash: boolean; fields: { username: string; password: string } }
-export interface CsvPreview { logins: { i: number; /** Every site it could be typed into (a whole site's www. twin is left out). */ sites: string[]; name: string; username: string; common?: true; clash?: true }[]; duplicates: number; /** Saved logins whose password differs in the file. */ changed: string[]; skipped: number; archived: number; room: number; /** Not UTF-8, so accented letters are a guess. */ guessed?: true }
+interface NewLogin { i: number; hosts: string[]; name: string; common: boolean; /** The file has another password for this account. */ clash: boolean; /** The password may not be what the site knows (see `decoded`). */ coded: boolean; fields: { username: string; password: string } }
+export interface CsvPreview { logins: { i: number; /** Every site it could be typed into (a whole site's www. twin is left out). */ sites: string[]; name: string; username: string; common?: true; clash?: true; coded?: true }[]; duplicates: number; /** Saved logins whose password differs in the file. */ changed: string[]; skipped: number; archived: number; room: number; /** Not UTF-8, so accented letters are a guess. */ guessed?: true }
 
 /** Managers write UTF-8. A file saved again by a spreadsheet may be UTF-16 (it has a BOM) or Windows-1252. TextDecoder drops the BOM. */
 function decode(b: Uint8Array): { text: string; guessed: boolean } {
@@ -36,15 +36,26 @@ function decode(b: Uint8Array): { text: string; guessed: boolean } {
 }
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
+/** An address without its https://. A page such as "1.html" is not one. */
+const BARE = /^(?:(?:[^\s,/?#:@.]+\.)+(?!(?:x?html?|php|aspx?|jsp|cfm|cgi|pdf)(?![\p{L}\p{N}-]))\p{L}[\p{L}\p{N}-]*|\d+(?:\.\d+){3})(?::\d+)?(?=[/?#]|$)/iu
+/** Bitwarden joins addresses with commas, each with or without its https://. No host has a comma in it, so one always ends an address up to its first /. After that it may be part of the path, and only what reads as an address starts a new one. */
+function addresses(s: string): string[] {
+  const out: string[] = []
+  for (const x of s.split(/,|\s+(?=[a-z][a-z0-9+.-]*:\/\/)/i).map((p) => p.trim())) {
+    if (out.length && /[/?#]/.test(out.at(-1)!.replace(SCHEME, '')) && !SCHEME.test(x) && !BARE.test(x)) out[out.length - 1] += `,${x}`
+    else out.push(x)
+  }
+  return out
+}
 /**
  * The web hosts in a website cell, as written. An app (android://), a word or an empty cell has none.
  * Only Bitwarden (`many`) puts several addresses in one cell. In other files, and after a ? or #, what looks like another address is part of the first one (an OAuth scope, a crafted link), and the password must not be allowed there.
  */
 function hostsOf(cell: string, many: boolean): string[] {
   const s = cell.slice(0, MAX_CELL).trim()
-  const parts = s.split(s.includes('://') ? /[\s,]+(?=[a-z][a-z0-9+.-]*:\/\/)/i : /[\s,]+/)
+  const parts = many ? addresses(s) : s.split(s.includes('://') ? /[\s,]+(?=[a-z][a-z0-9+.-]*:\/\/)/i : /[\s,]+/).slice(0, 1)
   const query = parts.findIndex((p) => /[?#]/.test(p))
-  const hosts = parts.slice(0, !many ? 1 : query < 0 ? parts.length : query + 1).flatMap((p) => {
+  const hosts = parts.slice(0, query < 0 ? parts.length : query + 1).flatMap((p) => {
     if (!SCHEME.test(p) && !p.includes('.')) return []
     try { const u = new URL(SCHEME.test(p) ? p : `https://${p}`); return /^https?:$/.test(u.protocol) && isSite(u.hostname) ? [u.hostname] : [] } catch { return [] }
   })
@@ -114,6 +125,10 @@ function isCommon(pw: string, known: string): boolean {
   return parts.every((w) => /^\p{N}+$/u.test(w) || word(w)) && parts.filter((w) => w.length > 3 && word(w)).length < 4
 }
 
+const CODES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#039': "'" }
+/** LastPass is known to write &, < and > as HTML codes in its export, so "a&amp;b" may stand for "a&b". A password can also really hold one, so it is never changed: it is marked, and the owner decides. */
+const decoded = (pw: string): string => pw.replace(/&(amp|lt|gt|quot|#0?39);/gi, (_m, c: string) => CODES[c.toLowerCase()]!)
+
 /** What the file would add. An account's site that is already saved, or came earlier in the file, is left out; a row with no other site is a duplicate. */
 async function read(ctx: Ctx, bytes: Uint8Array): Promise<{ logins: NewLogin[] } & Omit<CsvPreview, 'logins'>> {
   const { rows, skipped, archived, guessed } = rowsOf(bytes)
@@ -135,12 +150,12 @@ async function read(ctx: Ctx, bytes: Uint8Array): Promise<{ logins: NewLogin[] }
     const hosts = r.hosts.filter((h) => {
       const sites = sitesFor([h])
       const have = mine.filter((x) => sites.some((s) => hostMatches(s, x.sites)))
-      if (have.some((x) => x.password === r.password) || sites.some((s) => seen.get(account(s))?.has(r.password))) return false
+      if (have.some((x) => x.password === r.password || x.password === decoded(r.password)) || sites.some((s) => seen.get(account(s))?.has(r.password))) return false
       if (have.length) { changed.add(have[0]!.name); differs = true }
       return !have.length
     })
     if (!hosts.length) { if (!differs) duplicates++; continue }
-    const login: NewLogin = { i: r.i, hosts, name: nameFor({ ...r, hosts }, taken), common: isCommon(r.password, known), clash: false, fields: { username: r.username, password: r.password } }
+    const login: NewLogin = { i: r.i, hosts, name: nameFor({ ...r, hosts }, taken), common: isCommon(r.password, known), clash: false, coded: decoded(r.password) !== r.password, fields: { username: r.username, password: r.password } }
     for (const k of sitesFor(hosts).map(account)) {
       const other = seen.get(k)
       if (!other) { seen.set(k, new Map([[r.password, login]])); continue }
@@ -157,10 +172,10 @@ async function read(ctx: Ctx, bytes: Uint8Array): Promise<{ logins: NewLogin[] }
 export async function previewCsv(ctx: Ctx, bytes: Uint8Array): Promise<CsvPreview> {
   const { logins, ...rest } = await read(ctx, bytes)
   return {
-    logins: logins.map(({ i, hosts, name, common, clash, fields }) => ({
+    logins: logins.map(({ i, hosts, name, common, clash, coded, fields }) => ({
       i, sites: [...new Set(hosts.map((h) => sitesFor([h])[0]!))], name,
       username: fields.username.toLowerCase().includes(fields.password.toLowerCase()) ? hintFor('login', fields) : fields.username,
-      ...(common ? { common } : {}), ...(clash ? { clash } : {}),
+      ...(common ? { common } : {}), ...(clash ? { clash } : {}), ...(coded ? { coded } : {}),
     })),
     ...rest,
   }

@@ -78,12 +78,13 @@ export function ImportLogins({ onClose, onImported }: { onClose(): void; onImpor
           {rows.length > 1 && <Checkbox checked={ticked === rows.length} indeterminate={ticked > 0 && ticked < rows.length} onChange={(v) => set(rows.map((l) => l.i), v)} label={t('Select all')} />}
           {found.logins.length > 0 && (
             <div className="vault-picks" role="group" aria-label={t('Logins to import')}>
-              {rows.slice(0, SHOWN).map((l) => <Checkbox key={l.i} checked={on.has(l.i)} onChange={(v) => set([l.i], v)} label={<>{l.sites.join(', ')} <span className="hint">{[l.username, l.name, l.clash ? t('more than one password') : '', l.common ? t('could hide ordinary text') : ''].filter(Boolean).join(' · ')}</span></>} />)}
+              {rows.slice(0, SHOWN).map((l) => <Checkbox key={l.i} checked={on.has(l.i)} onChange={(v) => set([l.i], v)} label={<>{l.sites.join(', ')} <span className="hint">{[l.username, l.name, l.clash ? t('more than one password') : '', l.coded ? t('password may be wrong') : '', l.common ? t('could hide ordinary text') : ''].filter(Boolean).join(' · ')}</span></>} />)}
               {!rows.length && <p className="hint">{t('No login matches that.')}</p>}
               {rows.length > SHOWN && <p className="hint">{t('Showing the first {n}. Search to find the rest.', { n: SHOWN })}</p>}
             </div>
           )}
           {found.logins.some((l) => l.common) && <p className="hint">{t('Tabs hides a saved password wherever it appears. A short one, or one made of plain words, numbers or an address, would hide that text in your chats too, so those are not ticked.')}</p>}
+          {found.logins.some((l) => l.coded) && <p className="hint">{t('Some passwords hold a code such as &amp;. LastPass can write the signs &, < and > that way, so the wrong password would be saved. Those are not ticked: compare them with your password manager, and if they differ, type the right one with Add secret.')}</p>}
           {found.logins.some((l) => l.clash) && <p className="hint">{t('Some accounts are in the file with more than one password. Those are not ticked: pick the one that works.')}</p>}
         </>
       )}

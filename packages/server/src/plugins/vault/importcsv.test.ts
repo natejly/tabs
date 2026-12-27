@@ -33,6 +33,13 @@ function setup() {
   const all = async (body: string) => add(body, (await preview(body)).logins.map((l) => l.i))
   return { ...m, main, app, send, preview, add, all }
 }
+/** The summary and detail of the card that using a secret raises. */
+const asks = (s: ReturnType<typeof setup>) => async (name: string, host: string, field?: string): Promise<string[]> => {
+  let got: string[] = []
+  s.ctx.gate.ask = (async (a: { summary: string; detail: string }) => { got = [a.summary, a.detail]; return { ok: true, authorizedBy: 'owner' } }) as never
+  await approve(s.ctx, { t: { agent: s.main }, def: { name: 'vault_fill' }, turn: {} } as never, byName(s.ctx, name)!, host, field)
+  return got
+}
 const fields = (ctx: Ctx, name: string) => fieldsOf(ctx, byName(ctx, name)!)
 
 /** The header each manager writes, and one login in it. All use CRLF or LF, quote as needed, and are UTF-8. */
@@ -155,6 +162,12 @@ test('sites: only Bitwarden puts several addresses in a cell; an address inside 
       await s.all(csv)
       assert.deepEqual(byName(s.ctx, name)!.sites.filter((h) => !h.startsWith('www.')), want, 'what is saved is what was shown')
     }
+    // Bitwarden allows an address without https://, before or after one with it. No host has a comma in it, so nothing is glued on or dropped.
+    for (const [cell, want] of [
+      ['https://github.com,github.com', ['github.com']], ['https://a.example,b.example', ['a.example', 'b.example']], ['https://a.example/login,b.example', ['a.example', 'b.example']], ['b.example,https://a.example/login', ['b.example', 'a.example']],
+      ['a.example,b.example,https://c.example', ['a.example', 'b.example', 'c.example']], ['https://a.example/x, b.example:8443/y,192.168.1.2', ['a.example', 'b.example', '192.168.1.2']], ['https://a.example,intranet', ['a.example']],
+      ['https://a.example/news/0,1518,00.html,b.example', ['a.example', 'b.example']], ['https://a.example/x,y/login,1.php?z=1,b.example', ['a.example']], ['a.example/login?next=,b.example', ['a.example']], ['https://a.example/?next=x,b.example', ['a.example']],
+    ] as const) assert.deepEqual((await s.preview(`${many},,login,M,,,0,${q(cell)},mia,bank-Pw9x-13,`)).logins.map((l) => l.sites), [want], cell)
     // In the path of a Bitwarden address it cannot be told from a second address, so it is split, and shown.
     assert.deepEqual((await s.preview(`${many},,login,P,,,0,"https://bank.example/a,https://evil.example/x",sam,bank-Pw9x-12,`)).logins[0]!.sites, ['bank.example', 'evil.example'])
   } finally { s.cleanup() }
@@ -185,13 +198,52 @@ test('two accounts on one site: told apart in the preview, in Secrets and on the
     await s.add(csv, [0])
     const list = (await (await s.app.request('/api/vault', { headers: auth })).json()) as { hint: string }[]
     assert.deepEqual(list.map((r) => r.hint), ['s•••e@gmail.com', 's•••k@gmail.com'])
-    let detail = ''
-    s.ctx.gate.ask = (async (a: { detail: string }) => { detail = a.detail; return { ok: true, authorizedBy: 'owner' } }) as never
-    await approve(s.ctx, { t: { agent: s.main }, def: { name: 'vault_fill' }, turn: {} } as never, byName(s.ctx, 'accounts-google-com-2')!, 'accounts.google.com', 'password')
-    assert.match(detail, /Account: s•••e@gmail\.com\nSite: accounts\.google\.com/)
+    // A waiting card shows the title and the summary; `detail` is behind Details, so the account has to be in the summary.
+    const ask = asks(s)
+    assert.deepEqual(await ask('accounts-google-com-2', 'accounts.google.com', 'password'), ['Fill password for s•••e@gmail.com from "accounts-google-com-2" on accounts.google.com', 'Tool: vault_fill\nField: password\nAccount: s•••e@gmail.com\nSite: accounts.google.com\n(the value is not shown)'])
+    assert.equal((await ask('accounts-google-com', 'accounts.google.com'))[0], 'Use "accounts-google-com" for s•••k@gmail.com on accounts.google.com')
+    upsert(s.ctx, { name: 'key', value: 'plain-Key-11' })
+    assert.equal((await ask('key', 'a.example'))[0], 'Use "key" on a.example', 'a secret with no account reads as before')
     // A password that is the username, or in it, is not shown as one.
     const same = await s.preview('url,username,password\nhttps://a.example,sam@example.com,sam@example.com\nhttps://b.example,sam@example.com,example.com\n')
     assert.deepEqual(same.logins.map((l) => l.username), ['s•••@example.com', 's•••'])
+  } finally { s.cleanup() }
+})
+
+test('two usernames that would be masked the same show more letters, on the card and in Secrets, until they differ', async () => {
+  const s = setup()
+  try {
+    const add = (name: string, username: string, password = `${name}-Pw9x-11`) => upsert(s.ctx, { name, kind: 'login', fields: { username, password }, sites: ['mail.example'] })
+    const hints = async () => Object.fromEntries(((await (await s.app.request('/api/vault', { headers: auth })).json()) as { name: string; hint: string }[]).map((r) => [r.name, r.hint]))
+    add('one', 'anna@gmail.example')
+    assert.deepEqual(await hints(), { one: 'a•••@gmail.example' })
+    const two = add('two', 'alex@gmail.example')
+    assert.deepEqual(await hints(), { one: 'an•••@gmail.example', two: 'al•••@gmail.example' }, 'the one saved first changes too')
+    assert.equal((await asks(s)('one', 'mail.example', 'password'))[0], 'Fill password for an•••@gmail.example from "one" on mail.example')
+    secrets(s.ctx).del(two.id)
+    assert.deepEqual(await hints(), { one: 'a•••@gmail.example' })
+    secrets(s.ctx).del(byName(s.ctx, 'one')!.id)
+
+    add('a', 'john@gmail.example'); add('b', 'jane@gmail.example'); add('c', 'annamaria'); add('d', 'Annalaria'); add('e', 'sam1'); add('f', 'sam2'); add('g', 'JOHN@gmail.example')
+    assert.deepEqual(await hints(), { a: 'jo•••@gmail.example', b: 'ja•••@gmail.example', c: 'annam•••a', d: 'Annal•••a', e: 'sam1', f: 'sam2', g: 'JO•••@gmail.example' }, 'the same account twice is not told apart')
+    // A username with the password in it stays short, whatever the others look like.
+    add('h', 'xhunter22', 'hunter22'); add('i', 'xhunting2')
+    const h = await hints()
+    assert.deepEqual([h.h, h.i], ['x•••2', 'xhunti•••2'])
+  } finally { s.cleanup() }
+})
+
+test('a password with an HTML code in it is marked, never changed, and one saved the right way is not reported as different', async () => {
+  const s = setup()
+  try {
+    const head = 'url,username,password,totp,extra,name,grouping,fav\n'
+    const csv = `${head}https://a.example,sam,Rk7&amp;tq&lt;2Lw,,,A,,0\nhttps://b.example,sam,Rk7&tq<2Lw;x&y;,,,B,,0\nhttps://c.example,sam,Rk7&#039;tq&GT;2Lw,,,C,,0\n`
+    assert.deepEqual((await s.preview(csv)).logins.map((l) => [l.name, l.coded]), [['a', true], ['b', undefined], ['c', true]])
+    assert.deepEqual(await s.add(csv, [0]), { added: 1 })
+    assert.equal(fields(s.ctx, 'a').password, 'Rk7&amp;tq&lt;2Lw', 'the owner ticked it: saved as the file has it')
+    upsert(s.ctx, { fields: { username: 'sam', password: 'Rk7&tq<2Lw' } }, byName(s.ctx, 'a')!)
+    const again = await s.preview(csv)
+    assert.deepEqual([again.logins.map((l) => l.name), again.duplicates, again.changed], [['b', 'c'], 1, []])
   } finally { s.cleanup() }
 })
 

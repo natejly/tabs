@@ -70,15 +70,41 @@ export const textOf = async (ctx: Ctx, s: VaultSecret): Promise<string> => show(
 /** Sync form for local secrets. */
 export const valueOf = (ctx: Ctx, s: VaultSecret): string => show(s, fieldsOf(ctx, s))
 
+/** Enough of a username to know the account, never all of it: "s•••k@example.com". `n` letters from its start; all of it once there are no more to add. */
+function mask(f: Record<string, string>, n = 1): string {
+  const u = f.username!, at = u.lastIndexOf('@'), who = [...(at > 0 ? u.slice(0, at) : u)], domain = at > 0 ? u.slice(at, at + 64) : ''
+  if (n > 1 && n >= who.length) return `${who.join('')}${domain}`
+  const end = `${who.length > 4 ? who.at(-1) : ''}${domain}`
+  return `${who.slice(0, n).join('')}•••${f.password && end.includes(f.password) ? '' : end}`
+}
+const MASK_MAX = 40
+/**
+ * Every secret's hint as the owner sees it, by id. Logins whose usernames would read the same show more of the start until they do not ("al•••@x", "an•••@x").
+ * Worked out when it is shown, because adding or deleting a login changes the others'. A username with the password in it is never shown longer.
+ */
+export function hintsOf(ctx: Ctx, all = secrets(ctx).list()): Map<string, string> {
+  const out = new Map(all.map((s) => [s.id, s.hint]))
+  const same = new Map<string, { id: string; f: Record<string, string>; user: string }[]>()
+  for (const s of all) {
+    if (s.kind !== 'login' || !s.fields?.includes('username')) continue
+    try {
+      const f = fieldsOf(ctx, s), k = mask(f).toLowerCase()
+      same.set(k, [...(same.get(k) ?? []), { id: s.id, f, user: f.username!.toLowerCase() }])
+    } catch { /* unreadable: the saved hint stays */ }
+  }
+  for (const l of same.values()) for (const a of l) {
+    const others = l.filter((b) => b.user !== a.user)
+    const most = a.f.password && a.user.includes(a.f.password.toLowerCase()) ? 1 : MASK_MAX
+    let n = 1
+    while (n < most && others.some((b) => mask(b.f, n).toLowerCase() === mask(a.f, n).toLowerCase())) n++
+    out.set(a.id, mask(a.f, n))
+  }
+  return out
+}
 export function hintFor(kind: SecretKind, f: Record<string, string>): string {
   if (kind === 'card') return f.number && f.number.replace(/\D/g, '').length >= 4 ? `••••${f.number.replace(/\D/g, '').slice(-4)}` : ''
   if (kind === 'login') {
-    // Enough to tell two accounts on one site apart, never the whole username: "s•••k@example.com".
-    if (f.username) {
-      const at = f.username.lastIndexOf('@'), who = [...(at > 0 ? f.username.slice(0, at) : f.username)]
-      const end = `${who.length > 4 ? who.at(-1) : ''}${at > 0 ? f.username.slice(at, at + 64) : ''}`
-      return `${who[0]}•••${f.password && end.includes(f.password) ? '' : end}`
-    }
+    if (f.username) return mask(f)
     try { return new URL(f.url ?? '').hostname } catch { return '' }
   }
   return ''

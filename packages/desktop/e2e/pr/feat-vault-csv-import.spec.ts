@@ -1,7 +1,8 @@
-import { rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
+import { shownChat } from '../shownChat'
 
 // Settings > Safety > Secrets > Import logins…: a password manager's CSV, previewed by site and account, then saved to the vault. Every login here is made up.
 const PW = 'fake-Pass,"9f8e7d"'
@@ -15,6 +16,7 @@ lines",,0,"https://forum.example,https://m.forum.example",sam,forum-Pw9x-11,
 ,,login,Mail,,,0,https://mail.example,sam.home@example.com,home-Pw9x-11,
 ,,login,Shop,,,0,https://shop.example,sam,shop-Pw9x-old,
 ,,login,Shop new,,,0,https://shop.example,sam,shop-Pw9x-new,
+,,login,Bank,,,0,"https://bank.example/login,pay.bank.example",sam,Rk7&amp;tq&lt;2Lw,
 ,,note,My note,note-canary-77,,0,,,,
 `
 
@@ -36,7 +38,7 @@ test('import logins: refused file, preview without passwords, save, and nothing 
   await expect(sheet.getByRole('alert')).toContainText('does not look like a password export')
 
   await sheet.getByTestId('vault-csv').setInputFiles(file)
-  await expect(sheet.getByRole('status')).toContainText('7 new logins in logins.csv')
+  await expect(sheet.getByRole('status')).toContainText('8 new logins in logins.csv')
   await expect(sheet.getByRole('alert')).toHaveCount(0)
   await expect(sheet).toContainText('1 left out: already saved, or in the file twice.')
   await expect(sheet).toContainText('1 left out: no website or password')
@@ -47,13 +49,16 @@ test('import logins: refused file, preview without passwords, save, and nothing 
   const shop = list.getByRole('checkbox', { name: /shop\.example.*more than one password/ })
   await expect(shop).toHaveCount(2)
   for (const b of await shop.all()) await expect(b).not.toBeChecked()
+  // An address without https:// is read too, and a password that LastPass may have written wrong is left for the owner.
+  await expect(list.getByRole('checkbox', { name: /^bank\.example, pay\.bank\.example.*password may be wrong/ })).not.toBeChecked()
+  await expect(sheet).toContainText('Some passwords hold a code such as &amp;.')
   // Two accounts on one site are told apart by their usernames.
   const home = list.getByRole('checkbox', { name: /mail\.example sam\.home@example\.com/ })
   await home.click()
   await expect(list.getByRole('checkbox', { name: /mail\.example sam\.work@example\.com/ })).toBeChecked()
   await expect(sheet.getByRole('button', { name: 'Import 3 logins' })).toBeEnabled()
   await home.click()
-  for (const v of [PW, 'forum-Pw9x-11', 'let me in', 'work-Pw9x-11', 'shop-Pw9x', 'note-canary-77']) expect((await sheet.textContent())!.includes(v), v).toBe(false)
+  for (const v of [PW, 'forum-Pw9x-11', 'let me in', 'work-Pw9x-11', 'shop-Pw9x', 'Rk7&', 'note-canary-77']) expect((await sheet.textContent())!.includes(v), v).toBe(false)
   await page.screenshot({ path: shotPath('vault-csv-import', '2-preview.png'), animations: 'disabled' })
 
   await sheet.getByRole('button', { name: 'Import 4 logins' }).click()
@@ -92,7 +97,7 @@ test('import logins: refused file, preview without passwords, save, and nothing 
   // The same file again: only what was left out before is new.
   await page.getByRole('button', { name: 'Import logins…' }).click()
   await sheet.getByTestId('vault-csv').setInputFiles(file)
-  await expect(sheet.getByRole('status')).toContainText('3 new logins in logins.csv')
+  await expect(sheet.getByRole('status')).toContainText('4 new logins in logins.csv')
   await expect(sheet.getByRole('button', { name: 'Import 0 logins' })).toBeDisabled()
   await sheet.getByRole('checkbox', { name: /game\.example/ }).click()
   // The file goes away before Import: said plainly, not as a lost connection.
@@ -116,4 +121,50 @@ test('import logins: refused file, preview without passwords, save, and nothing 
   await page.getByRole('searchbox', { name: 'Search secrets' }).fill('forum')
   await expect(page.locator('.vault-row')).toHaveCount(1)
   for (const s of await saved()) await fetch(`${env.url}/api/vault/${s.id}`, { method: 'DELETE', headers: h })
+})
+
+test('the card that asks to use a login says which account, without opening Details', async ({ env, page }) => {
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(env.url + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+    return r.json() as Promise<any>
+  }
+  const wipe = async () => { for (const s of await call('GET', '/api/vault')) await call('DELETE', `/api/vault/${s.id}`) }
+  const before = readFileSync(env.fakeScript, 'utf8')
+  const bot = (await call('GET', '/api/agents')).find((a: { id: string }) => a.id === env.throwaway)
+  await wipe()
+  try {
+    // The names are the ones an import gives two accounts on one site; both usernames start with the same letter.
+    for (const [name, username] of [['accounts-google-com', 'anna@gmail.example'], ['accounts-google-com-2', 'alex@gmail.example']]) await call('POST', '/api/vault', { name, kind: 'login', fields: { username, password: `${username}-Pw9x` }, sites: ['accounts.google.example'], tools: ['vault_http'] })
+    await call('PATCH', `/api/agents/${bot.id}`, { plugins: [...new Set([...bot.plugins, 'vault'])] })
+    writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), which: { match: 'sign in to the second account', steps: [{ tool: 'tool_search', input: { query: 'vault_http' } }, { tool: 'vault_http', input: { url: 'https://accounts.google.example/', headers: { 'x-login': '{{vault:accounts-google-com-2}}' } } }] } }))
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.locator('.palette input').fill('Throwaway')
+    await page.keyboard.press('Enter')
+    const chat = shownChat(page)
+    await expect(chat.box).toBeVisible()
+    await chat.box.fill('sign in to the second account')
+    await chat.box.press('Enter')
+    const card = chat.in('.approval.pending')
+    await expect(card).toContainText('Use a saved secret', { timeout: 20_000 })
+    await expect(card.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false')
+    const line = card.getByText('Use "accounts-google-com-2" for al•••@gmail.example on accounts.google.example')
+    await expect(line).toBeVisible()
+    // The line is cut at its end when the chat is narrow: the account must still be inside it.
+    expect(await line.evaluate((el) => {
+      const t = el.firstChild as Text, r = document.createRange(), at = t.data.indexOf('al•••@gmail.example')
+      r.setStart(t, at); r.setEnd(t, at + 'al•••@gmail.example'.length)
+      return r.getBoundingClientRect().right <= el.getBoundingClientRect().right
+    })).toBe(true)
+    await page.screenshot({ path: shotPath('vault-csv-import', '8-approval.png'), animations: 'disabled' })
+    await card.getByRole('button', { name: /^Not now/ }).click()
+    await expect(card).toHaveCount(0)
+  } finally {
+    writeFileSync(env.fakeScript, before)
+    await call('PATCH', `/api/agents/${bot.id}`, { plugins: bot.plugins })
+    await wipe()
+  }
 })

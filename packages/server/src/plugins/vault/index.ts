@@ -7,7 +7,7 @@ import type { PluginManifest } from '../types.js'
 import { importCsv, MAX_FILE, previewCsv } from './importcsv.js'
 import { makeHooks } from './resolve.js'
 import { deps } from './secure.js'
-import { byName, KINDS, pub, secrets, textOf, upsert } from './store.js'
+import { byName, hintsOf, KINDS, pub, secrets, textOf, upsert } from './store.js'
 import { challenge, enroll, redeem } from './touchid.js'
 import { requests, VAULT_GUIDE, vaultToolDefs, vaultTools } from './tools.js'
 
@@ -28,7 +28,10 @@ export const loosens = (cur: { kind: string; tools: string[]; sites: string[]; a
 
 function routes(app: Hono, ctx: Ctx): void {
   const find = (id: string) => secrets(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such secret') })()
-  app.get('/api/vault', (c) => c.json(secrets(ctx).list().map(pub)))
+  app.get('/api/vault', (c) => {
+    const all = secrets(ctx).list(), hints = hintsOf(ctx, all)
+    return c.json(all.map((s) => ({ ...pub(s), hint: hints.get(s.id)! })))
+  })
   app.get('/api/vault/tools', (c) => c.json(vaultTools(ctx)))
   app.post('/api/vault', async (c) => {
     const no = denyNonOwner(c); if (no) return no
