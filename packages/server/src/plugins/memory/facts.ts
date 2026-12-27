@@ -46,8 +46,19 @@ export const SHOWN_SOURCES: readonly string[] = ['owner', 'device', IMPORT_SOURC
  * summaries (which would launder them), not auto-recalled. memory_recall / memory_zoom show them labelled, and reading them taints.
  */
 export const hiddenSource = (source?: string | null): boolean => !!source && !SHOWN_SOURCES.includes(source)
-/** The first source named by an untrusted label in recalled text. */
-export const labelledSource = (text: string): string | undefined => /\[(?:untrusted:|partly untrusted: some lines are) from ([^\]]+)\]/.exec(text)?.[1]
+/** The source recalled text counts as, by its untrusted labels: one that prompts hide wins, then an import, then a paired device. The order of the lines does not matter. */
+export function labelledSource(text: string): string | undefined {
+  const all = [...text.matchAll(/\[(?:untrusted:|partly untrusted: some lines are) from ([^\]]+)\]/g)].map((m) => m[1]!)
+  return all.find(hiddenSource) ?? all.find((s) => s === IMPORT_SOURCE) ?? all[0]
+}
+/**
+ * Source of a line a Bot writes itself, by what its turn had read. One that prompts hide wins, whatever was read first. It never gets the
+ * import's: that label says the owner ticked these very words. A paired device's stays when nothing else was read.
+ */
+export function writtenSource(seen: { tainted: boolean; sources: readonly string[] }): string | undefined {
+  if (!seen.tainted && !seen.sources.length) return undefined
+  return seen.sources.find(hiddenSource) ?? (seen.sources.length && seen.sources.every((s) => s === 'device') ? 'device' : 'outside')
+}
 
 function proposed(raw: unknown): string[] {
   const facts = raw && typeof raw === 'object' && Array.isArray((raw as { facts?: unknown }).facts) ? (raw as { facts: unknown[] }).facts : []

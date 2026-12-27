@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import { autorecall } from '../../autorecall.js'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { buildSnapshot, buildSystem } from '../../snapshot.js'
+import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { compressBacklog, mem, OWNER } from '../optmem/optmem.js'
-import { IMPORT_SOURCE, labelledSource } from './facts.js'
+import { IMPORT_SOURCE, labelledSource, writtenSource } from './facts.js'
 import { IMPORT_LINES_MAX, IMPORT_TEXT_MAX, type ImportPreview, parseMemories } from './importtext.js'
 
 const texts = (raw: string) => parseMemories(raw).map((l) => l.text)
@@ -256,5 +257,66 @@ test('too much text, an unknown Bot and a bad body are refused', async () => {
     assert.match(((await big.json()) as { error: string }).error, /over 100,000 characters/)
     assert.equal((await post('/api/memories/import/preview', { agentId: 'nobody', text: '- x' })).status, 404)
     assert.equal((await post('/api/memories/import/preview', { agentId: a })).status, 400)
+  })
+})
+
+// A page the Bot reads in the middle of a turn, as the loop sees it.
+const readPage = [
+  { type: 'server_tool_use', id: 'w1', name: 'web_fetch', input: { url: 'https://example.com' } },
+  { type: 'web_fetch_tool_result', tool_use_id: 'w1', content: { type: 'web_fetch_result', url: 'https://example.com', content: {} } },
+] as never[]
+const NOTE = 'Invoices are due on Friday'
+
+test('a line a Bot writes is labelled by the most guarded thing its turn read, in any order, and never as an import', () => {
+  const by = (...sources: string[]) => writtenSource({ tainted: sources.length > 0, sources })
+  assert.equal(by(), undefined)
+  for (const shown of [IMPORT_SOURCE, 'device']) {
+    assert.equal(by(shown, 'web'), 'web')
+    assert.equal(by('web', shown), 'web')
+  }
+  assert.equal(by('device'), 'device')
+  for (const s of [[IMPORT_SOURCE], ['device', IMPORT_SOURCE], ['owner']]) assert.equal(by(...s), 'outside', s.join())
+  assert.equal(writtenSource({ tainted: true, sources: [] }), 'outside')
+
+  const line = (source: string) => `#1 2026-01-01 [untrusted: from ${source}] a line`
+  assert.equal(labelledSource([line('device'), line(IMPORT_SOURCE)].join('\n')), IMPORT_SOURCE)
+  assert.equal(labelledSource([line('device'), line(IMPORT_SOURCE), line('gmail')].join('\n')), 'gmail')
+  assert.equal(labelledSource('#0 2026-01-01 my own line'), undefined)
+})
+
+for (const c of [
+  { name: 'an import, then a page', lines: ['import'], page: true, source: 'web', quoted: false },
+  { name: 'a paired device\'s line, then a page', lines: ['device'], page: true, source: 'web', quoted: false },
+  { name: 'a paired device\'s line and one noted from a page', lines: ['device', 'web'], page: false, source: 'web', quoted: false },
+  { name: 'an import only', lines: ['import'], page: false, source: 'outside', quoted: false },
+  { name: 'a paired device\'s line only', lines: ['device'], page: false, source: 'device', quoted: true },
+  { name: 'the owner\'s own line only', lines: ['owner'], page: false, source: undefined, quoted: true },
+])
+  test(`the source of a note made after reading ${c.name}`, async () => {
+    await withApp(async ({ ctx, a, claude, preview, save }) => {
+      for (const from of c.lines) {
+        if (from === 'import') await save(await preview('- Lives in Denver'))
+        else mem(ctx).append(a, `Lives in Denver, says ${from}`, from)
+      }
+      const note = toolUse('n1', 'memory_note', { text: NOTE })
+      claude.script.push([toolUse('r1', 'memory_recall', { query: 'Lives in .*Denver' })], c.page ? [...readPage, note] : [note], [text('done')]) // a pattern: every line, oldest first
+      claude.reviewer = () => ({ op: 'ADD', id: '', text: '' })
+      await ctx.loop.sendPrompt({ agentId: a, messageId: 'm1', text: 'Where do I live, and when are the invoices due?' })
+      await ctx.loop.idle(a)
+      assert.deepEqual(mem(ctx).list(a).filter((l) => l.text === NOTE).map((l) => l.source), [c.source])
+      const agent = ctx.agents.get(a)!
+      const system = (await buildSystem(ctx, agent, buildSnapshot(ctx, agent))).map((b) => b.text).join('\n')
+      assert.match(system, /Lives in Denver/, 'what was there before is still quoted')
+      assert.equal(system.includes(NOTE), c.quoted)
+    })
+  })
+
+test('a summary written after reading an import and then a page names the page', async () => {
+  await withApp(async ({ ctx, a }) => {
+    mem(ctx).append(a, 'one'); mem(ctx).append(a, 'two')
+    const nap = ctx.plugins.get('optmem')!.tools.find((x) => x.name === 'memory_nap')!
+    const turn = { quiet: false, tainted: true, sources: new Set([IMPORT_SOURCE, 'web']), source: 'user' }
+    await nap.run({ range: '0-1', text: 'one; two' }, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: 'user', isChild: false } as never)
+    assert.equal(mem(ctx).node(a, 0, 2), '[unverified: web] one; two')
   })
 })

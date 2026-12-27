@@ -16,7 +16,7 @@ import { quoted } from '../../eventline.js'
 import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
-import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel } from './facts.js'
+import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel, writtenSource } from './facts.js'
 import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
 import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
@@ -72,8 +72,8 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope) ?? 'bot'
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
       if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
-      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
-      const seen = seenAtCall(c), source = seen.sources[0] ?? (seen.tainted ? 'outside' : undefined)
+      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes.
+      const source = writtenSource(seenAtCall(c))
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
