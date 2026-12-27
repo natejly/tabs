@@ -131,7 +131,7 @@ Services a Bot can use are under **Settings > Connections** (the catalogue of ap
 - **Messages**: read and send texts on your Mac (see Messages below).
 - **MCP servers**: add a remote MCP server by URL ("Add a custom app"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
-- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
+- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot. A Bot loads the first pages and reads the section your question is about.
 
 ## Messages
 
