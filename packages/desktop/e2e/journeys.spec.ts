@@ -11,7 +11,7 @@ import { PANE, openSessionTab, openStagePanel, showChat } from './stage'
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
  * (untracked test-results/screenshots; UPDATE_SCREENSHOTS=1 writes e2e/artifacts) so the flow can be reviewed by eye; the assertions are the stable part.
- * The scripted model (BOATHOUSE_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
+ * The scripted model (TABS_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
  */
 const ART = shotPath()
 
@@ -21,7 +21,7 @@ function shooter(page: Page, journey: string, info: TestInfo) {
   let n = 0
   return async (step: string) => {
     // let dialog/popover fades finish so the picture shows the settled UI
-    // Capped at 1.5s: an inactive/occluded window (BOATHOUSE_NO_FOCUS) does not advance animations or frames, which used to hang the whole serial group.
+    // Capped at 1.5s: an inactive/occluded window (TABS_NO_FOCUS) does not advance animations or frames, which used to hang the whole serial group.
     await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))]))
     await page.evaluate(() => new Promise((r) => { setTimeout(r, 500); requestAnimationFrame(() => requestAnimationFrame(r)) }))
     await page.screenshot({ path: join(dir, `${String(++n).padStart(2, '0')}-${step}-${info.project.name}.png`) })

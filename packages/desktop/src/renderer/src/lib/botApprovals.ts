@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { EntryBody, PendingApproval } from '@boathouse/protocol'
+import type { EntryBody, PendingApproval } from '@tabs/protocol'
 import { api } from '../api'
 import { refLabels } from './browserStates'
 

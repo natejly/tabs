@@ -1,6 +1,6 @@
 import { dateClock } from '../lib/timeFormat'
 import { useEffect, useState } from 'react'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import { Button, EmptyState, Modal, SegmentedControl } from '../ui'
 import { Favicon } from './Favicon'
 import { openWebTab } from '../lib/webTab'

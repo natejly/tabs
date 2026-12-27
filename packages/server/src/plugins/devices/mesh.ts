@@ -4,8 +4,8 @@ import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { isTailnetBindHost, isTailnetIpv4, PLATFORMS } from '@boathouse/protocol'
-import type { MeshAddress, MeshComputer, MeshJoinResponse, MeshJoinResult, MeshServer, MeshView, PairCompleteResponse, Platform, Principal } from '@boathouse/protocol'
+import { isTailnetBindHost, isTailnetIpv4, PLATFORMS } from '@tabs/protocol'
+import type { MeshAddress, MeshComputer, MeshJoinResponse, MeshJoinResult, MeshServer, MeshView, PairCompleteResponse, Platform, Principal } from '@tabs/protocol'
 import { bindView } from '../../bind.js'
 import { denyNonApp } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
@@ -236,7 +236,7 @@ export async function pingPeers(ctx: Ctx): Promise<void> {
   await Promise.all(peers(ctx).list().map((r) => probe(ctx, r, true)))
 }
 /** Retry timer for the outbox (every `every` ms, 60 s by default) plus a peer ping every tenth tick. Unref'd; the returned fn stops it. */
-export function startMesh(ctx: Ctx, every = Number(process.env.BOATHOUSE_MESH_TICK_MS) || 60_000): () => void {
+export function startMesh(ctx: Ctx, every = Number(process.env.TABS_MESH_TICK_MS) || 60_000): () => void {
   let n = 0
   const t = setInterval(() => {
     n++

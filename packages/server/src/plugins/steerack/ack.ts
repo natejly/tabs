@@ -1,5 +1,5 @@
 import { afterFresh } from '../../transcript.js'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { raceAbort } from '../../decisions.js'
 import { log } from '../../log.js'

@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
-import type { CardModel } from '@boathouse/protocol'
+import type { CardModel } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import type { PluginManifest, WidgetEntry, WidgetType } from '../types.js'
-import { CORE_PLUGIN } from '@boathouse/protocol'
+import { CORE_PLUGIN } from '@tabs/protocol'
 
 /**
  * The one Connect card: the app's name, a sentence of what is missing (the plugin's own status hint) and one button that opens its

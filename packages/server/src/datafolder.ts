@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { FOLDER_FILE, holdsData, homeDataRoot, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot, type FolderChoice } from '@boathouse/protocol/dataroot'
+import { FOLDER_FILE, holdsData, homeDataRoot, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot, type FolderChoice } from '@tabs/protocol/dataroot'
 import type { Ctx } from './ctx.js'
 import { lockDataRoot, type DataLock } from './datalock.js'
 import { damageIn, MIGRATIONS, openDb, seqMark, skipAhead, type DB } from './db.js'
@@ -34,7 +34,7 @@ const GONE = 'there is no Tabs data in it now. If it is on another drive, that d
 
 export interface FolderState {
   root: string
-  /** The owner names the folder with BOATHOUSE_DATA_ROOT, so nothing here may change it. */
+  /** The owner names the folder with TABS_DATA_ROOT, so nothing here may change it. */
   fixed: boolean
   /** Asked for, opened by the next start. */
   next?: string
@@ -55,7 +55,7 @@ export function folderState(dataRoot: string, where: Where = {}): FolderState {
 
 /**
  * Is this the data of the owner's own Tabs, or about to be? Only then may it lay claim to what is outside the data folder and names a place in one.
- * Not for a copy that is opened with BOATHOUSE_DATA_ROOT beside it.
+ * Not for a copy that is opened with TABS_DATA_ROOT beside it.
  */
 export function isOwnData(dataRoot: string, where: Where = {}): boolean {
   const { env, home } = at(where), { next, trying } = readFolderChoice(home)
@@ -88,7 +88,7 @@ export function tellNext(ctx: Ctx, where: Where = {}): void {
 /** Has the next start open `to`, or throws what the owner reads. Everything that can be known now is checked now. Nothing changes until that start. */
 export async function askFolder(dataRoot: string, db: DB, to: string, where: Where = {}, o: { /** Read last: what the check took minutes for may have changed it. */ told?: () => Record<string, unknown> | undefined; /** Whoever asked is gone: nobody would know of a switch that still happens. */ signal?: AbortSignal } = {}): Promise<void> {
   const { home } = at(where), s = folderState(dataRoot, where), file = path.join(to, 'server.db')
-  if (s.fixed) throw new HttpError(409, `The data folder is set with BOATHOUSE_DATA_ROOT, so it cannot be changed here. To open ${to}, set BOATHOUSE_DATA_ROOT to it and restart Tabs.`)
+  if (s.fixed) throw new HttpError(409, `The data folder is set with TABS_DATA_ROOT, so it cannot be changed here. To open ${to}, set TABS_DATA_ROOT to it and restart Tabs.`)
   if (same(to, dataRoot)) throw new HttpError(400, 'This folder is already in use.')
   if (!holdsData(to)) throw new HttpError(400, `Tabs cannot open ${to}: ${GONE}`)
   try { for (const f of [to, file]) if (fs.existsSync(f)) fs.accessSync(f, fs.constants.R_OK | fs.constants.W_OK) } catch { throw new HttpError(400, `Tabs cannot open ${to}: it is not allowed to write there.`) }
@@ -126,7 +126,7 @@ const openOnce = (root: string, seen?: number): void => {
   try { if (seen !== undefined) skipAhead(db, seen) } finally { db.close() }
 }
 
-/** Which folder this start uses, locked. Undefined when none was ever chosen, or the owner names one with BOATHOUSE_DATA_ROOT: then nothing here applies. */
+/** Which folder this start uses, locked. Undefined when none was ever chosen, or the owner names one with TABS_DATA_ROOT: then nothing here applies. */
 export async function startFolder(port: number, o: StartOptions = {}): Promise<FolderStart | undefined> {
   const { env, home } = at(o), open = o.open ?? openOnce
   if (!isHomeFolder(lastingRoot(homeDataRoot(env, home), home), home)) return undefined

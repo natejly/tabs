@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { secretRefText } from '@boathouse/protocol'
+import { secretRefText } from '@tabs/protocol'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
 import { net, storeClient, tokenRequest } from '../google/client.js'
 import { codeMcpRefsCold, warmCodeMcpRefs, wireOf, store } from '../code-mcp/model.js'

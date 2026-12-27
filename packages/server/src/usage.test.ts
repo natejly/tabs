@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import { setModelConfig } from './providers/registry.js'
 import { Usage, estimateUsd } from './usage.js'
 

@@ -1,4 +1,4 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { childAtWork } from '../lib/childStatus'

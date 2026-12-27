@@ -14,9 +14,9 @@ const mk = () => mkdtempSync(join(tmpdir(), 'bh-root-'))
 test('resolveDataRoot: env always wins', () => {
   const home = mk()
   touch(home, '.grokbot-clone', 'server.db')
-  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/new' }, home), '/new')
+  assert.equal(resolveDataRoot({ TABS_DATA_ROOT: '/new' }, home), '/new')
   assert.equal(resolveDataRoot({ GROKBOT_DATA_ROOT: '/old' }, home), '/old')
-  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/new', GROKBOT_DATA_ROOT: '/old' }, home), '/new')
+  assert.equal(resolveDataRoot({ TABS_DATA_ROOT: '/new', GROKBOT_DATA_ROOT: '/old' }, home), '/new')
 })
 
 test('resolveDataRoot: neither folder has data -> new default', () => {
@@ -109,7 +109,7 @@ test('leaveAppBundle: only a cwd inside the bundle moves to the data root (and s
   assert.ok(inAppBundle('/opt/res/sub', '/opt/res') && inAppBundle('/opt/res', '/opt/res'))
   assert.ok(!inAppBundle('/opt/resources2', '/opt/res') && !inAppBundle('/Users/a/code/app', '/opt/res'))
   const moves: string[] = []
-  const env: NodeJS.ProcessEnv = { BOATHOUSE_RESOURCES: '/opt/res' }
+  const env: NodeJS.ProcessEnv = { TABS_RESOURCES: '/opt/res' }
   assert.equal(leaveAppBundle(root, env, '/Users/a/code', (d) => moves.push(d)), null)
   assert.equal(moves.length, 0); assert.equal(env.PYTHONDONTWRITEBYTECODE, undefined)
   assert.match(leaveAppBundle(root, env, '/opt/res/server', (d) => moves.push(d))!, /inside the app bundle/)
@@ -134,9 +134,9 @@ test('resolveDataRoot: a folder chosen in place of the home folder is used while
   const own = join(home, '.boathouse'), other = join(home, 'Restored')
   choose(home, { root: other, before: [own] })
   assert.equal(resolveDataRoot({}, home), other)
-  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: own }, home), other)
-  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: join(home, '.grokbot-clone') }, home), other)
-  assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/somewhere' }, home), '/somewhere', 'a path of the owner\'s own is never redirected')
+  assert.equal(resolveDataRoot({ TABS_DATA_ROOT: own }, home), other)
+  assert.equal(resolveDataRoot({ TABS_DATA_ROOT: join(home, '.grokbot-clone') }, home), other)
+  assert.equal(resolveDataRoot({ TABS_DATA_ROOT: '/somewhere' }, home), '/somewhere', 'a path of the owner\'s own is never redirected')
   rmSync(join(other, 'server.db'))
   assert.equal(resolveDataRoot({}, home), own, 'gone (a drive that is not connected): the earlier data')
 })

@@ -1,4 +1,4 @@
-import type { WorkflowRun, WorkflowRunRow, WorkflowRunView, WorkflowServer } from '@boathouse/protocol'
+import type { WorkflowRun, WorkflowRunRow, WorkflowRunView, WorkflowServer } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { instanceName } from '../../instance.js'
 import { HttpError } from '../../util.js'

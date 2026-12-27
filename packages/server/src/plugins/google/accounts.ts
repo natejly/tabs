@@ -1,4 +1,4 @@
-import { parseSecretRef, SETTINGS_PATHS } from '@boathouse/protocol'
+import { parseSecretRef, SETTINGS_PATHS } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
@@ -187,7 +187,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
 
-  /** The account's calendars and whether Boathouse reads each (`included`: the owner's override, else Google's own flag). */
+  /** The account's calendars and whether Tabs reads each (`included`: the owner's override, else Google's own flag). */
   app.get('/api/apps/google/accounts/:id/calendars', async (c) => {
     const a = one(c.req.param('id'))
     return c.json((await calendars(ctx, a.id)).map((x) => ({ id: x.id, name: x.name, ...(x.color ? { color: x.color } : {}), googleSelected: !!x.googleSelected && !x.hidden, included: x.selected })))

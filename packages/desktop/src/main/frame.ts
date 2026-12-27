@@ -52,7 +52,7 @@ export const overlayFrame = (platform: string, dark: boolean) => (platform === '
 
 /**
  * What lets the desktop show through the frame. macOS: native vibrancy. Windows 11 22H2 and later: acrylic. Linux: a transparent window, with no blur (no desktop offers one an app can rely on),
- * so the page tints it much more heavily (glass.css html.backdrop-clear). BOATHOUSE_OPAQUE_WINDOW=1 turns the Linux and Windows ones off, for a desktop without compositing.
+ * so the page tints it much more heavily (glass.css html.backdrop-clear). TABS_OPAQUE_WINDOW=1 turns the Linux and Windows ones off, for a desktop without compositing.
  */
 export type Backdrop = 'vibrancy' | 'acrylic' | 'clear' | null
 export function backdropFor(platform: string, osRelease: string, env: { reduced?: boolean; opaque?: boolean } = {}): Backdrop {

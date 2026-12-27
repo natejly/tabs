@@ -1,4 +1,4 @@
-import { MATE_COLORS, mateFor } from '@boathouse/protocol'
+import { MATE_COLORS, mateFor } from '@tabs/protocol'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppOptional } from '../../context'

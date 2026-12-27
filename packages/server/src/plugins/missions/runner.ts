@@ -1,4 +1,4 @@
-import { MISSION_LIMITS, MISSION_RESUME_LADDER_MIN, type Mission, type MissionNeed, type MissionStep, type MissionView } from '@boathouse/protocol'
+import { MISSION_LIMITS, MISSION_RESUME_LADDER_MIN, type Mission, type MissionNeed, type MissionStep, type MissionView } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { irreversible } from '../../checkpoint.js'
@@ -489,7 +489,7 @@ export function onTurnDone(ctx: Ctx, e: TurnDone): void {
 // ---- owner actions (routes and card buttons) ----
 export interface CreateInput { crewId: string; goal: string; doneWhen: string; leadId?: string }
 export async function createMission(ctx: Ctx, b: CreateInput): Promise<MissionView> {
-  const crew = ctx.store<import('@boathouse/protocol').Crew>('crews').get(b.crewId)
+  const crew = ctx.store<import('@tabs/protocol').Crew>('crews').get(b.crewId)
   if (!crew) throw new HttpError(404, 'No such crew')
   if (missions(ctx).list().some((x) => x.crewId === crew.id && isActive(x))) throw new HttpError(409, 'This crew already has an active mission')
   const members = crew.memberIds.filter((id) => ctx.agents.get(id))

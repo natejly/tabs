@@ -82,7 +82,7 @@ export function DataFolders({ folder, onChange }: Props) {
           {appRestarts(folder) && <Button size="sm" variant="primary" onClick={() => void relaunch().catch(fail)}>{t('Restart Tabs')}</Button>}
         </SettingRow>
       )}
-      {folder.fixed && <span className="hint">{t('BOATHOUSE_DATA_ROOT sets this folder, so it cannot be changed here. To use a restored backup, set it to that folder and restart Tabs.')}</span>}
+      {folder.fixed && <span className="hint">{t('TABS_DATA_ROOT sets this folder, so it cannot be changed here. To use a restored backup, set it to that folder and restart Tabs.')}</span>}
       {others.map((o) => (
         <SettingRow key={o.root} label={isBackup(o) ? t('Backup from {date}', { date: day(o) }) : t('Your earlier data')} desc={o.root}>
           {!folder.fixed && <Button size="sm" loading={busy === o.root} disabled={!!busy} onClick={() => void use(o)}>{isBackup(o) ? t('Use this backup') : t('Go back to this data')}</Button>}

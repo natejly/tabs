@@ -25,9 +25,9 @@ const binaries = [
 
 const env = process.env
 const notarize = Boolean((env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))
-// The one build that may drop the hardened runtime: scripts/package.mjs picked "Grain Local Signing" itself. A stray BOATHOUSE_LOCAL_SIGN in the shell or CI never turns it off
+// The one build that may drop the hardened runtime: scripts/package.mjs picked "Grain Local Signing" itself. A stray TABS_LOCAL_SIGN in the shell or CI never turns it off
 // for a real identity (CSC_LINK, any other CSC_NAME) or a notarized build.
-const localSelfSigned = env.BOATHOUSE_LOCAL_SIGN === '1' && env.CSC_NAME === 'Grain Local Signing' && !env.CSC_LINK && !notarize
+const localSelfSigned = env.TABS_LOCAL_SIGN === '1' && env.CSC_NAME === 'Grain Local Signing' && !env.CSC_LINK && !notarize
 
 export default {
   appId: 'com.natejly.boathouse',
@@ -65,7 +65,7 @@ export default {
   // Unpacked and unsigned, for this machine: `pnpm install-local` copies it to ~/.local/opt/Tabs and writes the launcher entry. No auto-update.
   linux: { target: [{ target: 'dir' }], executableName: 'tabs', icon: 'build/icon.png', category: 'Office' },
   // Update feed: electron-builder writes latest-mac.yml next to the zip, for a -beta.N version too: with the GitHub provider it does not take the feed's name from the version. The zip target above is required by electron-updater's MacUpdater.
-  // Private repo: the app reads releases with BOATHOUSE_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
+  // Private repo: the app reads releases with TABS_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
   // (publish: never is passed by `pnpm package`).
   publish: [{ provider: 'github', owner: 'natejly', repo: 'tabs', private: true }],
 }

@@ -42,7 +42,7 @@ test('--version is a read for gh, glab, tea and az', () => {
 })
 
 test('commands a normal session runs still flow', () => {
-  allows(['pnpm test', 'pnpm --filter @boathouse/server test', 'npm run build', 'npm test -- --watch=false', 'npx vitest run', 'npx tsc --noEmit', 'cd packages/server && pnpm test', 'git status', 'git diff --stat', 'git log --oneline -5', 'git add -A', "git commit -m 'fix: x'", 'git checkout -b feat-y',
+  allows(['pnpm test', 'pnpm --filter @tabs/server test', 'npm run build', 'npm test -- --watch=false', 'npx vitest run', 'npx tsc --noEmit', 'cd packages/server && pnpm test', 'git status', 'git diff --stat', 'git log --oneline -5', 'git add -A', "git commit -m 'fix: x'", 'git checkout -b feat-y',
     'gh pr view 5', 'gh pr view 5 --json state,checks', 'gh pr checks 5', 'gh pr checks 5 --watch', 'gh pr view -R o/r 5', 'gh pr list --state merged --limit 5', 'gh run view 123 --log-failed', 'gh pr diff 5 --name-only', 'gh --version', 'gh api repos/o/r/pulls/5/comments', 'python -m pytest -q', 'cargo test', 'go test ./...', 'ls ./src',
     'glab mr view 3', 'glab mr list', 'tea pulls list', 'az repos pr list'])
   asks(['git push -u origin feat-x'], true)

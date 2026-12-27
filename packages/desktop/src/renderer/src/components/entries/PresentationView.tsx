@@ -1,4 +1,4 @@
-import type { Agent, Presentation } from '@boathouse/protocol'
+import type { Agent, Presentation } from '@tabs/protocol'
 import { useState } from 'react'
 import { diffKind, iconFor, isBlockField, isDetailsField } from '../../lib/presentation'
 import { Icon } from '../icons'

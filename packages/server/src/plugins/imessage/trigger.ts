@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import type { ImsgThread, TriggerDef } from '@boathouse/protocol'
+import type { ImsgThread, TriggerDef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { getHost } from './host.js'

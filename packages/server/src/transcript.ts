@@ -1,4 +1,4 @@
-import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
+import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@tabs/protocol'
 import { kvGet, kvSet, skippedSeqs, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'

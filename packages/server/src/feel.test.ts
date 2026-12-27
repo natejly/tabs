@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DANGER_IDS, DEFAULT_ASSISTANT } from '@boathouse/protocol'
+import { DANGER_IDS, DEFAULT_ASSISTANT } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX } from './prompt.js'
 import { askOwner } from './plugins/core/widgets.js'

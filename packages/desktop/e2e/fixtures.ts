@@ -16,15 +16,15 @@ import { shownChat, SHOWN_CHAT } from './shownChat'
 /** Codex is always the scripted fake (server/src/plugins/codex-cli/fakecodex.mjs) in an isolated HOME and CODEX_HOME: never the owner's `codex`, config or sign-in. Set here for the same reason as OpenCode above. */
 export const CODEX_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/codex-cli/fakecodex.mjs')
 export const CODEX_HOME = mkdtempSync(join(tmpdir(), 'codex-e2e-'))
-process.env.BOATHOUSE_CODEX_BIN = CODEX_BIN
-process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
+process.env.TABS_CODEX_BIN = CODEX_BIN
+process.env.TABS_CODEX_HOME = CODEX_HOME
 export const CODEX_HOME_LOG = join(CODEX_HOME, 'codex-home.jsonl') // fakecodex logs the CODEX_HOME it ran under; set here so a worker's server started by an earlier spec has it too (feat-engine-accounts)
 process.env.FAKE_CODEX_HOME_LOG = CODEX_HOME_LOG
 
 /** Cursor is always the scripted fake (server/src/plugins/cursor-cli/fakecursor.mjs) in its own HOME: never the owner's `cursor-agent`, ~/.cursor or Cursor sign-in. */
 export const CURSOR_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/cursor-cli/fakecursor.mjs')
-process.env.BOATHOUSE_CURSOR_BIN = CURSOR_BIN
-process.env.BOATHOUSE_CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
+process.env.TABS_CURSOR_BIN = CURSOR_BIN
+process.env.TABS_CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
 
 /** Where an agent-driven preview's proxy points in e2e (production: nothing listens). feat-browser-preview-drive.spec.ts listens here and records what arrives. */
 export const PREVIEW_PROXY = '127.0.0.1:5198'
@@ -61,7 +61,7 @@ async function freePort(): Promise<number> {
   throw new Error('no free port')
 }
 
-/** Provider keys the throwaway server and app see. keys:false blanks every one (an empty string counts as set, so server/src/config.ts loadEnvFiles never refills it from a .env in cwd, the repo or its parent folder); the fresh BOATHOUSE_DATA_ROOT has no stored key and no data-root .env. */
+/** Provider keys the throwaway server and app see. keys:false blanks every one (an empty string counts as set, so server/src/config.ts loadEnvFiles never refills it from a .env in cwd, the repo or its parent folder); the fresh TABS_DATA_ROOT has no stored key and no data-root .env. */
 const keyEnv = (keys: boolean): Record<string, string> => keys
   ? { ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }
   : { ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
@@ -169,13 +169,13 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   keys: [true, { option: true, scope: 'worker' }],
   loopback: [true, { option: true, scope: 'worker' }],
   env: [async ({ size, theme, keys, loopback }, use) => {
-    const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-'))
+    const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-'))
     const port = await freePort()
     const url = `http://localhost:${port}`
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
-    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_CODE_MEM_LEVEL: '100', BOATHOUSE_CANVAS_KIT: join(desktopDir, 'out/canvas-kit/runtime.js'), ...keyEnv(keys) })
+    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), TABS_E2E_CLEANUP: root, TABS_DATA_ROOT: join(root, 'data'), TABS_FAKE_PROVIDER: '1', TABS_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', TABS_FAKE_SCRIPT: fakeScript, TABS_CODE_MEM_LEVEL: '100', TABS_CANVAS_KIT: join(desktopDir, 'out/canvas-kit/runtime.js'), ...keyEnv(keys) })
     let app: ElectronApplication | undefined
     try {
       for (let i = 0; ; i++) {
@@ -189,8 +189,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`, ...(process.env.REAL_SITES === '1' ? ['--disable-blink-features=AutomationControlled'] : [])], // real sites: Playwright's debugging port sets navigator.webdriver, which Google rejects on its own
         env: {
-          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_LOWFX: process.env.BOATHOUSE_LOWFX ?? '0', /* headless runs draw in software, which would switch off the motion under test */ BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
-          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_OPEN_IN_CHROME_STUB: OPEN_LOG, BOATHOUSE_PREVIEW_DEAD_PROXY: PREVIEW_PROXY, ...keyEnv(keys),
+          ...process.env, PORT: String(port), TABS_DATA_ROOT: join(root, 'data'), TABS_NO_DAEMON: '1', TABS_E2E: '1', TABS_LOWFX: process.env.TABS_LOWFX ?? '0', /* headless runs draw in software, which would switch off the motion under test */ TABS_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
+          TABS_FAKE_PROVIDER: '1', TABS_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', TABS_FAKE_SCRIPT: fakeScript, TABS_OPEN_IN_CHROME_STUB: OPEN_LOG, TABS_PREVIEW_DEAD_PROXY: PREVIEW_PROXY, ...keyEnv(keys),
         },
       })
       await mainWindow(app)
@@ -202,7 +202,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
           electronApp.setActivationPolicy?.('accessory')
           win.showInactive()
         } else win.show()
-      }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
+      }, [size.width, size.height, process.env.TABS_NO_FOCUS ? 1 : 0])
       await use({ url, token, app, throwaway, errors: [], root, fakeScript, baseline })
     } finally {
       server.kill() // first: a hung app.close() must not keep the server alive (dieWithParent covers a killed worker)
@@ -364,7 +364,7 @@ export { SHOWN_CHAT, shownChat } from './shownChat'
 export async function openBotChat(page: Page, name: string): Promise<void> {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
-  // The Bot's own row (not its "Main chat" row, a thread, or "Ask Boathouse: ..."): a Bot made over the API reaches the box a beat later and the list re-sorts meanwhile, so click the row instead of trusting Enter on whatever is first.
+  // The Bot's own row (not its "Main chat" row, a thread, or "Ask Tabs: ..."): a Bot made over the API reaches the box a beat later and the list re-sorts meanwhile, so click the row instead of trusting Enter on whatever is first.
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
   if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()

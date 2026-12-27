@@ -1,4 +1,4 @@
-import type { DisplayResponse } from '@boathouse/protocol'
+import type { DisplayResponse } from '@tabs/protocol'
 import { t } from '../../../../shared/i18n'
 
 /** The Screen card's logic, kept free of React and noVNC so it can be tested. */

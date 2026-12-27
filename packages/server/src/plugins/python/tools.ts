@@ -3,12 +3,14 @@ import path from 'node:path'
 import { ensureRuntime } from '../../sandbox/runtime.js'
 import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { COPY_FILE_MAX } from '../computer/docker.js'
+import { freeBytes } from '../../uploads/blobs.js'
+import { copyWholeAsync } from '../../uploads/filestream.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
 import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
+import { CARD_FILES } from '../files/widgets.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 
 /**
@@ -33,7 +35,11 @@ export function pruneEmptyJobs(runsDir: string): void {
   try { fs.rmdirSync(runsDir) } catch { /* has jobs */ }
 }
 const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
-const MAX_SCRIPT = 500_000, MAX_INPUTS = 20, MAX_ADOPT = 25, OUT_CAP = 200 << 20
+const MAX_SCRIPT = 500_000, MAX_INPUTS = 100, OUT_MIN = 200 << 20, OUT_MAX = 2 * 1024 ** 3
+/** Files one run may add: what its card lists, since the Bot is told not to list them again. */
+export const MAX_ADOPT = CARD_FILES
+/** What one run may write (and be handed): a tenth of the free disk, at most 2 GB, so no script (or archive it unpacks) can fill it. */
+export const outCap = (dataRoot: string): number => { const free = freeBytes(dataRoot); return Number.isFinite(free) ? Math.floor(Math.min(OUT_MAX, Math.max(OUT_MIN, free / 10))) : OUT_MIN }
 /** Mutable so a test can shorten the timeout; the default is the sandbox's own. */
 export const RUN_LIMITS: { timeoutMs?: number } = {}
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
@@ -43,7 +49,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).t
  * write there, and a link would let it reach the original. Paths go through resolveIn (links, `..`, dot folders refused). A name already
  * taken gets a numeric suffix. Returns what landed where, and the bytes (so inputs never count against the output cap).
  */
-function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]): { lines: string[]; bytes: number } {
+async function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[], cap: number): Promise<{ lines: string[]; bytes: number }> {
   const ref = { id: c.t.agent.id, shared: false }, inDir = path.join(outDir, IN), lines: string[] = []
   let bytes = 0
   if (!items.length) return { lines, bytes }
@@ -70,8 +76,8 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
     let dst = name
     for (let n = 2; fs.lstatSync(path.join(inDir, dst), { throwIfNoEntry: false }); n++) dst = `${stem} (${n})${ext}`
     const size = fs.statSync(src).size
-    if (size > COPY_FILE_MAX || bytes + size > OUT_CAP) throw new Error(`${item} is too large to pass in (inputs total at most ${kb(OUT_CAP)}, each at most ${kb(COPY_FILE_MAX)})`)
-    fs.copyFileSync(src, path.join(inDir, dst), fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL)
+    if (bytes + size > cap) throw new Error(`${item} is too large to pass in: inputs take at most ${kb(cap)} together (it follows the free disk). Files in your folder can be read in place through the FILES env var`)
+    await copyWholeAsync(src, path.join(inDir, dst), 0o644)
     bytes += size
     lines.push(`${IN}/${dst} (from ${from})`)
   }
@@ -105,21 +111,20 @@ const run: ToolDef = {
     taintJob(c, OUT, job) // a job folder keeps bytes the owner never sees: whoever ran it before taints this turn too
     const { rt, lock } = await ensureRuntime(dataRoot)
     const { files, outDir } = prepareOutDir(dataRoot, botId, OUT, job)
-    const staged = stageInputs(c, files, outDir, (i.inputs as unknown[] | undefined) ?? [])
+    const cap = outCap(dataRoot), staged = await stageInputs(c, files, outDir, (i.inputs as unknown[] | undefined) ?? [], cap)
     noteJob(c, OUT, job) // after the inputs (they may taint) and before the run: a crash must not lose it
     const before = snapshotDir(outDir)
     atomicWrite(path.join(outDir, SCRIPT), script, files)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, signal: c.signal, ...RUN_LIMITS })
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: cap + staged.bytes, signal: c.signal, ...RUN_LIMITS })
     const changed = changedSince(before, snapshotDir(outDir))
     const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
     if (r.killedFor === 'abort') { changed.forEach(rm); dropIfEmptyJob(outDir, true); throw new Error('The run was stopped') } // Stop: nothing is adopted and no card is posted
-    if (r.killedFor === 'size') { changed.forEach(rm); throw failure('The script', r) } // a bomb's output is not kept
+    if (r.killedFor === 'size') { changed.forEach(rm); throw new Error(`${failure('The script', r).message}\nIts files passed ${kb(cap)} (the limit follows the free disk), so what it wrote was removed.`) } // a bomb's output is not kept
     // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.
     const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = []
     for (const rel of changed) {
       const size = fs.statSync(path.join(outDir, rel)).size
       if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); rm(rel); continue }
-      if (size > COPY_FILE_MAX) { skipped.push(`${rel}: over ${kb(COPY_FILE_MAX)}`); rm(rel); continue }
       try {
         const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`, { source })
         out.push(`${row.path} (id ${row.id}, ${kb(size)})`)

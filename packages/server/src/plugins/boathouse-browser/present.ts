@@ -1,4 +1,4 @@
-import type { Presentation } from '@boathouse/protocol'
+import type { Presentation } from '@tabs/protocol'
 import { canTrust, type Sensitive } from './policy.js'
 
 /** An address keeps its host and the end of its path: the card cuts it to fit and puts the whole thing in a tooltip (the owner must see which page they approve). */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MachinePressure } from '@boathouse/protocol'
+import type { MachinePressure } from '@tabs/protocol'
 import { hideUntil, issueKey, pruneHidden, visibleMachines } from '../renderer/src/lib/hostPressure'
 
 const m = (id: string, ...kinds: ('memory' | 'disk')[]): MachinePressure => ({ machineId: id, label: id, local: id === 'local', issues: kinds.map((kind) => ({ kind, level: 'warn' as const, label: kind })), heaviest: [], memFreePct: 5, diskFreeGb: 50, cpuLoad: 0, at: 0 })

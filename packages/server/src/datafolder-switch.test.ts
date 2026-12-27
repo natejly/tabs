@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
-import { dataRootId, FOLDER_FILE, readFolderChoice } from '@boathouse/protocol/dataroot'
+import type { Entry } from '@tabs/protocol'
+import { dataRootId, FOLDER_FILE, readFolderChoice } from '@tabs/protocol/dataroot'
 import { ChaosServer, freePort, waitUntil } from './chaos/harness.js'
 import { answers, boot, folder, serverDir } from './datalock.helper.js'
 import type { FolderView } from './plugins/backup/folder.js'
@@ -15,7 +15,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 
 class Server extends ChaosServer {
   constructor(readonly home: string) {
-    super({ env: { HOME: home, BOATHOUSE_DATA_ROOT: path.join(home, '.boathouse') } }) // the home folder's name, as the app and the background service pass it on
+    super({ env: { HOME: home, TABS_DATA_ROOT: path.join(home, '.boathouse') } }) // the home folder's name, as the app and the background service pass it on
     fs.mkdirSync(path.join(home, '.boathouse'))
     fs.symlinkSync(path.join(home, '.boathouse'), path.join(this.root, 'data')) // where the harness reads the token; a backup has the same one
   }
@@ -133,9 +133,9 @@ test('a data folder set in a .env file is used as it is, whatever folder was cho
   const choice = JSON.stringify({ root: other, before: [own] })
   fs.writeFileSync(path.join(home, FOLDER_FILE), choice)
   const port = await freePort()
-  fs.writeFileSync(path.join(cwd, '.env'), `BOATHOUSE_DATA_ROOT=${dev}\nPORT=${port}\n`)
-  const { BOATHOUSE_DATA_ROOT: _, GROKBOT_DATA_ROOT: __, PORT: ___, ...env } = process.env
-  const c = spawn('node', ['--import', import.meta.resolve('tsx'), path.join(serverDir, 'src/main.ts')], { cwd, stdio: 'ignore', env: { ...env, HOME: home, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1' } })
+  fs.writeFileSync(path.join(cwd, '.env'), `TABS_DATA_ROOT=${dev}\nPORT=${port}\n`)
+  const { TABS_DATA_ROOT: _, GROKBOT_DATA_ROOT: __, PORT: ___, ...env } = process.env
+  const c = spawn('node', ['--import', import.meta.resolve('tsx'), path.join(serverDir, 'src/main.ts')], { cwd, stdio: 'ignore', env: { ...env, HOME: home, TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1' } })
   const exit = new Promise((r) => c.once('exit', r))
   try {
     await waitUntil(() => answers(port), 30_000, 'the server on the port in the .env file')
@@ -177,7 +177,7 @@ test('a switch that fails, or is cut off halfway, ends on the current data and s
     assert.deepEqual(await s.said(bot), all)
     assert.match((await s.folder()).failed!.why, /its database is damaged/)
 
-    // Nothing else is ever changed by an owner's own BOATHOUSE_DATA_ROOT.
+    // Nothing else is ever changed by an owner's own TABS_DATA_ROOT.
     const set = folder(), p2 = await freePort()
     fs.writeFileSync(path.join(s.home, FOLDER_FILE), JSON.stringify({ next: { root: dest, seq: 0 } }))
     const c = boot(set, p2, undefined, { HOME: s.home })

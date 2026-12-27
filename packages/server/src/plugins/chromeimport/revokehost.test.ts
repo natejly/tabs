@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { ChromeCookie, ChromeGrant } from '@boathouse/protocol'
+import type { ChromeCookie, ChromeGrant } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import type { CdpClient } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

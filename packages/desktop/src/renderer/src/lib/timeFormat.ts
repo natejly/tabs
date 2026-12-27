@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { localeTag as uiLocale } from '../../../shared/i18n'
 
 /** Settings > Appearance > Time format. Set from the Settings provider on every render, read by every clock the app writes. */

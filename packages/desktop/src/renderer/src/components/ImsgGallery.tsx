@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { OutboxCard } from './entries/OutboxCard'
 import { MessagesView } from '../plugins/imessage/MessagesView'
 import { mockImsgMessages, mockImsgThreads } from '../lib/mock'

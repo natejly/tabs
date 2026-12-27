@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_SNAPSHOT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SNAPSHOT_SETTINGS } from '@tabs/protocol'
 import { capText, createCaptureQueue, fitSize, helperAction, helperBounds, pickWindow, snapShotWithDefaults, validateSnapShotPatch } from '../main/snapShotLogic'
 import { privacyPaneUrl } from '../main/privacy'
 

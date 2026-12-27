@@ -1,4 +1,4 @@
-import { BOT_SAFE_ID, isPublicSuffix, isSensitiveSite, registrableDomain, type ChromeCookie, type CopyLoginsRequest, type LoginCandidate } from '@boathouse/protocol'
+import { BOT_SAFE_ID, isPublicSuffix, isSensitiveSite, registrableDomain, type ChromeCookie, type CopyLoginsRequest, type LoginCandidate } from '@tabs/protocol'
 import { cookiesForSite, type JarCookie } from './webGuard'
 
 /** Pure part of Settings > Browser > Logins for Bots > "Copy logins from my Chrome": what can be copied, what is sent, and the checks before anything leaves. No Electron, no network. */

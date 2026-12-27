@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CODE_LOCAL_MACHINE } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'

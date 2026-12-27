@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleStatus } from '@boathouse/protocol'
+import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleStatus } from '@tabs/protocol'
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']

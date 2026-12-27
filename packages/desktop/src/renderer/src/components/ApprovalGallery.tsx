@@ -1,4 +1,4 @@
-import type { EntryBody, Presentation } from '@boathouse/protocol'
+import type { EntryBody, Presentation } from '@tabs/protocol'
 import { ApprovalCardView } from './entries/ApprovalCardView'
 import './entries/approval-fidelity.css'
 

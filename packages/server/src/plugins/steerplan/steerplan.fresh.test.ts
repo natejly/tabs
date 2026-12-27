@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { clearCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import type { TurnRequest } from '../../claude.js'
 import { kvSet } from '../../db.js'

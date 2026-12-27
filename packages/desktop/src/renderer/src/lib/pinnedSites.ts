@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain } from '@tabs/protocol'
 
 /**
  * Pinned sites: web pages that live in the sidebar under the Bots. A pin is the same Stage `web` item (id `web:<id>`, so the same webview and webContents: no reload)

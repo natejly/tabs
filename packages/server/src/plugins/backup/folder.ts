@@ -29,7 +29,7 @@ function view(ctx: Ctx): FolderView {
     ...list.filter((r) => !kept.includes(r.root) && fs.existsSync(path.join(r.root, 'server.db'))),
   ]
   const home = drive(deps.home)
-  return { ...s, others: others.map((o) => ({ ...o, ...(drive(o.root) !== home && { away: true }) })), restart: process.env.BOATHOUSE_DESKTOP_HOST === '1' ? 'app' : 'server' }
+  return { ...s, others: others.map((o) => ({ ...o, ...(drive(o.root) !== home && { away: true }) })), restart: process.env.TABS_DESKTOP_HOST === '1' ? 'app' : 'server' }
 }
 /** Only for the owner at this computer: the folders are its own, and a phone or another computer must not be able to take the data from under it. */
 export const folderView = (ctx: Ctx, c: Parameters<typeof ownerDirect>[0]): FolderView | undefined => (ownerDirect(c) ? view(ctx) : undefined)

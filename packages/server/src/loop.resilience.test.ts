@@ -131,7 +131,7 @@ test('plugins: a routes() that throws leaves /health and other plugins routes wo
 })
 
 test('plugins: a migrate that never resolves does not block boot', async () => {
-  process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS = '50'
+  process.env.TABS_MIGRATE_TIMEOUT_MS = '50'
   const hung = plugin('hungmigrate', { migrate: () => new Promise<void>(() => {}) })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [hung])
   const quiet = log.error
@@ -140,7 +140,7 @@ test('plugins: a migrate that never resolves does not block boot', async () => {
   try {
     await recover(ctx)
     assert.ok(errs.some((m) => m.includes('hungmigrate')))
-  } finally { delete process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS; log.error = quiet; cleanup() }
+  } finally { delete process.env.TABS_MIGRATE_TIMEOUT_MS; log.error = quiet; cleanup() }
 })
 
 test('plugins: a throwing turnRoute does not fail the send', async () => {

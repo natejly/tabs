@@ -24,7 +24,7 @@ Local backups are separate: **Settings > Safety > Backups**, off by default, enc
 - If the restored folder cannot be opened, Tabs starts on the data you had, and says why on that page and in your main Bot's chat.
 - Tabs keeps its data in the restored folder from then on, so do not move or delete it. If it is on an external drive, connect the drive before you start Tabs.
 - Phones and computers paired after the backup was made have to be paired again. Ones you have removed since then stay removed. Routines carry on from that time, so one may repeat something it has already done.
-- This works only on the computer Tabs runs on, not from a phone or a linked computer. If you set `BOATHOUSE_DATA_ROOT` yourself, set it to the restored folder instead.
+- This works only on the computer Tabs runs on, not from a phone or a linked computer. If you set `TABS_DATA_ROOT` yourself, set it to the restored folder instead.
 
 ## Moving to a new Mac
 

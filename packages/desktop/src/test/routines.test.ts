@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PluginInfo, Routine } from '@boathouse/protocol'
+import type { PluginInfo, Routine } from '@tabs/protocol'
 import { routineBlocker, PROMPT_MAX, statusLine, buildCron, parseCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')

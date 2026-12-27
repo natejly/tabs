@@ -1,4 +1,4 @@
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { dataTitle } from '../versioned.js'

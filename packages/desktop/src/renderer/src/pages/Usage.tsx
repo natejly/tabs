@@ -1,4 +1,4 @@
-import type { Agent, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
+import type { Agent, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { UsageShowsRow } from '../components/appearance/rows'
 import { UsageModels } from './UsageModels'

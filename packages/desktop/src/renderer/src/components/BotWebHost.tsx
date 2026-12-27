@@ -1,6 +1,6 @@
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { botPartition } from '@boathouse/protocol'
+import { botPartition } from '@tabs/protocol'
 import { agentPartition } from '../../../shared/previewUrl'
 import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
@@ -182,7 +182,7 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
 }
 
 /**
- * The Bot's pages as Boathouse tabs: main (main/botRelay.ts) asks for one, this mounts its webview in the Bot's own session and reports it back.
+ * The Bot's pages as Tabs tabs: main (main/botRelay.ts) asks for one, this mounts its webview in the Bot's own session and reports it back.
  * Tabs open in the background (never focused) and stay mounted off-screen when not shown. A page the owner closes is told to main.
  */
 export function BotWebHost() {

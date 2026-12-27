@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
 import { gotoUrl, openStagePanel, showChat } from '../stage'
 
-process.env.BOATHOUSE_NO_FOCUS = '1'
+process.env.TABS_NO_FOCUS = '1'
 
 // The Bot's Details tab lists the sites it may use your login on, shares a picked one from the "Share a login…" dropdown (the sites you are signed in to in your Tabs browser; Chrome has no daemon in this app),
 // and revokes it. The real relay path runs: desktop main lists cookie counts, then shares the one site's cookies to the server. A localhost fixture only; no real site, no Chrome, no value in the window.

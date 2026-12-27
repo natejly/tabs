@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DATA_DIR, dataRootId, FOLDER_FILE, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { DATA_DIR, dataRootId, FOLDER_FILE, resolveDataRoot } from '@tabs/protocol/dataroot'
 import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
@@ -99,12 +99,12 @@ test('a server started with a restored backup in use is given the home folder\'s
   const choose = (c: object) => writeFileSync(join(home, FOLDER_FILE), JSON.stringify(c))
   choose({ root: used, before: [own] })
   assert.equal(resolveDataRoot({}, home), used)
-  const env = serverEnv({ env: { BOATHOUSE_RESOURCES: '/r' } }, 4100, used, home)
-  assert.deepEqual([env.BOATHOUSE_DATA_ROOT, env.PORT, env.BOATHOUSE_RESOURCES], [own, '4100', '/r'])
+  const env = serverEnv({ env: { TABS_RESOURCES: '/r' } }, 4100, used, home)
+  assert.deepEqual([env.TABS_DATA_ROOT, env.PORT, env.TABS_RESOURCES], [own, '4100', '/r'])
   assert.equal(resolveDataRoot(env, home), used, 'it opens the one in use')
   choose({ before: [used] }) // the owner went back
   assert.equal(resolveDataRoot(env, home), own)
-  assert.equal(serverEnv({ env: {} }, 4100, join(home, 'mine'), home).BOATHOUSE_DATA_ROOT, join(home, 'mine'), 'one the owner set is passed on as it is')
+  assert.equal(serverEnv({ env: {} }, 4100, join(home, 'mine'), home).TABS_DATA_ROOT, join(home, 'mine'), 'one the owner set is passed on as it is')
 })
 
 test('tailscale ip: a missing binary and a non-tailnet answer give instructions', () => {

@@ -1,4 +1,4 @@
-import type { SnapShotCapture } from '@boathouse/protocol'
+import type { SnapShotCapture } from '@tabs/protocol'
 import { emit } from './bus'
 
 /** The window's text as a small file for the composer's document chips (uploaded like any attachment). */

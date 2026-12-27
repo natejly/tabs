@@ -2,12 +2,12 @@ import { log } from '../../log.js';
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BotFile, BotFileVersion } from '@boathouse/protocol'
+import type { BotFile, BotFileVersion } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, copyFileSafe, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, sameBytes, SHARED_DIR, type OwnerRef } from './paths.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { blobPath, readBlob } from '../../uploads/blobs.js'
+import { blobPath } from '../../uploads/blobs.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -24,8 +24,8 @@ export const READ_MAX = 100 * 1_048_576
 export const UNKNOWN_SOURCE = 'unknown-source'
 /** How long a file written by an untrusted turn stays tainted. */
 export const TAINT_WINDOW_MS = 15 * 60_000
-/** Files per Bot or crew. An object so a test can lower it. */
-export const caps = { files: 500 }
+/** Files per Bot or crew: the index is held, listed and rewritten whole, which stays quick to about here (5,000 rows: 5 ms a write). An object so a test can lower it. */
+export const caps = { files: 5000 }
 const DAY = 86_400_000
 /** A blob-backed file whose disk copy changed less than this ago may still be mid-write: it is picked up once quiet. */
 const SETTLE_MS = 500
@@ -75,6 +75,13 @@ export const atomicWrite = (abs: string, data: Buffer | string, root?: string): 
   const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
   try { fs.writeFileSync(tmp, data, { flag: 'wx' }); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
 }
+/** The same for a file already on disk, of any size (copied a chunk at a time). `from`: the root `src` must be inside. */
+const atomicCopy = (src: string, abs: string, root: string, from?: string): void => {
+  assertUnder(root, path.dirname(abs))
+  const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
+  copyFileSafe(src, tmp, from)
+  try { fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
+}
 /** The most that is read of a JSON file the Bot's box can write. */
 const JSON_MAX = 8_000_000
 /** JSON from a file the Bot's box may have replaced: never followed through a link, never a fifo. */
@@ -100,6 +107,8 @@ class Owner {
   tainted?: { source: string; until: number }
   /** Since when a history the blob sweep needs could not be opened. In the index, so a restart does not start the wait over. */
   closedSince?: number
+  /** Files the last look at the folder found past `caps.files`: on disk, not listed. */
+  leftOut = 0
   constructor(readonly ref: OwnerRef, readonly dir: string, readonly files: string, readonly index: string) {}
   add(e: Entry): void { this.entries.set(e.id, e); this.fold.set(foldKey(e.path), e.id) }
   drop(id: string): void { const e = this.entries.get(id); if (e) { this.entries.delete(id); if (this.fold.get(foldKey(e.path)) === id) this.fold.delete(foldKey(e.path)) } }
@@ -223,6 +232,8 @@ export class FileStore {
     const e = id ? o!.entries.get(id) : undefined
     return e ? this.row(o!, e) : undefined
   }
+  /** How many files the folder holds beyond the ones listed, for whoever shows the list. */
+  leftOut(ref: OwnerRef): number { return this.peek(ref)?.leftOut ?? 0 }
   count(ref: OwnerRef): number { return this.peek(ref)?.entries.size ?? 0 }
   /** That name is not free: a file has it, or the folder holds something there that the index may not know yet. */
   taken(ref: OwnerRef, rel: string): boolean { const o = this.peek(ref); return !!o && this.inUse(o, cleanRel(rel)) }
@@ -246,6 +257,12 @@ export class FileStore {
     this.load()
     const o = this.byId.get(id), c = o && this.changed(o, o.entries.get(id))
     return c?.st.size ? readFileSafe(c.abs, READ_MAX) : undefined
+  }
+  /** Where that newer copy is, whatever its size: to stream it rather than hold it. */
+  freshFile(id: string): string | undefined {
+    this.load()
+    const o = this.byId.get(id), c = o && this.changed(o, o.entries.get(id))
+    return c?.st.size ? c.abs : undefined
   }
   /** The folder holds other content (of any size) than the stored original: `copy` takes that, a row on the same blob would not. */
   newer(id: string): boolean {
@@ -354,18 +371,18 @@ export class FileStore {
   /** A blob-backed file that also sits on disk (adopted from a folder): a new blob (an Office save, a restore) must replace that copy too, or /blob would serve the old disk bytes as "fresh". */
   private syncCopy(o: Owner, e: Entry, blobId: string, prev: Entry): void {
     const abs = this.fastAbs(o, e.path)
-    const bytes = abs ? readBlob(this.ctx.cfg.dataRoot, blobId) : undefined
-    if (!abs || !bytes) return
+    const blob = abs ? blobPath(this.root, blobId) : undefined
+    if (!abs || !blob || !fs.existsSync(blob)) return
     let st = fs.lstatSync(abs)
     if (!this.copyIs(o, e.path, blobId)) {
       if (this.changed(o, prev) && !this.copyIs(o, e.path, prev.blobId!)) { // saved since it was stored: no blob holds it
         const { blobId: _b, pages: _p, sheets: _s, stale: _t, ...rest } = prev
         this.setAside(o, { ...rest, kind: kindOnDisk(e.path, this.hash(abs, st, o.files).text) }, e.source)
       }
-      atomicWrite(abs, bytes, o.files)
+      atomicCopy(blob, abs, o.files)
       st = fs.statSync(abs)
     }
-    e.mt = st.mtimeMs; e.size = st.size; e.h = sha1(bytes)
+    e.mt = st.mtimeMs; e.size = st.size; e.h = this.hash(abs, st, o.files).h
   }
   private copyIs(o: Owner, rel: string, blobId: string): boolean {
     const abs = this.fastAbs(o, rel), blob = abs && blobPath(this.root, blobId)
@@ -441,9 +458,7 @@ export class FileStore {
     if (src) {
       const dest = resolveIn(to.files, rel, true).abs
       assertUnder(to.files, path.dirname(dest))
-      const body = readFileSafe(src)
-      if (!body) throw new Error(`"${e.path}" is not a plain file any more`)
-      atomicWrite(dest, body, to.files)
+      atomicCopy(src, dest, to.files, from.files)
       fs.rmSync(src, { force: true })
       rmEmptyDirs(from.files, path.dirname(src))
     }
@@ -820,6 +835,7 @@ export class FileStore {
       this.snap(o, e, { version: e.version, text, name: baseName(e.path), author: by.author === 'bot' ? 'agent' : 'owner', createdAt: now })
       out.push({ type: 'edited', id: e.id, path: e.path })
     }
+    o.leftOut = 0
     const fresh = [...disk.entries()].filter(([k]) => !seen.has(k))
     for (const [, d] of fresh) {
       const { h, text } = this.hash(d.abs, d.st, o.files)
@@ -831,7 +847,7 @@ export class FileStore {
         out.push({ type: 'moved', id: g.id, path: g.path })
         continue
       }
-      if (o.entries.size >= caps.files) { log.warn('files', `[files] ${o.ref.id}: more than ${caps.files} files, "${d.rel}" is not adopted`); continue }
+      if (o.entries.size >= caps.files) { if (!o.leftOut++) log.warn('files', `[files] ${o.ref.id}: more than ${caps.files} files, "${d.rel}" and any after it are not adopted`); continue }
       const name = baseName(d.rel), past = this.past(o, () => o.hist(d.rel)) // after a damaged index the versions of its files are still there: they stay, and new ones are numbered after them
       const e: Entry = {
         id: crypto.randomUUID(), path: d.rel, kind: kindOnDisk(d.rel, text), version: (past?.last ?? 0) + 1, createdAt: now, updatedAt: now,

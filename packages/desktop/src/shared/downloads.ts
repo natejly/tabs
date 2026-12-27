@@ -1,5 +1,5 @@
 // Pure half of the owner's Downloads list (main/downloads.ts wires it to Electron): tests load this directly.
-import type { DownloadPrefs, DownloadRow, DownloadState } from '@boathouse/protocol'
+import type { DownloadPrefs, DownloadRow, DownloadState } from '@tabs/protocol'
 
 /** The in-memory partition the "open in browser" tab uses: no cookies, never the web partition's. */
 export const DL_PARTITION = 'dlview'

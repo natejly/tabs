@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { log } from './log.js'
-import type { Entry, InboxItem, InboxPublish } from '@boathouse/protocol'
+import type { Entry, InboxItem, InboxPublish } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { NOTICE, type NoticeData } from './plugins/core/notice.js'
 import type { WidgetEntry } from './plugins/types.js'

@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, stat } 
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { MAX_FILE_BYTES, SPAWN_UNKNOWN, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { MAX_FILE_BYTES, SPAWN_UNKNOWN, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_PATH, commandDenial, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
@@ -221,12 +221,12 @@ export function createExecutor(o: ExecutorOpts) {
       if (deniedPath(cwd, o.deny)) return refuse(id, DENIED_PATH)
       const command = await resolveCommand(f.command, f.env)
       if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
-      try { o.spawnGuard?.intent(id, f.env?.BOATHOUSE_SESSION_ID) } catch (e) { return refuse(id, `Could not record this process on this computer: ${(e as Error).message}`) }
+      try { o.spawnGuard?.intent(id, f.env?.TABS_SESSION_ID) } catch (e) { return refuse(id, `Could not record this process on this computer: ${(e as Error).message}`) }
       let sp!: Spawned
       const supervise = !!o.supervisor && !!o.serverKey && f.replay === true && !f.pty && supervisionAvailable()
       try {
         if (supervise) { // a coding session's claude: its own supervisor, so a daemon restart does not end it
-          const env: Record<string, string> = { ...(f.env ?? {}), BOATHOUSE_SPAWN_ID: id }
+          const env: Record<string, string> = { ...(f.env ?? {}), TABS_SPAWN_ID: id }
           if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
           const sup = await o.supervisor!.launch(id, o.serverKey!, { command, args: f.args, cwd, env })
           sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)

@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

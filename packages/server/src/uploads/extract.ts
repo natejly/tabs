@@ -1,5 +1,5 @@
 import { log } from '../log.js';
-import type { UploadKind } from '@boathouse/protocol'
+import type { UploadKind } from '@tabs/protocol'
 import { basename } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'

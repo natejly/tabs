@@ -6,8 +6,8 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 
-// The phone's whole pairing path against a real HTTP server, with the exact requests BoathouseKit makes
-// (ios/BoathouseKit/Sources/BoathouseKit/API.swift: pairComplete, then launch(): me, instance, refresh() and the /events stream).
+// The phone's whole pairing path against a real HTTP server, with the exact requests TabsKit makes
+// (ios/TabsKit/Sources/TabsKit/API.swift: pairComplete, then launch(): me, instance, refresh() and the /events stream).
 test('pair flow: desktop code -> iOS /pair/complete -> the first calls the app makes', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const owner = ensureToken(root)
@@ -20,7 +20,7 @@ test('pair flow: desktop code -> iOS /pair/complete -> the first calls the app m
     assert.equal(r.status, 200)
     return (await r.json()) as never
   }
-  // Same shape as PairCompleteRequest and BoathouseAPI.request: no Authorization (cleared), client header, JSON body.
+  // Same shape as PairCompleteRequest and TabsAPI.request: no Authorization (cleared), client header, JSON body.
   const complete = (code: string, extra: Record<string, string> = {}) =>
     fetch(`${base}/pair/complete`, { method: 'POST', headers: { ...json, 'x-boathouse-client': 'ios', ...extra }, body: JSON.stringify({ code, label: 'iPhone', platform: 'ios' }) })
   try {

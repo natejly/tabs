@@ -90,17 +90,17 @@ try {
 
   // 4. sealed smoke test: the packaged app (it starts its own packaged server), temp HOME/data, fake provider, E2E mode
   console.log('\n== smoke test')
-  const tmp = mkdtempSync(resolve(tmpdir(), 'boathouse-smoke-'))
+  const tmp = mkdtempSync(resolve(tmpdir(), 'tabs-smoke-'))
   const [port, dbg] = [await freePort(), await freePort()]
-  const env = { ...process.env, HOME: tmp, BOATHOUSE_DATA_ROOT: tmp, PORT: String(port) }
+  const env = { ...process.env, HOME: tmp, TABS_DATA_ROOT: tmp, PORT: String(port) }
   const kids = []
   try {
-    // No source server: BOATHOUSE_E2E_SPAWN_SERVER=1 (temp data folder only, see spawnGuard.ts) makes the packaged app start its OWN packaged server on PORT.
-    // never launch without BOATHOUSE_E2E=1 and the temp HOME: production mode can start colima in HOME
+    // No source server: TABS_E2E_SPAWN_SERVER=1 (temp data folder only, see spawnGuard.ts) makes the packaged app start its OWN packaged server on PORT.
+    // never launch without TABS_E2E=1 and the temp HOME: production mode can start colima in HOME
     // Linux: the build folder has no AppArmor profile or setuid helper, so the smoke run (temp data, the app's own page only) may need the sandbox off. The installed app never gets this flag.
     const noSandbox = !mac && !linuxSandboxReady(built) ? ['--no-sandbox'] : []
     if (noSandbox.length) console.log('smoke test runs with --no-sandbox (no sandbox available for the build folder)')
-    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_E2E_SPAWN_SERVER: '1', BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, TABS_E2E: '1', TABS_E2E_SPAWN_SERVER: '1', TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', TABS_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
     kids.push(app)
     let exited = null, err = ''
     app.on('exit', (code, sig) => { exited = `code ${code} signal ${sig}` })

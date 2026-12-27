@@ -1,4 +1,4 @@
-import { CUSTOM_THEME_LIMIT, THEMES, THEME_TOKENS, exportTheme, freeThemeId, parseThemeImport, quickTokens, slugFromName, themeById, themeCssBlocked, themeFromCustom, toHex, type CustomTheme, type ThemeToken } from '@boathouse/protocol'
+import { CUSTOM_THEME_LIMIT, THEMES, THEME_TOKENS, exportTheme, freeThemeId, parseThemeImport, quickTokens, slugFromName, themeById, themeCssBlocked, themeFromCustom, toHex, type CustomTheme, type ThemeToken } from '@tabs/protocol'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Combobox, Dialog, Field, Segmented, Tip, askConfirm } from '../ui'

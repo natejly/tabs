@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { addToPath, installShim, shimScript, shimStatus, uninstallShim, type ShimStatus } from '@boathouse/protocol/clishim'
-import type { CliCommandStatus } from '@boathouse/protocol'
+import { addToPath, installShim, shimScript, shimStatus, uninstallShim, type ShimStatus } from '@tabs/protocol/clishim'
+import type { CliCommandStatus } from '@tabs/protocol'
 
 export interface CliDeps { packaged: boolean; resources: string; repoRoot: string; home: string; pathEnv: string | undefined; shell: string | undefined; platform: NodeJS.Platform; hasNode: () => boolean }
 

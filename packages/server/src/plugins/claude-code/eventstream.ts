@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { codeBus, events } from './store.js'
 

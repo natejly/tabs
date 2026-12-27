@@ -1,5 +1,5 @@
 // Pure helpers for the live meeting screen: the "Say this" field, card labels, the Bot's mood.
-import type { MeetingNoteTag, MeetingNotesView, MeetingSuggestion, MeetingSuggestionKind } from '@boathouse/protocol'
+import type { MeetingNoteTag, MeetingNotesView, MeetingSuggestion, MeetingSuggestionKind } from '@tabs/protocol'
 
 /** The "Say this" field: what is in it, which card it came from (empty once edited by hand), and whether it was just copied. */
 export interface SayState { say: string; picked: string; copied: boolean }

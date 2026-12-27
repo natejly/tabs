@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { SettingRow } from '../../pages/settingRow'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
@@ -43,7 +43,7 @@ const targetsOf = (server: string): [BackupTarget, string][] => [['local', `On $
 /** What to do with a backup that was just restored. */
 const restoredText = (dest: string, server: string, folder?: DataFolderState): string =>
   !folder ? t('Restored to {dest}. To use it, open this page on {server} itself.', { dest, server })
-    : folder.fixed ? t('Restored to {dest}. To use it, set BOATHOUSE_DATA_ROOT to that folder and restart Tabs.', { dest })
+    : folder.fixed ? t('Restored to {dest}. To use it, set TABS_DATA_ROOT to that folder and restart Tabs.', { dest })
       : t('Restored to {dest}. Your current data is unchanged. To switch to the restored data, choose Use this backup below.', { dest })
 
 function Snapshots({ target, label, refreshKey, mode, server, folder, onRestored }: { target: BackupTarget; label: string; refreshKey: number; mode: BackupConfig['mode']; server: string; folder?: DataFolderState; onRestored(): void }) {

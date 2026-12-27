@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 import { quoted } from './eventline.js'
 import { routineTools } from './tools/routines.js'

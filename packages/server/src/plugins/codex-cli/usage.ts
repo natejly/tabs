@@ -1,4 +1,4 @@
-import type { PlanWindow } from '@boathouse/protocol'
+import type { PlanWindow } from '@tabs/protocol'
 import type { Tokens } from '../../usage.js'
 
 type Breakdown = { inputTokens?: number; cachedInputTokens?: number; cacheWriteInputTokens?: number; outputTokens?: number; reasoningOutputTokens?: number }
@@ -9,7 +9,7 @@ const ZERO = (): Tok => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 const norm = (t: Breakdown): Tok => ({ input: Math.max(0, (t.inputTokens ?? 0) - (t.cachedInputTokens ?? 0)), output: t.outputTokens ?? 0, cacheRead: t.cachedInputTokens ?? 0, cacheWrite: t.cacheWriteInputTokens ?? 0 })
 
 /**
- * Codex reports a thread's CUMULATIVE totals; Boathouse records per-turn deltas, per thread (a sub-agent has a thread, and its tokens are real spend).
+ * Codex reports a thread's CUMULATIVE totals; Tabs records per-turn deltas, per thread (a sub-agent has a thread, and its tokens are real spend).
  * A resumed session's first main-thread total includes earlier spend (already in the record), so it is only the baseline.
  */
 export class TokenMeter {

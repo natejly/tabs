@@ -1,4 +1,4 @@
-import { stepPhrase, type Entry } from '@boathouse/protocol'
+import { stepPhrase, type Entry } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 
 export type SrLevel = 'status' | 'messages' | 'everything'

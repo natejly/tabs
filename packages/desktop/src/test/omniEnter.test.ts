@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validSearchTemplate } from '@boathouse/protocol'
+import { validSearchTemplate } from '@tabs/protocol'
 import { parseSuggestions, suggestUrl } from '../shared/searchSuggest'
 import { keywordOf, searchUrl, setSearchTemplate, webTarget } from '../shared/webUrl'
 import { buildOmni, dotCom, omniOpen, type OmniInput } from '../renderer/src/lib/omniSuggest'

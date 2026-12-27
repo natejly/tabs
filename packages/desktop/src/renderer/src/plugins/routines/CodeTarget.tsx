@@ -1,4 +1,4 @@
-import type { CodeEngineId, CodeEngineView, CodeRepo, Routine, RoutineCode } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEngineView, CodeRepo, Routine, RoutineCode } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context'
 import { Checkbox, Field, Select } from '../../ui'

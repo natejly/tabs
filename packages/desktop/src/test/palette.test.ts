@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SearchHit } from '@boathouse/protocol'
+import type { SearchHit } from '@tabs/protocol'
 import { hitTarget, settingsEntries, SWITCH_BACKEND } from '../renderer/src/lib/palette'
 
 test('settingsEntries: every page listed, Dev mode pages gated', () => {

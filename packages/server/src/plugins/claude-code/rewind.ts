@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -13,7 +13,7 @@ import { gather } from './facts.js'
 import { addEvent, codeBus, config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
 /** "Rewind to turn N": files back to how turn N ended (checkpoint.ts, same safety rules as Undo), and the conversation cut after turn N's last assistant message.
- *  Claude Code: the SDK's `resumeSessionAt` on the next start. Codex has `thread/revert`, but it needs a live app-server and a turn id Boathouse does not keep, so Codex (and the interactive pty lane, which ignores `resumeSessionAt`) rewinds files only and says so. */
+ *  Claude Code: the SDK's `resumeSessionAt` on the next start. Codex has `thread/revert`, but it needs a live app-server and a turn id Tabs does not keep, so Codex (and the interactive pty lane, which ignores `resumeSessionAt`) rewinds files only and says so. */
 
 /** Forget the conversation (both engines resume through `sdkSessionId`, so dropping it is what makes the next spawn start fresh). Used by /clear and by a rewind to before the first message. */
 export function forgetConversation(s: Rec): void {

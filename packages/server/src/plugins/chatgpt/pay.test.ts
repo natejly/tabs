@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { beforeEach, test } from 'node:test'
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import type { TurnRequest } from '../../claude.js'
 import { describeApiError, isImageError, isTransient } from '../../claude.js'
 import { ProviderError } from '../../providers/wire.js'

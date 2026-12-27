@@ -1,6 +1,6 @@
 import { arch, release } from 'node:os'
 import type { Hono } from 'hono'
-import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
+import type { BoxRuntimeInfo, SetupBoxStatus } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'

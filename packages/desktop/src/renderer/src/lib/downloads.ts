@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { DownloadRow } from '@boathouse/protocol'
+import type { DownloadRow } from '@tabs/protocol'
 import type { IconName } from '../components/icons'
 import { extOf } from '../../../shared/downloads'
 import { localeTag } from '../../../shared/i18n'

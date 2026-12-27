@@ -1,4 +1,4 @@
-import { parseSecretRef, SETTINGS_PATHS } from '@boathouse/protocol'
+import { parseSecretRef, SETTINGS_PATHS } from '@tabs/protocol'
 import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'

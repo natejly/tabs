@@ -30,7 +30,9 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   /** Every file of the owner and every folder on disk (empty ones too), to draw the tree. */
   app.get('/api/files/tree', (c) => {
     const r = ref(q(c))
+    const leftOut = store.leftOut(r)
     return c.json({
+      ...(leftOut ? { leftOut } : {}),
       folders: store.folders(r),
       files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map((f) => {
         const row = fileMeta(f)

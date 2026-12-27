@@ -15,7 +15,7 @@ test('eval (scripted fake model): the index answers as well as inline with a muc
   assert.equal(inline.summaryCalls, 0) // flag off: no model calls for the index
 })
 
-test('eval (real provider): only with BOATHOUSE_EVAL_ANTHROPIC_KEY', { skip: !realKey() }, async () => {
+test('eval (real provider): only with TABS_EVAL_ANTHROPIC_KEY', { skip: !realKey() }, async () => {
   const rows = await runReal(realKey()!)
   console.log('\n' + table(rows))
   for (const r of rows) assert.ok(r.correct >= r.questions - 2, `${r.mode} ${r.correct}/${r.questions}`)

@@ -1,5 +1,5 @@
 // Quiet hours for phone pushes: inside the owner's quiet hours, or without any set outside a Bot's active hours, a push nobody asked for waits, and one summary goes when they start again. Someone still using Tabs is up, so nothing waits then.
-import { DEFAULT_PROACTIVITY, DEFAULT_QUIET_HOURS, type QuietHours } from '@boathouse/protocol'
+import { DEFAULT_PROACTIVITY, DEFAULT_QUIET_HOURS, type QuietHours } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { inActiveHours, localMinutes, toMinutes } from '../../hours.js'
 import { ownerSeenAt } from '../../ownerseen.js'

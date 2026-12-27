@@ -1,5 +1,5 @@
-import type { Agent, RecoveryItem } from '@boathouse/protocol'
-import { lastingRoot } from '@boathouse/protocol/dataroot'
+import type { Agent, RecoveryItem } from '@tabs/protocol'
+import { lastingRoot } from '@tabs/protocol/dataroot'
 import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'

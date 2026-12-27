@@ -9,9 +9,9 @@ export const MANAGED_ORG_KEY = 'ManagedByOrganization'
 
 export interface ManagedPrefs { values: Record<string, unknown>; organization?: string; source?: string }
 
-/** Where MDM writes them: the user's own file, then the machine-wide one. `BOATHOUSE_MANAGED_PLIST` points at one file instead (tests; an empty value turns the lookup off). */
+/** Where MDM writes them: the user's own file, then the machine-wide one. `TABS_MANAGED_PLIST` points at one file instead (tests; an empty value turns the lookup off). */
 export function managedPaths(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, user: string = os.userInfo().username): string[] {
-  if (env.BOATHOUSE_MANAGED_PLIST !== undefined) return env.BOATHOUSE_MANAGED_PLIST ? [env.BOATHOUSE_MANAGED_PLIST] : []
+  if (env.TABS_MANAGED_PLIST !== undefined) return env.TABS_MANAGED_PLIST ? [env.TABS_MANAGED_PLIST] : []
   if (platform !== 'darwin') return []
   return [`/Library/Managed Preferences/${user}/${MANAGED_BUNDLE_ID}.plist`, `/Library/Managed Preferences/${MANAGED_BUNDLE_ID}.plist`]
 }

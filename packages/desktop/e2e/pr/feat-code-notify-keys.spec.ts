@@ -7,7 +7,7 @@ import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // Real server, fake engine. The notification channel, the setting, the main-process banner path and the tab's keys are the production ones.
-// Two things are pinned so the run does not depend on whether the window really has focus (BOATHOUSE_NO_FOCUS shows it inactive): `document.hasFocus` and the window's `isFocused`.
+// Two things are pinned so the run does not depend on whether the window really has focus (TABS_NO_FOCUS shows it inactive): `document.hasFocus` and the window's `isFocused`.
 // The native banner is captured at `Notification.prototype.show` in the main process: nothing reaches Notification Center.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/feat-code-notify-keys'
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-nk-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }

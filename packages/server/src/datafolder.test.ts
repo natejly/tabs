@@ -3,8 +3,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { FOLDER_FILE, readFolderChoice, resolveDataRoot } from '@boathouse/protocol/dataroot'
-import { LOCK_FILE } from '@boathouse/protocol/datalock'
+import { FOLDER_FILE, readFolderChoice, resolveDataRoot } from '@tabs/protocol/dataroot'
+import { LOCK_FILE } from '@tabs/protocol/datalock'
 import { askFolder, folderState, forgetFolder, isOwnData, startFolder, type StartOptions } from './datafolder.js'
 import { folder } from './datalock.helper.js'
 import { lockDataRoot } from './datalock.js'
@@ -52,7 +52,7 @@ describe('switching', () => {
     const h = home()
     assert.equal(await h.start(), undefined)
     await h.ask(h.other)
-    assert.equal(await h.start({ env: { BOATHOUSE_DATA_ROOT: '/somewhere' } }), undefined)
+    assert.equal(await h.start({ env: { TABS_DATA_ROOT: '/somewhere' } }), undefined)
     assert.equal(readFolderChoice(h.home).next?.root, h.other, 'and it still waits for a start it applies to')
   })
 
@@ -90,10 +90,10 @@ describe('switching', () => {
     const h = home()
     await use(h, h.other)
     for (const root of [h.own, h.other]) {
-      const s = (await h.start({ env: { BOATHOUSE_DATA_ROOT: root } }))!
+      const s = (await h.start({ env: { TABS_DATA_ROOT: root } }))!
       assert.equal(s.root, h.other)
       s.lock.release()
-      assert.equal(folderState(h.other, { env: { BOATHOUSE_DATA_ROOT: root }, home: h.home }).fixed, false)
+      assert.equal(folderState(h.other, { env: { TABS_DATA_ROOT: root }, home: h.home }).fixed, false)
     }
   })
 
@@ -277,12 +277,12 @@ test('only the owner\'s own data may claim what is outside it: also while it is 
   const h = home(), copy = data(path.join(h.home, 'copy'), 'copy'), at = { env, home: h.home }
   assert.equal(isOwnData(h.own, at), true)
   assert.equal(isOwnData(h.other, at), false)
-  assert.equal(isOwnData(copy, { env: { BOATHOUSE_DATA_ROOT: copy }, home: h.home }), false)
+  assert.equal(isOwnData(copy, { env: { TABS_DATA_ROOT: copy }, home: h.home }), false)
   await h.ask(h.other)
   assert.equal(isOwnData(h.other, at), false, 'only asked for')
   const s = (await h.start())!
   assert.equal(isOwnData(h.other, at), true)
-  assert.equal(isOwnData(copy, { env: { BOATHOUSE_DATA_ROOT: copy }, home: h.home }), false)
+  assert.equal(isOwnData(copy, { env: { TABS_DATA_ROOT: copy }, home: h.home }), false)
   s.up(); s.lock.release()
   assert.deepEqual([isOwnData(h.other, at), isOwnData(h.own, at)], [true, false])
 })
@@ -314,11 +314,11 @@ describe('what is refused before anything changes', () => {
     try { await assert.rejects(asked, /Nothing was changed/) } finally { db.close() }
     assert.deepEqual(readFolderChoice(h.home), {})
   })
-  test('a folder the owner names with BOATHOUSE_DATA_ROOT', async () => {
+  test('a folder the owner names with TABS_DATA_ROOT', async () => {
     const h = home(), set = data(path.join(h.home, 'mine'), 'mine')
     const db = openDb(set, decl)
-    try { await assert.rejects(askFolder(set, db, h.other, { env: { BOATHOUSE_DATA_ROOT: set }, home: h.home }), /is set with BOATHOUSE_DATA_ROOT.*To open .*Restored, set BOATHOUSE_DATA_ROOT to it/) } finally { db.close() }
-    assert.deepEqual(folderState(set, { env: { BOATHOUSE_DATA_ROOT: set }, home: h.home }), { root: set, fixed: true, earlier: [] })
+    try { await assert.rejects(askFolder(set, db, h.other, { env: { TABS_DATA_ROOT: set }, home: h.home }), /is set with TABS_DATA_ROOT.*To open .*Restored, set TABS_DATA_ROOT to it/) } finally { db.close() }
+    assert.deepEqual(folderState(set, { env: { TABS_DATA_ROOT: set }, home: h.home }), { root: set, fixed: true, earlier: [] })
     assert.equal(folderState(':memory:', { env, home: h.home }).fixed, true)
   })
   test('going back is not held up by damage: that folder was in use as it is, and a start restores its own copies', async () => {

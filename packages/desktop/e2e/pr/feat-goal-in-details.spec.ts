@@ -8,7 +8,7 @@ import { expect, test } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 import { spawnServer } from '../serverProc'
 
-// Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER). The goal shows in the header line and in Details at once, is set and cleared from Details, and survives a server restart.
+// Real server and routes, fake engine (TABS_FAKE_PROVIDER). The goal shows in the header line and in Details at once, is set and cleared from Details, and survives a server restart.
 const SHOTS = '/tmp/claude-1001/goal-details'
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-goal-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
@@ -92,12 +92,12 @@ test.describe('server restart', () => {
   const url = () => `http://127.0.0.1:${port}`
   const api = (m: string, p: string, b?: unknown) => call({ url: url(), token }, m, p, b)
   const start = async () => {
-    server = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake' })
+    server = spawnServer(serverDir, { PORT: String(port), TABS_E2E_CLEANUP: root, TABS_DATA_ROOT: join(root, 'data'), TABS_FAKE_PROVIDER: '1', TABS_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake' })
     for (let i = 0; ; i++) { if (i > 120) throw new Error('server did not start'); try { if ((await fetch(`${url()}/health`)).ok) break } catch { /* not yet */ } await sleep(250) }
     token = JSON.parse(readFileSync(join(root, 'data', 'server.json'), 'utf8')).token as string
   }
   const kill = async () => { const s = server; if (!s || s.exitCode !== null || s.signalCode) return; const gone = new Promise<void>((r) => s.once('exit', () => r())); s.kill('SIGKILL'); await gone }
-  test.beforeAll(async ({}, i) => { test.skip(i.project.name !== 'small-dark', 'one run is enough: this spec owns its server'); root = mkdtempSync(join(tmpdir(), 'boathouse-goalr-')); mkdirSync(join(root, 'data'), { recursive: true }); port = await freePort(); await start() })
+  test.beforeAll(async ({}, i) => { test.skip(i.project.name !== 'small-dark', 'one run is enough: this spec owns its server'); root = mkdtempSync(join(tmpdir(), 'tabs-goalr-')); mkdirSync(join(root, 'data'), { recursive: true }); port = await freePort(); await start() })
   test.afterAll(async () => { await kill(); if (root) rmSync(root, { recursive: true, force: true }) })
   test('an active goal and an ended one both survive a restart', async () => {
     test.setTimeout(150_000)

@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, nativeImage, Notification, ipcMain, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, nativeImage, Notification, ipcMain, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut, setSavedTheme } from './local-settings'
 import { confined, installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
+import { copyable, copyFile } from './copyFile'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
 import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
 import { officeExternal } from './officeExternal'
@@ -32,12 +33,13 @@ import { pathToFileURL } from 'node:url'
 import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
 import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
-import { isWidgetUrl, THEMES } from '@boathouse/protocol'
+import { fetchToFile } from './saveStream'
+import { isWidgetUrl, THEMES } from '@tabs/protocol'
 import { privacyPaneUrl } from './privacy'
 import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
-import type { PermKind } from '@boathouse/protocol'
+import type { PermKind } from '@tabs/protocol'
 import { openExternalSafe, setAppTheme } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
@@ -71,7 +73,7 @@ export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const dir = mkdtempSync(path.join(tmpdir(), 'tabs-export-'))
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -288,6 +290,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       return r.canceled ? undefined : r.filePath
     },
     write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    fetch: async (file, from) => { await fetchToFile(file, serverUrl(), serverToken(), from) },
     exists: existsSync,
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
@@ -309,6 +312,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  // Copy file: the file itself on the clipboard, from the same roots as a file drag. `canCopyFile` answers for a menu, which leaves the row out for a folder or a file it may not take.
+  handle('desktop:canCopyFile', async (file) => !!(await copyable(file, { roots: [homedir(), tmpdir()] })))
+  handle('desktop:copyFile', (file) => copyFile(file, { roots: [homedir(), tmpdir()], platform: process.platform, write: (formats) => clipboard.write([new ClipboardItem(formats)]) }))
   // A drag of one or several tree rows, or a chat file chip or link, out to Finder or another app (webContents.startDrag); each must be an existing absolute file.
   handle('desktop:startFileDrag', async (file) => {
     const files = [...new Set((Array.isArray(file) ? file : [file]).slice(0, 50))]

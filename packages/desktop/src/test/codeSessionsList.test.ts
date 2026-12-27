@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { byDate, byProject, dateBucket, moveFolder, rangeIds, recent, snippetParts, stateOf, sweepRange, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r1', cwd: '/x', title: id, prompt: '', source: 'user', state: 'idle', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...over })
@@ -123,7 +123,7 @@ test('snoozed sessions leave the list until they wake; created sort and sweep ra
 
 test('custom order: dragged places win over time, new rows come first, no date headings, pinned stay on top', async () => {
   const { moveBefore, byDate, recent } = await import('../renderer/src/plugins/claude-code/sessions/model')
-  const row = (id: string, o: Record<string, unknown>) => ({ id, repoId: 'r', title: id, cwd: '/x', phase: 'done', createdAt: 1, ...o }) as never as import('@boathouse/protocol').CodeSession
+  const row = (id: string, o: Record<string, unknown>) => ({ id, repoId: 'r', title: id, cwd: '/x', phase: 'done', createdAt: 1, ...o }) as never as import('@tabs/protocol').CodeSession
   const list = [row('a', { manualOrder: 1, createdAt: 10 }), row('b', { manualOrder: 0, createdAt: 5 }), row('new', { createdAt: 99 }), row('pin', { pinnedAt: 3, createdAt: 1 })]
   const g = recent(list, (x) => x, '', 'manual', 1000)
   assert.deepEqual(g.rows.map((r) => r.id), ['pin', 'new', 'b', 'a'])

@@ -1,4 +1,4 @@
-import { CODE_DEFAULT_MODES, CODE_PERMISSIONS, type CodeConfig, type CodePermissionId } from '@boathouse/protocol'
+import { CODE_DEFAULT_MODES, CODE_PERMISSIONS, type CodeConfig, type CodePermissionId } from '@tabs/protocol'
 import { useState } from 'react'
 import { errText } from '../../api'
 import { CODE_FULL_DEFAULT_COPY } from '../../lib/composerMode'

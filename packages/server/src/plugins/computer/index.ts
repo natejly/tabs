@@ -1,9 +1,9 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { chosenRoots } from '@boathouse/protocol/dataroot'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { chosenRoots } from '@tabs/protocol/dataroot'
 import { log } from '../../log.js';
 import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { z } from 'zod'
-import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
+import type { BoxResponse, CredentialResponse, Machine, Principal } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, HttpError } from '../../util.js'

@@ -3,10 +3,10 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import WebSocket from 'ws'
-import type { RelayReply, RelayRequest } from '@boathouse/protocol'
+import type { RelayReply, RelayRequest } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { softHeld } from './control.js'
 import { RelayLost, isRelayLost, relayOf, relayOpts, relayUpgrades } from './relay.js'
 import * as B from './session.js'
@@ -17,7 +17,7 @@ afterEach(() => { for (const c of cleanups.splice(0)) c() })
 relayOpts.graceMs = 150
 
 async function mk() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const up = relayUpgrades(m.ctx)[0]!
@@ -184,7 +184,7 @@ test('lost tab: a state-changing action is not replayed after its desktop result
 
 test('owner-input: only the owner-authenticated desktop socket can report it; bad ids are dropped; the report takes the soft hold', async () => {
   const t = await mk()
-  boathouseBrowser.start!(t.ctx)
+  tabsBrowser.start!(t.ctx)
   assert.equal(await t.dial({ token: '' }), 401, 'a page, a Bot tool or a phone token cannot dial in as the desktop')
   const d = await t.dial() as { ws: WebSocket }
   await settle()

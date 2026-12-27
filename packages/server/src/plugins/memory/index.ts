@@ -1,7 +1,7 @@
 import { log } from '../../log.js';
 import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
-import type { MemoryScope } from '@boathouse/protocol'
+import type { MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'

@@ -1,4 +1,4 @@
-import { OP_REF, parseSecretRef, secretRefText, type SecretProviderView } from '@boathouse/protocol'
+import { OP_REF, parseSecretRef, secretRefText, type SecretProviderView } from '@tabs/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { askConfirm, Button, Select } from '../../ui'

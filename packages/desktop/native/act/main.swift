@@ -1,4 +1,4 @@
-// boathouse-act: the one helper that acts on the Mac for Boathouse: Dictate anywhere (text into another app) and instant voice commands.
+// boathouse-act: the one helper that acts on the Mac for Tabs: Dictate anywhere (text into another app) and instant voice commands.
 // Spawned only by the desktop main process. Needs Accessibility (one grant covers both). Every field is validated here again.
 // JSON lines on stdin, one JSON reply per line on stdout, in request order; exits on stdin EOF. "id" is echoed only when the request had one
 // (instant commands match by id, Dictate anywhere matches positionally). The op set is closed.

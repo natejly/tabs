@@ -17,7 +17,7 @@ Success: the UI streams in as the Bot writes it, works offline once drawn, resty
 
 ## 2. Recommendation
 
-**Adopt the OpenUI Lang 1.0 syntax as a strict subset ("Boathouse UI", BUI). Reimplement the parser and renderer in-tree. Do not depend on `@openuidev/*` at runtime.** Keep their parser as a dev-only conformance oracle in tests.
+**Adopt the OpenUI Lang 1.0 syntax as a strict subset ("Tabs UI", BUI). Reimplement the parser and renderer in-tree. Do not depend on `@openuidev/*` at runtime.** Keep their parser as a dev-only conformance oracle in tests.
 
 ### What OpenUI is (sources)
 - Monorepo [thesysdev/openui](https://github.com/thesysdev/openui): MIT, ~12.9k stars, 16 packages (`lang-core`, `react-lang`, `react-ui`, Vue/Svelte/Angular runtimes, `a2ui`, `server`, `cli`).
@@ -144,7 +144,7 @@ Subset-and-reimplement over importing `@openuidev/*`; plugin default off; `@ToAs
 
 ## Owner decision (2026-10-21): OpenUI-style
 
-Boathouse widgets map each tool to one fixed React component, so we keep widgets for known shapes (email, calendar, choices) and add `genui` for composed layouts. A component renders as soon as its input streams in (the `input-available` state), so cards appear before the tool finishes.
+Tabs widgets map each tool to one fixed React component, so we keep widgets for known shapes (email, calendar, choices) and add `genui` for composed layouts. A component renders as soon as its input streams in (the `input-available` state), so cards appear before the tool finishes.
 
 ## Security review (pre-merge)
 

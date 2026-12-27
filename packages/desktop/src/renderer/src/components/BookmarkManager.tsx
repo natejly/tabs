@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Bookmark } from '@boathouse/protocol'
+import type { Bookmark } from '@tabs/protocol'
 import { notifyError } from '../context'
 import { addBookmark, editBookmark, moveBookmark, removeBookmark, useBookmarks } from '../lib/bookmarks'
 import { on } from '../lib/bus'

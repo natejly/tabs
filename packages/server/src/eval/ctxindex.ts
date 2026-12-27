@@ -2,11 +2,11 @@
  * Eval harness for the context index: plants facts in files, canvases and old chats, asks about them with the index off ("inline") and on
  * ("index"), and compares accuracy, false "I don't have that", tokens, prompt-cache reuse and extra tool calls.
  *
- *   pnpm --filter @boathouse/server eval:ctxindex                      scripted fake model (deterministic; what CI runs)
- *   BOATHOUSE_EVAL_ANTHROPIC_KEY=sk-ant-... pnpm --filter @boathouse/server eval:ctxindex     also runs a real model (costs money)
- *   BOATHOUSE_EVAL_MODEL=<id> picks the real model (default: the app's default model)
+ *   pnpm --filter @tabs/server eval:ctxindex                      scripted fake model (deterministic; what CI runs)
+ *   TABS_EVAL_ANTHROPIC_KEY=sk-ant-... pnpm --filter @tabs/server eval:ctxindex     also runs a real model (costs money)
+ *   TABS_EVAL_MODEL=<id> picks the real model (default: the app's default model)
  */
-import type { Agent, EntryBody } from '@boathouse/protocol'
+import type { Agent, EntryBody } from '@tabs/protocol'
 import type { BetaMessage, Block, ClaudeClient, Msg, ReviewRequest, StreamHandlers, TurnRequest } from '../claude.js'
 import { writeVersion as writeCanvas } from '../plugins/canvas/tools.js'
 import { summariesIdle } from '../plugins/core/ctxindex.js'
@@ -230,12 +230,12 @@ export const table = (rows: Row[]): string => {
   return [cols.map(([h]) => h).join(' | '), ...rows.map((r) => cols.map(([, f]) => String(f(r))).join(' | '))].join('\n')
 }
 
-/** Real-provider mode: only when BOATHOUSE_EVAL_ANTHROPIC_KEY is set. Same corpus and questions; the model is the real one (summaries use the app's cheap reviewer model). */
-export const realKey = (env = process.env): string | undefined => env.BOATHOUSE_EVAL_ANTHROPIC_KEY || undefined
+/** Real-provider mode: only when TABS_EVAL_ANTHROPIC_KEY is set. Same corpus and questions; the model is the real one (summaries use the app's cheap reviewer model). */
+export const realKey = (env = process.env): string | undefined => env.TABS_EVAL_ANTHROPIC_KEY || env.BOATHOUSE_EVAL_ANTHROPIC_KEY || undefined
 export async function runReal(key: string): Promise<Row[]> {
   const real = createRouter((p) => (p === 'anthropic' ? key : undefined))
   const rows: Row[] = []
-  for (const mode of ['inline', 'index'] as const) rows.push(await runMode(mode, { model: () => ({ stream: (req, h) => real.stream({ ...req, ...(process.env.BOATHOUSE_EVAL_MODEL ? { model: process.env.BOATHOUSE_EVAL_MODEL } : {}) }, h), review: (r) => real.review(r) }) }))
+  for (const mode of ['inline', 'index'] as const) rows.push(await runMode(mode, { model: () => ({ stream: (req, h) => real.stream({ ...req, ...(process.env.TABS_EVAL_MODEL ? { model: process.env.TABS_EVAL_MODEL } : {}) }, h), review: (r) => real.review(r) }) }))
   return rows
 }
 
@@ -244,5 +244,5 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   console.log('Scripted fake model (deterministic)\n' + table(rows))
   const key = realKey()
   if (key) console.log('\nReal provider\n' + table(await runReal(key)))
-  else console.log('\n(set BOATHOUSE_EVAL_ANTHROPIC_KEY to also run a real provider)')
+  else console.log('\n(set TABS_EVAL_ANTHROPIC_KEY to also run a real provider)')
 }

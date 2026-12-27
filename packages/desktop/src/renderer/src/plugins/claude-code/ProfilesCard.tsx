@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type LaunchEngine, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type LaunchEngine, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../api'
@@ -22,7 +22,7 @@ const NOTE_DEV: Record<ProfileEngine, string> = {
 const badge = (s?: ProfileStatus, busy?: boolean): { text: string; cls: string } =>
   busy || !s ? { text: 'Checking', cls: '' } : s.state === 'signed_in' ? { text: s.plan ? `Signed in · ${s.plan}` : 'Signed in', cls: 'ok' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : { text: 'Problem', cls: 'bad' }
 
-/** Sign in for one extra account: the vendor's own flow. Boathouse shows a link or a one-time code at most and never sees the login. */
+/** Sign in for one extra account: the vendor's own flow. Tabs shows a link or a one-time code at most and never sees the login. */
 function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile; onDone(): void }) {
   const [login, setLogin] = useState<ProfileLogin>({ phase: 'idle' })
   const [code, setCode] = useState('')

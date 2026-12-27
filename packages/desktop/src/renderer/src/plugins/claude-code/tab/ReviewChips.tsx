@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { Button } from '../../../ui'
 import { openView } from './CodeSessionTab'
 import { requestOpenFile } from './openFile'

@@ -4,7 +4,7 @@ Branch `harden/secrets`. Scope: every place keys, tokens, OAuth creds, vault val
 
 ## One redactor
 
-`packages/protocol/src/redact.ts` (`@boathouse/protocol/redact`). It is pure, with no node imports, so the server, Electron main, preload and renderer all share it.
+`packages/protocol/src/redact.ts` (`@tabs/protocol/redact`). It is pure, with no node imports, so the server, Electron main, preload and renderer all share it.
 
 | Function | Hides | Used for |
 |---|---|---|
@@ -24,7 +24,7 @@ Branch `harden/secrets`. Scope: every place keys, tokens, OAuth creds, vault val
 - provider keys, the vault, backup, Google and ChatGPT session values (server)
 - the server auth token and updater token (desktop main)
 
-**Copies outside TypeScript:** the extension (`clients/browser-extension/redact.js`, a classic script exposing `globalThis.bhRedact`) and iOS (`BoathouseKit/Redact.swift`) can't import TS. Both are held to the protocol version by one fixture file, `clients/browser-extension/redact.fixtures.json`, which the protocol, extension and Swift tests all assert.
+**Copies outside TypeScript:** the extension (`clients/browser-extension/redact.js`, a classic script exposing `globalThis.bhRedact`) and iOS (`TabsKit/Redact.swift`) can't import TS. Both are held to the protocol version by one fixture file, `clients/browser-extension/redact.fixtures.json`, which the protocol, extension and Swift tests all assert.
 
 **Policy:** the model's own message history keeps original text so tools keep working. Redaction applies to what is stored, shown, logged or sent.
 
@@ -118,4 +118,4 @@ Per-fix unit tests:
 - The canary skips vault (Keychain-backed key) and exports (covered by the desktop `mdexport` test).
 - The live pty stream (`termAppend`) is the owner's own terminal and is not redacted. Child envs are scrubbed, so `printenv` there no longer shows provider keys.
 - `childEnv()` filters by name. Credentials hidden inside other names (for example `DATABASE_URL=postgres://u:p@…`) still reach children, though `redact` hides them in any output.
-- Nothing was tested live: no Electron, extension or iOS device run. The iOS app builds for the simulator (`xcodebuild … generic/platform=iOS Simulator`), and BoathouseKit's `RedactTests` and `VisibilityTests` pass.
+- Nothing was tested live: no Electron, extension or iOS device run. The iOS app builds for the simulator (`xcodebuild … generic/platform=iOS Simulator`), and TabsKit's `RedactTests` and `VisibilityTests` pass.

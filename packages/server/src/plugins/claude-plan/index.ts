@@ -1,4 +1,4 @@
-import type { ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudePlanStatus } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'

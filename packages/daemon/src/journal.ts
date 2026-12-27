@@ -1,6 +1,6 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ResponseFrame } from '@boathouse/protocol'
+import type { ResponseFrame } from '@tabs/protocol'
 
 /**
  * Append-only journal of side-effecting request ids, so a frame the server redelivers (its ack was lost when the

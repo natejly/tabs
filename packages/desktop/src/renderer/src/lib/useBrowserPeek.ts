@@ -1,4 +1,4 @@
-import type { BrowserServerMsg } from '@boathouse/protocol'
+import type { BrowserServerMsg } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { getConnection } from '../api'
 import { bearerProtocol, wsUrl } from '../plugins/computer/screen'

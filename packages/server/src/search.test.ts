@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
+import type { Canvas, LibraryDocument, SearchHit } from '@tabs/protocol'
 import type { PluginManifest } from './plugins/types.js'
 import { createApp } from './http.js'
 import { rrf, searchAll } from './search.js'

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CodeReviewRes } from '@boathouse/protocol'
+import type { CodeReviewRes } from '@tabs/protocol'
 import { errText } from '../../../api'
 import { Banner, Button, EmptyState, Skeleton } from '../../../ui'
 import { t } from '../../../../../shared/i18n'

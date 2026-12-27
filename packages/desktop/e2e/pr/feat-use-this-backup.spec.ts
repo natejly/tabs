@@ -132,10 +132,10 @@ test('a switch that did not work says which folder, why, and what is open instea
   expect(calls).toEqual(['DELETE'])
 })
 
-test('a folder set with BOATHOUSE_DATA_ROOT offers no switch and says what to do', async ({ page }) => {
+test('a folder set with TABS_DATA_ROOT offers no switch and says what to do', async ({ page }) => {
   const { sec } = await backups(page, { root: '/srv/tabs', fixed: true, restart: 'server', others: [] })
   await restore(sec, RESTORED)
-  await expect(sec.getByRole('status').filter({ hasText: 'To use it, set BOATHOUSE_DATA_ROOT to that folder and restart Tabs.' })).toBeVisible()
+  await expect(sec.getByRole('status').filter({ hasText: 'To use it, set TABS_DATA_ROOT to that folder and restart Tabs.' })).toBeVisible()
   await expect(row(sec, 'Backup from')).toContainText(RESTORED)
   await expect(sec.getByRole('button', { name: 'Use this backup' })).toHaveCount(0)
 })
@@ -155,7 +155,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tabs-use-backup-')))
   const port = await new Promise<number>((res) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) }) })
   const own = join(dir, '.boathouse'), dest = join(dir, 'restored'), again = join(dir, 'relaunch.json')
-  const env = { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: own, HOME: dir, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_E2E_SPAWN_SERVER: '1' } as Record<string, string>
+  const env = { ...process.env, PORT: String(port), TABS_DATA_ROOT: own, HOME: dir, TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', TABS_E2E: '1', TABS_E2E_SPAWN_SERVER: '1' } as Record<string, string>
   let app: ElectronApplication | undefined
   const open = async () => {
     app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(dir, 'user')}`], env })

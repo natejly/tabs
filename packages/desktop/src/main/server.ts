@@ -1,9 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type { WorkspaceInfo } from '@boathouse/protocol'
-import { dataRootId, lastingRoot } from '@boathouse/protocol/dataroot'
-import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
-import { rememberSecret } from '@boathouse/protocol/redact'
+import type { WorkspaceInfo } from '@tabs/protocol'
+import { dataRootId, lastingRoot } from '@tabs/protocol/dataroot'
+import { IN_USE_EXIT, lockHolder } from '@tabs/protocol/datalock'
+import { rememberSecret } from '@tabs/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
 import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
@@ -16,7 +16,7 @@ import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
 import { raceRoutes, verifyDevice } from './connection'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -32,11 +32,11 @@ function renderEnv(): Record<string, string> {
   const [bin, kit] = app.isPackaged
     ? [join(process.resourcesPath, 'bin/boathouse-render'), join(process.resourcesPath, 'canvas-kit/runtime.js')]
     : [join(app.getAppPath(), 'resources/native/boathouse-render'), join(app.getAppPath(), 'out/canvas-kit/runtime.js')]
-  return { ...(existsSync(bin) && { BOATHOUSE_RENDER_BIN: bin }), ...(existsSync(kit) && { BOATHOUSE_CANVAS_KIT: kit }) }
+  return { ...(existsSync(bin) && { TABS_RENDER_BIN: bin }), ...(existsSync(kit) && { TABS_CANVAS_KIT: kit }) }
 }
 
 const pidFile = () => dataFile('server.pid')
-/** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale one. Not proof the other way: the number may now belong to a server of another data folder. */
+/** A live pid that is not a Tabs server (pid reuse after a reboot or force-kill) is a stale one. Not proof the other way: the number may now belong to a server of another data folder. */
 function isServer(pid: number): boolean {
   if (!pidAlive(pid)) return false
   try { return isServerCommand(execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 })) } catch { return false }
@@ -49,7 +49,7 @@ function otherServer(): boolean {
   return isServer(startedPid()) || (holder?.port === localPort() && isServer(holder.pid))
 }
 
-/** True when a server answers /health and is ours; throws when the port is held by a Boathouse server on another data folder (a stray dev/test server would 401 every call). */
+/** True when a server answers /health and is ours; throws when the port is held by a Tabs server on another data folder (a stray dev/test server would 401 every call). */
 async function healthy(): Promise<boolean> {
   let res: Response
   try {
@@ -78,7 +78,7 @@ export async function ensureServer(): Promise<void> {
   await decideWorkspace()
   try { touchBackend(runningBackendId()) } catch { /* last-used is cosmetic */ }
   if (await healthy()) return
-  if (process.env.BOATHOUSE_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
+  if (process.env.TABS_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
       if (await healthy()) return
@@ -93,8 +93,8 @@ export async function ensureServer(): Promise<void> {
     }
     throw new Error('Quit while waiting for the remote server')
   }
-  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: lastingRoot(dataRoot()) /* the server says which folder is used in its place, also when it is started again */, BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
+  const { TABS_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
+  const env = scrubUndefined({ ...rest, TABS_DATA_ROOT: lastingRoot(dataRoot()) /* the server says which folder is used in its place, also when it is started again */, TABS_STDERR_LOGFILE: '1', TABS_DESKTOP_HOST: '1', ...(homeServer() ? { TABS_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
   // Another server has this data folder (maybe still booting): wait for it before starting one.
   if (otherServer()) void waitForOther(env)
   else supervise(env)

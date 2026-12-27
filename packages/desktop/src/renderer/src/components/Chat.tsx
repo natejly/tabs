@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
+import type { Agent, AgentStatus, Entry, PlanItem } from '@tabs/protocol'
 import { finishedBlocks } from '../lib/composerPrefs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
@@ -39,7 +39,7 @@ import { botStyleOf } from '../lib/botColor'
 
 import { EntryView } from './entries/EntryView'
 import { ErrorBoundary } from '../lib/reportError'
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, createChatEntriesStore } from './entries/reactions'
@@ -48,9 +48,8 @@ import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
 import { ThreadAnnouncer } from './ThreadAnnouncer'
-import { StatusIndicator, StreamDots } from './TypingIndicator'
+import { StreamDots } from './TypingIndicator'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
-import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
@@ -71,7 +70,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle).
  */
 export function Chat({ header: crewHeader, readOnly = false, bare = false, watch }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean; /** The top rail carries the name pill, its menu and the panel control: no header here. */ bare?: boolean; /** A read-only view of a thread that is still working: it keeps a live stream; the text is its banner. */ watch?: string }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast, patchAgent } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, offline, unread, markRead, toast, patchAgent } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const toolStartedRef = useRef<(botId: string) => void>(() => {}) // the live tool_use signal reaches the typing state through this
@@ -446,8 +445,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
   const turnStart = crew ? turnStartedAt(entries, sessionId) : answeringStartedAt(entries, agent?.answering) // a Bot's wake or routine has no owner turn: no elapsed text
   const entryAt = lastActivityAt(entries, sessionId, undefined)
-  // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
-  const childLine = !agent || activeIds.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
   // The header character mood: this thread's state in plain words, plus what the Bot is doing now.
   const hdrStatus: AgentStatus = waiting ? 'waiting' : working ? (agent?.status === 'thinking' ? 'thinking' : 'working') : 'idle'
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
@@ -529,7 +526,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} generic={!showTools} />}
           {streamDots && <StreamDots label={`${name} is typing`} bots={dotBots.length ? dotBots : undefined} />}
-          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
         <SelectionQuote agentId={agentId} root={scroller} />
@@ -545,9 +541,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>
       )}
+      {readOnly && agent && !crew && <div className="chat-foot"><PluginPanels slot="chat-foot" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} /></div>}
       {!readOnly && (
         <Composer history={history} queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-          above={<>{agent && !crew && <ComposerBannerStack agentId={agentId} />}{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+          above={<>{agent && !crew && <ComposerBannerStack agentId={agentId} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} />{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}</>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
       )}

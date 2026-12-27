@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@boathouse/protocol'
+import type { ModelInfo } from '@tabs/protocol'
 import type { BetaMessage, ClaudeClient, Completion, CompletionRequest, ReviewRequest, TurnRequest } from '../claude.js'
 import { capsOf } from './caps.js'
 import { describeModel, isBuiltin, isCliChat, splitModel } from './models.js'

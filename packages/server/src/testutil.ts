@@ -2,8 +2,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Platform, SlotId } from '@boathouse/protocol'
-import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
+import type { Platform, SlotId } from '@tabs/protocol'
+import { DEFAULT_APPROVAL_MODES } from '@tabs/protocol'
 import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
@@ -18,7 +18,7 @@ import { quiet } from './plugins/notify/quiet.js'
 export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
 
 // readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
-const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
+const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-pmset-'))
 fs.writeFileSync(path.join(pmsetDir, 'pmset'), "#!/bin/sh\necho \"Now drawing from 'AC Power'\"\n", { mode: 0o755 })
 process.env.PATH = `${pmsetDir}${path.delimiter}${process.env.PATH ?? ''}`
 process.on('exit', () => fs.rmSync(pmsetDir, { recursive: true, force: true }))
@@ -108,7 +108,7 @@ const SUITE_DEFAULTS = (m: PluginManifest): boolean => !NOT_IN_SUITE.includes(m.
 
 quiet.enabled = false // phone pushes in tests must not depend on the time of day
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void; /** Inbox wakes the Bot would have received (no turn runs). */ wakes: { botId: string; text: string }[] } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-test-'))
   roots.add(root)
   const fakebox: PluginManifest = {
     id: 'fakebox', name: 'Fake box', icon: 'terminal', version: '1.0.0', description: 'Test sandbox', tools: [], hot: [], outbound: [],

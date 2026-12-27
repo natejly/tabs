@@ -1,7 +1,7 @@
 // System status (restart, crash, failure, offline wait, a restart's relay) is a notice and a notification, never a chat row.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CODE_NOTE_KINDS, codeNoteAllowed, codeNoteText, type CodeEvent } from '@boathouse/protocol'
+import { CODE_NOTE_KINDS, codeNoteAllowed, codeNoteText, type CodeEvent } from '@tabs/protocol'
 import { validCodeNote } from '../main/logic'
 import { isStatusNote } from '../renderer/src/plugins/claude-code/tab/clean'
 import { buildRows } from '../renderer/src/plugins/claude-code/tab/model'
@@ -22,6 +22,11 @@ test('old logs: the status rows the owner pasted no longer render as chat', () =
   const evs = [...LEGACY.map((t, i) => note(i + 1, t)), note(20, 'Relay: Tabs restarted while you were working. cd into /home/nate/Thesis and continue where you left off.', 'system')]
   assert.deepEqual(buildRows(evs), [])
   for (const e of evs) assert.equal(isStatusNote(e), true)
+})
+
+test('what a session waits on is the row above the message box, never a transcript line too', () => {
+  assert.deepEqual(buildRows([note(1, 'Waiting on 1 background task'), note(2, 'Waiting on 11 background tasks')]), [])
+  assert.deepEqual(buildRows([note(3, 'Bot: Waiting on 2 background tasks', 'bot'), note(4, 'Waiting on 2 background tasks to finish the report')]).map((r) => r.kind), ['bot', 'note']) // only the server's own line
 })
 
 test('genuine conversation and activity notes stay as rows', () => {

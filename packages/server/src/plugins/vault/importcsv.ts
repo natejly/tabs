@@ -1,5 +1,5 @@
-import { parseCsv } from '@boathouse/protocol/csv'
-import { registrableDomain } from '@boathouse/protocol'
+import { parseCsv } from '@tabs/protocol/csv'
+import { registrableDomain } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { hostMatches, sitesOf } from './resolve.js'

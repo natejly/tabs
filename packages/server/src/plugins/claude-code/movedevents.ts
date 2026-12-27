@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** The conversation that goes along when a session continues on a linked computer: its latest rows, shown above the handoff note there. The engine gets the digest; these rows are for reading. */

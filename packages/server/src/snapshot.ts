@@ -1,5 +1,5 @@
 import { log } from './log.js';
-import type { Agent, AnyProviderId } from '@boathouse/protocol'
+import type { Agent, AnyProviderId } from '@tabs/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'

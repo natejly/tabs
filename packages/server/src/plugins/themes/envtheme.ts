@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { CUSTOM_THEME_LIMIT, THEME_FILE_MAX_BYTES, freeThemeId, parseThemeImport, pickThemePatch, setCustomThemes, type CustomTheme } from '@boathouse/protocol'
+import { CUSTOM_THEME_LIMIT, THEME_FILE_MAX_BYTES, freeThemeId, parseThemeImport, pickThemePatch, setCustomThemes, type CustomTheme } from '@tabs/protocol'
 
 // Environment themes: themes published from a folder on the server (`<data root>/themes/<id>.json`, an optional background image of the same base name); "set" writes the theme into the owner's custom themes
 // (source.kind 'env') and picks it, so every connected client switches once through the normal settings stream; later manual edits win.

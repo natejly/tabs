@@ -1,7 +1,7 @@
 // The owner's own Chrome import, pure half (Electron-free: tests load it directly). Everything here runs in the desktop main process only.
 // A saved password exists as plaintext in main's memory for one fill and nowhere else: never in a return value that crosses IPC, never in a log.
-import { isPublicSuffix, registrableDomain, SEARCH_ENGINES, type SearchEngineId, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@boathouse/protocol'
-import { PROFILE_RE, WIN_EPOCH_S, decryptValue, type CookieKey } from '@boathouse/protocol/chromecrypto'
+import { isPublicSuffix, registrableDomain, SEARCH_ENGINES, type SearchEngineId, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@tabs/protocol'
+import { PROFILE_RE, WIN_EPOCH_S, decryptValue, type CookieKey } from '@tabs/protocol/chromecrypto'
 import { randomUUID } from 'node:crypto'
 import { isWebUrl } from '../shared/webUrl'
 import { favoriteTitle, looksLikeUrl } from '../shared/siteName'

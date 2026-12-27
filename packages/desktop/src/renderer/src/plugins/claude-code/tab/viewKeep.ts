@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 
 // A coding tab that unmounts (closed, or past the Stage's keep-alive) keeps what it had read and where it was scrolled here, so showing it again paints the same transcript in the same place on the first frame (refetching it grew the list and scrolled down in front of the reader).
 // Bound: the last MAX sessions, and no more than MAX_EVENTS events across them (a long transcript is the memory cost), whichever bites first; the session just left is always kept.

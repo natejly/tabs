@@ -1,4 +1,4 @@
-import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
+import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, ApiError, errText, fileErrText } from '../../api'

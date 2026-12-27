@@ -1,4 +1,4 @@
-import { OUTSIDE_CLIENT_LABELS, OUTSIDE_CLIENTS, OUTSIDE_DEFAULT_SCOPES, OUTSIDE_LEVEL_LABELS, OUTSIDE_LEVELS, outsideLevelOf, outsideLevelScopes, OUTSIDE_SNIPPET_WHERE, OUTSIDE_START_LABELS, OUTSIDE_START_MODES, outsideSnippet, type OutsideAgent, type OutsideAgentCreated, type OutsideAgentsRes, type OutsideClient, type OutsideLevel, type OutsidePairCode, type OutsideScopes, type OutsideStart } from '@boathouse/protocol'
+import { OUTSIDE_CLIENT_LABELS, OUTSIDE_CLIENTS, OUTSIDE_DEFAULT_SCOPES, OUTSIDE_LEVEL_LABELS, OUTSIDE_LEVELS, outsideLevelOf, outsideLevelScopes, OUTSIDE_SNIPPET_WHERE, OUTSIDE_START_LABELS, OUTSIDE_START_MODES, outsideSnippet, type OutsideAgent, type OutsideAgentCreated, type OutsideAgentsRes, type OutsideClient, type OutsideLevel, type OutsidePairCode, type OutsideScopes, type OutsideStart } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { ago } from '../../lib/openBox'
@@ -7,7 +7,7 @@ import { Sec } from '../../pages/common'
 import { useCodeConfig } from '../coding/hooks'
 import { t } from '../../../../shared/i18n'
 
-// Outside agents (row 42): Claude Code, Codex or Cursor in the owner's own terminal reach Boathouse's loopback /mcp with a token made here. Owner-only routes.
+// Outside agents (row 42): Claude Code, Codex or Cursor in the owner's own terminal reach Tabs' loopback /mcp with a token made here. Owner-only routes.
 const B = '/api/claude-code/outside-agents'
 const api = {
   list: () => req<OutsideAgentsRes>('GET', B),

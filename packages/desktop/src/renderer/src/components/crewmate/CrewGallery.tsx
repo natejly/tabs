@@ -1,4 +1,4 @@
-import { MATE_COLORS } from '@boathouse/protocol'
+import { MATE_COLORS } from '@tabs/protocol'
 import { Crewmate } from './Crewmate'
 import { MATE_SHAPE_IDS, MOOD_IDS } from './geometry'
 

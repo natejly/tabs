@@ -259,12 +259,13 @@ const CAP = 256 * 1024 * 1024 // what the viewer reads at most
 const MAX_ROWS = 5_000_000
 const HL_CAP = 64 * 1024 * 1024 // highlighting stops past this much loaded text
 const BLOCK_LINES = 400
+const SEEK_CAP = 32 * 1024 * 1024 // how far a linked line is looked for without being asked
 interface Block { start: number; text: string; lines: number }
 
 /** One run of lines: drawn while near the scroll view, a blank of its measured height otherwise, so a 256 MB file costs only what is on screen. */
-function LargeBlock({ b, lang, root }: { b: Block; lang: string; root: React.RefObject<HTMLDivElement | null> }) {
+function LargeBlock({ b, lang, root, line }: { b: Block; lang: string; /** The linked line, when it is in this run. */ line?: number; root: React.RefObject<HTMLDivElement | null> }) {
   const ref = useRef<HTMLDivElement>(null)
-  const h = useRef(b.lines * 18)
+  const h = useRef(b.lines * 18 + 16) // 18px lines and the run's own padding
   const [on, setOn] = useState(b.start === 1)
   const [hl, setHl] = useState<typeof import('../../../lib/highlight') | null>(null)
   useEffect(() => {
@@ -278,6 +279,7 @@ function LargeBlock({ b, lang, root }: { b: Block; lang: string; root: React.Ref
   const body = useMemo(() => (on && hl && lang ? hl.highlightCode(lang, b.text) : null) ?? b.text, [on, hl, lang, b.text])
   return (
     <div ref={ref} className="fr-lblock" style={on ? undefined : { height: h.current }}>
+      {line !== undefined && <div className="fr-hit" style={{ top: `calc(var(--s-2) + ${(line - b.start) * 1.5}em)` }} aria-hidden="true" />}
       {on && <>
         <pre className="fr-gutter" aria-hidden="true">{Array.from({ length: b.lines }, (_, i) => b.start + i).join('\n')}</pre>
         <pre className="fr-src"><code>{body}</code></pre>
@@ -291,7 +293,7 @@ function LargeBlock({ b, lang, root }: { b: Block; lang: string; root: React.Ref
  * ponytail: the loaded text stays in memory (up to 256 MB); a block is highlighted on its own, so a string or comment that spans blocks is plain past the cut.
  * `remote`: the file is on another computer, so nothing loads until the owner asks ("Load anyway").
  */
-export function LargeText({ sessionId, path, size, lang, onSave, remote }: { sessionId: string; path: string; size: number; lang: string; onSave(): void; remote?: boolean }) {
+export function LargeText({ sessionId, path, size, lang, onSave, remote, line }: { /** Reads on to this line, marks it and scrolls to it. */ line?: number; sessionId: string; path: string; size: number; lang: string; onSave(): void; remote?: boolean }) {
   const [blocks, setBlocks] = useState<Block[]>([])
   const [next, setNext] = useState<number | null>(0)
   const [err, setErr] = useState<string | null>(null)
@@ -299,18 +301,20 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
   const [copied, setCopied] = useState(false)
   const busy = useRef(false)
   const carry = useRef({ text: '', lines: 0 }) // the unfinished last line of the slice before
+  const due = useRef<number | null>(0) // the slice to read next: scrolling and a linked line both ask, and one of them can ask late
   const scroller = useRef<HTMLDivElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
   const loaded = blocks.reduce((n, b) => n + b.text.length, 0)
   const rows = blocks.length ? blocks[blocks.length - 1]!.start + blocks[blocks.length - 1]!.lines - 1 : 0
   const more = useCallback(async (from: number) => {
-    if (busy.current) return
+    if (busy.current || from !== due.current) return
     busy.current = true
     try {
       const r = await viewApi.range(sessionId, path, from)
       const t = carry.current.text + r.text
       const cut = r.next === null ? t.length : t.lastIndexOf('\n') + 1 || t.length
       carry.current.text = t.slice(cut)
+      due.current = r.next
       const lines = t.slice(0, cut).split('\n'); if (lines[lines.length - 1] === '') lines.pop()
       setBlocks((old) => {
         const out = [...old]
@@ -321,7 +325,7 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
       setNext(r.next !== null && r.next < CAP ? r.next : null)
     } catch (e) { setErr(errText(e)); setNext(null) } finally { busy.current = false }
   }, [sessionId, path])
-  useEffect(() => { setBlocks([]); carry.current = { text: '', lines: 0 }; setNext(0); setErr(null); setGo(!remote) }, [sessionId, path, remote])
+  useEffect(() => { setBlocks([]); carry.current = { text: '', lines: 0 }; due.current = 0; setNext(0); setErr(null); setGo(!remote) }, [sessionId, path, remote])
   useEffect(() => { // read on while the end is near the screen
     if (!go || next === null || rows >= MAX_ROWS) return
     const el = sentinel.current
@@ -330,6 +334,15 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
     io.observe(el)
     return () => io.disconnect()
   }, [go, next, more, rows, blocks.length])
+  const seek = !!line && rows < line && (next === null || next < SEEK_CAP)
+  useEffect(() => { if (go && seek && next !== null) void more(next) }, [go, seek, next, more, rows])
+  const went = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => { // once per line: what loads later must not pull the reader back
+    const el = scroller.current, hit = el?.querySelector<HTMLElement>('.fr-hit'), run = hit?.offsetParent
+    if (!line || !el || !hit || !(run instanceof HTMLElement) || went.current === line) return
+    went.current = line
+    el.scrollTop = run.offsetTop + hit.offsetTop - 36 // layout offsets, not rects: a dialog still scaling in is a thousand pixels off this far down
+  }, [line, rows, go])
   const done = next === null || rows >= MAX_ROWS
   return (
     <>
@@ -340,10 +353,11 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
         {go && blocks.length > 0 && <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(blocks.map((b) => b.text).join('')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? tl('Copied') : tl('Copy loaded text')}</Button>}
         <Button size="sm" variant="ghost" data-testid="files-save-large" onClick={onSave}>{tl('Save')}</Button>
         {go && done && (size > CAP || rows >= MAX_ROWS) && ` ${tl("Stopped at the viewer's limit; Save has the whole file.")}`}
-        {loaded > HL_CAP && ` ${tl('Highlighting is off past 64 MB.')}`}</p>
+        {loaded > HL_CAP && ` ${tl('Highlighting is off past 64 MB.')}`}
+        {!!line && go && rows > 0 && rows < line && !err && (next === null ? (size > CAP ? '' : ` ${tl('Line {line} is past the end of this file.', { line })}`) : !seek ? ` ${tl('Line {line} is further down. Load more to reach it.', { line })}` : '')}</p>
       {go && (
         <div className="fr-code fr-large" ref={scroller} data-testid="files-code" tabIndex={0}>
-          {blocks.map((b) => <LargeBlock key={b.start} b={b} lang={loaded > HL_CAP ? '' : lang} root={scroller} />)}
+          {blocks.map((b) => <LargeBlock key={b.start} b={b} lang={loaded > HL_CAP ? '' : lang} root={scroller} line={line && line >= b.start && line < b.start + b.lines ? line : undefined} />)}
           <div ref={sentinel} className="fr-lend" aria-hidden="true" />
         </div>
       )}

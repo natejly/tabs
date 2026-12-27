@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { BotFile, Entry } from '@boathouse/protocol'
+import type { BotFile, Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { reviewedVersion } from './review.js'

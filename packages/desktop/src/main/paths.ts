@@ -1,4 +1,4 @@
-import { holdsData, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { holdsData, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot } from '@tabs/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
 import { redactLines, rotateLog } from './logic'
@@ -36,17 +36,17 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
 
 /** cwd and env for a packaged child. Never cwd = Resources: children inherit it, and a relative write there (Python's __pycache__) breaks the codesign seal. */
 export function packagedFork(env: Record<string, string>, resources: string, root: string): { cwd: string; env: Record<string, string> } {
-  return { cwd: root, env: { PYTHONDONTWRITEBYTECODE: '1', ...env, BOATHOUSE_RESOURCES: resources } }
+  return { cwd: root, env: { PYTHONDONTWRITEBYTECODE: '1', ...env, TABS_RESOURCES: resources } }
 }
 
 /**
  * Packaged: the bundle in Resources runs as an Electron utilityProcess (Node environment, child of this app, killed when it quits).
- * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to <name>.log in `logs`.
+ * TABS_RESOURCES tells the server where docs/ and bin/ live. Output goes to <name>.log in `logs`.
  */
 export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>, logs = logsDir()): UtilityProcess {
   env = { ...env }
-  delete env.BOATHOUSE_FAKE_PROVIDER // test-harness switches never reach a packaged build
-  delete env.BOATHOUSE_NO_DAEMON
+  delete env.TABS_FAKE_PROVIDER // test-harness switches never reach a packaged build
+  delete env.TABS_NO_DAEMON
   const spec = packagedFork(env, process.resourcesPath, dataRoot())
   const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     ...spec,

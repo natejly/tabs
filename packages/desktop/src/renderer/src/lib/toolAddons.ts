@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import type { ComponentType } from 'react'
 
 export type ToolAddonProps = { tool: Extract<EntryBody, { kind: 'tool_call' }>; agentId?: string }

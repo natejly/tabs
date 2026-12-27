@@ -1,4 +1,4 @@
-import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, CODE_WORKFLOW_WHY, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, CODE_WORKFLOW_WHY, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { ownerSeen } from '../../ownerseen.js'
@@ -10,7 +10,7 @@ import { assemble } from './attachmap.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
-import { CODE_ATTACH_LIMITS, SCRATCH_REPO } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS, SCRATCH_REPO } from '@tabs/protocol'
 import { REF_OK } from './git.js'
 import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
@@ -35,7 +35,7 @@ import { isClaudeModel } from './intent.js'
 import { EFFORTS } from './modelswitch.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
-export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
+export const ownerEnv = { fake: process.env.TABS_FAKE_PROVIDER === '1' }
 
 export type EngineView = CodeEngineView
 

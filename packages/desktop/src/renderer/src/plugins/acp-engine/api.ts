@@ -1,4 +1,4 @@
-import type { AcpAgentInput, AcpAgentsRes, AcpRegistryRes } from '@boathouse/protocol'
+import type { AcpAgentInput, AcpAgentsRes, AcpRegistryRes } from '@tabs/protocol'
 import { req } from '../../api'
 
 // acp-engine plugin routes (owner auth).
