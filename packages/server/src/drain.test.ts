@@ -13,6 +13,7 @@ import { drain } from './drain.js'
 import { Loop } from './loop.js'
 import { createCrew } from './plugins/crew/store.js'
 import { roomIdle, roomOf } from './plugins/crew/driver.js'
+import { LIMITS } from './plugins/crew/room.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { startJobs } from './plugins/jobs.js'
 import { holdOf } from './plugins/routines/hold.js'
@@ -382,12 +383,15 @@ async function openRoom(...ben: Parameters<Cast['say']>[1][]) {
 }
 
 test('crews: the open room takes a message that arrives during the stop, with its @mention, and nobody is asked again after the start', async () => {
-  const { cast, s, ctx, b, crew, asked, spoke } = await openRoom({ text: 'Booked it.' })
+  const { cast, s, ctx, a, b, crew, asked, spoke } = await openRoom({ text: 'Booked it.' })
+  const { botMsgs } = LIMITS
   try {
+    LIMITS.botMsgs = 3 // the room ends on Ann's last words: Ben has not read those, and they are no reason to go on
+    cast.say(a, { text: 'Good hotel.' })
     const done = drain(ctx, 60_000)
     await ctx.loop.sendPrompt({ agentId: crew, messageId: 'r2', text: '@Ben BOOK THE HOTEL please' })
     assert.equal(await done, true)
-    assert.deepEqual(spoke(ctx), ['Ann first', 'Booked it.'])
+    assert.deepEqual(spoke(ctx), ['Ann first', 'Booked it.', 'Good hotel.'])
     s.down(ctx)
 
     const n = cast.calls.length
@@ -395,10 +399,10 @@ test('crews: the open room takes a message that arrives during the stop, with it
     const next = await s.up()
     await sleep(300)
     await roomIdle(next, crew)
-    assert.deepEqual([cast.calls.length, spoke(next)], [n, ['Ann first', 'Booked it.']])
+    assert.deepEqual([cast.calls.length, spoke(next)], [n, ['Ann first', 'Booked it.', 'Good hotel.']])
     assert.equal(asked(b).length, 1)
     assert.match(asked(b)[0]!, /BOOK THE HOTEL.*You were @mentioned, so reply/, 'and he could not have passed')
-  } finally { s.end() }
+  } finally { LIMITS.botMsgs = botMsgs; s.end() }
 })
 
 test('crews: a turn on such a message that the stop cuts off is not a turn on it: it is asked again after the start', async () => {

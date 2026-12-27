@@ -44,14 +44,17 @@ function openRoom(ctx: Ctx, crew: Crew, msg: RoomMsg): Room {
 }
 /**
  * At the start: each crew that got messages meanwhile opens one room, on the owner's last one if there is any. The others join it, so a Bot that wrote still gets its answer.
- * A room that was open during the stop may have dealt with a message already: a Bot that had its turn on it is not asked again.
+ * A room that was open during the stop may have dealt with a message already: a Bot that had its turn on it is not asked again, and one that everybody had a turn on opens nothing.
  */
 export function openWaiting(ctx: Ctx): void {
   const all = waiting(ctx)
   drop(ctx)
   for (const [id, kept] of Object.entries(all)) {
-    const crew = crews(ctx).get(id), msgs = crew ? kept.map((m) => ({ ...m, read: crew.memberIds.filter((b) => hasRead(ctx, crew, b, m.id)) })) : []
-    if (!crew || !msgs.length || of(ctx).get(id)?.active || ctx.settings.get().halted) continue
+    const crew = crews(ctx).get(id)
+    if (!crew) continue
+    const bots = crew.memberIds.filter((b) => { const a = ctx.agents.get(b); return !!a && !a.archived })
+    const msgs = kept.map((m) => ({ ...m, read: bots.filter((b) => hasRead(ctx, crew, b, m.id)) })).filter((m) => m.from || m.read.length < bots.length)
+    if (!msgs.length || of(ctx).get(id)?.active || ctx.settings.get().halted) continue
     const first = msgs.filter((m) => m.by === 'owner').at(-1) ?? msgs[0]!
     const room = openRoom(ctx, crew, first)
     for (const m of msgs) if (m !== first) room.inject(m)
