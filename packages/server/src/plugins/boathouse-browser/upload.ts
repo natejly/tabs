@@ -2,8 +2,8 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { BotFile } from '@boathouse/protocol'
-import { readBlob } from '../../uploads/blobs.js'
 import type { ToolCtx } from '../../tools/types.js'
+import { libraryBytes } from '../files/export.js'
 import { find, taint } from '../files/tools.js'
 
 export const MAX_UPLOAD = 25 * 1_048_576
@@ -23,8 +23,7 @@ export function fileOf(c: ToolCtx, name: unknown): BotFile {
  */
 export function stage(c: ToolCtx, f: BotFile): string {
   taint(c, f.source) // a file that came from the web stays untrusted when it goes back into a page
-  const bytes = f.blobId ? readBlob(c.ctx.cfg.dataRoot, f.blobId) : Buffer.from(f.text, 'utf8')
-  if (!bytes) throw new Error(`${f.name} could not be read.`)
+  const bytes = libraryBytes(c.ctx, f)
   if (bytes.length > MAX_UPLOAD) throw new Error(`${f.name} is larger than ${MAX_UPLOAD / 1_048_576} MB, too big to upload.`)
   const root = join(c.ctx.cfg.dataRoot, 'boathouse-browser', 'uploads', c.t.agent.id)
   mkdirSync(root, { recursive: true, mode: 0o700 })

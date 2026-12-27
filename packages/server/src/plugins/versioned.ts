@@ -21,16 +21,16 @@ export interface VSpec {
   readTool: string
   /** Further item fields each version also keeps, and a restore brings back with the body (genui: its `data`). */
   extra?: string[]
-  /** Recomputes fields that depend on the body, for a restored item (genui: the plain-text fallback). */
-  derive?(item: any): Record<string, unknown>
+  /** Recomputes fields that depend on the body, for a restored item (genui: the plain-text fallback). `from`: the version it is restored to, when it is one. */
+  derive?(item: any, from?: Record<string, unknown>): Record<string, unknown>
   /** Extra fields for the one-version GET (canvas: its format and compiled js). */
   versionOut?(v: Record<string, unknown>): Record<string, unknown>
   /** What `DELETE <base>/:id` does instead of removing for good (canvas: move to the Trash). False = no such item. */
   trash?(ctx: Ctx, id: string): boolean
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
-  /** Runs before a restore writes (files: an uncommitted owner draft becomes its own version first). */
-  beforeRestore?(ctx: Ctx, id: string): void
+  /** Runs before a restore writes (files: an uncommitted owner draft becomes its own version first). `version`: the one being restored, if a whole one is. Throw to refuse. */
+  beforeRestore?(ctx: Ctx, id: string, version?: number): void
   /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
   stores?: { items(ctx: Ctx): CollLike<any>; versions(ctx: Ctx): CollLike<any> }
 }
@@ -176,14 +176,14 @@ export function versioned<T extends VItem>(s: VSpec) {
   }
 
   function restore(ctx: Ctx, id: string, version: number): T {
-    s.beforeRestore?.(ctx, id)
+    s.beforeRestore?.(ctx, id, version)
     const c = items(ctx).get(id)
     if (!c) throw new Error(`No such ${s.noun}`)
     const v = versions(ctx).get(`${id}:${version}`)
     if (!v) throw new Error(`No such version ${version}`)
     const back = { ...c, [s.body]: v[s.body], [s.title]: v[s.title] } as Record<string, unknown>
     for (const k of s.extra ?? []) if (k in v) back[k] = v[k]; else delete back[k] // an older version without it had none
-    return write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner', 'restore')
+    return write(ctx, { ...(back as unknown as T), ...s.derive?.(back, v) }, 'owner', 'restore')
   }
 
   function remove(ctx: Ctx, id: string): boolean {

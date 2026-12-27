@@ -112,7 +112,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
     : view === 'slides' ? <SlidesView path={`${f.base}/slides`} thumb={{ type: isAtt ? 'attachment' : 'file', id: item.id, version: isAtt ? undefined : item.version }} />
     : view === 'docx' ? <DocxView path={`${f.base}/docx`} text={f.text} />
     : view === 'image' ? <ImageView load={loadBlob} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
-    : f.kind === 'other' && f.blob && inspectKind(f.name) ? <InspectView kind={inspectKind(f.name)!} base={f.base} name={displayName(f.name)} load={loadBlob} />
+    : f.kind === 'other' && f.blob && inspectKind(f.name) ? <InspectView kind={inspectKind(f.name)!} base={f.base} name={displayName(f.name)} load={loadBlob} transcript={isAtt} />
     : f.kind === 'other' && !isAtt && LEGACY.test(f.name) ? <LegacyQuick id={item.id} name={displayName(f.name)} />
     : f.kind === 'other' ? <p className="hint pad">{t('No preview for this kind of file. Use Download to save it.')}</p>
     : <TextPreview name={f.name} text={full ?? f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} onLoadAll={f.blob && (f.kind === 'text' || f.kind === 'md') ? async () => { setFull(new TextDecoder().decode(await api.bytes(f.blob!))) } : undefined} embeds={f.agentId && !isAtt ? { agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(f) } : undefined} />

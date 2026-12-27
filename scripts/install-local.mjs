@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch } from './install-backups.mjs'
+import { cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
 import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -25,22 +25,24 @@ const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit',
 const out = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', ...opts }).trim()
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
 const freePort = () => new Promise((res, rej) => { const s = createServer().once('error', rej).listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
-async function until(what, ms, fn) {
-  const end = Date.now() + ms
-  while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch (e) { if (e.fatal) throw e } ; await sleep(500) }
-  fail(`timed out after ${ms / 1000}s waiting for ${what}`)
+async function until(what, ms, fn, upgrading = () => false) {
+  const start = Date.now()
+  let end = start + ms
+  while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch (e) { if (e.fatal) throw e } ; await sleep(500); end = waitEnd({ start, end, now: Date.now(), ms, upgrading: upgrading() }) }
+  fail(`timed out after ${Math.round((Date.now() - start) / 1000)}s waiting for ${what}`)
 }
 const getJson = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null }
 /** The active backend (settings.json in the data root): its remote URL, else the local server. Waits for that one's /health. */
 async function waitActiveHealth() {
-  let url = 'http://127.0.0.1:4000', name = 'local server'
+  let url = 'http://127.0.0.1:4000', name = 'local server', upgrading
   try {
     const { resolveDataRoot } = await import(resolve(root, 'packages/protocol/src/dataroot.ts'))
+    upgrading = () => existsSync(resolve(resolveDataRoot(), 'upgrade-progress.json')) // the server answers only after it
     const s = JSON.parse(readFileSync(resolve(resolveDataRoot(), 'settings.json'), 'utf8'))
     const b = (s.backends ?? []).find((x) => x.id === s.activeBackendId && x.kind === 'remote' && x.url)
     if (b) { url = b.url.replace(/\/+$/, ''); name = `remote backend ${b.name ?? url}` }
   } catch {} // no settings yet: the local server
-  const health = await until(`${url}/health`, 30_000, () => getJson(`${url}/health`))
+  const health = await until(`${url}/health`, 30_000, () => getJson(`${url}/health`), upgrading)
   return { health, name }
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
