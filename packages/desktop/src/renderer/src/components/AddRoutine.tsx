@@ -50,6 +50,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
     api.plugins(botId).then((p) => { if (!dead) setPlugins(p) }).catch(() => {})
     return () => { dead = true }
   }, [botId])
+  const turnOn = async (app: string, id: string) => { setErr(null); try { await api.setAppAgent(app, id, true); setPlugins(await api.plugins(id)) } catch (e) { setErr(e) } }
   const events = useMemo(() => pluginEvents(plugins), [plugins])
   const ev = events.find((e) => e.value === kind)
   const TriggerField = triggerFields[kind]
@@ -123,7 +124,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
       {kind === 'once' && <Field label={t('Date and time')}>{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
       {kind === 'webhook' && <p className="hint">{t('You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {advanced} for it to work.', { advanced: SETTINGS_PATHS.advanced })}</p>}
       {ev?.state === 'needs_connection' && <Banner kind="warn">{t('{app} is not connected, so this will not run yet. Connect it on the Apps page.', { app: ev.app })}</Banner>}
-      {ev?.state === 'available' && botId && <Banner kind="warn">{t('{app} is off for this Bot, so this will not run until you turn it on.', { app: ev.app })}</Banner>}
+      {ev?.state === 'available' && botId && <Banner kind="warn" onRetry={() => void turnOn(kind.split('|')[0]!, botId)} retryLabel={t('Turn on')}>{t('{app} is off for this Bot, so this will not run until you turn it on.', { app: ev.app })}</Banner>}
       {ev && ev.keys.length > 0 && (
         <Field label={ev.keyLabel ?? t('Only for')}>{(id) => <Select id={id} label={ev.keyLabel ?? t('Only for')} value={key} onChange={setKey} options={[...(ev.keyDefault === undefined ? [{ value: '', label: t('Anything') }] : []), ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
       )}

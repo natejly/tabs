@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
 import { shotPath } from '../shot'
+
+const Database = createRequire(join(import.meta.dirname, '../../../server/package.json'))('better-sqlite3')
 
 // Routines that start on a calendar event or on GitHub activity, made in the Add routine dialog. `gh` is a script of our own, ahead of any real one, and the Google account is a row with no usable token: nothing leaves this computer.
 const BIN = mkdtempSync(join(tmpdir(), 'evt-gh-'))
@@ -92,8 +94,14 @@ test('GitHub: a repository that is not in the list is typed; signed out says so 
     const again = await start(page, env, 'Evt Signed out', []) // and Watches is off for this Bot
     await pick(page, again.dlg.getByLabel('When', { exact: true }), 'GitHub pull request (Watches)')
     await expect(again.dlg.getByText('Watches is off for this Bot, so this will not run until you turn it on.')).toBeVisible()
-    await expect(again.dlg.getByText(/GitHub is not signed in on this computer/)).toBeVisible({ timeout: 15_000 }) // the repositories used above are still offered
+    await expect(again.dlg.getByText(/GitHub is not signed in on this computer/)).toBeVisible({ timeout: 15_000 })
     await page.screenshot({ path: shotPath('routine-event-triggers', 'github-signed-out.png') })
+    await again.dlg.getByRole('button', { name: 'Turn on' }).click()
+    await expect(again.dlg.getByText(/Watches is off for this Bot/)).toHaveCount(0)
+    await again.dlg.getByLabel('Repository').fill('me/app') // no list to pick from: it is typed, and the routine waits for the sign-in
+    await again.dlg.getByRole('button', { name: 'Save' }).click()
+    await expect(again.dlg).toHaveCount(0)
+    expect(await again.routine()).toMatchObject({ trigger: { key: 'opened@me/app' }, triggerText: 'Pull request opened in me/app' })
   } finally { rmSync(SIGNED_OUT) }
 })
 
@@ -105,7 +113,9 @@ test('calendar: not connected is said; with an account, minutes and account are 
   await page.screenshot({ path: shotPath('routine-event-triggers', 'calendar-not-connected.png') })
   await dlg.getByRole('button', { name: 'Cancel' }).click()
 
-  execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', tasks: 'read', drive: 'read' } })}')`])
+  const db = new Database(join(env.root, 'data', 'server.db'))
+  db.prepare('INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES(?, NULL, ?)').run('acct1', JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', tasks: 'read', drive: 'read' } }))
+  db.close()
   const two = await start(page, env, 'Evt Calendar 2', ['google'])
   await pick(page, two.dlg.getByLabel('When', { exact: true }), 'Calendar event starting (Google Workspace)')
   await expect(two.dlg.getByText(/is not connected/)).toHaveCount(0)
