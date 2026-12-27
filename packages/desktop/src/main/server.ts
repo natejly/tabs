@@ -11,6 +11,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { sealedSpawn } from './spawnGuard'
+import { KEEPS_EXITING } from './windowLifecycleLogic'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
@@ -100,7 +101,7 @@ export async function ensureServer(): Promise<void> {
   // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
   while (!lifecycle.isQuitting) {
     if (await healthy()) return
-    if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
+    if (failures >= 5) throw new Error(KEEPS_EXITING)
     const holder = inUseSince ? lockHolder(dataRoot()) : undefined
     inUseSince = silentSince(inUseSince, existsSync(dataFile('upgrade-progress.json')), Date.now())
     if (inUseSince && (!holder || holder.pid !== spawned?.pid)) {
