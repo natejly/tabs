@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { isHtmlFileName } from '../../../../../shared/htmlPage'
@@ -119,8 +119,11 @@ const saveFailure = (e: unknown): { text: string; stale: boolean; retry?: boolea
   return { text: errText(e), stale: status === 409 }
 }
 
+/** Asks the pane whether its file may be left. What Autosave has not written yet is saved first; only what could not be saved, or an edit with Autosave off, is asked about. */
+export type LeaveFile = MutableRefObject<(() => Promise<boolean>) | null>
+
 /** A file's viewer and editor. In the Files view it has a Back and clickable crumbs; as a tab of its own (`FilePane`) or over the chat (`FileDialog`) it has neither. `line` shows the source at that line, whatever view the file was last left in. */
-export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, onCrumb, onList, onGo }: { session: TabCtx['session']; path: string; line?: number; /** The text takes the focus once it is in, so the arrow keys scroll it. */ autoFocus?: boolean; onBack?: () => void; onDirty(d: boolean): void; onCrumb?: (dir: string) => void; onList?: (dir: string) => Promise<FileEntry[]>; onGo?: (e: FileEntry) => void }) {
+export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, leaving, onCrumb, onList, onGo }: { session: TabCtx['session']; path: string; line?: number; /** The text takes the focus once it is in, so the arrow keys scroll it. */ autoFocus?: boolean; onBack?: () => void; onDirty(d: boolean): void; leaving?: LeaveFile; onCrumb?: (dir: string) => void; onList?: (dir: string) => Promise<FileEntry[]>; onGo?: (e: FileEntry) => void }) {
   const [crumbMenu, setCrumbMenu] = useState<{ x: number; y: number; items: MenuEntry[]; label: string } | null>(null)
   const sibMenu = (parent: string, ev: React.MouseEvent) => { // the crumb's dropdown: the entries beside it, to jump to one
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
@@ -158,10 +161,11 @@ export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, o
   const setRendered = (v: boolean) => { setAtLine(false); setRenderedPref(v) }
   const [copied, setCopied] = useState(false)
   const inflight = useRef(false)
+  const held = useRef(false) // the Discard question is up: no save may run behind it, or Discard would keep the edit
   const [tick, setTick] = useState(0)
   /** `auto` keeps the editor open (autosave); the Save button leaves it. */
   const save = async (auto = false) => {
-    if (!p?.version || draft === null || inflight.current || !dirty) return
+    if (!p?.version || draft === null || inflight.current || !dirty || (auto && held.current)) return
     inflight.current = true; if (!auto) setSaving(true); setSaveErr((e) => (e?.retry ? e : null))
     const sent = restoreEndings(p.text, draft) // the textarea holds LF only; the file keeps its own line endings
     try {
@@ -184,6 +188,24 @@ export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, o
     const t = setTimeout(() => void save(true), 500)
     return () => clearTimeout(t)
   }, [draft, autosave, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- save reads the latest state through this render
+  /** The Discard question. Yes drops the edit; no lets Autosave go on. */
+  const discard = async (then?: (ok: boolean) => void) => {
+    held.current = true
+    const ok = await askConfirm({ title: t('Discard your changes?'), body: t('This file has unsaved edits.'), confirmLabel: t('Discard'), danger: true })
+    if (ok) { setDraft(null); setSaveErr(null) } else { held.current = false; setTick((n) => n + 1) }
+    then?.(ok)
+  }
+  const [leave, setLeave] = useState<{ go(ok: boolean): void } | null>(null)
+  useEffect(() => { if (!leaving) return; leaving.current = () => new Promise((go) => setLeave({ go })); return () => { leaving.current = null } }, [leaving])
+  useEffect(() => { // on the way out: runs again after each save, so it always judges what is on disk now
+    if (!leave || held.current) return
+    const end = (ok: boolean) => { setLeave(null); leave.go(ok) }
+    const ask = () => void discard(end)
+    if (!dirty) return end(true)
+    if (!inflight.current) { if (!autosave || saveErr) return ask(); void save() }
+    const h = setTimeout(ask, 2000) // a server that does not answer must not keep the owner here
+    return () => clearTimeout(h)
+  }, [leave, dirty, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- the rest is read as of that save
   useEffect(() => { // no connection, or no write access for now: the edit stays in the editor and is saved again when it returns
     if (!saveErr?.retry || draft === null) return
     const again = () => void save(true)
@@ -248,9 +270,9 @@ export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, o
         {p && !p.binary && !media && !whole && !asTable && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
         {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? t('Source') : t('Preview')}</Button>}
         {doc === 'table' && draft === null && p && !p.binary && !p.truncated && <Button size="sm" variant="ghost" aria-pressed={table} data-testid="files-table-toggle" onClick={() => setTable(!table)}>{table ? t('Source') : t('Table')}</Button>}
-        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
+        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { held.current = false; setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
-          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: t('Discard your changes?'), body: `${name} has unsaved edits.`, confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>{t('Cancel')}</Button>
+          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (dirty) return void discard(); setDraft(null); setSaveErr(null) }}>{t('Cancel')}</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
           <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? t('Done') : t('Save')}</Button>
         </>}
@@ -298,7 +320,8 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   const filesHere = useFilesHere(session.machineId)
   const dirty = useRef(false)
   const onDirty = useCallback((d: boolean) => { dirty.current = d; setDirty?.(d) }, [setDirty])
-  const leave = useCallback(async () => !dirty.current || askConfirm({ title: t('Discard your changes?'), body: 'This file has unsaved edits.', confirmLabel: t('Discard'), danger: true }), [])
+  const leaving: LeaveFile = useRef(null)
+  const leave = useCallback(async () => !dirty.current || !leaving.current || leaving.current(), [])
   const [ignored, setIgnored] = useState(false)
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(() => new Set(readOpen(cwd)))
@@ -484,7 +507,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
       {hidden && <Tip label={t('Show the file tree (Cmd+F searches it)')}><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label={t('Show file tree')} onClick={() => setHidden(false)} /></Tip>}
-      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} leaving={leaving} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e, menu.copyable)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )

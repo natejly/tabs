@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -61,6 +61,12 @@ async function boot(page: any, env: any): Promise<Locator> {
     window.fetch = async (input: any, init?: any) => {
       const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
       if (u.pathname === `/api/claude-code/sessions/${id}/events`) return new Response(JSON.stringify(events.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0))), { status: 200, headers: { 'content-type': 'application/json' } })
+      const slow = window as any // a test makes the folder lookup or a save slow, or a save refused
+      if (slow.lookupMs && u.pathname === `/api/claude-code/sessions/${id}/files`) await new Promise((r) => setTimeout(r, slow.lookupMs))
+      if (init?.method === 'PUT' && u.pathname === `/api/claude-code/sessions/${id}/file`) {
+        if (slow.saveMs) await new Promise((r) => setTimeout(r, slow.saveMs))
+        if (slow.refuse) return new Response(JSON.stringify({ error: 'The file changed' }), { status: 409, headers: { 'content-type': 'application/json' } })
+      }
       return orig(input, init)
     }
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { (window as any).copiedText = x }, readText: async () => '', write: async () => {} } })
@@ -231,4 +237,123 @@ test('links have the reply menu, and Copy file puts the file on the clipboard', 
   await expect(row('Copy path')).toBeVisible()
   await expect(row('Copy file')).toHaveCount(0)
   await page.keyboard.press('Escape')
+})
+
+test('leaving an edit: Autosave saves it on the way out, and Discard never leaves it on disk', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const file = join(wt, 'src', 'greeting.ts'), was = readFileSync(file, 'utf8'), disk = () => readFileSync(file, 'utf8')
+  const dialog = page.getByRole('dialog', { name: 'greeting.ts' }), ask = page.getByRole('dialog', { name: 'Discard your changes?' }).or(page.getByRole('alertdialog', { name: 'Discard your changes?' }))
+  const edit = async () => { await linkIn(scroll, 'greeting.ts').click(); await dialog.getByTestId('files-edit').click(); await expect(dialog.getByTestId('files-editor')).toBeFocused() }
+  /** Types at the top and presses a button well inside the 500 ms Autosave waits, however busy the machine is. */
+  const typeThen = (text: string, press: string, ms = 60) => dialog.evaluate(async (el, { text, press, ms }) => {
+    const ta = el.querySelector('textarea')!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, text + ta.value); ta.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, ms)); el.querySelector<HTMLElement>(press)!.click()
+  }, { text, press, ms })
+  const close = '[aria-label="Close"]', cancel = '[data-testid="files-cancel"]', past = () => page.waitForTimeout(1200) // longer than Autosave waits
+
+  // Autosave on (the default): saved, and nothing is asked.
+  await edit(); await typeThen('// one\n', close)
+  await expect(dialog).toHaveCount(0)
+  await expect(ask).toHaveCount(0)
+  await expect(linkIn(scroll, 'greeting.ts')).toBeFocused()
+  expect(disk()).toBe(`// one\n${was}`)
+  // A save on its way is waited for, and what was typed since goes with it.
+  await page.evaluate(() => { (window as any).saveMs = 700 })
+  await edit(); await typeThen('// two\n', '.fv-path', 600); await typeThen('// three\n', close)
+  await expect(dialog).toHaveCount(0)
+  expect(disk()).toBe(`// three\n// two\n// one\n${was}`)
+  // A server that does not answer: the question comes instead.
+  await page.evaluate(() => { (window as any).saveMs = 6000 })
+  await edit(); await typeThen('// four\n', close)
+  await expect(ask).toBeVisible()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog.getByTestId('files-saved')).toBeVisible({ timeout: 15_000 })
+  await page.evaluate(() => { (window as any).saveMs = 0 })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  writeFileSync(file, was)
+
+  // The editor's own Cancel asks, and Autosave waits for the answer: no goes on saving, yes drops the edit for good.
+  await edit(); await typeThen('// five\n', cancel)
+  await expect(ask).toBeVisible()
+  await shot(page, 'discard', info)
+  await past()
+  expect(disk()).toBe(was)
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(disk).toBe(`// five\n${was}`)
+  await typeThen('// six\n', cancel)
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await expect(dialog.getByTestId('files-code')).toContainText('// five')
+  await past()
+  expect(disk()).toBe(`// five\n${was}`)
+  await dialog.getByTestId('files-edit').click() // and the next edit is saved again
+  await typeThen('// seven\n', '.fv-path')
+  await expect.poll(disk).toBe(`// seven\n// five\n${was}`)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // A save that is refused is asked about, and Discard keeps what is on disk.
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 409' })
+  const now = disk()
+  await page.evaluate(() => { (window as any).refuse = true })
+  await edit(); await typeThen('// eight\n', close)
+  await expect(ask).toBeVisible()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog.getByTestId('files-conflict')).toBeVisible()
+  await expect(dialog.getByTestId('files-editor')).toHaveValue(`// eight\n${now}`)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.evaluate(() => { (window as any).refuse = false })
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await expect(dialog).toHaveCount(0)
+  await past()
+  expect(disk()).toBe(now)
+
+  // Autosave off: always asked.
+  await edit(); await dialog.getByRole('checkbox', { name: 'Autosave' }).click()
+  await typeThen('// nine\n', close)
+  await expect(ask).toBeVisible()
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await expect(dialog).toHaveCount(0)
+  await past()
+  expect(disk()).toBe(now)
+  // The Files view asks the same way: with Autosave on, going back saves.
+  await linkIn(scroll, 'greeting.ts').click({ modifiers: ['ControlOrMeta'] })
+  const files = page.getByTestId('code-files')
+  await files.getByTestId('files-edit').click()
+  await files.getByRole('checkbox', { name: 'Autosave' }).click()
+  await files.getByTestId('files-editor').pressSequentially('// ten ')
+  await files.getByRole('button', { name: 'Files', exact: true }).click()
+  await expect(files).toHaveAttribute('data-open', 'tree')
+  await expect(ask).toHaveCount(0)
+  await expect.poll(disk).toContain('// ten ')
+})
+
+test('a link still being looked up opens nothing over the tab chosen since', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const chips = page.locator('.top-rail .bs-body'), front = page.locator('.top-rail .bs-body[aria-selected="true"]')
+  const session = (await front.getAttribute('aria-label'))!
+  await page.keyboard.press('ControlOrMeta+t') // another tab to go to
+  await page.getByTestId('newtab').waitFor()
+  const other = (await front.getAttribute('aria-label'))!
+  expect(other).not.toBe(session)
+  await chips.and(page.getByRole('tab', { name: session, exact: true })).click()
+  for (const [link, ms] of [['its title', 1500], ['the folder', 200]] as const) { // a file past the 300 ms wait; a folder that answers before it
+    await expect(linkIn(scroll, link)).toBeVisible()
+    await page.evaluate((ms) => { (window as any).lookupMs = ms }, ms)
+    await linkIn(scroll, link).evaluate(async (el, other) => {
+      (el as HTMLElement).click(); await new Promise((r) => setTimeout(r, 50))
+      ;[...document.querySelectorAll<HTMLElement>('.top-rail .bs-body')].find((x) => x.getAttribute('aria-label') === other)!.click()
+    }, other)
+    await page.waitForTimeout(ms + 600)
+    await expect(page.getByTestId('file-dialog')).toHaveCount(0)
+    await expect(page.getByTestId('code-files').filter({ visible: true })).toHaveCount(0)
+    await expect(front).toHaveAttribute('aria-label', other)
+    await chips.and(page.getByRole('tab', { name: session, exact: true })).click()
+  }
+  // The tab is as usable as before.
+  await linkIn(scroll, 'the folder').click()
+  await expect(page.getByTestId('code-files').filter({ visible: true })).toHaveAttribute('data-open', 'tree')
 })

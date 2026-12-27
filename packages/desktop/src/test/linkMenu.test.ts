@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { canCopyFile } from '../renderer/src/lib/copyFile'
 import { fileLinkItems, webLinkItems } from '../renderer/src/components/linkMenu'
-import { isFolder, openLinked } from '../renderer/src/plugins/claude-code/tab/openFile'
+import { dropLinked, isFolder, openLinked } from '../renderer/src/plugins/claude-code/tab/openFile'
 import { viewApi, type FileEntry } from '../renderer/src/plugins/claude-code/tab/viewApi'
 import type { MenuItem } from '../renderer/src/ui'
 import { t as words } from '../shared/i18n'
@@ -71,11 +71,11 @@ test('whether a file can be copied: only here, only when the app says so, and ne
 })
 
 /** Runs a click with a lookup the test answers itself. */
-function click(rel: string, line?: number, wait = 5) {
+function click(rel: string, line?: number, wait = 5, sessionId = 's') {
   const log: string[] = []
   let answer!: (folder: boolean) => void, fail!: () => void
   const ask = () => new Promise<boolean>((r, x) => { answer = r; fail = () => x(new Error('offline')) })
-  const done = openLinked('s', rel, line, { show: () => log.push('show'), hide: () => log.push('hide'), panel: () => log.push('panel') }, ask, wait)
+  const done = openLinked(sessionId, rel, line, { show: () => log.push('show'), hide: () => log.push('hide'), panel: () => log.push('panel') }, ask, wait)
   return { log, done, answer: (x: boolean) => answer(x), fail: () => fail() }
 }
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -105,20 +105,31 @@ test('a slow answer shows the dialog meanwhile; the newest click wins', async ()
   assert.deepEqual([first.log, second.log], [[], ['show']])
 })
 
+test('a click left behind with its tab opens nothing, and another tab leaving takes only its own', async () => {
+  const slow = click('src/a.ts'); dropLinked('s'); await later(30)
+  assert.deepEqual(slow.log, [], 'the wait ran out behind another tab')
+  slow.answer(false); await slow.done
+  const dir = click('src', undefined, 1000); dropLinked('s'); dir.answer(true); await dir.done
+  assert.deepEqual([slow.log, dir.log], [[], []])
+  const kept = click('src', undefined, 1000, 'b'); dropLinked('s'); kept.answer(true); await kept.done
+  assert.deepEqual(kept.log, ['panel'])
+})
+
 test('a folder is looked up in its parent, so a file is never asked for as a folder', async (t) => {
   const asked: string[] = []
   const e = (name: string, kind: FileEntry['kind']): FileEntry => ({ name, path: `src/${name}`, kind })
   let truncated = false
   t.mock.method(viewApi, 'files', async (_: string, path: string) => {
     asked.push(path)
-    if (path !== 'src' && path !== '') { if (path === 'src/link' || path === 'src/far') return { path, entries: [], truncated: false }; throw new Error('Not a folder') }
+    if (path !== 'src' && path !== '') { if (['src/link', 'src/far', 'SRC'].includes(path)) return { path, entries: [], truncated: false }; throw new Error('Not a folder') }
     return { path, entries: path ? [e('a.ts', 'file'), e('dir', 'dir'), e('link', 'link'), e('flink', 'link')] : [e('src', 'dir')], truncated }
   })
   assert.equal(await isFolder('s', 'src/a.ts'), false)
   assert.equal(await isFolder('s', 'src/dir'), true)
-  assert.equal(await isFolder('s', 'src/gone'), false)
   assert.equal(await isFolder('s', 'src'), true)
-  assert.deepEqual(asked, ['src', 'src', 'src', ''])
+  assert.deepEqual(asked, ['src', 'src', ''])
+  assert.equal(await isFolder('s', 'src/gone'), false)
+  assert.equal(await isFolder('s', 'SRC'), true) // a disk that ignores case has it, the listing does not
   assert.equal(await isFolder('s', 'src/link'), true)
   assert.equal(await isFolder('s', 'src/flink'), false)
   truncated = true

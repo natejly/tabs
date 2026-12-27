@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
 import type { CodeSession } from '@boathouse/protocol'
-import { askConfirm, Button, Dialog, Skeleton } from '../../../ui'
+import { Button, Dialog, Skeleton } from '../../../ui'
+import type { LeaveFile } from './Files'
 import './view.css'
 import { t } from '../../../../../shared/i18n'
 
@@ -10,9 +11,10 @@ const Pane = lazy(() => import('./Files').then((m) => ({ default: m.PreviewPane 
 export function FileDialog({ session, path, line, front, onPanel, onClose }: { session: CodeSession; path: string; line?: number; front: boolean; onPanel(): void; onClose(): void }) {
   const dirty = useRef(false)
   const onDirty = useCallback((d: boolean) => { dirty.current = d }, [])
+  const leaving: LeaveFile = useRef(null)
   const leave = (then: () => void) => {
-    if (!dirty.current) return then()
-    void askConfirm({ title: t('Discard your changes?'), body: t('This file has unsaved edits.'), confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) then() })
+    if (!dirty.current || !leaving.current) return then()
+    void leaving.current().then((ok) => { if (ok) then() })
   }
   const was = useRef(front)
   useEffect(() => { // another tab came to the front (Open as page): this must not lie over it
@@ -23,7 +25,7 @@ export function FileDialog({ session, path, line, front, onPanel, onClose }: { s
     <Dialog title={path.split('/').pop()} className="fv-dialog" escapeKeepsFields onClose={() => leave(onClose)}
       actions={<Button size="sm" variant="ghost" icon="panel" data-skip-initial data-testid="file-dialog-panel" onClick={() => leave(onPanel)}>{t('Open in panel')}</Button>}>
       <div className="fv-dialog-pane" data-autofocus tabIndex={-1} data-testid="file-dialog">
-        <Suspense fallback={<div className="fv-note"><Skeleton lines={4} /></div>}><Pane session={session} path={path} line={line} onDirty={onDirty} autoFocus /></Suspense>
+        <Suspense fallback={<div className="fv-note"><Skeleton lines={4} /></div>}><Pane session={session} path={path} line={line} onDirty={onDirty} leaving={leaving} autoFocus /></Suspense>
       </div>
     </Dialog>
   )
