@@ -1,4 +1,4 @@
-import { canHide } from '@boathouse/protocol/redact'
+import { canHide, HIDDEN, knownSecrets } from '@boathouse/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
 import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
@@ -34,18 +34,32 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** encodeURIComponent throws on half of a surrogate pair. */
 const uri = (v: string): string => { try { return encodeURIComponent(v) } catch { return v } }
-interface Swap { find: string | RegExp; ph: string }
-/** Every form of `value`, longest first, with the placeholder that takes its place; none when hiding it would hide ordinary text (canHide).
+interface Swap { form: string; find: string | RegExp; ph: string }
+/** Every form of `value`, with the placeholder that takes its place; none when hiding it would hide ordinary text (canHide).
  * One under 6 characters with a letter or digit in it ("abc", "482") is also part of words and numbers, so it matches only where no letter, digit or _ touches it. One of signs alone is hidden wherever it is, in "-p!@#$%" and in "!@#$%^&*()" too: from the text around it nobody can tell the password from a longer row of signs, and a shown password is worse than a changed row. */
 function swapsOf(name: string, value: string, field?: string): Swap[] {
   if (!canHide(value)) return []
   const whole = value.length < 6 && /[\p{L}\p{N}]/u.test(value)
   const ph = `{{vault:${name}${field ? `.${field}` : ''}}}`
   const forms = new Set([value, uri(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
-  return [...forms].filter(canHide).sort((a, b) => b.length - a.length)
-    .map((f) => ({ find: whole ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g') : f, ph }))
+  return [...forms].filter(canHide).map((f) => ({ form: f, find: whole ? new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`) : f, ph }))
 }
-const swap = (text: string, swaps: Swap[]): string => swaps.reduce((s, x) => s.replaceAll(x.find, () => x.ph), text)
+const has = (text: string, x: Swap): boolean => (typeof x.find === 'string' ? text.includes(x.find) : x.find.test(text))
+const longestFirst = (swaps: Swap[]): Swap[] => [...swaps].sort((a, b) => b.form.length - a.form.length)
+/**
+ * Longest first over all of them, whatever secret each is from: one value can be part of another ("!@#$%" in "Tr0ub4dor!@#$%"), and hiding the short one first would leave the rest of the long one to read.
+ * What was put in is not searched again, so a value such as "vault" does not match inside a placeholder.
+ */
+function swap(text: string, swaps: Swap[]): string {
+  let parts = [text] // at even places the text that is left, at odd ones what was put in
+  for (const x of longestFirst(swaps)) if (has(text, x)) parts = parts.flatMap((p, i) => (i % 2 ? [p] : p.split(x.find).flatMap((s, j) => (j ? [x.ph, s] : [s]))))
+  return parts.join('')
+}
+/** Those of `more` that `text` holds and that have one of `swaps` inside them. Hiding only the inner one would cut them in two, and the log redactor, which comes later, would no longer know them. Without their name: a Bot may not be allowed to know it. */
+const around = (text: string, swaps: Swap[], more: Swap[]): Swap[] =>
+  more.filter((m) => has(text, m) && swaps.some((s) => s.form.length < m.form.length && m.form.includes(s.form))).map((m) => ({ ...m, ph: HIDDEN }))
+/** What the log redactor knows. The vault may not have it: a key from the environment, or a 1Password value read a while ago. */
+const known = (): Swap[] => [...knownSecrets()].map((v) => ({ form: v, find: v, ph: HIDDEN }))
 /** Replace every form of `value` in `text` with the placeholder. */
 export const scrubValue = (text: string, name: string, value: string, field?: string): string => swap(text, swapsOf(name, value, field))
 
@@ -74,20 +88,18 @@ export async function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: str
 /** Every field in `f`, and for a secret with named fields its whole JSON too (`whole`: every field it has). The JSON is a secret only for the values in it, so with none to hide it is left alone: `{}` and `{"password":""}` are ordinary text. */
 const fieldSwaps = (name: string, f: Record<string, string>, whole?: Record<string, string>): Swap[] =>
   [...(whole && Object.values(f).some(canHide) ? swapsOf(name, JSON.stringify(whole)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, whole ? k : undefined))]
-/** Scrub every field of a secret, and its whole JSON blob, out of `text`. */
-export const scrubFields = (text: string, name: string, f: Record<string, string>, structured: boolean): string => swap(text, fieldSwaps(name, f, structured ? f : undefined))
 
 /**
- * What scrubAll looks for, per saved secret and in order. Kept until the database changes: scrubAll runs on every string a coding session stores or streams, and opening a full vault each time holds up the server's only thread.
+ * What scrubAll looks for in the saved secrets, longest first, and the names of the 1Password entries. Kept until the database changes: scrubAll runs on every string a coding session stores or streams, and opening a full vault each time holds up the server's only thread.
  * SQLite's own change counters (this connection's, and the one other connections move) decide, so no write can be missed. After a change only new or changed secrets are opened again.
  */
-function savedSwaps(ctx: Ctx): () => { key: string; op?: string; swaps: Swap[] }[] {
-  let kept: { at: string; rows: ReturnType<ReturnType<typeof savedSwaps>> } | undefined
+function savedSwaps(ctx: Ctx): () => { ops: string[]; swaps: Swap[] } {
+  let kept: { at: string; rows: { key: string; op?: string; swaps: Swap[] }[]; ops: string[]; swaps: Swap[] } | undefined
   let version: { get(): unknown } | undefined
   return () => {
     version ??= ctx.db.prepare("SELECT total_changes() || '-' || data_version FROM pragma_data_version").pluck()
     const at = version.get() as string
-    if (kept?.at === at) return kept.rows
+    if (kept?.at === at) return kept
     const old = new Map(kept?.rows.map((r) => [r.key, r]))
     let keep = !ctx.db.inTransaction // a rollback takes rows back without counting as a change
     const rows = secrets(ctx).list().flatMap((s) => {
@@ -97,8 +109,7 @@ function savedSwaps(ctx: Ctx): () => { key: string; op?: string; swaps: Swap[] }
       if (hit) return [hit]
       try { const f = fieldsOf(ctx, s); return [{ key, swaps: fieldSwaps(s.name, hiddenOf(s.kind, f), s.fields ? f : undefined) }] } catch { keep = false; return [] } // unreadable for now (a locked Keychain): nothing to match, so ask again next time
     })
-    kept = { at: keep ? at : '', rows }
-    return rows
+    return (kept = { at: keep ? at : '', rows, ops: rows.flatMap((r) => r.op ?? []), swaps: longestFirst(rows.flatMap((r) => r.swaps)) })
   }
 }
 
@@ -147,24 +158,24 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       return { input: out, used, allows: (h) => sites.every((list) => hostMatches(h, list)) }
     },
     scrub(text, used) {
-      let out = text
-      for (const n of used) {
+      const own = used.flatMap((n) => {
         const s = byName(ctx, n)
         let cur: Record<string, string> | undefined
         try { cur = s && s.source !== 'op' ? fieldsOf(ctx, s) : undefined } catch { /* unreadable: the live copy still scrubs */ }
-        for (const f of [live.get(used)?.get(n), cur]) if (f) out = scrubFields(out, n, f, !!s?.fields)
-      }
-      return out
+        return [live.get(used)?.get(n), cur].flatMap((f) => (f ? fieldSwaps(n, f, s?.fields ? f : undefined) : []))
+      })
+      return swap(text, [...own, ...around(text, own, [...saved().swaps, ...known()])])
     },
     scrubAll(text) {
       const now = Date.now()
-      return saved().reduce((out, r) => {
-        if (!r.op) return swap(out, r.swaps)
-        const o = ops.get(r.op)
-        if (o && o.exp >= now) return scrubFields(out, r.op, o.f, false)
-        ops.delete(r.op)
-        return out
-      }, text)
+      const { ops: names, swaps } = saved()
+      const all = [...swaps, ...names.flatMap((n) => {
+        const o = ops.get(n)
+        if (o && o.exp >= now) return fieldSwaps(n, o.f)
+        ops.delete(n)
+        return []
+      })]
+      return swap(text, [...all, ...around(text, all, known())])
     },
   }
 }

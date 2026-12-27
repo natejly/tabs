@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { secretRefText } from '@boathouse/protocol'
-import { canHide, HIDDEN, knownSecrets, redactSecrets } from '@boathouse/protocol/redact'
+import { canHide, HIDDEN, knownSecrets, redactSecrets, rememberSecret } from '@boathouse/protocol/redact'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
@@ -87,11 +87,23 @@ test('one field with nothing to hide does not stop the others from being hidden'
   } finally { s.cleanup() }
 })
 
+// Before the next test: the log redactor keeps every value it learns until the process ends, and one there is a longer row of the same signs.
+test('a short secret is hidden only where it stands alone, and one of signs alone everywhere', () => {
+  const s = setup()
+  try {
+    s.raw('x', 'login', { password: '482' })
+    assert.equal(s.all('482 (482) "482" 4820 a482 482_'), '{{vault:x.password}} ({{vault:x.password}}) "{{vault:x.password}}" 4820 a482 482_')
+    // A short password of signs alone is no part of a word, so a letter next to it does not save it. Nor does another sign: the guide says so.
+    s.raw('y', 'login', { password: '!@#$%' })
+    assert.equal(s.all('mysql -p!@#$% db; https://u:!@#$%@h "!@#$%^&*()" 5!@#$%5 !@#$'), 'mysql -p{{vault:y.password}} db; https://u:{{vault:y.password}}@h "{{vault:y.password}}^&*()" 5{{vault:y.password}}5 !@#$')
+  } finally { s.cleanup() }
+})
+
 test('a real secret is hidden in every form, down to 3 characters', () => {
   const s = setup()
   try {
     // 3 to 5 characters: as a whole token. The shortest real one is a card's security code.
-    const REAL = ['123', 'abc', 'x9!', '4821', 'p@5s', '12/27', 'hunter', 'sunshine', 'null-Pw-1', 'nullable', 'trueblue', '!@#$%', '#?!*', '!@#$%^&*', '!@#$%()', '€uro-pässword', 'pa"ss\\word$&(1)', 'ghp_SuperSecretValue1234567890', ' padded pass ']
+    const REAL = ['123', 'abc', 'x9!', '4821', 'p@5s', '12/27', 'hunter', 'sunshine', 'null-Pw-1', 'nullable', 'trueblue', '!@#$%', '!@#!@', '#?!*', '!@#$%^&*', '!@#$%()', '€uro-pässword', 'pa"ss\\word$&(1)', 'ghp_SuperSecretValue1234567890', ' padded pass ']
     for (const v of REAL) {
       for (const [kind, f] of [['login', 'password'], ['card', 'cvc'], ['contact', 'phone'], ['api_key', '']] as const) {
         const x = s.raw('x', kind, f ? { [f]: v } : v)
@@ -105,11 +117,6 @@ test('a real secret is hidden in every form, down to 3 characters', () => {
       for (const form of forms(JSON.stringify(f))) assert.equal(s.all(`k ${form} {}`), 'k {{vault:x}} {}', form)
       secrets(s.ctx).del(x.id)
     }
-    s.raw('x', 'login', { password: '482' })
-    assert.equal(s.all('482 (482) "482" 4820 a482 482_'), '{{vault:x.password}} ({{vault:x.password}}) "{{vault:x.password}}" 4820 a482 482_')
-    // A short password of signs alone is no part of a word, so a letter next to it does not save it. Nor does another sign: the guide says so.
-    s.raw('y', 'login', { password: '!@#$%' })
-    assert.equal(s.all('mysql -p!@#$% db; https://u:!@#$%@h "!@#$%^&*()" 5!@#$%5 !@#$'), 'mysql -p{{vault:y.password}} db; https://u:{{vault:y.password}}@h "{{vault:y.password}}^&*()" 5{{vault:y.password}}5 !@#$')
   } finally { s.cleanup() }
 })
 
@@ -130,6 +137,10 @@ test('the call that uses a secret follows the same rule, for a login\'s username
       assert.equal(s.all(ORDINARY), ORDINARY, JSON.stringify(v))
       assert.ok(!knownSecrets().has(v))
     }
+    // A real one is not stored either, so once the call is long over only the log redactor can hide it.
+    deps.op = async () => 'later-Op-11x'
+    assert.equal(s.ctx.vault!.scrub('got later-Op-11x', (await s.use('op1')).used), 'got {{vault:op1}}')
+    assert.equal(redactSecrets('got later-Op-11x'), `got ${HIDDEN}`)
     // The same entry read through a named provider, which has its own path to the log redactor.
     addProvider(s.ctx, { name: 'me', mode: 'desktop' })
     upsert(s.ctx, { name: 'op2', kind: 'password', ref: 'op://Private/Acme/password', provider: 'me', tools: ['box_shell'], useWithoutAsking: true })
@@ -141,6 +152,52 @@ test('the call that uses a secret follows the same rule, for a login\'s username
       assert.equal(knownSecrets().has(v), real, JSON.stringify(v))
       assert.equal(redactSecrets(`${ORDINARY} ${v}`), `${ORDINARY} ${real ? HIDDEN : v}`, JSON.stringify(v))
     }
+  } finally { deps.op = op; s.cleanup() }
+})
+
+test('a saved value inside a longer one does not cut it in two, whichever was saved first', () => {
+  for (const [short, long] of [['!@#$%', 'Tr0ub4dor!@#$%'], ['!@#$', 'Summer!@#$2026x'], ['#?!*', '#?!*Winter-2026'], ['hunter', 'hunter2-Correct'], ['abc', 'xyz-abc-Correct'], ['Autumn-2026', 'Autumn-2026-longer']] as const) {
+    for (const first of [short, long]) {
+      const s = setup()
+      try {
+        for (const v of [first, first === short ? long : short]) upsert(s.ctx, { name: v === short ? 'router' : 'bank', kind: 'login', fields: { username: 'sam@example.com', password: v } })
+        for (const form of forms(long)) assert.equal(s.all(`DB_PASS=${form} (${short})`), 'DB_PASS={{vault:bank.password}} ({{vault:router.password}})', `${form}, ${first} first`)
+      } finally { s.cleanup() }
+    }
+  }
+})
+
+test('a saved value that is a word of a placeholder leaves the placeholder whole', () => {
+  const s = setup()
+  try {
+    upsert(s.ctx, { name: 'visa', kind: 'card', fields: { number: '4111 1111 1111 1111' } })
+    for (const [i, v] of ['visa', 'vault', 'number'].entries()) s.raw(`w${i}`, 'login', { password: v })
+    assert.equal(s.all('4111 1111 1111 1111 visa number'), '{{vault:visa.number}} {{vault:w0.password}} {{vault:w2.password}}')
+  } finally { s.cleanup() }
+})
+
+test('the values of the secret a call uses do not cut another secret in two', async () => {
+  const s = setup()
+  const op = deps.op
+  try {
+    upsert(s.ctx, { name: 'router', kind: 'login', fields: { username: 'sam', password: '!@#$%' }, tools: ['box_shell'], useWithoutAsking: true })
+    upsert(s.ctx, { name: 'bank', kind: 'login', fields: { password: 'Cut-0ub4dor!@#$%' } })
+    upsert(s.ctx, { name: 'mail', kind: 'login', fields: { password: 'sam-Cut-99x' } })
+    upsert(s.ctx, { name: 'far', kind: 'login', fields: { password: 'far-Cut-88x' } })
+    const { used } = await s.use('router')
+    const scrub = (t: string) => s.ctx.vault!.scrub(t, used)
+    // Hidden without its name: this Bot may not be allowed to know it.
+    for (const v of ['Cut-0ub4dor!@#$%', 'sam-Cut-99x']) for (const form of forms(v).slice(0, 2)) assert.equal(scrub(`bank is ${form}`), `bank is ${HIDDEN}`, form)
+    assert.equal(scrub('sam -p!@#$% far-Cut-88x'), '{{vault:router.username}} -p{{vault:router.password}} far-Cut-88x', 'one that is not in the way is left to the log redactor')
+    // The log redactor also knows values the vault does not hold: a key from the environment, or a 1Password value read a while ago.
+    rememberSecret('Env-Cut-77x!@#$%')
+    assert.equal(scrub('key Env-Cut-77x!@#$%'), `key ${HIDDEN}`)
+    assert.equal(s.all('key Env-Cut-77x!@#$%'), `key ${HIDDEN}`)
+    // The other way round, a 1Password value just read is looked for along with the saved ones.
+    upsert(s.ctx, { name: 'op1', kind: 'password', ref: 'op://Private/Acme/password', tools: ['box_shell'], useWithoutAsking: true })
+    deps.op = async () => 'Op-Cut-66x!@#$%'
+    await s.use('op1')
+    assert.equal(s.all('Op-Cut-66x!@#$% !@#$%'), '{{vault:op1}} {{vault:router.password}}')
   } finally { deps.op = op; s.cleanup() }
 })
 

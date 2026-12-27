@@ -1,7 +1,7 @@
 // Pure (no node imports): shared by server, renderer and tests. Browser extension keeps a plain-JS copy (clients/browser-extension/redact.js), parity-tested via redact.fixtures.json.
 export const HIDDEN = '[secret hidden]'
 export const HIDDEN_ID = '[request id hidden]'
-// Exact secret values this process holds (provider keys, env secrets); hidden wherever they appear.
+// Exact secret values this process holds (provider keys, env secrets); hidden wherever they appear. Longest first: one can be part of another, and hiding the short one first would leave the rest of the long one to read.
 const KNOWN = new Set<string>()
 /** What a form, an export or a script writes for "no value". */
 const NOTHING = /^(?:null|undefined|none|n\/a|true|false)$/i
@@ -19,7 +19,10 @@ export function canHide(v: string): boolean {
 }
 /** The rule is here and not at the callers: a value stays hidden in every chat and log until a restart, and one caller without the check undoes all the others. */
 export function rememberSecret(v: string | undefined | null): void {
-  if (typeof v === 'string' && v.length >= 8 && canHide(v)) KNOWN.add(v) // shorter values would cause false hits
+  if (typeof v !== 'string' || v.length < 8 || KNOWN.has(v) || !canHide(v)) return // shorter values would cause false hits
+  const all = [...KNOWN, v].sort((a, b) => b.length - a.length)
+  KNOWN.clear()
+  for (const x of all) KNOWN.add(x)
 }
 export const knownSecrets = (): ReadonlySet<string> => KNOWN
 
