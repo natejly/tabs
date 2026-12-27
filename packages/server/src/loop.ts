@@ -148,6 +148,10 @@ interface Queued {
   keepPlan?: boolean
   /** The chat an owner message was sent in: it runs and is answered there, even after New chat. */
   sid?: string
+  /** Waited while the server was stopping or on hold: the next start runs it in its own chat, also when that is not the open one (`resume`). */
+  kept?: boolean
+  /** The sender starts this work again itself after a restart: never `kept`, or it would run twice. */
+  resends?: boolean
   /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
   rerun?: boolean
   /** The text reports background work that ended or stalled: plugins' `wakeNotes` are asked. Not every task turn does (the owner's Retry, an app notice). */
@@ -545,7 +549,7 @@ export class Loop {
   }
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; /** Bot-to-Bot chain length a task wake carries on. */ chain?: number; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** See Queued.reportsWork. */ reportsWork?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; /** Bot-to-Bot chain length a task wake carries on. */ chain?: number; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** See Queued.reportsWork. */ reportsWork?: boolean; /** See Queued.resends. */ resends?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
     const { ctx } = this
     const driver = ctx.plugins.threadDriver(req.agentId)
     if (driver) return driver.threads!.send(ctx, req)
@@ -605,7 +609,7 @@ export class Loop {
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}), ...(req.reportsWork ? { reportsWork: true } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}), ...(req.reportsWork ? { reportsWork: true } : {}), ...(req.resends ? { resends: true } : {}),
     }
     // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it. One sent with send-now is a normal bubble from the start (see `sentNow`).
     if (initiator !== 'heartbeat' && !req.hidden)
@@ -643,7 +647,6 @@ export class Loop {
     }
     if (active) return { dispatched: true, mode: 'queued' }
     this.runs.set(key, run)
-    if (quiet) this.save(agent.id) // `enqueue` saved before the run was there; without a turn to save it again, the message would be nowhere on disk
     if (q.initiator === 'user' && !quiet) ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
     this.changed(agent.id)
     const gate = quiet ? this.parked(run) : this.bootGate // a turn placed before plugins start (tasks.recover, catch-up routines) waits like a resumed one: its model client does not exist yet
@@ -813,7 +816,9 @@ export class Loop {
   }
   private save(agentId: string): void {
     // Heartbeats are cheap to skip and are never replayed after a restart. One key per Bot: every thread's queue.
-    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ.messageId) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')))
+    const rows = this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ.messageId) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')
+    if (this.ctx.boot.quiet) for (const q of rows) if (q.initiator === 'user' && !q.resends) q.kept = true
+    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(rows))
   }
   /** The Bot's crash marker names another thread's running turn: this turn's end must not erase it. */
   private otherThreadMarker(t: { tAgentId: string; tSessionId: string }): boolean {
@@ -1159,7 +1164,7 @@ export class Loop {
     const gate = this.bootGate
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
-      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q.messageId))) // a message queued in another chat is not run again from here; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId || q.kept) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q.messageId))) // a message queued in another chat is not run again from here, unless a stop or a hold made it wait; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
       // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.
@@ -1196,6 +1201,7 @@ export class Loop {
   }
   /** While the server is on hold or stopping, a run waits for the gate, or for a Stop: the chat it holds must not stay blocked. Its messages are in the stored queue, so a gate that never opens loses nothing. */
   private parked(run: Run): Promise<void> {
+    this.save(run.agentId) // no turn will: a new run was not there yet when `enqueue` saved, and one that ends its turn has messages from before the stop
     return Promise.race([this.bootGate, new Promise<void>((r) => run.abort.signal.addEventListener('abort', () => r(), { once: true }))])
   }
   /** Is a turn running (any Bot's, a routine's, an invited reply)? Runs that only wait do not count. */

@@ -70,7 +70,7 @@ export function makeHost(ctx: Ctx): Host {
   const send = async (w: Waiter, spec: AgentSpec): Promise<void> => {
     w.attempt += 1
     try {
-      await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: `workflow|${w.runId}|${w.name}|${w.attempt}|${uid()}`, text: w.text(w.attempt), initiator: 'user', scripted: true, sessionId: w.threadId, queue: true, ...(spec.untrusted ? { inheritSources: [STEP_SOURCE] } : {}) })
+      await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: `workflow|${w.runId}|${w.name}|${w.attempt}|${uid()}`, text: w.text(w.attempt), initiator: 'user', scripted: true, sessionId: w.threadId, queue: true, resends: true, ...(spec.untrusted ? { inheritSources: [STEP_SOURCE] } : {}) })
     } catch (e) { w.done(new Error(errMsg(e))) }
   }
   return {
@@ -133,7 +133,7 @@ export function onTurnDone(ctx: Ctx, e: TurnDone): void {
   const [, runId, name, attempt] = e.messageId.split('|')
   const w = of(ctx).get(`${runId}|${name}`)
   if (!w || String(w.attempt) !== attempt || hasWork(ctx, w.threadId)) return
-  if (w.attempt < 2) void ctx.loop.sendPrompt({ agentId: w.agentId, messageId: `workflow|${w.runId}|${w.name}|${w.attempt + 1}|${uid()}`, text: w.text(2), initiator: 'user', scripted: true, sessionId: w.threadId, queue: true }).then(() => { w.attempt += 1 }, (er) => w.done(new Error(errMsg(er))))
+  if (w.attempt < 2) void ctx.loop.sendPrompt({ agentId: w.agentId, messageId: `workflow|${w.runId}|${w.name}|${w.attempt + 1}|${uid()}`, text: w.text(2), initiator: 'user', scripted: true, sessionId: w.threadId, queue: true, resends: true }).then(() => { w.attempt += 1 }, (er) => w.done(new Error(errMsg(er))))
   else w.done(new Error('The turn ended without workflow_step_done'))
 }
 

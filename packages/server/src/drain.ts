@@ -8,7 +8,7 @@ const busy = (ctx: Ctx): boolean =>
   ctx.loop.working() || ctx.triggers.working() || ctx.tasks.list().some((t) => t.status === 'running' && t.kind === 'subagent')
 
 /**
- * BOATHOUSE_DRAIN_MS: starts nothing new and waits up to `ms` for what is running. Messages, routine events and results that arrive meanwhile are kept, and run after the next start.
+ * BOATHOUSE_DRAIN_MS: starts nothing new and waits up to `ms` for what is running. Messages, routine events and results that arrive meanwhile are kept, and run after the next start (`resends` work is left to its sender, which starts it again).
  * The server still answers, so the owner can settle an approval a turn waits for. False: the time ran out.
  */
 export async function drain(ctx: Ctx, ms: number): Promise<boolean> {

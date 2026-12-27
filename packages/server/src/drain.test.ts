@@ -24,12 +24,12 @@ const made: string[] = []
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
 
 /** One data folder that servers come and go on. */
-function site(claude: ClaudeClient) {
+function site(claude: ClaudeClient, plugins: PluginManifest[] = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-drain-'))
   made.push(root)
   const open: Ctx[] = []
   const up = async (): Promise<Ctx> => {
-    const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [], slotDefaults: { retrieval: 'keyword' } as never })
+    const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins, slotDefaults: { retrieval: 'keyword' } as never })
     open.push(ctx)
     ctx.triggers.notifier = { push: async () => 'sent' }
     await recover(ctx)
@@ -103,6 +103,41 @@ test('a message to the running turn still reaches it, and an owner message does 
     assert.ok(ctx.tx.page(ctx.agents.ensureMain().id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'one'), 'the worker\'s result was answered')
     assert.equal(bubble(ctx, 'o').queued, true)
   } finally { s.end() }
+})
+
+test('a message to another chat of the Bot runs there after the start too, unless its sender starts that work again itself', async () => {
+  const claude = new FakeClaude([[text('finished')], ...Array.from({ length: 6 }, () => [text('ok')])])
+  const gate = holdFirstCall(claude)
+  const threads = { id: 'threads', name: 'T', icon: 'x', version: '1.0.0', description: 't', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, ownsSession: (_c: Ctx, sid: string) => sid.startsWith('chat-') } as unknown as PluginManifest
+  const s = site(claude, [threads])
+  try {
+    const ctx = await s.up()
+    const main = ctx.agents.ensureMain().id
+    const to = (sessionId: string, id: string, body: string, more = {}) => ctx.loop.sendPrompt({ agentId: main, messageId: id, text: body, sessionId, queue: true, ...more })
+    await to('chat-1', 'a', 'LONG JOB')
+    await waitFor(gate.started)
+    await to('chat-1', 'b', 'BEHIND IT') // it waited before the stop
+    const done = drain(ctx, 60_000)
+    assert.deepEqual(await to('chat-1', 'c', 'MEANWHILE'), { dispatched: true, mode: 'queued' })
+    assert.deepEqual(await to('chat-2', 'd', 'TO AN IDLE CHAT'), { dispatched: true, mode: 'started' })
+    await to('chat-3', 'e', 'A STEP OF SOMETHING', { resends: true })
+    gate.release()
+    assert.equal(await done, true)
+    assert.equal(claude.calls.length, 1)
+    s.down(ctx)
+
+    const next = await s.up()
+    await waitFor(() => said(claude, 'MEANWHILE') > 0 && said(claude, 'TO AN IDLE CHAT') > 0)
+    await next.loop.idle(main)
+    assert.deepEqual(['LONG JOB', 'BEHIND IT', 'MEANWHILE', 'TO AN IDLE CHAT', 'A STEP OF SOMETHING'].map((what) => said(claude, what)), [1, 1, 1, 1, 0])
+    for (const [id, chat] of [['b', 'chat-1'], ['c', 'chat-1'], ['d', 'chat-2']] as const) assert.deepEqual([!!bubble(next, id).queued, !!bubble(next, id).unsent, next.tx.page(main, undefined, 50, chat).at(-1)!.body.kind], [false, false, 'assistant_text'], id)
+    assert.equal(bubble(next, 'e').unsent, true)
+    s.down(next)
+    const n = claude.calls.length
+    await s.up()
+    await sleep(200)
+    assert.equal(claude.calls.length, n, 'and only once')
+  } finally { gate.release(); s.end() }
 })
 
 test('Stop still works on a message that waits: it is not sent after the start', async () => {
