@@ -173,6 +173,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
   'POST /api/claude-code/sessions/:id/continue': 'owner',
   'POST /api/claude-code/sessions/:id/fork': 'owner',
+  'POST /api/claude-code/sessions/:id/rehome': 'owner',
+  'POST /api/showtab/tabs': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'PUT /api/claude-code/sessions/:id/file': 'owner', // the owner saves an edit of a worktree file (viewroutes.ts): contained, capped, refused if the file changed since it was opened
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)

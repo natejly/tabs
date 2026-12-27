@@ -251,7 +251,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ bots: addBot(ctx, get(c.req.param('id')), b.botId, 'owner') } satisfies CodeBotsRes)
   })
   app.post('/api/claude-code/sessions/:id/rehome', async (c) => { // "Send to" another Bot: it becomes the home and the sender leaves
-    const no = ownerOrPhone(c); if (no) return no
+    const no = denyNonOwner(c) ?? denyCli(c); if (no) return no // the session takes the new home's permission mode, so this is a trust setting
     const b = await body(c, RehomeBody)
     return c.json({ bots: sendTo(ctx, get(c.req.param('id')), b.botId, b.from) } satisfies CodeBotsRes)
   })
