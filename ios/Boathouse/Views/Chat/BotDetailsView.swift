@@ -40,6 +40,7 @@ struct BotDetailsView: View {
             .sheet(isPresented: $showModel, onDismiss: { Task { await controls.load(state, agentId: agentId) } }) { ModelPickerSheet(agentId: agentId, controls: controls) }
             .sheet(isPresented: $showPerms) { PermissionsSheet(agentId: agentId) }
             .task { await refetch(); await loadRoutines(); await loadContext() }
+            .reloadsRoutines(routines) { await loadRoutines() }
         }
         .presentationDetents([.medium, .large])
     }

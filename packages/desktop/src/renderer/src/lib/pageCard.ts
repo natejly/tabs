@@ -20,8 +20,18 @@ export function pageState(i: { held: boolean; needs: boolean; working: boolean; 
   return i.done && !i.held && !i.working && !i.needs ? 'done' : 'idle'
 }
 
-/** The page the Bot last acted on: its relay tab id (`t<guest id>`) is the feed's `tabId`. True while either side does not know yet (a lone page counts). */
-export const pageActed = (e: Pick<BotWebEntry, 'wc'>, feedTabId: string | undefined): boolean => e.wc === undefined || !feedTabId || `t${e.wc}` === feedTabId
+/**
+ * The one page this Bot is on (its card may say Driving, Your turn or Needs you): the page whose relay tab id (`t<guest id>`) is the feed's `tabId`. When no page is known to be that tab
+ * (no feed yet, or a page whose guest id is not known yet), the newest page that could be it: the one clicked or typed on last, else the last opened. Never more than one, so a page
+ * left from an earlier task does not say Driving beside the one the Bot is on.
+ */
+export function actedPage(entries: readonly Pick<BotWebEntry, 'key' | 'agentId' | 'wc'>[], botId: string, feedTabId: string | undefined, acts: Readonly<Record<string, { at: number } | undefined>>): string | undefined {
+  const mine = entries.filter((e) => e.agentId === botId)
+  const known = feedTabId ? mine.find((e) => e.wc !== undefined && `t${e.wc}` === feedTabId) : undefined
+  if (known) return known.key
+  const could = feedTabId ? mine.filter((e) => e.wc === undefined) : mine
+  return could.reduce<(typeof could)[number] | undefined>((best, e) => (best && (acts[best.key]?.at ?? -1) > (acts[e.key]?.at ?? -1) ? best : e), undefined)?.key
+}
 
 /**
  * Where the page cards go in a chat: just above the answer that closes a turn that did work (the pages were opened before the answer, so the cards come first).
