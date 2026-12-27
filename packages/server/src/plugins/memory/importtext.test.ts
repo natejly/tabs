@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { autorecall } from '../../autorecall.js'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
+import type { ReviewRequest } from '../../claude.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { compressBacklog, mem, OWNER } from '../optmem/optmem.js'
@@ -318,5 +319,23 @@ test('a summary written after reading an import and then a page names the page',
     const turn = { quiet: false, tainted: true, sources: new Set([IMPORT_SOURCE, 'web']), source: 'user' }
     await nap.run({ range: '0-1', text: 'one; two' }, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: 'user', isChild: false } as never)
     assert.equal(mem(ctx).node(a, 0, 2), '[unverified: web] one; two')
+  })
+})
+
+test('a page cannot replace an import; the owner can, and the import stays quoted beside the note until then', async () => {
+  await withApp(async ({ ctx, a, claude, post, preview, save }) => {
+    const OLD = 'The owner lives in Denver', NEW = 'The owner lives in Boston'
+    claude.reviewer = (r: ReviewRequest) => ({ op: 'SUPERSEDE', id: new RegExp(`^- (\\S+): ${OLD}$`, 'm').exec(r.user)?.[1] ?? '', text: '' })
+    await save(await preview(`- ${OLD}`))
+    await ctx.slots.get('retrieval').idle()
+    claude.script.push([...readPage, toolUse('n1', 'memory_note', { text: NEW })], [text('done')])
+    await ctx.loop.sendPrompt({ agentId: a, messageId: 'm1', text: 'What does that page say?' })
+    await ctx.loop.idle(a)
+    assert.ok(claude.reviews.some((r) => r.user.includes(OLD) && r.user.includes(NEW)), 'the model was asked, and said to replace it')
+    assert.deepEqual(mem(ctx).list(a).map((l) => [l.text, l.source]), [[OLD, IMPORT_SOURCE], [NEW, 'web']])
+    assert.match(mem(ctx).wake(a), /\[untrusted: from another assistant\] The owner lives in Denver/)
+
+    assert.equal((await post('/api/memories', { agentId: a, text: 'The owner lives in Austin' })).status, 201)
+    assert.deepEqual(mem(ctx).list(a).map((l) => l.text), [NEW, 'The owner lives in Austin'])
   })
 })
