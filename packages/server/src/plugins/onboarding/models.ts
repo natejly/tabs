@@ -26,7 +26,7 @@ export const hasModelRoute = (ctx: Ctx): boolean => {
   return (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled || routes(ctx).some((p) => p.connected)
 }
 
-/** An older Claude Code does not list the default model: the newest Opus it does list, else undefined (the default stays). */
+/** The plan's list lacks the default model: the newest Opus it has, else undefined (the default stays). The built-in models are always in that list (claude-plan/models.ts), so an older Claude Code keeps the default: it runs it without naming it. */
 const olderClaude = (ctx: Ctx): string | undefined => {
   const ids = routes(ctx).find((p) => p.id === 'claude-cli' && p.connected)?.models.map((m) => m.id) ?? []
   if (!ids.length || ids.includes(DEFAULT_MODEL)) return undefined

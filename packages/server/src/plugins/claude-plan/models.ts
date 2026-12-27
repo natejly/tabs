@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'
-import { CLAUDE_FALLBACK } from '../../providers/models.js'
-import { cliEnv } from './client.js'
+import { CLAUDE_FALLBACK, newestOfFamily } from '../../providers/models.js'
+import { cliEnv, sameModel } from './client.js'
 
 /**
  * Which Claude models the owner's plan can run, asked of the CLI that runs them (its `initialize` answer: no prompt, no model call), so a new model shows up as soon as the CLI knows it.
+ * The built-in list is added to the answer: a CLI also runs models its menu does not name (one that listed Opus 5.5 as its newest ran Opus 5.6).
  * The last good answer is kept in the plugin's kv row: a chat's model pick must not look disconnected while a restarted server asks again, or because one ask failed.
  */
 const KV = 'claudeplan:models'
@@ -16,12 +17,35 @@ const TTL_MS = 60 * 60_000
 const RETRY_MS = 60_000
 const ASK_MS = 10_000
 
-/** Full model ids in the CLI's own order, once each. An alias counts as the model it resolves to; `[1m]` variants and rows an older CLI does not resolve are left out. */
+interface Row { value?: unknown; resolvedModel?: unknown; displayName?: unknown; description?: unknown }
+/** The id an alias row stands for when the CLI does not resolve it: "Opus 5.6" on the `opus` row is claude-opus-5-6. The version is in the name, or first in the description on a CLI whose names have none. Undefined when neither says one, or when the name does not spell the id ("Sonnet 4", "Sonnet 3.7"). */
+function namedId(m: Row): string | undefined {
+  if (typeof m.value !== 'string' || !/^[a-z]{3,20}$/.test(m.value)) return undefined
+  const says = new RegExp(`^(?:Claude )?${m.value} (\\d{1,2})(?:\\.(\\d{1,2}))?(?!\\.?\\d)`, 'i')
+  for (const text of [m.displayName, m.description]) {
+    const v = typeof text === 'string' ? says.exec(text.trim()) : null
+    if (v && Number(v[1]) >= (v[2] ? 4 : 5)) return `claude-${m.value}-${v[1]}${v[2] ? `-${v[2]}` : ''}`
+  }
+  return undefined
+}
+
+/** Full model ids in the CLI's own order, once each. An alias counts as the model it resolves to, or else the one it is named for; `[1m]` variants and rows that name no version are left out. */
 export function parseModels(resp: unknown): string[] {
   const rows = (resp as { models?: unknown } | null)?.models
   if (!Array.isArray(rows)) return []
-  const ids = rows.map((m: { value?: unknown; resolvedModel?: unknown } | null) => m?.resolvedModel ?? m?.value)
+  const ids = rows.map((m: Row | null) => m && (m.resolvedModel ?? namedId(m) ?? m.value))
   return [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^claude-[\w.-]{2,60}$/.test(id)))]
+}
+
+/** `listed` plus the built-in models it lacks. One that is newer than a listed model of its family goes right before it, the others last, so the CLI's order stands. */
+export function withBuiltIn(listed: readonly string[]): string[] {
+  const out = [...listed]
+  for (const id of CLAUDE_FALLBACK) {
+    if (out.some((x) => sameModel(x, id))) continue
+    const older = out.findIndex((x) => !newestOfFamily(x, [id]))
+    out.splice(older < 0 ? out.length : older, 0, id)
+  }
+  return out
 }
 
 const ask = (bin: string): Promise<string[]> => new Promise((resolve) => {
@@ -67,6 +91,5 @@ export async function planModels(ctx: Ctx, bin: string): Promise<string[]> {
     }).catch(() => {}).finally(() => { asking = undefined })
     if (!same) await asking
   }
-  const known = stored(ctx)
-  return known.length ? known : CLAUDE_FALLBACK
+  return withBuiltIn(stored(ctx))
 }

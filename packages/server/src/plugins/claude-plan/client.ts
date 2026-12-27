@@ -62,6 +62,9 @@ function checkArgs(args: string[]): void {
   })
 }
 
+/** Whether two ids are the same model: a `[1m]` choice and a dated snapshot (`claude-haiku-4-5-20251001`) are the model they are named for. */
+export const sameModel = (a: string, b: string): boolean => { const plain = (x: string): string => x.replace(/^claude-cli:/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, ''); return plain(a) === plain(b) }
+
 /** The locked argv of a long-lived session. `extra` exists so a test can prove a forbidden flag is refused. */
 export function buildArgs(o: { mcpConfig: string; sysFile: string; model: string; effort?: Effort; extra?: string[] }): string[] {
   // `--tools ""` is variadic, so a flag must follow it. Every effort level of ours is one the CLI accepts (low..max).
