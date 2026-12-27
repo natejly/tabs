@@ -903,6 +903,8 @@ export interface Agent {
   autoMode?: boolean
   /** `autoMode` as the Bot had it before a per-chat pick (Ask, Act, Skip) changed it; a new chat puts it back. */
   autoBase?: boolean
+  /** The Bot's own lasting level, set from Bot settings (`lasting` patch): a new chat puts it back instead of clearing the per-chat `autonomy`. */
+  autonomyBase?: Autonomy
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
   allowTools?: string[]
   lastHeartbeatAt?: number
@@ -984,7 +986,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'runOn' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
-> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | ''; /** '' clears it (back to the engine's own default model). */ codingModel?: string }
+> & { /** With `autonomy`/`autoMode`: this is the Bot's own value (Bot settings), kept across New chat, Start fresh and restart; without it the pick is for this chat only. */ lasting?: boolean; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | ''; /** '' clears it (back to the engine's own default model). */ codingModel?: string }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const

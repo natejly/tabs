@@ -31,8 +31,8 @@ test('composer: one mode chip replaces the Plan button; the cycle key is not Shi
   assert.doesNotMatch(readFileSync(new URL('../renderer/src/lib/composerMode.ts', import.meta.url), 'utf8'), /'Tab'/)
 })
 
-test('Bot editor: permission level offers the complete Settings scale', () => {
-  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission level'\)\}>/)
-  assert.match(editor, /PERMISSION_STEPS\.map/)
-  assert.match(editor, /chatStepPatch/)
+test('Bot editor: permission mode offers the chat menu choices, saved as the Bot\'s own value', () => {
+  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission mode'\)\}>/)
+  assert.match(editor, /LEVEL_ITEMS\.map/)
+  assert.match(editor, /modePatch\(next\), lasting: true/)
 })
