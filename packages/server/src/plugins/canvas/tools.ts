@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { readRange, RANGE_PROPS } from '../../tools/range.js'
+import { readRange, RANGE_PROPS, READ_LESS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { parseFrontmatter } from '../../skills.js'
@@ -149,6 +149,7 @@ export const canvasTools: ToolDef[] = [
   {
     name: 'canvas_read',
     readOnly: true,
+    noCut: READ_LESS,
     description: 'Read the current version and source of a canvas. Optional from/to (1-based lines) or heading reads just that part.',
     properties: { id: S('Canvas id'), ...RANGE_PROPS },
     required: ['id'],
