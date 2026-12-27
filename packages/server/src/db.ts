@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
+import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dataroot'
 import { errMsg } from './util.js'
 import { log } from './log.js'
 import { freeBytes } from './uploads/blobs.js'
@@ -24,49 +25,102 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
 const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+const hasBytes = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).size > 0
+const diskFull = (e: unknown) => ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((e as { code?: string })?.code ?? '')
 
-/** The bad file (plus -wal/-shm) is moved aside to server.db.corrupt-<ts>, never deleted; the newest backup that passes integrity_check takes its place. Returns its name, or undefined when there is none. */
-function restoreFromBackup(dataRoot: string): string | undefined {
-  const file = path.join(dataRoot, 'server.db'), ts = stamp()
-  for (const x of ['', '-wal', '-shm']) if (fs.existsSync(file + x)) fs.renameSync(file + x, `${file}.corrupt-${ts}${x}`)
-  const dir = path.join(dataRoot, 'backups')
-  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^server-.*\.db$/.test(n)).map((n) => ({ n, m: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.m - a.m).map((x) => x.n) : [] // newest by mtime: names sort server-pre-* over server-auto-* regardless of age
-  for (const n of names) {
+/** What openDb did after damage: when, which copy (its name and age), and where the damaged file is (absent when there was none to keep). */
+export interface DbRestore { at: number; backup: string; backupAt: number; kept?: string }
+const RESTORE_KEY = 'dbRestore'
+/** The last restore nobody has confirmed yet. Stays across restarts until clearRestore. */
+export const lastRestore = (db: DB): DbRestore | undefined => { const v = kvGet(db, RESTORE_KEY); return v ? (JSON.parse(v) as DbRestore) : undefined }
+export const clearRestore = (db: DB): void => { db.prepare('DELETE FROM settings WHERE key=?').run(RESTORE_KEY) }
+
+/**
+ * Copies one backup to `part` and checks the copy; false = unusable, try an older one. Throws only on a full disk.
+ * The record and the cursor jump are written here, before the copy gets its real name, so a restore cut short never opens without them.
+ */
+function stageCopy(from: string, part: string, r: DbRestore): boolean {
+  const drop = () => { for (const x of ['', '-journal', '-wal', '-shm']) fs.rmSync(part + x, { force: true }) } // a journal left by a killed attempt would be replayed into this copy
+  drop()
+  let size = 0
+  try {
+    size = fs.statSync(from).size
+    if (freeBytes(path.dirname(part)) < size) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    fs.copyFileSync(from, part)
+    fs.chmodSync(part, 0o600) // a read-only backup must not become a read-only database
+    const db = new Database(part)
+    let ok: boolean
     try {
-      const t = new Database(path.join(dir, n), { readonly: true })
-      const ok = t.pragma('integrity_check', { simple: true }) === 'ok'
-      t.close()
-      if (!ok) continue
-      fs.copyFileSync(path.join(dir, n), file)
-      return n
-    } catch { /* unreadable backup: try the next older one */ }
+      db.pragma('locking_mode = EXCLUSIVE') // no -shm file
+      db.pragma('journal_mode = DELETE') // the copy is one complete file when it is renamed
+      ok = db.pragma('integrity_check', { simple: true }) === 'ok' && !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='settings'").get() // an empty file passes integrity_check
+      if (ok) db.transaction(() => {
+        kvSet(db, RESTORE_KEY, JSON.stringify(r))
+        // Clients may hold updatedSeq values from after this older copy: jump the counter far past anything they could have seen so none of their cursors sit ahead of the server.
+        kvSet(db, 'updatedSeqMark', String((Number(kvGet(db, 'updatedSeqMark')) || 0) + 1_000_000))
+      })()
+    } finally { db.close() }
+    if (!ok) return drop(), false
+    const fd = fs.openSync(part, 'r+')
+    try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+    return true
+  } catch (e) {
+    drop()
+    if (diskFull(e)) throw new Error(`Tabs did not start: its database ${r.kept ? 'is damaged' : 'file is missing'}, and there is not enough free disk space to restore a copy of it (${Math.ceil(size / 1048576)} MB needed, ${Math.floor(freeBytes(path.dirname(part)) / 1048576)} MB free). Nothing was changed. Free some space and start Tabs again.`, { cause: e })
+    return false
   }
-  return undefined
 }
 
+/**
+ * Puts the newest usable copy in place of a damaged or missing server.db, or throws the message the owner reads. The damaged file (plus -wal/-shm)
+ * is moved aside to server.db.corrupt-<ts>, never deleted. Every step can be cut short: the next start finds server.db.corrupt-* and does it again.
+ */
+function restoreFromBackup(dataRoot: string, cause?: unknown): void {
+  const file = path.join(dataRoot, 'server.db'), part = `${file}.restoring`, aside = `${file}.corrupt-${stamp()}`
+  const copies = dbCopies(dataRoot).map((n) => path.join(dataRoot, 'backups', n)).map((f) => ({ f, n: path.basename(f), m: madeAt(f) })).sort((a, b) => b.m - a.m) // newest by the time in the name, not the file's date: copying the data folder changes that. Plain name order would put every server-pre-* over every server-auto-*.
+  // No file here: the last damaged one is why only if no database lived after it (a later copy or -wal). Otherwise that incident is over, and this is a new one.
+  const old = damagedDbs(dataRoot).map((n) => path.join(dataRoot, n)).at(-1)
+  const lived = Math.max(writtenAt(`${file}-wal`), ...copies.map(({ f }) => madeAt(f)))
+  const kept = hasBytes(file) ? aside : old && madeAt(old) >= lived ? old : undefined
+  const used = copies.find(({ f, n, m }) => stageCopy(f, part, { at: Date.now(), backup: n, backupAt: m, ...(kept ? { kept } : {}) }))
+  if (hasBytes(file)) fs.renameSync(file, aside)
+  // Before the copy gets its name: SQLite would replay a leftover -wal into it.
+  for (const x of ['-wal', '-shm']) if (fs.existsSync(file + x)) fs.renameSync(file + x, kept && !fs.existsSync(kept + x) ? kept + x : aside + x)
+  if (!used) {
+    const why = kept ? `its database is damaged and there is no usable copy to restore. The damaged file is kept at ${kept}.` : `its database file is missing and no copy in ${path.join(dataRoot, 'backups')} can be used.`
+    throw new Error(`Tabs did not start: ${why} If you have a good copy, save it as ${file} and start Tabs again. To start fresh and empty instead, move every server.db.corrupt-* file and the backups folder out of ${dataRoot}, then start Tabs again.`, { cause })
+  }
+  fs.renameSync(part, file)
+  log.error('db', `[db] server.db was ${kept ? 'damaged' : 'missing'}${cause ? ` (${errMsg(cause)})` : ''}. Restored from backups/${used.n}; changes since that backup are lost.${kept ? ` The damaged file is kept at ${kept}.` : ''}`)
+}
+
+/** Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. */
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
-  try { return openDbOnce(dataRoot, extra) } catch (e) {
-    if (dataRoot === ':memory:' || !corrupt(e)) throw e
-    const restored = restoreFromBackup(dataRoot)
-    log.error('db', `[db] server.db is corrupt (${errMsg(e)}); moved aside to server.db.corrupt-*. ${restored ? `Restored from backups/${restored}; changes since that backup are lost.` : 'No usable backup; refusing to start on an empty database. Restore a backup by hand.'}`)
-    if (!restored) throw e
-    const db = openDbOnce(dataRoot, extra)
-    // Clients may hold updatedSeq values from after this older copy: jump the counter far past anything they could have seen so none of their cursors sit ahead of the server.
-    kvSet(db, 'updatedSeqMark', String((Number(kvGet(db, 'updatedSeqMark')) || 0) + 1_000_000))
-    return db
-  }
+  if (dataRoot === ':memory:') return openDbOnce(dataRoot, extra)
+  if (!hasBytes(path.join(dataRoot, 'server.db')) && (damagedDbs(dataRoot).length || dbCopies(dataRoot).length)) restoreFromBackup(dataRoot)
+  let restored = false
+  try {
+    return openDbOnce(dataRoot, extra, (e) => { if (corrupt(e)) { restoreFromBackup(dataRoot, e); restored = true } })
+  } catch (e) { if (!restored) throw e }
+  return openDbOnce(dataRoot, extra)
 }
 
-function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }): DB {
+function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, onFail?: (e: unknown) => void): DB {
   const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
-  const hadData = !!file && fs.existsSync(file) && fs.statSync(file).size > 0
+  const hadData = !!file && hasBytes(file)
   const db = new Database(file ?? dataRoot)
-  db.pragma('journal_mode = WAL')
-  db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
-  db.exec(SCHEMA)
-  for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
-  for (const s of extra.schema) db.exec(s)
-  try { migrate(db, hadData ? file : undefined) } catch (e) { db.close(); throw e }
+  try {
+    db.pragma('journal_mode = WAL')
+    db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
+    db.exec(SCHEMA)
+    for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
+    for (const s of extra.schema) db.exec(s)
+    migrate(db, hadData ? file : undefined)
+  } catch (e) {
+    // onFail first: closing a database that is still in its place deletes its -wal, which belongs with the damaged file it moves aside.
+    try { onFail?.(e) } finally { db.close() }
+    throw e
+  }
   return db
 }
 
