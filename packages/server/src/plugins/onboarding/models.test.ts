@@ -58,6 +58,25 @@ test('plan on keeps Claude; an owner-chosen model is never replaced; nothing con
   } finally { cleanup() }
 })
 
+test('a Claude Code too old to know the default runs the newest Opus it has; a model someone picked is left alone', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.routeFallback = () => routeModel(ctx)
+    setPlanConfig(ctx, { enabled: true })
+    const main = ctx.agents.ensureMain()
+    setRoutes(ctx, [row('claude-cli', true, 'claude-sonnet-5-5', 'claude-opus-5', 'claude-opus-5-5')])
+    assert.equal(ctx.settings.modelFor(main), 'claude-cli:claude-opus-5-5')
+    assert.equal(ctx.settings.get().model, DEFAULT_MODEL, 'the stored value is untouched')
+    setRoutes(ctx, [row('claude-cli', true, 'claude-opus-5-5', DEFAULT_MODEL.slice('claude-cli:'.length))])
+    assert.equal(ctx.settings.modelFor(main), DEFAULT_MODEL, 'an updated Claude Code runs the default')
+    setRoutes(ctx, [row('claude-cli', true, 'claude-sonnet-5-5')])
+    assert.equal(ctx.settings.modelFor(main), DEFAULT_MODEL, 'no Opus listed: the default stays')
+    ctx.settings.put({ model: 'claude-cli:claude-opus-5' }, 'owner')
+    setRoutes(ctx, [row('claude-cli', true, 'claude-opus-5', 'claude-opus-5-5')])
+    assert.equal(ctx.settings.modelFor(main), 'claude-cli:claude-opus-5')
+  } finally { cleanup() }
+})
+
 test('local, Cursor and Grok each count as a model route; with none, Health names every route', () => {
   for (const list of [[row('local', true, 'l1')], [row('cursor', true, 'c1')], [row('grok', true, 'g1')]]) {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))

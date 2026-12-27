@@ -6,7 +6,7 @@
 
 /** Page names as the Settings page list shows them (desktop lib/nav.ts SETTINGS_PAGES keys). */
 export const SETTINGS_PAGE_LABELS = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', integrations: 'Integrations', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 } as const
 export type SettingsPageId = keyof typeof SETTINGS_PAGE_LABELS
@@ -17,21 +17,21 @@ export const SETTINGS_WHERE = {
   models: ['models'],
   connect: ['models', 'Connect'],
   claudePlan: ['models', 'Claude plan'],
-  spending: ['models', 'Spending'],
-  codingAgents: ['models', 'Coding agents'],
+  spending: ['usage', 'Spending limits'],
+  codingAgents: ['coding', 'Coding engine'],
   safety: ['safety'],
   stopAll: ['safety', 'Stop everything'],
   activity: ['safety', 'Activity', 'dev'],
   connections: ['connections'],
   apps: ['connections', 'Apps'],
   google: ['connections', 'Google Workspace'],
-  claudeCode: ['connections', 'Claude Code'],
-  outsideAgents: ['connections', 'Outside agents'],
+  claudeCode: ['coding'],
+  outsideAgents: ['coding', 'Outside agents'],
   meetings: ['connections', 'Meetings'],
   voice: ['voice'],
   skills: ['connections', 'Skills'],
   phoneAlerts: ['general', 'Phone alerts'],
-  devices: ['connections', 'Paired devices'],
+  devices: ['backends', 'Paired devices'],
   browser: ['browser'],
   advanced: ['advanced'],
   webhooks: ['advanced', 'Let other apps start routines'],
@@ -51,5 +51,5 @@ const where = (k: SettingsPlace): string => {
   return `Settings > ${SETTINGS_PAGE_LABELS[page]}${section ? ` > ${section}` : ''}${dev ? ' (Dev mode)' : ''}`
 }
 
-/** "Settings > Models > Spending" and so on, ready to drop into a sentence. */
+/** "Settings > Usage > Spending limits" and so on, ready to drop into a sentence. */
 export const SETTINGS_PATHS = Object.fromEntries((Object.keys(SETTINGS_WHERE) as SettingsPlace[]).map((k) => [k, where(k)])) as Record<SettingsPlace, string>

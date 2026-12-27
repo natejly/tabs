@@ -92,11 +92,11 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
         </>
       )}
       {editing ? (
-        <form className="stack" onClick={stop} onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <input ref={nameRef} className="input" aria-label={t('Routine name')} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+        <form className="stack gap-4" onClick={stop} onSubmit={(e) => { e.preventDefault(); void save() }}>
+          <Field label={t('Name')}>{(id) => <input id={id} ref={nameRef} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
           {r.reminder
-            ? <input className="input" aria-label={t('Reminder message')} value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
-            : <textarea className="textarea" aria-label={t('Instructions')} rows={6} value={text} maxLength={20000} required onChange={(e) => setText(e.target.value)} />}
+            ? <Field label={t('Reminder message')}>{(id) => <input id={id} className="input" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />}</Field>
+            : <Field label={t('What should the Bot do?')}>{(id) => <textarea id={id} className="textarea" rows={6} value={text} maxLength={20000} required onChange={(e) => setText(e.target.value)} />}</Field>}
           {isHook && (
             <Field label={t('Runs')}>{(id) => <Select id={id} label={t('Runs')} value={hookSched ? 'schedule' : 'webhook'} onChange={(v) => setHookSched(v === 'schedule')} options={[{ value: 'webhook', label: t('When its web link is called') }, { value: 'schedule', label: t('On a schedule instead') }]} />}</Field>
           )}

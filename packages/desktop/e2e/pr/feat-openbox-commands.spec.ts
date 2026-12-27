@@ -30,7 +30,7 @@ test('New tab: > lists commands (Stop all Bots among them) and runs one', async 
   await page.keyboard.press(`${MOD}+t`)
   await f.fill('>')
   await expect(body.getByRole('option', { name: /Stop all Bots/ })).toBeVisible({ timeout: 10_000 })
-  await expect(body.getByRole('option', { name: /New bot/ })).toBeVisible()
+  await expect(body.getByRole('option', { name: /New Bot/ })).toBeVisible()
   await expect(body.getByRole('option', { name: /Chat only \(hide the tabs\) and back/ })).toBeVisible()
   await f.fill('> full')
   await expect(body.getByRole('option', { name: /Layout: Full/ })).toBeVisible()

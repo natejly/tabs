@@ -27,7 +27,7 @@ test('detect: fake files and unsupported types get clear messages', () => {
   assert.throws(() => detectKind('fake.xlsx', docx()), /isn't a real xlsx/)
   assert.throws(() => detectKind('a.txt', png()), /isn't a real txt/)
   assert.throws(() => detectKind('a.txt', Buffer.from('a\0b')), /isn't a real txt/)
-  for (const n of ['a.pptm', 'a.exe', 'a.doc', 'noext']) assert.throws(() => detectKind(n, Buffer.from('x')), (e: Error) => e.message.includes(SUPPORTED_TYPES))
+  for (const n of ['a.pptm', 'a.exe', 'a.doc', 'noext']) assert.throws(() => detectKind(n, Buffer.from('x')), (e: Error) => e.message.includes(SUPPORTED_TYPES) && e.message.length <= 160 && !/sqlite/i.test(e.message)) // either one, and the apps show "Something went wrong." instead
 })
 
 test('zip bombs: entry count and unpacked/packed ratio (never absolute size)', () => {

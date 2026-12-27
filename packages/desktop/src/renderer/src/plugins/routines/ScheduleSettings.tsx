@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
 import { useApp } from '../../context'
-import { ErrorBanner, Sec, type Save } from '../../pages/common'
+import { ErrorBanner } from '../../pages/common'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { Switch, Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
-/** Background check-ins: a plain chat message from the Bot, off until the owner turns it on. */
-export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
+/** Settings > General: the one switch (for every Bot) for background check-ins. A plain chat message from the Bot, off until the owner turns it on. */
+export function CheckInsRow() {
   const { devMode } = useApp()
   type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -27,8 +27,8 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow setting="routines.proactive" label={t('Check-ins')} desc={`Off by default. When on, your Bot reads your mail, calendar and tasks every ${cfg.everyHours === 1 ? 'hour' : `${cfg.everyHours} hours`} and messages you in its chat when something looks like it needs you, then you answer in words. It never sends or books anything on its own.`}>
-        <Switch checked={cfg.enabled} label={t('Check-ins')} onChange={(enabled) => save({ ...cfg, enabled })} />
+      <SettingRow setting="routines.proactive" label={t('Check my mail and calendar')} desc={t('Your Bot messages you when something needs you. It never acts alone.')}>
+        <Switch checked={cfg.enabled} label={t('Check my mail and calendar')} onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
       <SettingRow label={t('Check every')} desc={t('How often it looks.')}>
         {(id) => (
@@ -44,9 +44,4 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
       )}
     </>
   )
-}
-
-/** Notifications › Proactive check-ins. */
-export function ProactiveSec({ save }: { save: Save }) {
-  return <Sec title={t('Check-ins')}><ProactiveCheckins saveSettings={save} /></Sec>
 }

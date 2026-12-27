@@ -5,6 +5,7 @@ import { modelDisplay } from '../renderer/src/lib/modelDisplay'
 test('one friendly model name, never a raw id', () => {
   assert.equal(modelDisplay('anthropic:claude-opus-5-5'), 'Opus 5.5')
   assert.equal(modelDisplay('claude-opus-5-5'), 'Opus 5.5')
+  assert.equal(modelDisplay('claude-cli:claude-fable-5-2'), 'Fable 5.2')
   assert.equal(modelDisplay('claude-3-5-sonnet-20241022'), 'Sonnet 3.5')
   assert.equal(modelDisplay('claude-sonnet-4-5-20250929'), 'Sonnet 4.5')
   assert.equal(modelDisplay('sonnet'), 'Sonnet')

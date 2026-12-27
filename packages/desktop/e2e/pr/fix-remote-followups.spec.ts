@@ -28,7 +28,7 @@ test.describe('remove machine', () => {
 
   test('Remove is enabled for an offline machine, disabled online, and removal needs the confirm', async ({ page }) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Connections')
+    await openSettingsPage(page, 'Serving')
     const off = page.locator('li', { hasText: 'old-box' })
     const on = page.locator('li', { hasText: 'live-box' })
     await expect(off).toBeVisible()

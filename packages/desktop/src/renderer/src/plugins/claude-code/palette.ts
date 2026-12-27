@@ -2,7 +2,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { pickStartRepo } from '../../components/NewTabCoding'
 import { emit, requestCodeComposer } from '../../lib/bus'
 import type { PaletteAction, PaletteEnv } from '../../lib/pluginActions'
-import { openAppNext } from '../../lib/tour'
+import { flashSetting } from '../../lib/settingsFocus'
 import { frontSessionId } from './sessions/front'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
@@ -25,11 +25,6 @@ const startIn = (repoId: string) => (env: PaletteEnv) => {
   requestCodeComposer(bot)
 }
 
-/** The section sits low on a page that loads in pieces: keep it in view until the page has settled. */
-const showWhenDrawn = (selector: string, tries = 15): void => {
-  setTimeout(() => { document.querySelector(selector)?.scrollIntoView(); if (tries > 1) showWhenDrawn(selector, tries - 1) }, 200)
-}
-
 /**
  * ⌘K coding commands (read each time ⌘K opens): a row per project ("New session in <project>", also under the "New session in…" submenu),
  * and, when a coding session is the open tab, its menu: copy ID / path / branch / chat link, restart the agent, pin, settle, link a pull request from the clipboard, ports.
@@ -39,7 +34,7 @@ export async function paletteActions(): Promise<PaletteAction[]> {
   const cfg = await codeApi.config().catch(() => null)
   if (!cfg) return [] // no coding here (not the owner, or the plugin is off)
   const out: PaletteAction[] = []
-  out.push({ id: 'cc-outside-mcp', label: 'Use Tabs in another app (MCP)', keywords: 'outside agents connect claude code codex cursor terminal mcp url token', run: (env) => { openAppNext('claude-code'); emit('apps:open'); env.navigate('settings:connections'); showWhenDrawn('[data-setting="coding.outside-agents"]') } })
+  out.push({ id: 'cc-outside-mcp', label: 'Use Tabs in another app (MCP)', keywords: 'outside agents connect claude code codex cursor terminal mcp url token', run: (env) => { env.navigate('settings:coding'); flashSetting('coding.outside-agents') } })
   const repos = cfg.repos ?? []
   if (repos.length) out.push({ id: 'cc-new-in', label: 'New session in…', drill: 'New session in ', keywords: 'coding project start folder repo', run: () => undefined })
   for (const r of repos) out.push({ id: `cc-new-${r.id}`, label: `New session in ${r.label}`, detail: 'Project', keywords: 'coding start project folder repo', run: startIn(r.id) })

@@ -27,7 +27,6 @@ import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/Settings
 import { MemoryPage } from '../plugins/memory/SettingsMemory'
 import { Jobs } from '../plugins/insight/settings'
 import { BotComputers } from '../plugins/computer/SettingsComputer'
-import { ProactiveCheckins } from '../plugins/routines/ScheduleSettings'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList } from './Lists'
 import { RecoveryPanel } from './Recovery'
@@ -169,14 +168,14 @@ function BotSpending({ agentId }: { agentId: string }) {
   )
 }
 
-/** The editor's frame: a dialog for a new Bot; inline (the Details tab's settings) for an existing one. */
+/** The editor's frame: a dialog for a new Bot; inline (the Details tab's settings, whose fold already says "Bot settings") for an existing one. */
 function EditorShell({ inline, title, onClose, footer, children }: { inline: boolean; title: ReactNode; onClose(): void; footer: ReactNode; children: ReactNode }) {
   if (!inline) return <Modal title={title} onClose={onClose} footer={footer}>{children}</Modal>
-  return <section className="pane-section" id="bot-settings" data-testid="bot-settings"><h3 className="pane-title">{title}</h3>{children}<div className="row gap">{footer}</div></section>
+  return <section className="pane-section" id="bot-settings" data-testid="bot-settings">{children}{footer && <div className="row gap">{footer}</div>}</section>
 }
 
 export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; more?: boolean } } = {}) {
-  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings, instance } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, instance } = useApp()
   const ed = embed ?? editor
   const existing = ed?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
@@ -383,6 +382,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const shownAv: FullAvatar = cleanAvatar(av) ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
   const setPart = (k: keyof FullAvatar, v: unknown) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
   const crew = mateFor(existing?.id, shownAv, existing?.isMain)
+  const saves = tab === 'general' || tab === 'proactivity' || tab === 'context' // the other tabs save each change by themselves
   const setCrew = (c: Partial<typeof crew>) => setAv({ ...shownAv, mate: { ...crew, ...c } })
   const upload = (f: File | undefined) => { // downscale to a 256px square so the stored photo stays small
     if (!f) return
@@ -400,15 +400,15 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   return (
     <EditorShell
       inline={!!embed}
-      title={embed ? t('Bot settings') : <>{title}<span className="ed-sub" aria-hidden="true">{existing && (tab === 'routines' || tab === 'memory') ? (tab === 'memory' ? t('Memory changes save as you make them. Bot settings save when you press Save.') : t('Routine changes save as you make them. Bot settings save when you press Save.')) : <>{t('Changes show live. Nothing is saved until you press {v0}.', { v0: existing ? 'Save' : 'Create' })}</>}</span></>}
+      title={<>{title}<span className="ed-sub" aria-hidden="true">{saves ? t('Changes show live. Nothing is saved until you press {v0}.', { v0: existing ? 'Save' : 'Create' }) : t('Changes save as you make them.')}</span></>}
       onClose={close}
-      footer={
+      footer={(saves || !embed) &&
         <>
-          {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">{t('Delete')}</Button>}
+          {existing && !existing.isMain && tab === 'general' && <Button type="button" onClick={del} variant="danger">{t('Delete Bot')}</Button>}
           <span className="spacer" />
-          {!name.trim() && !busy && <span className="hint" id="ed-why">{t('Give the Bot a name to {v0}.', { v0: existing ? 'save' : 'create it' })}</span>}
+          {saves && !name.trim() && !busy && <span className="hint" id="ed-why">{t('Give the Bot a name to {v0}.', { v0: existing ? 'save' : 'create it' })}</span>}
           {!embed && <Button type="button" onClick={close} className="ed-cancel">{t('Cancel')}</Button>}
-          <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? t('Save') : t('Create')}</Button>
+          {saves && <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? t('Save') : t('Create')}</Button>}
         </>
       }
     >
@@ -493,13 +493,13 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                 )}
                 <fieldset>
                   <legend>{t('Accent color')}</legend>
-                  <div className="ob-swatches" role="radiogroup" aria-label={t('Color')}>
-                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
+                  <div className="crew-row ed-colors" role="radiogroup" aria-label={t('Accent color')}>
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'crew-swatch on' : 'crew-swatch'} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label={t('Model')}>{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-                <Field setting="models.per-bot-coding-engine" label={t('Coding engine')}>{(id) => <><select id={id} value={codingEngine} onChange={(e) => { const next = e.target.value as CodeEngineId | ''; setCodingEngine(next); setCodingModel((m) => keepCodingModel(m, next ? engines.value?.find((x) => x.id === next)?.models : undefined)) }}><option value="">{t('Use default')}</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">{t('Which CLI runs this Bot\'s coding sessions. The default is in {codingAgents}.', { codingAgents: SETTINGS_PATHS.codingAgents })}</span></>}</Field>
-                <Field setting="models.per-bot-coding-model" label={t('Coding model')}>{(id) => <><select id={id} value={codingModel} disabled={!codingEngine} onChange={(e) => setCodingModel(e.target.value)}><option value="">{t('Engine default')}</option>{codingModelOptions(codingModel, engineModels).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">{codingEngine ? t('The model this engine\'s CLI uses for this Bot\'s coding sessions, from the models it lists. A session started with its own model keeps that one.') : t('Pick a coding engine first: each engine lists its own models.')}</span></>}</Field>
+                <Field setting="models.per-bot-coding-engine" label={t('Coding engine')}>{(id) => <><select id={id} value={codingEngine} onChange={(e) => { const next = e.target.value as CodeEngineId | ''; setCodingEngine(next); setCodingModel((m) => keepCodingModel(m, next ? engines.value?.find((x) => x.id === next)?.models : undefined)) }}><option value="">{t('Use default')}</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">{t('Runs this Bot\'s coding sessions. The default is in {codingAgents}.', { codingAgents: SETTINGS_PATHS.codingAgents })}</span></>}</Field>
+                <Field setting="models.per-bot-coding-model" label={t('Coding model')}>{(id) => <><select id={id} value={codingModel} disabled={!codingEngine} onChange={(e) => setCodingModel(e.target.value)}><option value="">{t('Engine default')}</option>{codingModelOptions(codingModel, engineModels).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">{codingEngine ? t('A session started with its own model keeps that one.') : t('Pick a coding engine first.')}</span></>}</Field>
                 <Field label={t('Ambition')}>{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">{t('How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.')}</span></>}</Field>
                 <Field label={t('Code mode runs on')}>{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">{t('Server sandbox ({v0})', { v0: instanceLabel(instance) })}</option><option value="box">{t('Bot\'s computer')}</option></select><span className="hint desc">{t('Where the Bot\'s scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {v0} supports it. Bot\'s computer needs Bot computers turned on for this Bot. If the first is not available the other is used.', { v0: instanceLabel(instance) })}</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
@@ -574,14 +574,13 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
 
         {tab === 'routines' && existing && (
           <>
-            <RecoveryPanel setting="routines.recovery" />
+            <RecoveryPanel setting="routines.recovery" agentId={existing.id} />
             <Sec title={t('Routines')} setting="routines.list">
               <p className="hint">{t('Things this Bot does on a schedule. It does them on its own and tells you the result.')}</p>
               <AddRoutine agentId={existing.id} setting="routines.add" />
               <RoutineList routines={routines.filter((r) => r.agentId === existing.id)} tasks={tasks.filter((t) => t.agentId === existing.id)} />
             </Sec>
             <Jobs botId={existing.id} />
-            <Sec title={t('Check-ins')}><p className="hint">{t('This switch covers every Bot. The Proactivity tab sets this Bot\'s own heartbeat.')}</p><ProactiveCheckins saveSettings={patchSettings} /></Sec>
           </>
         )}
 

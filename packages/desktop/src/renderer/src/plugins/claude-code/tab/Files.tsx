@@ -28,6 +28,7 @@ import { PdfFile, previewKind, TableFile, ZipFile } from './FilePreviews'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
+import { onViewSetting } from '../viewPrefs'
 import { t } from '../../../../../shared/i18n'
 
 /** A viewer preference kept across files and restarts. */
@@ -140,9 +141,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrapDef, setWrapDef] = useState(true) // Settings > coding > Word wrap in the file viewer; the Wrap button below overrides it for good once pressed
+  const [wrapDef, setWrapDef] = useState(true) // the wrap setting; the Wrap button below overrides it until the setting changes
   useEffect(() => { void api.settings().then((x) => setWrapDef((x.plugins?.['claude-code'] as Record<string, unknown> | undefined)?.fileWrap !== false)).catch(() => {}) }, [])
   const [wrapSet, setWrapSet] = useState<boolean | null>(() => { try { const x = localStorage.getItem('fv.wrap'); return x === null ? null : x === '1' } catch { return null } })
+  useEffect(() => onViewSetting((s) => { if (s.setting === 'fileWrap') { setWrapDef(s.value !== false); setWrapSet(null) } }), [])
   const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
   const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
@@ -403,6 +405,15 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
     ...(here ? [{ label: t('Open with'), icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
     ...(e.kind !== 'dir' && !host ? ['sep' as const, { label: t('Download'), icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
   ]
+  const treeMenu: MenuEntry[] = [
+    { label: t('Show ignored'), checked: ignored, onSelect: () => setIgnored((v) => !v) },
+    'sep',
+    { label: t('Expand all'), icon: 'expand', disabled: busy, onSelect: () => void expandAll() },
+    { label: t('Collapse all'), icon: 'collapse', onSelect: collapseAll },
+    { label: t('Refresh'), icon: 'redo', onSelect: reloadAll },
+    'sep',
+    { label: t('Hide file tree'), icon: 'panel', onSelect: () => setHidden(true) },
+  ]
   const rows = (dir: string, depth: number): ReactNode => {
     const n = nodes[dir]
     if (!n || n === 'loading') return depth === 0 ? <Skeleton lines={5} /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>{t('Loading…')}</li>
@@ -416,7 +427,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
           <Button size="sm" variant="ghost" className="fv-row" data-path={e.path} data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} data-multi={multi.has(e.path) || undefined} aria-selected={multi.size ? multi.has(e.path) : undefined} disabled={e.blocked}
             draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
             onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
-            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e); if (!host && e.kind !== 'dir' && !e.blocked) openFileTab(session, e.path, true) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
+            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
             <span className="truncate">{label}</span>
@@ -436,11 +447,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
         <div className="fv-bar">
           {head ?? <strong className="truncate">{t('Files')}</strong>}
           <span className="grow" />
-          <Checkbox checked={ignored} onChange={setIgnored} label={t('Show ignored')} />
-          <Tip label={t('Expand all folders (up to 150)')}><Button size="sm" variant="ghost" icon="expand" aria-label={t('Expand all')} disabled={busy} onClick={() => void expandAll()} /></Tip>
-          <Tip label={t('Collapse all folders')}><Button size="sm" variant="ghost" icon="collapse" aria-label={t('Collapse all')} onClick={collapseAll} /></Tip>
-          <Tip label={t('Hide the file tree')}><Button size="sm" variant="ghost" icon="panel" aria-label={t('Hide file tree')} onClick={() => setHidden(true)} /></Tip>
-          <Tip label={t('Read the folder again')}><Button size="sm" variant="ghost" icon="redo" aria-label={t('Refresh files')} onClick={reloadAll} /></Tip>
+          <MenuTrigger label={t('File tree options')} items={treeMenu} align="end">{(p) => <Button {...p} size="sm" variant="ghost" icon="moreH" aria-label={t('File tree options')} tip={t('Options')} />}</MenuTrigger>
         </div>
         {!host && <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files')} aria-label={t('Search files')} spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>}
         {hits ? (

@@ -1,7 +1,6 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
-import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { ExtLink } from '../../components/ExtLink'
 import { providersChanged } from '../../components/ModelSelect'
 import { useApp } from '../../context'
@@ -30,6 +29,8 @@ export function ClaudePlan() {
   const refresh = useCallback(() => void run(api.claudePlan, true), [run])
   if (hidden) return null
   const s = st ? claudeState(st) : null
+  const signIn = !!s && s.steps.includes('signin') && !s.steps.includes('install')
+  const again = <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">{t('Check again')}</Button>
   return (
     <div className="card" role="group" aria-label={t('Claude plan')} data-setting="models.claude-plan">
       <div className="row gap">
@@ -43,7 +44,7 @@ export function ClaudePlan() {
           {s.steps.includes('install') && <li><ExtLink href={CLAUDE_INSTALL_URL}>{t('Install Claude Code')}</ExtLink></li>}
         </ol>
       )}
-      {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
+      {signIn && <ClaudeSignIn onDone={refresh} extra={again} />}
       {s?.planLine && <p className="hint">{s.planLine}</p>}
       {s?.showLimits && st && windowLines(st).length > 0 && (
         <ul className="hint" aria-label={t('Plan usage windows')} style={{ margin: 0, paddingLeft: 'var(--s-5)' }}>
@@ -51,10 +52,9 @@ export function ClaudePlan() {
         </ul>
       )}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
-      {s?.showLimits && <BackgroundModelFix lead="If your Claude plan runs out, routines and other background work fall back to your Background model." label={t('Background model for Claude plan Bots')} />}
-      {s && (
+      {s && (!signIn || s.action === 'enable' || s.action === 'disable' || s.canTurnOff) && (
         <div className="row gap">
-          {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">{t('Check again')}</Button>}
+          {s.steps.length > 0 && !signIn && again}
           {s.action === 'enable' && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: true }), true)} variant="primary" size="sm">{t('Use my Claude plan')}</Button>}
           {(s.action === 'disable' || s.canTurnOff) && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: false }), true)} variant="ghost" size="sm">{t('Turn off')}</Button>}
         </div>
@@ -63,7 +63,7 @@ export function ClaudePlan() {
         <>
           {st.version && <p className="hint">{t('Claude Code {version}', { version: st.version })}</p>}
           {st.enabled && (
-            <SettingRow label={t('Faster first reply')} desc={t('Starts the CLI ahead of time. It sits idle until you send a message.')}>
+            <SettingRow label={t('Faster first reply')} desc={t('Gets Claude ready before you send a message.')}>
               <Switch label={t('Keep a process ready')} checked={st.prewarm} disabled={busy} onChange={(v) => void run(() => api.setClaudePlan({ prewarm: v }))} />
             </SettingRow>
           )}

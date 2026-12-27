@@ -21,6 +21,8 @@ export type PopoverProps = {
   offset?: number
   /** Make the panel at least as wide as its anchor (selects, comboboxes). */
   sameWidth?: boolean
+  /** Never taller than this (px), however much room there is. */
+  maxHeight?: number
   role?: 'dialog' | 'menu' | 'listbox' | 'group'
   /** Accessible name. */
   label?: string
@@ -43,17 +45,18 @@ export type PopoverProps = {
  * @example
  * {open && <Popover anchor={btnRef} onClose={() => setOpen(false)} role="dialog" label="Filters">…</Popover>}
  */
-export const Popover = forwardRef<HTMLDivElement, PopoverProps>(function Popover({ anchor, onClose, side = 'bottom', align = 'start', offset, sameWidth, role = 'dialog', label, trapFocus = true, takeFocus = true, focus = 'auto', className, style, id, onKeyDown, children }, ref) {
+export const Popover = forwardRef<HTMLDivElement, PopoverProps>(function Popover({ anchor, onClose, side = 'bottom', align = 'start', offset, sameWidth, maxHeight = Infinity, role = 'dialog', label, trapFocus = true, takeFocus = true, focus = 'auto', className, style, id, onKeyDown, children }, ref) {
   const panel = useRef<HTMLDivElement>(null)
   const isEl = 'current' in anchor
   useDismiss({ active: true, onDismiss: onClose, inside: isEl ? [panel, anchor] : [panel] })
   useFocusTrap(panel, { active: takeFocus, wrap: trapFocus, initialFocus: focus === 'panel' ? panel : undefined })
   const p = usePlacement(panel, anchor, { active: true, side, align, offset, sameWidth })
+  const cap = Math.min(maxHeight, p?.maxHeight ?? Infinity)
   return createPortal(
     <div
       ref={mergeRefs(panel, ref)} id={id} role={role} aria-label={label} tabIndex={-1} data-ui-layer data-side={p?.side}
       className={cx('ui-pop', 'g-surface', className)} onKeyDown={onKeyDown}
-      style={{ ...style, left: p?.x ?? 0, top: p?.y ?? 0, maxHeight: p?.maxHeight, transformOrigin: p?.origin }} // placed in a layout effect, so the first paint is already in position
+      style={{ ...style, left: p?.x ?? 0, top: p?.y ?? 0, maxHeight: Number.isFinite(cap) ? cap : undefined, transformOrigin: p?.origin }} // placed in a layout effect, so the first paint is already in position
     >{children}</div>, document.body)
 })
 

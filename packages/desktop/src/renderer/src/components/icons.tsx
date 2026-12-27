@@ -59,6 +59,8 @@ const P = {
   key: 'M5.5 10.5a3 3 0 1 1 2.1-.9L13 4.5M11 6.5l1.5 1.5M9.5 8l1.5 1.5',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2',
   fingerprint: 'M4.5 6.5a3.5 3.5 0 0 1 7 0v1.5M8 7v2.5c0 1.5.5 2.5 1.5 3.5M6 8.5c0 2 .5 3.5 1.5 4.5M10.5 9.5c0 1 .2 2 .8 3M3 10c0-1 .5-2 .5-3.5',
+  place: 'M8 14S3.5 10 3.5 6.5a4.5 4.5 0 0 1 9 0C12.5 10 8 14 8 14zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  camera: 'M2 4.5h8v7H2zM10 7.2l4-2.2v6l-4-2.2',
   image: 'M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6.5h.01',
   sheet: 'M2.5 3h11v10h-11zM2.5 6.5h11M2.5 10h11M6.5 3v10',
   slides: 'M5 2.5h8.5v7H5zM2.5 5v8.5H11',
@@ -102,7 +104,7 @@ export type IconName = keyof typeof P
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return (
     <svg
-      data-icon={name} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+      data-icon={name} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={name === 'moreH' || name === 'moreV' ? 2.6 : 1.4} // the three dots are round line ends: at 1.4 each was one pale pixel
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: 'none' }}
     >
       <path d={P[name]} />

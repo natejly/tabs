@@ -130,7 +130,7 @@ try { for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWi
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats, settings } = useApp()
   const confirmDelete = (copy: Parameters<typeof askConfirm>[0]): Promise<boolean> => settings?.confirmDelete === false ? Promise.resolve(true) : askConfirm({ ...copy, danger: true }) // Settings > General > Confirm before deleting
-  const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
+  const names: boolean = false // icons only: a `showBotNames` stored by an older build is ignored
   const glass = useGlass()
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })
@@ -419,7 +419,7 @@ export function Sidebar() {
     const n = m.files ?? 0
     // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete crew deletes them, after a second click that states the count.
     const ungroup: MenuItem = {
-      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      label: n ? `Ungroup (${n} ${n === 1 ? 'file moves' : 'files move'} to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
         void confirmDelete(crewDeleteCopy(c.name, n, false)).then((ok) => { if (!ok) return
           api.deleteCrew(c.id).then((r) => {
@@ -511,7 +511,7 @@ export function Sidebar() {
         )}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
-            <span className="bench-n tnum">{unlisted.length}</span>
+            <span className="bench-n tnum">+{unlisted.length}</span>
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}

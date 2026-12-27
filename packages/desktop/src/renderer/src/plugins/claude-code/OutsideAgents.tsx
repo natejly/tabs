@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { ago } from '../../lib/openBox'
 import { Banner, Button, Checkbox, Dialog, Select } from '../../ui'
+import { Sec } from '../../pages/common'
 import { useCodeConfig } from '../coding/hooks'
 import { t } from '../../../../shared/i18n'
 
@@ -20,7 +21,7 @@ const STARTS = OUTSIDE_START_MODES.map((value) => ({ value, label: OUTSIDE_START
 const YESNO = [{ value: 'yes', get label() { return t('Allowed') } }, { value: 'no', get label() { return t('Not allowed') } }]
 const REPO_MODES = [{ value: 'all', get label() { return t('All repos') } }, { value: 'some', get label() { return t('Only the ones I pick') } }]
 
-/** Settings › Claude Code › Outside agents: connect an agent (token + snippet, shown once), change what it may do, see what it did, revoke. */
+/** Outside agents: connect an agent (token + snippet, shown once), change what it may do, see what it did, revoke. */
 export function OutsideAgents() {
   const [data, setData] = useState<OutsideAgentsRes | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -33,12 +34,8 @@ export function OutsideAgents() {
   useEffect(() => { void load() }, [])
   if (!data) return err ? <Banner kind="error">{err}</Banner> : null
   return (
-    <section className="stack gap-3" aria-label={t('Outside agents')} data-setting="coding.outside-agents">
-      <div className="row gap">
-        <h3 className="code-group grow">{t('Outside agents')}</h3>
-        <Button size="sm" icon="plus" onClick={() => setEdit('new')}>{t('Connect an agent')}</Button>
-      </div>
-      <p className="hint">{t('Let Claude Code, Codex or Cursor running in your own terminal start and follow coding sessions here, over MCP on the computer that runs Tabs only. It is never you: you approve its starts unless you say otherwise, it cannot answer approvals, plans or questions, and its sessions ask you before every shell command.')}</p>
+    <Sec title={t('Outside agents')} setting="coding.outside-agents" actions={<Button size="sm" icon="plus" onClick={() => setEdit('new')}>{t('Connect an agent')}</Button>}>
+      <p className="hint">{t('Agents in your own terminal can start sessions here. They never answer approvals.')}</p>
       {data.agents.length === 0 && <p className="hint" data-testid="oa-empty">{t('No agents connected.')}</p>}
       {data.agents.length > 0 && (
         <ul className="code-list" aria-label={t('Connected agents')}>
@@ -78,7 +75,7 @@ export function OutsideAgents() {
         <Dialog role="alertdialog" size="sm" title={`Revoke ${revoke.name}?`} onClose={() => setRevoke(null)} footer={<><Button variant="ghost" onClick={() => setRevoke(null)}>{t('Cancel')}</Button><Button variant="danger" onClick={() => { const id = revoke.id; setRevoke(null); void api.revoke(id).then(load, (e) => setErr(errText(e))) }}>{t('Revoke')}</Button></>}>
           {t('Its token stops working at once. Sessions it started keep running; stop them from their tabs.')}</Dialog>
       )}
-    </section>
+    </Sec>
   )
 }
 
@@ -139,7 +136,7 @@ function EditDialog({ agent, onClose, onSaved, onCode }: { agent?: OutsideAgent;
         <div className="oa-field"><span>{t('Repos')}</span><Select label={t('Repos')} value={s.repos === 'all' ? 'all' : 'some'} options={REPO_MODES} onChange={(v) => setS({ ...s, repos: v === 'all' ? 'all' : [] })} /></div>
         {s.repos !== 'all' && (repos.length
           ? <div className="stack gap-1 oa-repos">{repos.map((r) => <Checkbox key={r.id} label={r.label} checked={picked.includes(r.id)} onChange={(on) => setS({ ...s, repos: on ? [...picked, r.id] : picked.filter((x) => x !== r.id) })} />)}</div>
-          : <p className="hint">{t('Add a repo first (Claude Code › Repos).')}</p>)}
+          : <p className="hint">{t('Add a repo first.')}</p>)}
         <div className="oa-field"><span>{t('Access level')}</span><Select label={t('Access level')} value={level} options={[...OUTSIDE_LEVELS.map((value) => ({ value, label: OUTSIDE_LEVEL_LABELS[value] })), ...(level === 'custom' ? [{ value: 'custom', label: t('Custom (the switches below)') }] : [])]} onChange={(v) => v !== 'custom' && setS(outsideLevelScopes(v as OutsideLevel, s.repos))} /></div>
         <div className="oa-field"><span>{t('Start sessions')}</span><Select label={t('Start sessions')} value={s.start} options={STARTS} onChange={(v) => setS({ ...s, start: v as OutsideStart })} /></div>
         {s.start === 'auto' && <p className="hint">{t('Engines that only you may drive still refuse, and engines that cannot ask first still show you a card.')}</p>}

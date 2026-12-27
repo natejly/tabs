@@ -13,6 +13,12 @@ test('site info: https secure, plain http labelled, localhost not, other schemes
   assert.equal(siteInfo('nonsense'), null)
 })
 
+test('site info: a page that did not load is never called secure, and an untrusted certificate says so', () => {
+  assert.deepEqual(siteInfo('https://bank.example/a', 'cert'), { kind: 'insecure', origin: 'https://bank.example', host: 'bank.example', label: 'Not secure', connection: 'The certificate is not trusted' })
+  assert.deepEqual(siteInfo('https://no-such-site.invalid/', 'failed'), { kind: 'failed', origin: 'https://no-such-site.invalid', host: 'no-such-site.invalid', label: null, connection: 'This page did not load' })
+  assert.equal(siteInfo('file:///a', 'failed'), null)
+})
+
 test('blocked kinds: only this origin\'s Block answers', () => {
   const perms = { 'https://a.com': { camera: 'block', microphone: 'allow', geolocation: 'block' }, 'https://b.com': { camera: 'block' } }
   assert.deepEqual(blockedKinds(perms, 'https://a.com'), ['camera', 'geolocation'])

@@ -26,7 +26,7 @@ struct ApprovalCardView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let nowMs = ctx.date.timeIntervalSince1970 * 1000
-            let ui = ApprovalRules.ui(approval, nowMs: nowMs)
+            let ui = ApprovalRules.ui(approval, nowMs: nowMs, limited: state.limited)
             let resolved = ui.status != .pending && ui.status != .expired
             if resolved && !open {
                 Button { open = true } label: {

@@ -1,5 +1,5 @@
 // Bitbucket Cloud through its REST API with the owner's token (source-control-bitbucket). Supersedes the old "Tabs never stores tokens" stance, on the owner's say.
-// The token is the owner's (Settings > Connections, or the server environment): the worker only pushes, and the server opens, reads and merges. Every call is a fixed template in sourcecontrol/hosts.ts.
+// The token is the owner's (Settings > Coding, or the server environment): the worker only pushes, and the server opens, reads and merges. Every call is a fixed template in sourcecontrol/hosts.ts.
 // Unverified: written from Bitbucket's public REST docs, tested against a fake server.
 import { forgeJson, forgeCall } from '../../sourcecontrol/gateway.js'
 import { refOf, repoOf, tail, tokenProblem, why, type J } from './tokenforge.js'

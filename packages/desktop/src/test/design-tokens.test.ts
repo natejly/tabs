@@ -93,7 +93,7 @@ test('Settings spacing is on the 2/4/8/12/16/24/32/48 scale', () => {
 
 test('Settings metrics are tokens: nav 240, content 896, section 16, row 14, controls 160/224/208, pulse 650 ms', () => {
   const css = strip('styles.css')
-  for (const [t, v] of [['set-nav-w', '240px'], ['set-content-w', '896px'], ['set-sec-title', '16px'], ['set-row-title', '14px'], ['set-select-w', '160px'], ['set-select-w-wide', '224px'], ['set-slider-w', '208px'], ['set-pulse', '650ms']]) assert.match(css, new RegExp(`--${t}: ${v}`), t)
+  for (const [t, v] of [['set-nav-w', '240px'], ['set-content-w', '896px'], ['set-sec-title', '16px'], ['set-row-title', '14px'], ['set-select-w', '160px'], ['set-select-w-wide', '256px'], ['set-slider-w', '208px'], ['set-pulse', '650ms']]) assert.match(css, new RegExp(`--${t}: ${v}`), t)
   assert.match(css, /\.set-hit \{ animation: set-pulse var\(--set-pulse\) ease-in-out 2;/)
 })
 
@@ -221,7 +221,7 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, accent App
   assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: var\(--radius-md\)/) // the radius token (12px), since the corner-following bar
   assert.match(approvalCss, /linear-gradient\(var\(--needs, var\(--warn\)\), var\(--needs, var\(--warn\)\)\) left \/ 3px 100% no-repeat/) // the 3px bar is a gradient that follows the card's corner (#1249)
   assert.match(approvalCss, /\.approval-actions \.btn[^{]*\{ min-height: 32px; height: 32px;/)
-  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--accent\); border-color: var\(--accent\); color: var\(--accent-fg\)/) // NM-004: the default button is the system accent, no longer ink
+  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--accent-fill\); border-color: var\(--accent-fill\); color: var\(--accent-fill-fg\)/) // the blue of every main button: white on it reads at 4.5:1
   assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
   assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)

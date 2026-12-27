@@ -217,9 +217,7 @@ export function Omnibox() {
           {!rows.length && <li className="palette-none" role="presentation">{t('Nothing matches.')}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">⇧↵</kbd> {t('beside')}</span><span><kbd className="kbd">⌥↵</kbd> {t('background')}</span><span><kbd className="kbd">⇥</kbd> {t('change target')}</span><span>{t('{MOD}1-9 pick', { MOD })}</span>
-          <span className="spacer" />
-          <span className="hint"><kbd className="kbd">&gt;</kbd> {t('for commands')}</span>
+          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">{MAC ? '⇧↵' : 'Shift+↵'}</kbd> {t('beside')}</span><span><kbd className="kbd">{MAC ? '⌥↵' : 'Alt+↵'}</kbd> {t('background')}</span><span><kbd className="kbd">⇥</kbd> {t('change target')}</span><span>{t('{MOD}1-9 pick', { MOD })}</span>
         </div>
       </>
     </Dialog>

@@ -142,7 +142,8 @@ test('files: tree hides .git and ignored files, previews a file, never serves an
     await shot(page, 'files-preview', info)
     const back = view.getByRole('button', { name: 'Files', exact: true })
     if (await back.isVisible()) await back.click() // a narrow pane shows one side at a time
-    await view.getByText('Show ignored').click()
+    await view.getByRole('button', { name: 'File tree options' }).click()
+    await page.getByRole('menuitemcheckbox', { name: 'Show ignored' }).click()
     await expect(view.getByRole('button', { name: /node_modules/ })).toBeVisible({ timeout: 10_000 })
     await expect(view.getByRole('button', { name: /^\.git$/ })).toHaveCount(0)
     await shot(page, 'files-ignored', info)

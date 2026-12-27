@@ -40,7 +40,7 @@ export const tabApi = {
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
   setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
-  /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
+  /** Owner only: change the mode a session runs at (its `startMode`), whoever started it. */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras, clientId?: string) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { ...(clientId ? { clientId } : {}), text, ...(steer ? { steer } : {}), ...(extras?.hold ? { hold: true } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
   /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */

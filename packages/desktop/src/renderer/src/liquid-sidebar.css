@@ -16,6 +16,10 @@ html.glass .rail-tile {
   isolation: isolate; border-radius: var(--gr-full);
   transition: background-color var(--dur-hover) var(--ease-out);
 }
+html.glass .rail-tile.rail-bot, html.glass .rail-tile.rail-folder, html.glass .rail-tile.rail-site, html.glass .rail-tile.rail-bench { border-radius: 16px; }
+html.glass .rail-tile.rail-bot:not(.active):hover, html.glass .rail-tile.rail-site:not(.active):hover { background-color: var(--hv-fill); }
+html.glass .rail-tile.rail-folder:not(.active)::after { opacity: 0; } /* a crew's own square darkens and tilts under the pointer: no rim across it */
+html.glass .rail-bench { border: 0; } /* the keyline is its edge, as on the foot's tiles */
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site) {
   background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }

@@ -13,7 +13,8 @@ test('add a local command server: sandboxed review of its tools, Running, Not sa
   await env.app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as never }, repo)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  await page.getByRole('button', { name: 'Add a custom app' }).click()
+  await page.getByRole('button', { name: 'Add a custom server' }).click()
+  await page.getByRole('dialog', { name: 'Add a custom server' }).getByRole('button', { name: 'Bots', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByText('Local command', { exact: true }).click()
 
@@ -45,6 +46,6 @@ test('add a local command server: sandboxed review of its tools, Running, Not sa
   // remove (two-step confirm), and the process goes with it
   await page.getByRole('button', { name: 'Remove' }).first().click()
   await page.getByRole('button', { name: 'Confirm remove' }).click()
-  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Connected', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /E2E Fixture/ })).toHaveCount(0)
 })

@@ -44,6 +44,12 @@ export interface MeshEnv { dns?: string | null; tailnetIp?: string | null; port?
 const env = new CtxWeakMap<MeshEnv>()
 export const setMeshEnv = (ctx: Ctx, e: MeshEnv): void => void env.set(ctx, e)
 
+/** The name in `tailscale status --json`; none when the tailnet has names turned off (they would not resolve). */
+export function magicDnsOf(status: unknown): string | undefined {
+  const s = status as { Self?: { DNSName?: unknown }; CurrentTailnet?: { MagicDNSEnabled?: unknown } } | null
+  const n = s?.Self?.DNSName
+  return typeof n === 'string' && n && s?.CurrentTailnet?.MagicDNSEnabled !== false ? n.replace(/\.$/, '') : undefined
+}
 const dnsCache = new CtxWeakMap<{ at: number; dns?: string }>()
 /** This box's MagicDNS name from `tailscale status --json`, cached 5 minutes; any failure is "none". */
 async function magicDns(ctx: Ctx): Promise<string | undefined> {
@@ -54,7 +60,7 @@ async function magicDns(ctx: Ctx): Promise<string | undefined> {
   const dns = await new Promise<string | undefined>((resolve) => {
     execFile('tailscale', ['status', '--json'], { timeout: 2000, maxBuffer: 8_000_000 }, (err, out) => {
       if (err) return resolve(undefined)
-      try { const n = (JSON.parse(String(out)) as { Self?: { DNSName?: unknown } }).Self?.DNSName; resolve(typeof n === 'string' && n ? n.replace(/\.$/, '') : undefined) } catch { resolve(undefined) }
+      try { resolve(magicDnsOf(JSON.parse(String(out)))) } catch { resolve(undefined) }
     })
   })
   dnsCache.set(ctx, { at: Date.now(), dns })
@@ -92,6 +98,14 @@ async function selfServer(ctx: Ctx): Promise<MeshServer> {
   }
   const computers: MeshComputer[] = ctx.bridge.listMachines().filter((m) => m.platform !== 'ios').map((m) => ({ id: m.machineId, kind: 'computer', name: ctx.bridge.nameOf(m.machineId) ?? m.label, platform: m.platform, online: !!m.online, home: !!m.home }))
   return { id: row.serverId, kind: 'server', name: instanceName(ctx.settings.get().instanceName), platform: process.platform as Platform, main: !!row.main, self: true, online: true, lastSeen: Date.now(), port, ...(tailnetIp ? { tailnetIp } : {}), ...(dns ? { magicDns: dns } : {}), addresses, computers }
+}
+
+/** The address a phone is given for this server. iPhones refuse plain http to a bare number, and take it to a Tailscale name, so this server's own tailnet number becomes its name. */
+export async function phoneAddress(ctx: Ctx, url: string): Promise<string> {
+  const u = new URL(url)
+  if (u.protocol !== 'http:' || !isTailnetIpv4(u.hostname)) return url
+  const { tailnetIp, magicDns: name } = await selfServer(ctx)
+  return name && u.hostname === tailnetIp ? `http://${name}${u.port ? `:${u.port}` : ''}` : url
 }
 
 /** Every address another computer can use for this server, best first. A linked server keeps them for when the one it was linked at stops working. */

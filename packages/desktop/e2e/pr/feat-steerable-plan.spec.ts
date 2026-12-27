@@ -97,9 +97,12 @@ test('plan dock: steps with their states, updating live as the Bot completes and
 test('plan dock: a step waiting on an approval says Needs you and the dock collapses for the real card', async ({ page, theme }) => {
   await ask(page, 'steer need demo')
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
-  await expand(page)
   await expect(dock(page)).toHaveAttribute('data-state', 'needs', { timeout: 20_000 })
-  await expect(bar(page)).toHaveAttribute('aria-expanded', 'false') // an approval card takes priority: collapsed even though it was open
+  await expect(bar(page)).toHaveAttribute('aria-expanded', 'false') // an approval card takes priority: collapsed when it arrives
+  await expand(page) // and the owner can still look at the plan
+  await expect(dock(page).locator('.sp-row').first()).toBeVisible()
+  await bar(page).click()
+  await expect(bar(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator(`${SHOWN_CHAT} .transcript`).getByRole('button', { name: 'Not now' })).toBeVisible()
   await shot(page, theme, 'dock-needs-you')
   await page.locator(`${SHOWN_CHAT} .transcript`).getByRole('button', { name: 'Not now' }).click()

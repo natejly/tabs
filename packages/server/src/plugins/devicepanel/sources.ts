@@ -5,8 +5,8 @@ import { validHost, validUser } from '../sshenv/hosts.js'
 import { baseArgs, targetArg } from '../sshenv/ssh.js'
 import * as sim from './sim.js'
 
-// Device sources (Settings > Devices > Add source): the simulators the panel and the Bot tools drive can live on this Mac, on another Mac over SSH, in a cloud simulator service, or in a device pool.
-// Everything below is built against fakes (a fake ssh and a fake HTTP API in sources.test.ts) and has not been tried against a real host, cloud account or pool. Off until Settings > Devices > "Remote device sources" is on.
+// Device sources (Settings > Serving > Add source): the simulators the panel and the Bot tools drive can live on this Mac, on another Mac over SSH, in a cloud simulator service, or in a device pool.
+// Everything below is built against fakes (a fake ssh and a fake HTTP API in sources.test.ts) and has not been tried against a real host, cloud account or pool. Off until Settings > Serving > "Remote device sources" is on.
 
 export type SourceKind = 'ssh' | 'cloud' | 'pool'
 export interface Source {
