@@ -26,7 +26,7 @@ function setup() {
   fs.mkdirSync(path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs'), { recursive: true })
   const map = new Map<string, Buffer>()
   const keys: KeyStore = { get: async (a) => map.get(a), set: async (a, k) => void map.set(a, k) }
-  Object.assign(deps, { keys, home, volumes })
+  Object.assign(deps, { keys, home, volumes, platform: 'darwin' }) // the Mac's rules wherever the tests run; linuxSetup() changes it
   const root = m.root
   fs.mkdirSync(path.join(root, 'files'), { recursive: true })
   for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(root, 'files', `f${i}.txt`), `file ${i} ${MARKER}`)
@@ -429,6 +429,41 @@ test('H14: a quarantined snapshot does not count toward keep, so it cannot push 
     assert.equal(prune(s.local, key, 2), 0)
     assert.deepEqual(snapshots(s.local), [second, third])
   } finally { s.cleanup() }
+})
+
+test('a damaged database is an error on every target: no snapshot is written and no older one or object goes, and a good copy backs up again', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db
+  try {
+    const ext = path.join(s.volumes, 'Ext')
+    await s.enable({ keep: 1, targets: { external: { volume: ext } } })
+    await s.call('POST', '/run', {})
+    const kept = () => [snapshots(s.local), s.objects().sort(), snapshots(path.join(ext, REPO_DIR, s.mid))]
+    const before = kept()
+    assert.deepEqual([before[0]!.length, before[2]!.length], [1, 1])
+
+    s.ctx.db.backup = (async (to: string) => { // one page of the copy is overwritten, as SQLite copies damage: without a word
+      const r = await backup.call(s.ctx.db, to)
+      const fd = fs.openSync(to, 'r+')
+      fs.writeSync(fd, Buffer.alloc(4096, 0xab), 0, 4096, 4096 * Math.floor(fs.fstatSync(fd).size / 4096 / 2))
+      fs.closeSync(fd)
+      return r
+    }) as typeof backup
+    fs.writeFileSync(path.join(s.root, 'files', 'f1.txt'), 'changed')
+    await sleep(10)
+    const { local, external } = (await s.call('POST', '/run', {})).json.lastRuns
+    for (const r of [local, external]) assert.deepEqual([r.status, r.message, r.snapshot], ['error', 'The database may be damaged, so nothing was backed up. Earlier backups are kept.', undefined])
+    assert.deepEqual(kept(), before)
+    assert.ok(!fs.readdirSync(s.root).some((f) => f.startsWith('backup-tmp-')))
+
+    s.ctx.db.backup = async () => { throw new Error('disk I/O error') }
+    assert.deepEqual((await s.call('POST', '/run', {})).json.lastRuns.local.message, 'The database could not be copied and checked, so nothing was backed up: disk I/O error')
+    assert.deepEqual(kept(), before)
+
+    s.ctx.db.backup = backup
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
+    assert.notDeepEqual(snapshots(s.local), before[0])
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
 })
 
 test('stale backup-tmp-* folders are swept, other folders kept', () => {

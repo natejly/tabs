@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { corrupt, damageIn } from '../../db.js'
 import { redact, rememberSecret } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
 import { freeBytes } from '../../uploads/blobs.js'
@@ -71,6 +72,19 @@ const baseOf = (c: Config, t: TargetId): string | undefined =>
   t === 'local' ? c.targets.local.path : t === 'external' ? c.targets.external?.volume : c.targets.cloud?.path
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
 
+/** Copies the database to `to` and checks the copy, since copying takes damage along. Returns why it must not be stored, '' when it may. */
+async function copyDb(ctx: Ctx, to: string): Promise<string> {
+  try {
+    await ctx.db.backup(to)
+    const damage = await damageIn(to)
+    if (damage) throw Object.assign(new Error(damage), { code: 'SQLITE_CORRUPT' })
+    return ''
+  } catch (e) {
+    log.error('backup', '[backup] the copy of the database is not good:', { extra: errMsg(e) })
+    return corrupt(e) ? 'The database may be damaged, so nothing was backed up. Earlier backups are kept.' : `The database could not be copied and checked, so nothing was backed up: ${redact(errMsg(e))}`
+  }
+}
+
 let busy = false
 
 /** Plaintext DB copies left by a crashed run. Only called while no run is active (boot, or inside the single-flight lock). */
@@ -90,7 +104,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
     sweepStaleTmp(ctx.cfg.dataRoot)
     tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-')) // inside the try: a failure here must not leave `busy` stuck
     const db = path.join(tmp, 'server.db')
-    await ctx.db.backup(db)
+    const bad = await copyDb(ctx, db)
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
     const files = listFiles(ctx.cfg.dataRoot, [tmp, path.join(ctx.cfg.dataRoot, 'engine-profiles') /* CLI sign-ins stay out of backups */, ...bases.map((b) => path.resolve(b))])
     for (const t of TARGETS) {
@@ -98,6 +112,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       if (!base) continue
       const at = Date.now()
       if (t !== 'local' && !isDir(base)) { r.targets[t] = { at, status: 'skipped', message: t === 'external' ? 'not mounted' : 'folder not found' }; continue }
+      if (bad) { r.targets[t] = { at, status: 'error', message: bad }; continue } // nothing written, so no good snapshot is pushed out
       try {
         const repo = path.join(base, REPO_DIR, mid)
         const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: keysOf(ctx), account: mid })
