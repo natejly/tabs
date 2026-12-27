@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChromeGrant, ChromeLogin, ChromeOrigin } from '@boathouse/protocol'
-import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/plugins/chromeimport/lib'
+import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, listed, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, unlistedBots, WARNING } from '../renderer/src/plugins/chromeimport/lib'
 
 const NOW = 1_800_000_000_000
 const O: ChromeOrigin[] = [
@@ -108,4 +108,12 @@ test('sign-in on the Bot\'s computer: a grant made that way reads as such, a sen
   assert.equal(consumeRenew('other'), null)
   assert.equal(consumeRenew('a'), 'github.com')
   assert.equal(consumeRenew('a'), null)
+})
+
+test('Settings > Browser: a login a Bot can use now has a row; the Bots with any other are named, for "Sign out everywhere"', () => {
+  const L = (agentName: string, source: ChromeLogin['source'], status: ChromeLogin['status']): ChromeLogin => ({ id: `${agentName}-${source}-${status}`, agentId: agentName, agentName, site: 'github.com', source, status, importedAt: NOW, cookieCount: 1 })
+  const rows = [L('Ada', 'web-tab', 'active'), L('Ada', 'chrome', 'active'), L('Cy', 'chrome', 'missing'), L('Bo', 'box-signin', 'active'), L('Bo', 'web-tab', 'expired'), L('Dee', 'chrome', 'revoking'), L('Eve', 'copied', 'missing')]
+  assert.deepEqual(rows.filter(listed).map((r) => r.id), ['Ada-web-tab-active', 'Ada-chrome-active'])
+  assert.deepEqual(unlistedBots(rows), ['Bo', 'Cy'], 'not one that is being removed, nor a copied one, which has a row of its own')
+  assert.deepEqual(unlistedBots([]), [])
 })
