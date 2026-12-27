@@ -125,21 +125,17 @@ function ask(ctx: Ctx, agent: Agent, p: Promised): void {
   const set = ctx.scheduler.list(agent.id).flatMap((r) => (r.state === 'active' && !r.paused && r.trigger.kind === 'once' ? [{ name: r.name, prompt: r.prompt, at: r.trigger.at }] : []))
   if (set.some((r) => r.prompt === prompt && again(r.at))) return
 
-  // The owner has read the promise, so the Bot must know when it does not hold. It reads this in its next turn, and by then the owner may have answered the card, or set it another way.
-  const look = 'Look in routine_list before you say it is set or not.'
-  const tell = (s: string) => ctx.suggestions.addNotice(agent.id, s)
+  // The owner has read the promise, so the Bot must know when it does not hold. It reads this in its next turn, and by then the owner may have answered the card or set it another way: say only what stays true.
+  const there = set.filter((r) => near(r.at)).map((r) => `"${r.name}"`).join(', ')
+  const tell = (said: string, card: string) => ctx.suggestions.addNotice(agent.id, `${said}: ${what}. ${card}${there ? ` Set for that time when you said it: ${there}.` : ''} Look in routine_list before you say it is set or not.`)
+  const UNSET = 'Saying it did not schedule it'
   const cards = ctx.suggestions.list(agent.id).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined && s.payload.prompt === prompt ? [{ id: s.id, status: s.status, title: s.title, at: s.payload.at }] : []))
   const asked = cards.find((s) => s.status === 'open' && again(s.at)) ?? cards.find((s) => near(s.at))
-  if (asked) {
-    tell(asked.status === 'open' ? `Not scheduled when you said it: ${what}. The owner already had a card to accept or dismiss: ${asked.title}. ${look}`
-      : `No new card for this: ${what}. The owner ${asked.status} one for it already, which does not say whether it is set now: they may have changed, moved or removed it. ${look}`)
-    return
-  }
-  const there = set.filter((r) => near(r.at)).map((r) => `"${r.name}"`).join(', ')
+  if (asked?.status === 'open') { tell(UNSET, `The owner already had a card to accept or dismiss: ${asked.title}.`); return }
+  if (asked) { tell('No new card for this', `The owner ${asked.status} one for it already, and may have changed, moved or removed it since.`); return }
   const made = offerRoutine(ctx, agent, { name: `Follow up: ${what}`, prompt, cron: '', at: p.at }, `It said it would do this. Nothing is scheduled unless you add it.${there ? ` Already set for this time: ${there}. Add this only if it is something else.` : ''}`)
   if (made) for (const s of cards) if (s.status === 'open' && s.at <= now) ctx.suggestions.dismiss(s.id) // the late one it takes over from
-  tell(`Not scheduled when you said it: ${what}. ${made ? 'The owner got a card to accept or dismiss.' : 'No card was made, because the owner has other follow-ups to answer first. If it is still not set, tell the owner, who may be counting on it.'} ${look}`
-    + (there ? ` Already set for that time, and it stays: ${there}.` : ''))
+  tell(UNSET, made ? 'The owner got a card to accept or dismiss.' : 'No card was made, because the owner had other follow-ups to answer first. If it is still not set, tell the owner, who may be counting on it.')
 }
 
 function onTurn(ctx: Ctx, e: TurnDone): void {

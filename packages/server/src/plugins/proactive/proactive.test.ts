@@ -156,6 +156,10 @@ test('a dated promise is scheduled for that day, once, and not when the Bot alre
 const PROMISE = "I'll check back tomorrow at 9am and read the harbor page out."
 const say = (ctx: C, id: string, text: string) => proactive.turnDone!(ctx, { agentId: id, source: 'user', text, messageId: 'm1', messageText: 'any news on the harbor?' })
 const cards = (ctx: C, id: string) => ctx.suggestions.list(id, 'open')
+/** All a notice about a promise may say. The Bot reads it a turn later, when the owner may have answered the card or set it another way: nothing here may stop being true. */
+const NOTICE = new RegExp(`^(Saying it did not schedule it|No new card for this): .+?\\. (${[
+  'The owner already had a card to accept or dismiss: [^.]+\\.', 'The owner got a card to accept or dismiss\\.', 'The owner (accepted|dismissed) one for it already, and may have changed, moved or removed it since\\.',
+  'No card was made, because the owner had other follow-ups to answer first\\. If it is still not set, tell the owner, who may be counting on it\\.'].join('|')})( Set for that time when you said it: ".+?"\\.)? Look in routine_list before you say it is set or not\\.$`)
 
 test('a promise is scheduled at once only where the Bot may create routines without asking', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -174,7 +178,7 @@ test('a promise is scheduled at once only where the Bot may create routines with
       assert.equal(tomorrow9.format(p.at), '09:00')
       assert.match(p.prompt, /You told the owner: "I'll check back tomorrow at 9am/)
       assert.match(cards(ctx, id)[0]!.title, /\(once, .*9:00\sAM\)$/)
-      assert.match(ctx.suggestions.pendingNotices(id).join(), /Not scheduled when you said it: /) // so it does not go on saying it is
+      assert.match(ctx.suggestions.pendingNotices(id).join(), /Saying it did not schedule it: /) // so it does not go on saying it is
     }
     // one surface held on a Bot that otherwise acts
     const held = bot({ name: 'Held', approvalModes: { automation_write: 'needs-approval' } })
@@ -192,7 +196,9 @@ test('Ask first: one card per promise, and nothing is scheduled until the owner 
     say(ctx, id, PROMISE)
     say(ctx, id, PROMISE)
     assert.equal(cards(ctx, id).length, 1)
-    assert.match(ctx.suggestions.takeNotices(id)[1]!, /^Not scheduled when you said it: .*already had a card.*9:00\sAM/)
+    const again = ctx.suggestions.takeNotices(id)
+    assert.match(again[1]!, /^Saying it did not schedule it: .*already had a card.*9:00\sAM/)
+    for (const n of again) assert.match(n, NOTICE)
     const card = cards(ctx, id)[0]!
     ctx.suggestions.dismiss(card.id)
     say(ctx, id, PROMISE)
@@ -270,14 +276,15 @@ test('Ask first: a promise still gets its card behind two ignored suggestions, a
     suggest('One'); suggest('Two')
     say(ctx, id, "I'll remind you tomorrow at 9am to call the bank.")
     assert.deepEqual(timed(), ["Follow up: I'll remind you tomorrow at 9am to call the bank"])
-    assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled when you said it: .*The owner got a card/)
+    assert.match(ctx.suggestions.takeNotices(id).join(), /^Saying it did not schedule it: .*The owner got a card/)
     assert.throws(() => suggest('Three'), /already have 2 open/) // the limit for the rest is what it was
 
     say(ctx, id, "I'll remind you tomorrow at 10am to call the school.")
     say(ctx, id, "I'll remind you tomorrow at 11am to call the office.") // a third promise nobody has answered
     assert.equal(timed().length, 2)
     const told = ctx.suggestions.takeNotices(id)
-    assert.match(told[1]!, /^Not scheduled when you said it: I'll remind you tomorrow at 11am to call the office\. No card was made.*Look in routine_list/)
+    assert.match(told[1]!, /^Saying it did not schedule it: I'll remind you tomorrow at 11am to call the office\. No card was made/)
+    for (const n of told) assert.match(n, NOTICE)
     assert.equal(ctx.scheduler.list(id).length, 0)
 
     ctx.suggestions.dismiss(cards(ctx, id).find((s) => s.payload.kind === 'routine')!.id)
@@ -303,6 +310,7 @@ async function chat(level: 'high' | 'careful' | 'balanced', turns: [owner: strin
       await ctx.loop.sendPrompt({ agentId: id, messageId: `m${i}`, text: owner })
       await ctx.loop.idle(id)
       told = ctx.suggestions.pendingNotices(id)
+      for (const n of told) if (!n.startsWith('Scheduled a follow-up: ')) assert.match(n, NOTICE)
     }
     await check(ctx, id, told)
   } finally { Date.now = now; cleanup() }
@@ -327,7 +335,7 @@ test('Ask first and Auto: a promise is never taken for a reminder that is alread
       assert.equal(ctx.scheduler.list(id).length, 1, `${why}: only the owner's own is set`)
       assert.equal(made.length, 1, why)
       assert.ok(made[0]!.payload.kind === 'routine' && made[0]!.payload.prompt.includes(`"${bot}"`), `${why}: the card has all of it`)
-      assert.match(told.join(), /^Not scheduled when you said it: /, why)
+      assert.match(told.join(), /^Saying it did not schedule it: /, why)
     })
   }
 })
@@ -337,9 +345,9 @@ test('Ask first: a card for a time that is taken says what is already set, to th
   await chat('careful', [[DENTIST, 'Ok.'], ['thanks!', "You're welcome! I'll remind you tomorrow at 9am."]], (ctx, id, told) => {
     const name = ctx.scheduler.list(id)[0]!.name
     assert.ok(cards(ctx, id)[0]!.reason.includes(`Already set for this time: "${name}". Add this only if it is something else.`), cards(ctx, id)[0]!.reason)
-    assert.ok(told.join().includes(`Already set for that time, and it stays: "${name}".`), told.join())
+    assert.ok(told.join().includes(`Set for that time when you said it: "${name}". Look in routine_list before`), told.join())
   })
-  await chat('careful', [[DENTIST, 'Ok.'], ['and the rent', "I'll remind you on Friday at 9am to pay the rent."]], (ctx, id, told) => assert.doesNotMatch(cards(ctx, id)[0]!.reason + told.join(), /[Aa]lready set/))
+  await chat('careful', [[DENTIST, 'Ok.'], ['and the rent', "I'll remind you on Friday at 9am to pay the rent."]], (ctx, id, told) => assert.doesNotMatch(cards(ctx, id)[0]!.reason + told.join(), /already set|set for that time/i))
 })
 
 test('the same promise for another time is a new follow-up: scheduled where the Bot acts on its own, a card where it asks', async () => {
@@ -410,11 +418,11 @@ test('Ask first: a follow-up the owner changed or moved is never called not set'
       // The notice from before the owner answered is read only now, so it may say how it was, not how it is.
       const before = ctx.suggestions.takeNotices(id)
       assert.equal(before.length, 1, how)
-      assert.match(before[0]!, /^Not scheduled when you said it: .*Look in routine_list/, how)
+      assert.match(before[0]!, NOTICE, how)
       say(ctx, id, PROMISE)
-      const told = ctx.suggestions.takeNotices(id).join()
-      assert.match(told, /^No new card for this: .*Look in routine_list/, how)
-      assert.doesNotMatch(before[0]! + told, /not scheduled yet|do not say it is set|nothing is set/i, how)
+      const told = ctx.suggestions.takeNotices(id)
+      assert.match(told.join(), /^No new card for this: /, how)
+      assert.match(told[0]!, NOTICE, how)
       assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 1], how)
     }
   } finally { cleanup() }
@@ -426,7 +434,7 @@ test('Ask first: the very same line on another day is a new promise, and the car
     const at = cards(ctx, id).map((s) => (s.payload as { at: number }).at).sort((a, b) => a - b)
     assert.equal(at.length, 2)
     assert.equal(at[1]! - at[0]!, 24 * 3_600_000)
-    assert.match(told.join(), /^Not scheduled when you said it: .*The owner got a card/)
+    assert.match(told.join(), /^Saying it did not schedule it: .*The owner got a card/)
   }, 20 * 60)
 })
 
