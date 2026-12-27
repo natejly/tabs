@@ -47,7 +47,7 @@ struct ModelsSettingsView: View {
             } header: { Text("Connected") } footer: { Text("Sign in to a plan or add a key on your Mac.") }
 
             Section {
-                NavigationLink { UsageSettingsView() } label: { Label("Spending and usage", systemImage: "chart.bar") }
+                NavigationLink { UsageSettingsView() } label: { Label("Usage", systemImage: "chart.bar") }
             }
         }
         .parityChrome("Models")

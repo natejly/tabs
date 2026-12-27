@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, currentThemeId, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, PREVIOUS_DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, currentThemeId, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, PREVIOUS_DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
-import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
+import type { AnyProviderId, AccentId, Agent, Autonomy, DangerId, Mode, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, setUsagePrices, tierModel } from './providers/models.js'
@@ -30,7 +30,9 @@ export const contextFields = z.object({
   toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(), retrieveExcerpts: z.boolean(),
 })
 export const contextOverride = contextFields.partial().strict()
-const usdCap = z.number().min(0).max(100_000)
+/** Spending limits were removed. Older apps PUT the whole object back and a managed profile may still name them, so these members are dropped, never refused. */
+const GONE: Record<string, readonly string[]> = { budget: ['dailyUsdPerBot', 'dailyUsdTotal', 'perProvider', 'perFeature', 'hardStop'], crew: ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd'] }
+const dropGone = (k: string) => (v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([m]) => !GONE[k]!.includes(m))) : v)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 /** http(s) only: the server calls this URL for the owner (documented, owner-only routes), never a file:/ftp:/data: URL. */
 const httpUrl = z.string().trim().max(500).refine((u) => { try { return /^https?:$/.test(new URL(u).protocol) } catch { return false } }, 'must be an http or https URL')
@@ -217,17 +219,7 @@ const patchSchema = z
     agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
-    budget: z
-      .object({
-        dailyUsdPerBot: usdCap,
-        dailyUsdTotal: usdCap,
-        perProvider: z.record(z.enum(PROVIDER_IDS as [ProviderId, ...ProviderId[]]), usdCap),
-        perFeature: z.record(z.enum(BUDGET_FEATURES as unknown as [BudgetFeature, ...BudgetFeature[]]), usdCap),
-        hardStop: z.boolean(),
-        ntfy: z.boolean(),
-      })
-      .partial()
-      .strict(),
+    budget: z.preprocess(dropGone('budget'), z.object({ ntfy: z.boolean() }).partial().strict()), // the phone alerts switch
     // Old clients PUT the whole object back: the removed activity.model and quickChecks are accepted and ignored.
     activity: z.object({ enabled: z.boolean() }).partial(),
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
@@ -241,7 +233,7 @@ const patchSchema = z
     telemetry: z.object(Object.fromEntries(['tracesUrl', 'metricsUrl', 'logsUrl'].map((k) => [k, z.union([z.literal(''), z.string().max(500).url().regex(/^https?:\/\//)])]))).partial().strict(),
     usageSources: z.object({ enabled: z.boolean(), resetCredits: z.boolean() }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
-    crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
+    crew: z.preprocess(dropGone('crew'), z.object({ concierge: z.enum(['off', 'suggest', 'auto']) }).partial().strict()),
     loop: z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
@@ -286,6 +278,10 @@ export class SettingsStore {
   constructor(private db: DB, osDark: () => boolean = osIsDark, private sealRoot?: string) {
     // Only real settings with valid values count; halted, plugins and anything unknown are ignored.
     this.managed = readManaged((k, v) => k in DEFAULT_SETTINGS && k !== 'halted' && k !== 'plugins' && patchSchema.safeParse({ [k]: v }).success)
+    for (const k of Object.keys(GONE)) if (this.managed.values[k]) { // a managed value replaces the whole key, so one that only held limits must not blank or lock the rest
+      this.managed.values[k] = dropGone(k)(this.managed.values[k])
+      if (!Object.keys(this.managed.values[k] as object).length) delete this.managed.values[k]
+    }
     // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
     if (!kvGet(db, 'settings_theme_two_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -303,15 +299,6 @@ export class SettingsStore {
         if (s.timezone === 'UTC') kvSet(db, 'settings', JSON.stringify({ ...s, timezone: '' }))
       }
       kvSet(db, 'settings_tz_migrated', '1')
-    }
-    // Crew cost cap doubled from $0.50 to $1.00: bump any stored value still at the old default.
-    if (!kvGet(db, 'settings_crew_cap_migrated')) {
-      const raw = kvGet(db, 'settings')
-      if (raw) {
-        const s = JSON.parse(raw) as Partial<Settings>
-        if (s.crew?.costCapUsd === 0.5) kvSet(db, 'settings', JSON.stringify({ ...s, crew: { ...s.crew, costCapUsd: 1 } }))
-      }
-      kvSet(db, 'settings_crew_cap_migrated', '1')
     }
     // Round limits raised (40 -> 60, 15 -> 30): bump stored values still at the old defaults.
     if (!kvGet(db, 'settings_loop_rounds_migrated')) {
@@ -427,11 +414,11 @@ export class SettingsStore {
       reviewerModel: !s.reviewerModel || s.reviewerModel === REVIEWER_MODEL ? REVIEWER_MODEL : normModel(s.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview, ...d?.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes, ...d?.approvalModes },
-      budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
+      budget: { ntfy: s.budget?.ntfy ?? DEFAULT_SETTINGS.budget.ntfy }, // named members only: a stored spending limit is left behind
       // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
-      crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
+      crew: { concierge: s.crew?.concierge ?? DEFAULT_SETTINGS.crew.concierge },
       activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
@@ -498,6 +485,10 @@ export class SettingsStore {
       fallbackModel: s.fallbackModel ? normModel(s.fallbackModel) : '',
       plugins: s.plugins ?? {},
     }
+    for (const [id, sch] of this.schemas) {
+      const mine = out.plugins?.[id]
+      if (mine && sch.gone?.some((k) => k in mine)) out.plugins = { ...out.plugins, [id]: Object.fromEntries(Object.entries(mine).filter(([k]) => !sch.gone!.includes(k))) }
+    }
     setUsagePrices(out.usageConfig.priceOverrides)
     setModelConfig(out.customProviders, out.modelOverrides) // before anything reads a model id: splitModel/priceOf/capsOf use it
     // Dual read: a stored flat key wins (new builds keep it identical to plugins[id], so they only differ when an OLDER build wrote the flat key after a rollback; its write must not be lost); plugins[id] is the fallback.
@@ -546,7 +537,7 @@ export class SettingsStore {
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
     const { plugins: echoed, quickChecks: _qc, ...flat } = r.data
     // Whole-object PUT-backs echo plugins: drop unchanged entries so a removed schema field/plugin can't 400 every save (stored values are preserved below).
-    const pp = echoed && Object.fromEntries(Object.entries(echoed).map(([id, vals]) => [id, Object.fromEntries(Object.entries(vals).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cur.plugins?.[id]?.[k])))]).filter(([, vals]) => Object.keys(vals as object).length)) as Record<string, Record<string, unknown>>
+    const pp = echoed && Object.fromEntries(Object.entries(echoed).map(([id, vals]) => [id, Object.fromEntries(Object.entries(vals).filter(([k, v]) => !this.schemas.get(id)?.gone?.includes(k) && JSON.stringify(v) !== JSON.stringify(cur.plugins?.[id]?.[k])))]).filter(([, vals]) => Object.keys(vals as object).length)) as Record<string, Record<string, unknown>>
     const p = { ...flat, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
     // Plugin settings: validate against the schemas (never silently accept), then keep flat legacy keys and plugins[id] in step both ways.
     const plugins = Object.fromEntries(Object.entries(cur.plugins ?? {}).map(([k, v]) => [k, { ...v }]))

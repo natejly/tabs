@@ -21,7 +21,7 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage(viewTarget('routines')), null)
   for (const t of ['routines', 'tasks', 'settings:bots']) assert.equal(botTabOf(viewTarget(t)), 'routines', t)
   assert.equal(botTabOf('settings:memory'), 'memory')
-  assert.equal(botTabOf('bot:spending'), 'spending')
+  assert.equal(botTabOf('bot:spending'), 'general') // the tab was removed
   assert.equal(botTabOf('bot:nope'), null)
   assert.equal(botTabOf('settings:models'), null)
 })

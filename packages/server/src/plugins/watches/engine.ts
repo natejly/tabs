@@ -231,7 +231,7 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
   const key = `${w.id}:${e.key}`
   if (w.seen.includes(key)) return advance() // the same event twice is one event
   if (w.pending?.key === key) return w // its run did not succeed: the card's "Run now" has it
-  // The Bot cannot act (budget, disk): keep the old baseline so the change is delivered after it resumes.
+  // The Bot cannot act (computer time, disk): keep the old baseline so the change is delivered after it resumes.
   const planUntil = wakeLimitedUntil(ctx, w.agentId, 'routine')
   if (planUntil) { // the Claude plan ran out: hold the change, say so once, and deliver it after the reset
     ctx.inbox.publish({ id: `watch-plan:${w.agentId}`, pluginId: 'watches', agentId: w.agentId, kind: 'info', title: 'Watches are waiting for the Claude plan', summary: planWaitText(planUntil), actionable: false, href: `chat/${w.agentId}` })

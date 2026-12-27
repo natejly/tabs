@@ -51,10 +51,9 @@ test('home 1: Search (the omnibox) is a menu-bar item (File > Open…) with the 
   assert.match(rr('context.tsx'), /e\.key\.toLowerCase\(\) === 'k'[^\n]*emit\('omnibox'\)/)
 })
 
-test('home 3: Usage is its own Settings page, with the daily limits on it', () => {
+test('home 3: Usage is its own Settings page', () => {
   const s = rr('pages/Settings.tsx')
-  assert.match(s, /cur === 'usage' && <Usage><Spending save=\{save\} \/><\/Usage>/)
-  assert.doesNotMatch(rr('pages/SettingsSpending.tsx'), /Open usage/)
+  assert.match(s, /cur === 'usage' && <Usage \/>/)
 })
 
 test('home 4: the update badge dot shows only while an update is ready, and Check for Updates… opens the Update dialog', () => {

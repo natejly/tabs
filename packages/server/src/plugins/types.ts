@@ -82,7 +82,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    */
   collections?: string[]
   /**
-   * Paired-device guard for a top-level settings namespace this plugin owns (key = the settings key, e.g. a spend-cap block): `(patch, stored) => true` when the patch LOOSENS it.
+   * Paired-device guard for a top-level settings namespace this plugin owns (key = the settings key): `(patch, stored) => true` when the patch LOOSENS it.
    * A non-owner PUT /api/settings that loosens any registered namespace is refused (403); tightening is allowed. Runs for every registered plugin, enabled or not.
    */
   deviceLoosens?: Record<string, (patch: Record<string, unknown>, stored: Record<string, unknown>) => boolean>

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
 const PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server']
-const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
+const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/computer']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {
   const ids = SETTINGS_REGISTRY.map((x) => x.id)
@@ -54,7 +54,8 @@ test('the five pages: moved rows point at the Bot, merged rows are found under t
 })
 
 test('removed settings are not rows, but search says where they went', () => {
-  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema', 'general.notch', 'limits.max-steps', 'limits.bot-hourly', 'coding.working-section']) assert.equal(settingsEntry(id), undefined, id)
+  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema', 'general.notch', 'limits.max-steps', 'limits.bot-hourly', 'coding.working-section', 'usage.cap-total', 'usage.cap-per-bot', 'usage.hard-stop', 'usage.cap-provider', 'usage.cap-feature']) assert.equal(settingsEntry(id), undefined, id)
+  for (const q of ['daily limit', 'budget', 'spending']) assert.match(searchRemoved(q)[0]!.where, /never stop because of money/, q)
   assert.equal(searchRemoved('radius')[0]?.where, 'Removed: one fixed look')
   assert.ok(searchRemoved('backup model').length > 0)
   assert.equal(searchRemoved('notch')[0]?.where.startsWith('Removed: the notch pill was cut'), true)
@@ -65,6 +66,6 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.ok(searchRemoved('opencode').length > 0)
   assert.ok(REMOVED_SETTINGS.length >= 10)
   // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
-  assert.equal(SETTINGS_REGISTRY.length, 349) // + Library backup, backup and sync, the phone's setup, quiet hours, the browser import, a Bot's browser, new Bots, the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt
-  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 287)
+  assert.equal(SETTINGS_REGISTRY.length, 344) // + Library backup, backup and sync, the phone's setup, quiet hours, the browser import, a Bot's browser, new Bots, the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt; minus the five spending limits
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 284)
 })

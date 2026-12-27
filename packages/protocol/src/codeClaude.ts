@@ -58,8 +58,6 @@ export interface CodeCcOptions {
   /** Extra environment variables (names like FOO_BAR; credential-like names are refused). */
   env?: Record<string, string>
   maxTurns?: number
-  /** Dollar cap for this session; unset uses the global setting. */
-  maxBudgetUsd?: number
   /** Claude Code writes a debug log the session's Details can show. */
   debug?: boolean
   /** Claude Code's sandbox for Bash (file and network isolation). */

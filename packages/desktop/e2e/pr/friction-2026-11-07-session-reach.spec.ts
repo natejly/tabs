@@ -13,7 +13,7 @@ const session = (agentId: string, over: Record<string, unknown> = {}) => ({
   id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting', prompt: 'p', source: 'agent', sdkSessionId: 'sdk-1', state: 'stopped', live: false,
   files: [], costUsd: 0.12, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() - DAY, endedAt: Date.now() - DAY + 60_000, ...over,
 })
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 
 /** Installs the stub before the page loads. State lives in the page; the scenario comes from localStorage so a reload keeps it. */
 test.beforeEach(async ({ page }) => {

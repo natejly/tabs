@@ -31,4 +31,4 @@ The risk is that a mistake, or instructions hidden in a web page or email the Bo
 
 ## Stop and limits
 
-**Settings > Safety** has **Stop all** (halts every Bot, denies waiting cards, pauses routines), the list of things to always ask about, trusted sites, and per-area settings. Daily spending limits are in **Settings > Models**.
+**Settings > Safety** has **Stop all** (halts every Bot, denies waiting cards, pauses routines), the list of things to always ask about, trusted sites, and per-area settings. Tabs has no spending limits: **Settings > Usage** shows what was spent.

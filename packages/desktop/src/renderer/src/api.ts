@@ -1,5 +1,5 @@
 import type { ImportResult } from './components/onboarding/sections/projectsLogic'
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
@@ -322,8 +322,7 @@ export const api = {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
       rows: u?.rows ?? [],
-      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
-      budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {} },
       breakdown: u?.breakdown,
     }
   },

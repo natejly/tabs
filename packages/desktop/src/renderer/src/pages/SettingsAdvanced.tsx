@@ -182,7 +182,7 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
   { id: 'auto', get label() { return t('Auto') }, get hint() { return t('The main Bot hands requests to the best Bot or crew and shows who it asked.') } },
 ]
 
-/** Advanced › Agent loop: persistence and crew routing. Round and crew cost brakes are fixed in code; daily spend caps live in Usage › Daily limits. */
+/** Advanced › Agent loop: persistence and crew routing. Round and crew brakes are fixed in code. */
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew

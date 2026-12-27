@@ -39,7 +39,7 @@ const DIFF = {
     { path: 'assets/logo.png', status: 'M', binary: true },
   ],
 }
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main', mergeInto: '/old', qa: 'pnpm test' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main', mergeInto: '/old', qa: 'pnpm test' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 
 type Scenario = { cards?: typeof CARDS; tasks?: unknown[]; inbox?: unknown[]; sessions?: Record<string, unknown>[]; config?: unknown }
 

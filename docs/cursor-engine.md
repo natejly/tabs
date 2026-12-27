@@ -72,7 +72,7 @@ So, because it is false: every session starts with a card (`mcp__cursor__start_s
 
 ## Not done / unverified against real Cursor
 
-Everything about the real SDK (hook loading, tool names and args in hook payloads and events, sandbox, Stop, resume store layout under the private HOME, whether `~/.cursor/sdk` as a symlink is accepted), the packaged app, images, sub-agents, mid-run steering (messages queue for the next turn), a USD budget (tokens only). Tests use `fakesdk.mjs`, whose hook runner mimics the documented behaviour; `evil/bigline.mjs` is the oversize-line fixture.
+Everything about the real SDK (hook loading, tool names and args in hook payloads and events, sandbox, Stop, resume store layout under the private HOME, whether `~/.cursor/sdk` as a symlink is accepted), the packaged app, images, sub-agents, mid-run steering (messages queue for the next turn), a USD cost (tokens only). Tests use `fakesdk.mjs`, whose hook runner mimics the documented behaviour; `evil/bigline.mjs` is the oversize-line fixture.
 
 ## Tabs' own tools (browser, delegate, send a file): off
 

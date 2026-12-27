@@ -10,7 +10,7 @@
 | Nothing runs at all | Look for Stop all in **Settings > Safety**. |
 | Computer says Docker is not available | Start Docker, then refresh. |
 | A skill says it changed | Open it in Connections, review and accept. |
-| Daily limit reached | **Settings > Models**, spending. |
+| Plan limit reached | **Settings > Usage**, Limits: shows when your plan resets. Tabs itself never stops a Bot because of money. |
 | Another computer cannot be reached | **Settings > Serving** says why; check your private network. |
 | Coding agent unsupported or missing | **Settings > Models > Coding CLIs**: update or set up. |
 | `boathouse-daemon update` says origin/build is not ahead of this checkout | The history on GitHub was rewritten once, in December 2026. In that checkout, with no commits of your own on it, run `git fetch origin && git reset --keep origin/build` once. |

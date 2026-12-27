@@ -37,5 +37,5 @@ test('run lines and Run now follow-up', () => {
   assert.equal(runSince([run({ startedAt: NOW + 100 })], NOW)?.status, 'ok')
   assert.equal(finishedToast('Brief', run({})).text, 'Brief ran')
   assert.equal(finishedToast('Brief', run({ status: 'failed', summary: 'boom' })).text, 'Brief failed: boom')
-  assert.equal(finishedToast('Brief', run({ status: 'skipped', summary: 'spending cap reached' })).text, 'Brief was skipped: spending cap reached')
+  assert.equal(finishedToast('Brief', run({ status: 'skipped', summary: 'computer time for today is used up' })).text, 'Brief was skipped: computer time for today is used up')
 })

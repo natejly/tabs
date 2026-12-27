@@ -297,8 +297,6 @@ export interface ConversationOpts {
   native?: { at: number; content: Content }
   /** Final text is handed here instead of being posted to the transcript (a driver posts it itself, in its own order). Thinking is not posted either. */
   hold?: (text: string) => void
-  /** Called with the estimated USD of each model round (a driver's own spend brake). */
-  onUsage?: (usd: number) => void
   /** Another thread than the Bot's own: plugins' `context` hooks get this id (a shared thread). */
   thread?: string
   /** A.2: the plan card and checkpoint of an earlier turn continue in this one (a resumed turn, or Build after submit_plan). */
@@ -1282,7 +1280,7 @@ export class Loop {
    */
   async runTurn(
     t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -1698,7 +1696,6 @@ export class Loop {
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
         const usd = billing === 'subscription' ? 0 : estimateUsd(model, used)
         acc.usd += usd
-        o.onUsage?.(usd)
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }

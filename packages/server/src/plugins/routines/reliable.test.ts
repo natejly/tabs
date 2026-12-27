@@ -83,8 +83,8 @@ test('a retry passes the same checks as a first run', async () => {
     const r = s.cron()
     s.script.f = () => { s.ctx.usage.isPaused = () => true; throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) }
     await s.ctx.triggers.fireRoutine(r.id)
-    assert.equal(s.seen.length, 1, 'the spending cap stops the retry')
-    assert.equal(listRuns(s.ctx, r.id)[0]!.summary, 'Skipped: spending cap reached')
+    assert.equal(s.seen.length, 1, 'a Bot out of computer time gets no retry')
+    assert.equal(listRuns(s.ctx, r.id)[0]!.summary, 'Skipped: computer time for today is used up')
   } finally { s.cleanup() }
 })
 

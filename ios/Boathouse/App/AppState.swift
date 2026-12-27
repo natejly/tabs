@@ -39,11 +39,10 @@ final class AppState {
     var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
-    /// Today's spend and the daily budget, for the widgets (refreshed with the Bots).
+    /// Today's spend, for the widgets (refreshed with the Bots).
     var todaySpend: Double?
     /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
     var homeWidgets: [HomeWidget] = []
-    var dailyBudget: Double?
     /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
     var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }

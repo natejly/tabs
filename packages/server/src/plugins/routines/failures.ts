@@ -4,15 +4,15 @@ import { kvGet, kvSet } from '../../db.js'
 import { doneEvents, holdOf, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
-/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. */
-export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped'
+/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
+export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped'
 
 const PREFIX = 'routine-fail:'
 /** One incident hits every routine at once: these share a card. */
 const SHARED: Why[] = ['provider', 'unreachable', 'plan']
 const ALL = 'all'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
+const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
 
@@ -107,6 +107,34 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
       doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.map((e) => e.ref))
       setResume(ctx, routineId, r.agentId, undefined)
     }
+  }
+}
+
+/** Does any open card of this routine say that a repeat could double something? */
+const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
+  const card = ctx.inbox.get(id(routineId, w))
+  // The button too: a long error can push the sentence out of the summary.
+  return !!card && (card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again'))
+    || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]?.acted)
+})
+
+/**
+ * Boot, after closeStaleRuns: spending limits are gone, so a card one left behind is stale. A routine that still holds events runs them, once: the card goes
+ * in the same step, and without it no later boot runs them again. The card stays where the owner has to choose: a repeat could double something, the
+ * routine is paused, or it was a one-off that is over ("Run now" is then the only way to have it).
+ */
+export function releaseBudgetHolds(ctx: Ctx): void {
+  for (const card of ctx.inbox.list({ includeArchived: true })) {
+    if (card.pluginId !== 'routines' || !card.id.startsWith(PREFIX) || !card.id.endsWith(':budget')) continue
+    const r = ctx.scheduler.get(onCard(ctx, card)[0]!)
+    if (!r) continue // deleted: liveItems drops the card
+    const h = holdOf(ctx, r.id)
+    if (h?.events.length) {
+      if (r.state !== 'active' || mayDouble(ctx, r.id)) continue
+      if (h.resumeAt == null) setResume(ctx, r.id, r.agentId, Date.now())
+    } else if (r.trigger.kind === 'once' && r.state === 'done') continue
+    ctx.inbox.retract(card.id)
+    kvSet(ctx.db, countKey(r.id, 'budget'), '0')
   }
 }
 

@@ -239,7 +239,6 @@ public struct CodeSendBody: Codable, Equatable, Sendable { public var text: Stri
 public struct MissionRow: Codable, Equatable, Identifiable, Sendable {
     public struct Step: Codable, Equatable, Identifiable, Sendable { public var id: String; public var title: String; public var status: String }
     public struct Need: Codable, Equatable, Sendable { public var kind: String?; public var text: String }
-    public struct Budget: Codable, Equatable, Sendable { public var totalUsd: Double; public var dailyUsd: Double }
     public var id: String
     public var crewId: String
     public var title: String
@@ -247,7 +246,6 @@ public struct MissionRow: Codable, Equatable, Identifiable, Sendable {
     public var status: String
     public var need: Need?
     public var plan: [Step]?
-    public var budget: Budget?
     public var spentUsd: Double?
     public var statusLabel: String {
         switch status {

@@ -53,10 +53,11 @@ export const ALIASES: Record<string, SettingsPage> = {
 }
 /** Bot editor tab a retired Settings page now lives on: bots and memory (and the routine and task links) belong to the Bot. */
 const BOT_TABS: Record<string, BotTab> = { bots: 'routines', routines: 'routines', tasks: 'routines', memory: 'memory' }
-export type BotTab = 'general' | 'proactivity' | 'context' | 'memory' | 'routines' | 'spending' | 'computer'
+export type BotTab = 'general' | 'proactivity' | 'context' | 'memory' | 'routines' | 'computer'
 /** The Bot editor tab a navigate target opens (`settings:bots`, `settings:memory`, `routines`, `tasks`, or `bot:<tab>`), or null. */
 export const botTabOf = (target: string): BotTab | null => {
-  if (target.startsWith('bot:')) { const t = target.slice(4); return ['general', 'proactivity', 'context', 'memory', 'routines', 'spending', 'computer'].includes(t) ? (t as BotTab) : null }
+  if (target === 'bot:spending') return 'general' // the tab was removed; an old link still opens the Bot
+  if (target.startsWith('bot:')) { const t = target.slice(4); return ['general', 'proactivity', 'context', 'memory', 'routines', 'computer'].includes(t) ? (t as BotTab) : null }
   return BOT_TABS[target.startsWith('settings:') ? target.slice(9) : target] ?? null
 }
 /** Page for a (possibly retired) id, or null. */

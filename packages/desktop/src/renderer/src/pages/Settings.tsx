@@ -26,8 +26,7 @@ import { SystemPromptView } from '../components/SystemPromptView'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { CodingPage } from './SettingsCoding'
 import { Apps } from './Apps'
-import { DevCaps, Usage } from './Usage'
-import { Spending } from './SettingsSpending'
+import { Usage } from './Usage'
 import { ApprovalTuning, ResumeSetting, ServiceSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
@@ -155,7 +154,7 @@ export function Settings() {
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && <><ProvidersSec /><ModelDefaults save={save} /><LocalModels /></>}
           {cur === 'coding' && <CodingPage>{blocks}</CodingPage>}
-          {cur === 'usage' && <Usage><Spending save={save} /></Usage>}
+          {cur === 'usage' && <Usage />}
           {cur === 'backends' && <><BackendsSection setting="health.server" />{blocks}</>}
           {cur === 'voice' && blocks}
           {cur === 'safety' && <SafetyPage save={save} />}
@@ -170,7 +169,7 @@ export function Settings() {
             {blocks}
             </>
           )}
-          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><DevCaps /><MemoryTuning /></>}
+          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><MemoryTuning /></>}
           {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} />{blocks}</>}</>}
           {cur === 'advanced/server' && <DiagnosticsPage save={save} extra={<LoopLog />}>{blocks}</DiagnosticsPage>}
         </div>
@@ -341,7 +340,7 @@ function TimezoneRow({ save }: { save: Save }) {
   const { settings } = useApp()
   const auto = t('Automatic') // stored as '', follows the server's own zone
   return (
-    <SettingRow setting="general.timezone" label={t('Timezone')} desc={t('Used for schedules, quiet hours and daily limits.')}>
+    <SettingRow setting="general.timezone" label={t('Timezone')} desc={t('Used for schedules, quiet hours and daily totals.')}>
       {(id) => (
         <Combobox id={id} label={t('Timezone')} value={settings.timezone || auto} options={[auto, ...ZONES]} onChange={(v) => save({ timezone: v === auto ? '' : v })} />
       )}

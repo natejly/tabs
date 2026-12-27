@@ -322,7 +322,7 @@ test('loop: the final assistant text carries cumulative turn stats (tokens, cost
   claude.stream = async (req, h) => ({ ...(await stream(req, h)), usage: { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as never
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // priced at $2 / $10 so usd stays 6 and under the daily cap
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // priced at $2 / $10 so usd is 6
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'm1', 'go')
     await ctx.loop.idle(main.id)

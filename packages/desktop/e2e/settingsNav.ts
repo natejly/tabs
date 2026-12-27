@@ -57,8 +57,8 @@ export async function openFolds(page: Page): Promise<void> {
 }
 
 /** Open a Bot's settings tab (what used to be the Bots and Memory pages) through Settings search, the way an owner finds it: the row's name, then its result. */
-export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | 'spending' | 'model' | 'permissions'): Promise<void> {
-  const q = { routines: 'Routines', memory: 'Search memories', spending: 'Daily limit each Bot', model: 'Bot models', permissions: 'Standing permissions' }[tab]
+export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | 'model' | 'permissions'): Promise<void> {
+  const q = { routines: 'Routines', memory: 'Search memories', model: 'Bot models', permissions: 'Standing permissions' }[tab]
   await ensureSettingsOpen(page)
   await page.getByRole('combobox', { name: 'Search settings' }).fill(q)
   await page.getByRole('option').filter({ hasText: 'On each Bot' }).first().click() // Dev mode adds rows on Agent tuning that can rank first
@@ -77,8 +77,8 @@ export async function enableDevMode(page: Page): Promise<void> {
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
 }
 
-/** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory, routines and spending live now. */
-export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' | 'Spending' = 'General'): Promise<void> {
+/** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory and routines live now. */
+export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' = 'General'): Promise<void> {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await page.getByRole('tab', { name: tab, exact: true }).click()

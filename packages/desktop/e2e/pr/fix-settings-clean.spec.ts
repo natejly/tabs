@@ -15,7 +15,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 test('search is a keyboard combobox: Down moves to the second result and Enter opens that one', async ({ page }) => {
   await openSettingsPage(page, 'general')
   const box = page.getByRole('combobox', { name: 'Search settings' })
-  await box.fill('daily limit')
+  await box.fill('quick')
   const opts = page.getByRole('listbox', { name: 'Settings results' }).getByRole('option')
   await expect(opts.nth(1)).toBeVisible() // at least two results
   await expect(box).toHaveAttribute('aria-expanded', 'true')
@@ -29,12 +29,12 @@ test('search is a keyboard combobox: Down moves to the second result and Enter o
   await expect(page.locator('.set-nav [role=tab][aria-selected=true]')).toHaveAccessibleName('Models')
   await expect(page.locator(`.settings-page [data-setting="${second}"]`)).toHaveClass(/set-hit/)
   // Escape closes the list; a click outside does too
-  await box.fill('daily limit')
+  await box.fill('quick')
   await expect(opts.first()).toBeVisible()
   await box.press('Escape')
   await expect(opts).toHaveCount(0)
   await box.fill('')
-  await box.fill('daily limit')
+  await box.fill('quick')
   await expect(opts.first()).toBeVisible()
   await page.locator('.settings-body').click({ position: { x: 5, y: 400 } })
   await expect(opts).toHaveCount(0)
