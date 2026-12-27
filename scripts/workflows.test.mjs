@@ -1,8 +1,8 @@
-// Static checks of the GitHub workflow files and the shipping config. Actions cannot run (billing), so this guards the shape only.
+// Static checks of the GitHub workflow files and the shipping config: the nightly and release ones run seldom or never, so this is what notices a broken guard. `pnpm test:scoped` runs it for any change in .github/workflows.
 // No YAML dependency at the repo root, so a small indentation parser reads the mapping structure (keys, nesting, scalars); lists and block scalars are kept as raw text.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
@@ -61,14 +61,14 @@ test('release.yml: secrets preflight comes before checkout and install, and prin
   assert.ok(!/echo[^\n]*\$\{?CSC_/.test(t.slice(pre, t.indexOf('actions/checkout'))), 'must not echo a secret value')
 })
 
-test('release.yml: release create is not swallowed, a published release is not overwritten, only the channel feed is uploaded', () => {
+test('release.yml: release create is not swallowed, a published release is not overwritten, only the one feed is uploaded', () => {
   const t = wf('release.yml')
   assert.ok(!/gh release create[^\n]*\|\|\s*true/.test(t), 'create must not end in || true')
   assert.ok(!/\*\.yml/.test(t), 'no *.yml glob (it uploads builder-debug.yml)')
   assert.match(t, /release not found/)
   assert.match(t, /already published/)
   assert.match(t, /latest-mac\.yml/)
-  assert.match(t, /beta-mac\.yml/)
+  assert.ok(!/beta-mac/.test(t), 'electron-builder never writes beta-mac.yml here (release-check.test.mjs)')
   // --clobber only ever comes from the draft branch
   assert.ok(!/gh release upload[^\n]*--clobber/.test(t))
   assert.match(t, /clobber="--clobber"/)
@@ -104,4 +104,110 @@ test('shipping.md names the real artifacts', () => {
   assert.match(doc, /Tabs-<v>-arm64\.dmg/)
   assert.match(doc, /device\.camera/)
   assert.match(doc, /personal-information\.location/)
+})
+
+/** The text of one job, comments dropped: what it may do is judged on what runs. */
+const job = (n, name) => {
+  const lines = wf(n).split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, ''))
+  const from = lines.indexOf(`  ${name}:`)
+  assert.ok(from > lines.indexOf('jobs:'), `${n} has no job ${name}`)
+  const len = lines.slice(from + 1).findIndex((l) => /^ {0,2}\S/.test(l))
+  return lines.slice(from, len < 0 ? undefined : from + 1 + len).join('\n')
+}
+const commands = (text) => [...text.matchAll(/^\s+(?:- )?run: ([^|\s].*)$/gm)].map((m) => m[1])
+
+const scripts = { root: JSON.parse(read('package.json')).scripts, desktop: JSON.parse(read('packages/desktop/package.json')).scripts }
+/** Does this command line build the desktop app? Follows `pnpm <script>` and `node scripts/<file>` to the renderer build itself, so a new caller is seen without being listed here. */
+function buildsDesktop(cmd, seen = new Set()) {
+  if (seen.has(cmd)) return false
+  seen.add(cmd)
+  if (/electron-vite build/.test(cmd)) return true
+  return cmd.split('&&').some((part) => {
+    const node = /\bnode (scripts\/[\w-]+\.mjs)/.exec(part)?.[1]
+    if (node) { try { const src = read(node); return /'electron-vite', 'build'|desktop', 'build'/.test(src) } catch { return false } }
+    const words = part.trim().split(/\s+/)
+    if (words[0] !== 'pnpm') return false
+    const filter = words.findIndex((w) => w === '--filter' || w === '-F')
+    const pkg = filter < 0 ? 'root' : /desktop$/.test(words[filter + 1] ?? '') ? 'desktop' : undefined
+    const name = words.filter((w, i) => i > 0 && !w.startsWith('-') && w !== 'run' && !(filter >= 0 && i === filter + 1))[0]
+    const next = pkg && scripts[pkg][name]
+    return !!next && buildsDesktop(next, seen)
+  })
+}
+
+test('every job that builds the desktop app has the memory for it', () => {
+  // the reader above, on commands whose answer is known
+  for (const c of ['pnpm package', 'pnpm test:full', 'pnpm e2e', 'pnpm smoke', 'pnpm test:scoped', 'pnpm --filter @boathouse/desktop build']) assert.equal(buildsDesktop(c), true, c)
+  for (const c of ['pnpm typecheck', 'pnpm chaos', 'pnpm i18n:check', 'pnpm install --frozen-lockfile', 'pnpm --filter @boathouse/desktop build:canvas-kit']) assert.equal(buildsDesktop(c), false, c)
+  const found = []
+  for (const n of readdirSync(resolve(root, '.github/workflows'))) {
+    const y = parseMap(wf(n))
+    for (const name of Object.keys(y.jobs)) {
+      if (!job(n, name).split('\n').some((l) => buildsDesktop(l.replace(/^\s*(- )?(run: )?/, '')))) continue // every line, so a command inside a `run: |` block counts too
+      found.push(`${n} ${name}`)
+      const heap = Number(/--max-old-space-size=(\d+)/.exec(y.jobs[name].env?.NODE_OPTIONS ?? y.env?.NODE_OPTIONS ?? '')?.[1])
+      assert.ok(heap >= 4096, `${n}, job ${name}: set NODE_OPTIONS: --max-old-space-size=4096, or the renderer build runs out of memory on the runner`)
+    }
+  }
+  assert.deepEqual(found.sort(), ['full-e2e.yml full', 'pr.yml scoped', 'release.yml practice', 'release.yml release'])
+})
+
+test('the crash tests of every package run nightly, from a file of their own, and a failure counts', () => {
+  const t = wf('crash-tests.yml'), y = parseMap(t)
+  assert.match(t, /^ {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'/m)
+  assert.deepEqual(y.permissions, { contents: 'read' })
+  // GitHub switches a workflow off as a whole: in the file of the slow suite they would go off with it
+  assert.deepEqual(Object.keys(y.jobs), ['crash'])
+  const withChaos = readdirSync(resolve(root, 'packages')).filter((p) => { try { return !!JSON.parse(read(`packages/${p}/package.json`)).scripts?.chaos } catch { return false } })
+  assert.deepEqual(/^\s+pkg: \[(.*)\]$/m.exec(t)?.[1].split(', ').sort(), withChaos.sort())
+  assert.ok(commands(job('crash-tests.yml', 'crash')).includes('pnpm --filter ./packages/${{ matrix.pkg }} chaos'))
+  assert.match(t, /fail-fast: false/)
+  assert.ok(!/continue-on-error|\|\|/.test(job('crash-tests.yml', 'crash')))
+})
+
+test('release.yml: a practice run cannot release', () => {
+  const t = wf('release.yml'), y = parseMap(t), p = job('release.yml', 'practice')
+  // unticked by hand, or it is a practice run: the default, a missing input and any other value all are
+  assert.equal(y.on.workflow_dispatch.inputs.dry_run.type, 'boolean')
+  assert.equal(y.on.workflow_dispatch.inputs.dry_run.default, 'true')
+  assert.deepEqual(Object.keys(y.on), ['workflow_dispatch'])
+  assert.deepEqual(Object.fromEntries(Object.entries(y.jobs).map(([k, j]) => [k, j.if])), { release: "github.event.inputs.dry_run == 'false'", practice: "github.event.inputs.dry_run != 'false'" })
+  // it could not release if it tried: no secret, no token that writes, nothing that uploads
+  assert.deepEqual(y.jobs.practice.permissions, { contents: 'read' })
+  assert.equal(y.env, undefined, 'an env of the whole workflow would reach the practice run too')
+  assert.ok(!/secrets|github\.token|_TOKEN|CSC_|APPLE_|\bgh\b|upload|artifact|curl|git push/i.test(p), 'the practice run must not touch a secret or upload anything')
+  assert.match(p, /persist-credentials: false/)
+  assert.deepEqual([...p.matchAll(/uses: (\S+?)@/g)].map((m) => m[1]), ['actions/checkout', 'pnpm/action-setup', 'actions/setup-node'])
+})
+
+test('release.yml: a practice run builds and checks what a release does, in the same order', () => {
+  const steps = ['pnpm install --frozen-lockfile', 'node scripts/release-check.mjs version "$CHANNEL"', 'pnpm package', 'node scripts/release-check.mjs build']
+  const y = parseMap(wf('release.yml'))
+  for (const name of ['release', 'practice']) {
+    const run = commands(job('release.yml', name)).map((c) => c.replace(' >> "$GITHUB_ENV"', ''))
+    assert.deepEqual(run.filter((c) => steps.includes(c)), steps, name)
+    assert.equal(y.jobs[name].env.TABS_RELEASE_BUILD, "'1'", `${name}: a missing helper must stop the build`)
+    assert.equal(y.jobs[name]['runs-on'], 'macos-latest')
+  }
+  const r = job('release.yml', 'release')
+  assert.ok(r.indexOf('release-check.mjs build') < r.indexOf('gh release create'))
+})
+
+test('release.yml: a release is refused before anything is installed unless the branch and CI allow it', () => {
+  const r = job('release.yml', 'release'), guard = r.indexOf('node scripts/release-check.mjs guard')
+  assert.ok(guard > r.indexOf('actions/checkout'))
+  assert.ok(guard < r.indexOf('pnpm/action-setup'))
+  assert.equal(parseMap(wf('release.yml')).permissions.actions, 'read')
+  assert.ok(!/continue-on-error/.test(r))
+  assert.match(wf('ci.yml'), /^ {2}push:\n {4}branches: \[build, main\]$/m) // the runs the guard asks for
+})
+
+test('release.yml: every file a release needs is uploaded, and a beta always carries the prerelease flag', () => {
+  const r = job('release.yml', 'release')
+  const up = /^\s+gh release upload "\$tag" (.*) \$clobber$/m.exec(r)?.[1].split(' ')
+  assert.deepEqual(up?.sort(), ['*.blockmap', '*.dmg', '*.zip', 'latest-mac.yml', 'tabs-cli.mjs', 'tabs-cli.mjs.sha256'])
+  assert.match(r, /prerelease=false; if \[ "\$CHANNEL" = beta \]; then prerelease=true; fi/)
+  assert.match(r, /gh release create "\$tag" --draft --prerelease=\$prerelease /)
+  assert.match(r, /gh release edit "\$tag" --prerelease=\$prerelease\n/) // a re-run onto a draft made by hand
+  for (const f of ['tabs-cli.mjs', 'tabs-cli.mjs.sha256']) assert.ok(read('packaging/install.sh').includes(`$base/${f}`), f)
 })
