@@ -71,6 +71,8 @@ export function status(dataRoot: string, port = 4000): ServiceStatus {
 }
 
 export function install(dataRoot: string, port: number): ServiceStatus {
+  // A test server (fake model) must not leave a service in the real account: it would outlive the test and restart for ever.
+  if (process.env.BOATHOUSE_FAKE_PROVIDER === '1' && deps.home === os.homedir()) throw new HttpError(409, 'A test server does not install a background service.')
   if (deps.platform === 'linux') return linux.install(dataRoot, port)
   const st = status(dataRoot)
   if (!st.supported) throw new HttpError(409, st.why ?? 'Not supported here')
