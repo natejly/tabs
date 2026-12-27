@@ -260,5 +260,7 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   assert.match(r.html, /url\(data:image\/png;base64,/)
   assert.ok(r.html.includes('https://e.com/y.png'))
   assert.equal(plain(r.html).includes(png.toString('base64')), false)
+  const large = `data:image/png;base64,${'A'.repeat(9 * 1_048_576)}` // a picture of several MB: one regex match over it overflows the stack
+  assert.equal(plain(`<img src="${large}"><p>a</p><img src="${large}"><img src="data:image/gif;base64,AAAA">`), '<img src="data:image/png;base64,..."><p>a</p><img src="data:image/png;base64,..."><img src="data:image/gif;base64,AAAA">')
   await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))

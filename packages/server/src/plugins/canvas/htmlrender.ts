@@ -25,5 +25,17 @@ export function embedImages(html: string, load: ImageLoader): { html: string; em
   return { html: out, embedded, missing: [...new Set(missing)] }
 }
 
+const DATA = /data:image\/[a-z+.-]+;base64,/g
+const RUN = /[A-Za-z0-9+/=]{1,65536}/y // in steps: one match over a picture of several MB overflows the regex stack
 /** The page without its inlined picture data, for what a model reads (canvas_read, the search index). */
-export const plain = (html: string): string => html.replace(/data:(image\/[a-z+.-]+);base64,[A-Za-z0-9+/=]{200,}/g, 'data:$1;base64,...')
+export function plain(html: string): string {
+  let out = '', at = 0
+  for (const m of html.matchAll(DATA)) {
+    const from = m.index + m[0].length
+    let end = from
+    for (RUN.lastIndex = from; RUN.test(html); ) end = RUN.lastIndex
+    if (end - from < 200) continue
+    out += `${html.slice(at, from)}...`; at = end
+  }
+  return out + html.slice(at)
+}
