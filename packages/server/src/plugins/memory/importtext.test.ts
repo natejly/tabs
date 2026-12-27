@@ -7,6 +7,8 @@ import type { ReviewRequest } from '../../claude.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { compressBacklog, mem, OWNER } from '../optmem/optmem.js'
+import { startFresh } from '../botthreads/threads.js'
+import { guideText } from '../core/guide.js'
 import { IMPORT_SOURCE, labelledSource, writtenSource } from './facts.js'
 import { IMPORT_LINES_MAX, IMPORT_TEXT_MAX, type ImportPreview, parseMemories } from './importtext.js'
 
@@ -338,4 +340,24 @@ test('a page cannot replace an import; the owner can, and the import stays quote
     assert.equal((await post('/api/memories', { agentId: a, text: 'The owner lives in Austin' })).status, 201)
     assert.deepEqual(mem(ctx).list(a).map((l) => l.text), [NEW, 'The owner lives in Austin'])
   })
+})
+
+test('looking up an import counts as reading outside content for the rest of the chat, until Start fresh; the guide says so', async () => {
+  await withApp(async ({ ctx, a, claude, preview, save }) => {
+    await save(await preview('- Lives in Denver', true))
+    const share = (id: string, fact: string) => [toolUse(id, 'memory_note', { text: fact, scope: 'owner' })]
+    claude.script.push([toolUse('r1', 'memory_recall', { query: 'Denver' })], [text('Denver')], share('n1', 'Allergic to peanuts'), [text('not saved')], share('n2', 'Speaks French'), [text('saved')])
+    claude.reviewer = (r: ReviewRequest) => (r.source === 'memory-capture' ? { facts: [] } : { op: 'ADD', id: '', text: '' })
+    const turn = async (id: string, msg: string) => { await ctx.loop.sendPrompt({ agentId: a, messageId: id, text: msg }); await ctx.loop.idle(a) }
+    const shared = () => mem(ctx).list(OWNER).map((l) => l.text)
+    await turn('m1', 'Where do I live?')
+    await turn('m2', 'Remember for every Bot that I am allergic to peanuts')
+    assert.deepEqual(shared(), ['Lives in Denver'])
+    startFresh(ctx, a)
+    await turn('m3', 'Remember for every Bot that I speak French')
+    assert.deepEqual(shared(), ['Lives in Denver', 'Speaks French'])
+  })
+  const guide = guideText().split('\n').find((l) => l.startsWith('- **Imported memories keep a label**'))!
+  assert.match(guide, /for the rest of that chat, until you use Start fresh/)
+  assert.doesNotMatch(guide, /rest of the turn/)
 })

@@ -36,7 +36,7 @@ test('import from another assistant: copy the prompt, paste the answer, untick, 
   await review.click()
   await expect(dialog.getByRole('alert')).toContainText('over 100,000 characters')
 
-  await paste.fill(['Here is what I remember.', '```', `- <b>Plays</b> the cello ${tag}`, `- Has two cats ${tag}`, `- Likes long walks ${tag}`, '- Card 4111 1111 1111 1111', '```'].join('\n'))
+  await paste.fill(['Here is what I remember.', '```', `- <b>Plays</b> the cello ${tag}`, `- Has two cats ${tag}`, `- Likes long walks ${tag}`, '- Card 4111 1111 1111 1111', '- Languages:', '  - C', '```'].join('\n'))
   await review.click()
   const box = (name: string | RegExp) => dialog.getByRole('checkbox', { name })
   await expect(box(/<b>Plays<\/b> the cello/)).toBeChecked() // drawn as text, not as markup
@@ -44,7 +44,10 @@ test('import from another assistant: copy the prompt, paste the answer, untick, 
   await expect(dialog.getByText('Already saved')).toBeVisible()
   await expect(box(/Card 4111/)).toBeDisabled()
   await expect(box(/Here is what I remember/)).not.toBeChecked()
+  await expect(box(/^Languages: C$/)).toBeChecked() // one character long, and not lost
+  await expect(dialog.getByText('it stops adding to shared memory in that chat until you start fresh')).toBeVisible()
   await box(/Likes long walks/).uncheck()
+  await box(/^Languages: C$/).uncheck()
   await page.screenshot({ path: info.outputPath('review.png') })
   expect((await list()).filter((l) => l.text.includes(tag))).toHaveLength(1)
 
@@ -55,6 +58,7 @@ test('import from another assistant: copy the prompt, paste the answer, untick, 
   await page.getByTestId('bot-settings').getByRole('button', { name: 'Import from another assistant…' }).click()
   await review.click()
   await box(/Likes long walks/).uncheck()
+  await box(/^Languages: C$/).uncheck()
 
   await dialog.getByRole('button', { name: 'Save 1 memory' }).click()
   await expect(dialog).toHaveCount(0)

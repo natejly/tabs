@@ -1867,6 +1867,7 @@
   "Idle cap (minutes)": "Idle cap (minutes)",
   "Idle settling skips a session with an open pull request.": "Idle settling skips a session with an open pull request.",
   "If Docker is not running, its virtual machine starts too, with up to {gb} GB of memory.": "If Docker is not running, its virtual machine starts too, with up to {gb} GB of memory.",
+  "If a Bot looks one of these up, it stops adding to shared memory in that chat until you start fresh.": "If a Bot looks one of these up, it stops adding to shared memory in that chat until you start fresh.",
   "If the microphone records silence.": "If the microphone records silence.",
   "If the session is busy": "If the session is busy",
   "If you change what it runs, you approve it again.": "If you change what it runs, you approve it again.",

@@ -76,6 +76,7 @@ export function ImportMemories({ botId, onAdded }: { botId: string; onAdded(): v
           {preview && preview.lines.length > 0 && (
             <>
               <p ref={top} tabIndex={-1} className="hint" role="status">{!free.length ? t('Nothing new here to save.') : preview.row.scope === 'owner' ? t('Nothing is saved yet. Untick what you do not want every Bot to know.') : t('Nothing is saved yet. Untick what you do not want {name} to know.', { name: agents.find((a) => a.id === botId)?.name ?? '' })}</p>
+              {free.length > 0 && <p className="hint">{t('If a Bot looks one of these up, it stops adding to shared memory in that chat until you start fresh.')}</p>}
               {free.length > 1 && <Checkbox checked={ticked.size === free.length} indeterminate={ticked.size > 0 && ticked.size < free.length} onChange={(on) => setTicked(new Set(on ? free : []))} label={t('Select all')} />}
               <ul className="plain" aria-label={t('Memories to import')}>
                 {preview.lines.map((l, i) => (
