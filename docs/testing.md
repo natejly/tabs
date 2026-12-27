@@ -58,4 +58,4 @@ It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourl
 
 `.github/workflows/pr.yml` runs `pnpm typecheck` + `pnpm test:scoped` on pull requests.
 
-`pnpm audit:deps` checks the dependencies for known security holes. It runs nightly (the `dependencies` job in `full-e2e.yml`) and before a release build. What to do when it fails: `docs/security/deps-2026-10-29.md`.
+`pnpm audit:deps` checks the dependencies for known security holes. It runs nightly (`dependency-check.yml`, a workflow of its own so that switching the full suite off leaves it on) and before a release build. `pnpm package` and `pnpm install-local` do not run it. What to do when it fails: `docs/security/deps-2026-10-29.md`.

@@ -17,15 +17,3 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:full
-  # Its own job, so a new advisory never hides the test result and a red suite never hides a new advisory. Reads the lockfile: no install.
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: build }
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Dependency security check
-        run: pnpm audit:deps
