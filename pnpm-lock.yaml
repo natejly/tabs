@@ -9,6 +9,11 @@ overrides:
   tar@<8.0.2: 8.1.10
   katex: 0.19.0
 
+patchedDependencies:
+  node-gyp@9.4.1:
+    hash: j55ca3ekeolrshbdwsoxqmsuiq
+    path: patches/node-gyp@9.4.1.patch
+
 importers:
 
   .:
@@ -4995,7 +5000,7 @@ snapshots:
       got: 11.8.6
       node-abi: 3.99.0
       node-api-version: 0.2.1
-      node-gyp: 9.4.1
+      node-gyp: 9.4.1(patch_hash=j55ca3ekeolrshbdwsoxqmsuiq)
       ora: 5.4.1
       read-binary-file-arch: 1.0.6
       semver: 7.8.5
@@ -8293,7 +8298,7 @@ snapshots:
     dependencies:
       semver: 7.8.5
 
-  node-gyp@9.4.1:
+  node-gyp@9.4.1(patch_hash=j55ca3ekeolrshbdwsoxqmsuiq):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3

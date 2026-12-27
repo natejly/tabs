@@ -46,6 +46,9 @@
       "better-sqlite3",
       "esbuild",
       "node-pty"
-    ]
+    ],
+    "patchedDependencies": {
+      "node-gyp@9.4.1": "patches/node-gyp@9.4.1.patch"
+    }
   }
 }
