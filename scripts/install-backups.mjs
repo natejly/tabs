@@ -17,6 +17,8 @@ export const smokeHealthMismatch = (health, expectedVersion) => {
   if (typeof health.commit !== 'string' || !health.commit) return 'the server /health did not report a commit'
   return null
 }
+/** When to give up on the new app: `ms` after its server was last seen copying or upgrading the data (minutes for a large database), 10 minutes at most. */
+export const waitEnd = ({ start, end, now, ms, upgrading }) => (upgrading ? Math.max(end, Math.min(now + ms, start + 600_000)) : end)
 /** Zip backups to delete: per source name (Tabs / Boathouse) keep only the newest `keep`, so a first post-rename install, which zips both apps with one stamp, loses neither. */
 export const backupsToPrune = (names, keep = 1) => {
   const zips = names.filter((n) => /^(Tabs|Boathouse)-backup-.*\.zip$/.test(n))

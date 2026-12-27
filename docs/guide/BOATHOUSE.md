@@ -131,7 +131,7 @@ Services a Bot can use are under **Settings > Connections** (the catalogue of ap
 - **Messages**: read and send texts on your Mac (see Messages below).
 - **MCP servers**: add a remote MCP server by URL ("Add a custom app"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
-- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
+- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot. A Bot loads the first pages and reads the section your question is about.
 
 ## Messages
 
@@ -175,7 +175,7 @@ Claude Code sessions normally ask on an approval card before each shell command 
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in Bot settings > Routines and the Details tab.
 - **Heartbeat**: in Bot settings > Proactivity, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
-- **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
+- **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. After 40 background jobs or private asks in an hour with no message from you, a chat starts no more and says "Paused: many background jobs in a row. Say continue to keep going." Jobs already running finish, and any message from you, or Retry on a failed job, starts a new count. A Bot that starts jobs more slowly than that is not paused. To work with another Bot, see Bots working together below.
 
 ## Dev mode
 
