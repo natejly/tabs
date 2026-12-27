@@ -27,11 +27,11 @@ export function showSplashWhenSlow(ready: Promise<unknown>): void {
   void ready.then(done, done)
 }
 
-/** Another program has the server's port. True: the owner has closed it, try again. */
-export async function askPortTaken(why: string): Promise<boolean> {
+/** Another program has the server's port, at the start or (`again`) after the app was connected. True: the owner has closed it, try again. */
+export async function askPortTaken(why: string, again: boolean): Promise<boolean> {
   asking = true
   splash?.hide()
-  const r = await dialog.showMessageBox({ type: 'warning', message: 'Tabs could not start its server', detail: why, buttons: ['Try again', 'Quit'], defaultId: 0, cancelId: 1 })
+  const r = await dialog.showMessageBox({ type: 'warning', message: again ? 'Tabs lost its server' : 'Tabs could not start its server', detail: why, buttons: ['Try again', 'Quit'], defaultId: 0, cancelId: 1 })
   asking = false
   if (r.response === 0) return (splash?.showInactive(), true)
   lifecycle.isQuitting = true

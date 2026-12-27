@@ -7,11 +7,11 @@ import { net, powerMonitor } from 'electron'
 import { trackStatus, trackTool } from './runs'
 import { trackBusyTask } from './keepAwakeLogic'
 import { parseApprovals, parseSse } from './logic'
-import { ApprovalTracker, SinceCursor, approvalAsEntry, isFreshEntry, parsePendingApprovals, runEventsLoop, watchOnline } from './eventsLogic'
+import { ApprovalTracker, SinceCursor, approvalAsEntry, isFreshEntry, parsePendingApprovals, readAhead, runEventsLoop, watchOnline } from './eventsLogic'
 import { onUnauthorizedChange, setUnauthorized } from './probe'
 import { resolveApproval } from './notify'
 import { getHalted } from './local-settings'
-import { serverToken, serverUrl } from './server'
+import { serverToken, serverUrl, streamOpen, streamToken } from './server'
 import { emitState, lifecycle, state } from './state'
 
 const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
@@ -43,14 +43,16 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
   const hdr = () => ({ authorization: `Bearer ${serverToken()}` })
   loop = runEventsLoop({
     url: serverUrl,
-    token: serverToken,
+    token: streamToken,
     stallMs,
     quitting: () => lifecycle.isQuitting,
     getSince: () => cursor.value,
     onUnauthorized: setUnauthorized,
     onError: (e) => console.error('[desktop] events:', redact(String((e as Error)?.stack ?? e))),
-    onDown: () => { state.live = false; state.runs.clear(); state.busyTasks.clear(); emitState() },
+    onDown: () => { streamOpen(false); state.live = false; state.runs.clear(); state.busyTasks.clear(); emitState() },
     async onStream(res, { resumed, connectedAt, touch }) {
+      streamOpen(true)
+      const chunks = readAhead(res.body!, () => streamOpen(false)) // the requests below carry the key too, and the server can go away during them
       try { // older pending cards never arrive over SSE: seed the real set, and tell the owner about any they missed while we were away
         const body: unknown = await (await fetch(`${serverUrl()}/api/approvals`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()
         const ids = parseApprovals(body)
@@ -73,7 +75,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
       emitState()
       const dec = new TextDecoder()
       let buf = ''
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      for await (const chunk of chunks) {
         touch()
         const parsed = parseSse(buf + dec.decode(chunk, { stream: true }))
         buf = parsed.rest

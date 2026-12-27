@@ -16,7 +16,7 @@ import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServin
 import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
-import { adoptRemoteToken, homeAnswers, localAnswerer, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
+import { adoptRemoteToken, homeAnswers, localAnswerer, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, windowToken, workspace } from './server'
 import { toViews, cleanRoutes } from './backends'
 import { defaultProbe, diagnose, raceRoutes, type Probe } from './connection'
 import { LOCAL_URL } from './remote'
@@ -115,7 +115,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const target = serverUrl() // read now: the run may go local while this waits
     if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${target} — retrying…`)), 3000))])
     else await ready
-    return { url: serverUrl(), token: serverToken(), workspace: workspace() }
+    return { url: serverUrl(), token: windowToken(), workspace: workspace() }
   })
   handle('desktop:tryHome', () => tryHomeAgain())
   handle('desktop:retryHomeNow', () => retryHomeNow())

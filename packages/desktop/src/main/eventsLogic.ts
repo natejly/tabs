@@ -59,11 +59,18 @@ export function watchOnline(getOnline: () => boolean, onWake: () => void, every 
   return () => timers.clear(t)
 }
 
+/** The chunks of a stream, read as they come and kept until asked for. `ended` runs the moment it ends, also while the caller is still busy with something else. */
+export function readAhead(body: NonNullable<Response['body']>, ended: () => void): AsyncIterable<Uint8Array> {
+  const kept = new TransformStream<Uint8Array, Uint8Array>(undefined, undefined, { highWaterMark: Infinity })
+  void body.pipeTo(kept.writable).then(ended, ended)
+  return kept.readable as unknown as AsyncIterable<Uint8Array>
+}
+
 export interface StreamInfo { resumed: boolean; connectedAt: number; since: number; /** Call on every chunk: feeds the stall watchdog. */ touch(): void }
 export interface LoopDeps {
   fetchFn?: typeof fetch
   url(): string
-  token(): string
+  token(): string | Promise<string>
   stallMs: number
   quitting(): boolean
   getSince(): number
@@ -95,7 +102,7 @@ export function runEventsLoop(d: LoopDeps): { wake(): void; done: Promise<void> 
         const touch = () => { last = Date.now() }
         dog = setInterval(() => { if (Date.now() - last > d.stallMs) ac.abort() }, Math.min(5000, d.stallMs / 3))
         const since = d.getSince()
-        const res = await fetchFn(`${d.url()}/events${since > 0 ? `?since=${since}` : ''}`, { headers: { authorization: `Bearer ${d.token()}` }, signal: ac.signal })
+        const res = await fetchFn(`${d.url()}/events${since > 0 ? `?since=${since}` : ''}`, { headers: { authorization: `Bearer ${await d.token()}` }, signal: ac.signal })
         if (res.status === 401) { unauthorized = true; d.onUnauthorized(true); void res.body?.cancel().catch(() => {}) }
         else {
           if (!res.ok || !res.body) throw new Error(`events ${res.status}`)

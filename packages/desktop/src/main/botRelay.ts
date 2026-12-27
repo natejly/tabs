@@ -15,7 +15,7 @@ import { BotShim, relayRetryMs, fromCdpCookie, toCdpCookie, type BotWc, type Cdp
 import type { IpcHandle } from './ipc'
 import { join } from 'node:path'
 import { dataRoot } from './paths'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { lifecycle } from './state'
 import { ownerLoginCount, ownerLoginSites, webShare } from './web'
 import { botRecording, recPoint, registerRecording } from './webRecording'
@@ -213,9 +213,10 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   void (async () => {
     try { await deps.ready } catch { return }
     for (let attempt = 0; !lifecycle.isQuitting; attempt++) {
-      const closed = await new Promise<{ up: boolean; code: number }>((done) => {
+      const token = await checkedToken().catch(() => null)
+      const closed = token === null ? { up: false, code: 0 } : await new Promise<{ up: boolean; code: number }>((done) => {
         let up = false
-        const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${serverToken()}`, `device.${computerId()}`], { maxPayload: 1 << 20 })
+        const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${token}`, `device.${computerId()}`], { maxPayload: 1 << 20 })
         const send = (m: RelayReply) => { try { ws.send(JSON.stringify(m)) } catch { /* closing */ } }
         let unwatch = () => {}
         ws.on('open', () => {

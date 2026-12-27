@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,9 +24,15 @@ const own = (nonce: string) => said({ dataRootId: dataRootId(root), proof: healt
 let reply: (nonce: string) => string = html
 /** Every request the program on the port got, with the key it carried. */
 let got: { path: string; key: string | undefined }[] = []
+/** The answers under way, by path: the event stream, and with `slow` the first request after it. */
+const open = new Map<string, ServerResponse>()
+let slow = false
 const program: Server = createServer((q, s) => {
   const u = new URL(q.url!, 'http://x')
   got.push({ path: u.pathname, key: q.headers.authorization })
+  open.set(u.pathname, s)
+  if (u.pathname === '/events' && reply === own) return void s.writeHead(200, { 'content-type': 'text/event-stream' }).write(': hello\n\n') // stays open, as the real one does
+  if (u.pathname === '/api/approvals' && slow) return
   s.end(u.pathname === '/health' ? reply(u.searchParams.get('proof') ?? '') : '{}')
 })
 const listen = (p: number) => new Promise<void>((r) => program.listen(p, '127.0.0.1', r))
@@ -36,7 +42,8 @@ const close = () => new Promise<void>((r) => { program.closeAllConnections(); pr
 
 Object.assign(process.env, { PORT: String(port), HOME: home, BOATHOUSE_DATA_ROOT: root, BOATHOUSE_E2E: '' }) // remote.ts reads PORT once, when it loads
 const app = { isPackaged: false, getAppPath: () => home, getPath: () => home, on() {} }
-mock.module('electron', { defaultExport: { app }, namedExports: { app } })
+const electron = { app, net: { online: true }, powerMonitor: { on() {} }, Notification: class {}, BrowserWindow: class {}, Menu: {}, dialog: {}, shell: {}, clipboard: {}, ipcMain: {}, nativeTheme: {}, session: {}, screen: {}, nativeImage: {}, globalShortcut: {}, safeStorage: {} }
+mock.module('electron', { defaultExport: electron, namedExports: electron })
 type Desktop = typeof import('./server')
 /** A fresh copy of the module: its state is per app run. */
 const openApp = async (run: string): Promise<Desktop> => (await import(`./server?run=${run}`)) as Desktop
@@ -90,13 +97,59 @@ test("before the server has proved itself, and on a home server's run, nothing e
   assert.deepEqual(got.filter((g) => g.key).map((g) => [g.path, g.key]), [['/api/devices/pair/back/waiting', `Bearer ${owner}`]])
 })
 
-test('a server that ends while another program has the port is noted in the log folder, not sent to that program', async () => {
+const until = async (what: string, ok: () => boolean, ms = 15_000) => { for (const end = Date.now() + ms; !ok(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) assert.fail(`not in time: ${what}`) }
+const noted = (code: number) => { try { return readFileSync(join(root, 'logs/errors.jsonl'), 'utf8').includes(`server exited (code ${code})`) } catch { return false } }
+const keyed = () => got.filter((g) => g.key)
+
+test('before the first connection, a server that ends while another program has the port is noted in the log folder, not sent to that program', async () => {
   got = []
   reply = html
   reportServerExit(1)
-  for (let i = 0; i < 50 && !(() => { try { return readFileSync(join(root, 'logs/errors.jsonl'), 'utf8').includes('server exited (code 1)') } catch { return false } })(); i++) await new Promise((r) => setTimeout(r, 100))
-  assert.match(readFileSync(join(root, 'logs/errors.jsonl'), 'utf8'), /server exited \(code 1\)/)
-  assert.deepEqual(got, [])
+  await until('the log line', () => noted(1))
+  assert.deepEqual(got.filter((g) => g.path !== '/health' || g.key), [], 'it was asked who it is at most')
+})
+
+test('after it has connected, a program that takes the place of the server never gets the key; the owner is told, and the real server is connected to again', { timeout: 60_000 }, async (t) => {
+  const desktop = await import('./server') // the copy that crashes.ts and events.ts use
+  const { startEvents } = await import('./events')
+  const { lifecycle } = await import('./state')
+  t.after(async () => { lifecycle.isQuitting = true; program.closeAllConnections(); await new Promise((r) => setTimeout(r, 4000)); lifecycle.isQuitting = false }) // ends the event loop
+  const told: string[] = []
+  let sent: typeof got = []
+  desktop.setPortTakenPrompt(async (why) => { told.push(why); sent = got; got = []; reply = own; slow = true; return true })
+  got = []
+  reply = own
+  await desktop.ensureServer()
+  startEvents(() => {})
+  await until('the event stream', () => keyed().some((g) => g.path === '/events'))
+  assert.equal(await desktop.localToken(), owner)
+  assert.equal(desktop.serverToken(), owner)
+
+  got = []
+  reply = html // the server ends, and a web project gets its port
+  program.closeAllConnections()
+  await new Promise((r) => setTimeout(r, 200)) // another process takes longer than this to start and listen
+  assert.throws(() => desktop.serverToken(), /Not connected/)
+  await assert.rejects(desktop.localToken(), /own server is not running/)
+  reportServerExit(2)
+  await until('the log line', () => noted(2))
+  await until('the question', () => told.length > 0)
+  assert.deepEqual([...new Set(sent.map((g) => `${g.path} ${g.key}`))], ['/health undefined'], 'it was asked who it is, and nothing else')
+  assert.match(told[0]!, new RegExp(`^Another program${here} is using port ${port}`))
+
+  await until('the event stream again', () => keyed().some((g) => g.path === '/events'))
+  assert.equal(desktop.serverToken(), owner)
+  assert.equal(told.length, 1)
+
+  // It ends again while the app is still reading what it needs after connecting.
+  await until('the first request after it', () => keyed().some((g) => g.path === '/api/approvals'))
+  got = []
+  reply = html
+  open.get('/events')!.destroy()
+  await new Promise((r) => setTimeout(r, 200))
+  open.get('/api/approvals')!.destroy()
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(keyed(), [])
 })
 
 test('the oldest servers say no more than any program: they are known by their process', { timeout: 30_000 }, async () => {
