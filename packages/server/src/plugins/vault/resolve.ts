@@ -67,8 +67,9 @@ export async function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: str
   }
 }
 
+/** No fields (a login without a password): nothing to hide. Its JSON would be `{}`, which is ordinary text. */
 const fieldSwaps = (name: string, f: Record<string, string>, structured: boolean): Swap[] =>
-  [...(structured ? swapsOf(name, JSON.stringify(f)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, structured ? k : undefined))]
+  [...(structured && Object.keys(f).length ? swapsOf(name, JSON.stringify(f)) : []), ...Object.entries(f).flatMap(([k, v]) => swapsOf(name, v, structured ? k : undefined))]
 /** Scrub every field of a secret, and its whole JSON blob, out of `text`. */
 export const scrubFields = (text: string, name: string, f: Record<string, string>, structured: boolean): string => swap(text, fieldSwaps(name, f, structured))
 

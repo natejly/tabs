@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
+import { refuseSecret } from '../memory/secret.js'
 import { boxTools } from '../computer/tools.js'
 import { webFetchTool } from '../web/tools.js'
 import { deps, vaultFetch } from './http.js'
@@ -128,6 +129,18 @@ test('scrubAll: a full vault is opened once, not for every string, and every kin
     assert.throws(() => s.ctx.db.transaction(() => { s.ctx.db.exec('DELETE FROM vault_secrets'); assert.equal(all(pw(4)), pw(4)); throw new Error('undo') })(), /undo/)
     assert.equal(all(pw(4)), '{{vault:site-4.password}}')
   } finally { fs.readFileSync = real; s.cleanup() }
+})
+
+test('scrubAll: a login saved without a password hides nothing', () => {
+  const s = setup()
+  try {
+    upsert(s.ctx, { name: 'acme-example', kind: 'login', fields: { username: 'sam@example.com', url: 'https://acme.example' } })
+    const text = 'const o = {}; cb(o, {}) %7B%7D e30= e30 sam@example.com https://acme.example'
+    assert.equal(s.ctx.vault!.scrubAll!(text), text)
+    assert.doesNotThrow(() => refuseSecret(s.ctx, 'Default options are {} in this repo'))
+    upsert(s.ctx, { fields: { username: 'sam@example.com', password: 'later-Pw-11x' } }, byName(s.ctx, 'acme-example')!)
+    assert.equal(s.ctx.vault!.scrubAll!('{} later-Pw-11x'), '{} {{vault:acme-example.password}}')
+  } finally { s.cleanup() }
 })
 
 test('scrubAll: a secret that cannot be opened for a while is hidden again as soon as it can', () => {
