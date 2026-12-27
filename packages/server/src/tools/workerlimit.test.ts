@@ -154,7 +154,7 @@ test('starts over an hour old are not counted, starts inside the hour are, howev
 
 test('another chat of the same Bot has its own count and its own notice', async () => {
   // A plugin's thread (a mission's, a workflow's) can be written to beside the open chat.
-  const threads: PluginManifest = { id: 'zzthreads', name: 'ZZ', icon: 'x', version: '1', description: 'zz', tools: [], outbound: [], defaultEnabled: false, ownsSession: () => true }
+  const threads: PluginManifest = { id: 'zzthreads', name: 'ZZ', icon: 'x', version: '1', description: 'zz', tools: [], hot: [], outbound: [], defaultEnabled: false, ownsSession: () => true }
   await rig(new Delegator(), async ({ ctx, id }) => {
     await say(ctx, id, 'go')
     await settled(ctx, id)
