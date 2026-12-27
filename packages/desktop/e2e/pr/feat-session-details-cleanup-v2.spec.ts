@@ -162,3 +162,26 @@ test('Hand to adds a Bot, its chip removes it; a linked PR row keeps Unlink and 
   const [row, field] = [await pr.boundingBox(), await dp.getByLabel('Pull request address').boundingBox()]
   expect(row!.y + row!.height).toBeLessThanOrEqual(field!.y + 1)
 })
+
+test('a computer in trouble gets its own section, and says nothing while fine', async ({ page, env }, info) => {
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 503' }) // /caps: no real Claude Code behind the fake engine
+  test.setTimeout(120_000)
+  let issues: unknown[] = []
+  await page.route(/\/api\/health\/pressure/, (route) => route.fulfill({ json: { machines: [{ machineId: 'local', label: 'This computer', local: true, memFreePct: 4, diskFreeGb: 90, cpuLoad: 0.5, issues, heaviest: [] }], roomy: [] } }))
+  await page.reload() // what the sidebar already read is this computer's real load
+  await page.locator('.rail').waitFor()
+  const { pane } = await open(page, env, false)
+  await setMainSize(env.app, page, 1700, 1000)
+  await setLayout(page, 'full')
+  const dp = await show(pane)
+  await expect(dp.getByTestId('dp-fork')).toBeVisible()
+  await dp.getByTestId('dp-more').click()
+  await expect(dp.getByTestId('dp-side')).toBeVisible()
+  await expect(dp.getByTestId('dp-machine-load')).toHaveCount(0)
+  issues = [{ kind: 'memory', level: 'warn', label: 'Low on memory' }]
+  const load = dp.getByTestId('dp-machine-load')
+  await expect(load).toContainText('Low on memory', { timeout: 30_000 })
+  await expect(load).toHaveCount(1)
+  await expect(load).toHaveClass(/\bdp-sec\b/) // ruled off from its neighbours like every other section
+  await check(dp, 'machine in trouble')
+})

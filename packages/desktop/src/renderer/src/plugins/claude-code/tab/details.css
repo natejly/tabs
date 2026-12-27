@@ -128,6 +128,5 @@
 .dp-goal-empty .dp-goal-none { flex: 1; min-width: 0; padding: 0; font-size: var(--t-12); color: var(--text-3); }
 .dp-link-row .gx-field { flex: 1 1 0; min-width: 0; }
 .dp-end-sec { flex: none; padding: var(--s-1) var(--s-2); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: 16px; }
-.dp-end-sec .dp-end { margin-left: 0; }
 .dp-head > .dp-pick { flex: 0 1 60%; min-width: 0; padding: 0; }
 .dp-head > .dp-pick > * { width: 100%; }

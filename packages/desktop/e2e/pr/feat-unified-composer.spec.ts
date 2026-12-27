@@ -89,7 +89,7 @@ async function openCoding(page: Page, env: { url: string; token: string; throwaw
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const toggle = page.getByTestId('ct-details-toggle')
   await expect(toggle).toBeVisible()
-  await expect(page.locator('.ct-head .ct-actions button')).toHaveCount(3) // terminal, details, add to the panel; the title and switcher sit left of them
+  await expect(page.locator('.ct-head .ct-actions button')).toHaveCount(2) // terminal, details; the title and switcher sit left of them
   if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
   await expect(page.getByTestId('code-details').getByTestId('ct-view-files')).toBeVisible()
   const panel = page.getByTestId('code-details')

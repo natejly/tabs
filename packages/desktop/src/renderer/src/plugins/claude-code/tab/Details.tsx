@@ -264,7 +264,7 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
           </Section>
         )}
 
-        {hasWorkspace && <MachineLoad sessionId={id} machineId={s.machineId} className="dp-sec" />}
+        {hasWorkspace && <MachineLoad sessionId={id} machineId={s.machineId} />}
 
         {hasWorkspace && s.vcs !== 'none' && (
           <div className="dp-sec">
