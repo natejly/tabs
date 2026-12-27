@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { readEnv, repoExecPairs, repoExecPairsSync } from './gitenv.js'
 import type { Task, TaskKind } from '@boathouse/protocol'
+import type { ExecOpts, Sandbox } from './slots.js'
 
 export const DEFAULT_STALL_MIN = 10
 const BOX_LOG = /^\/tmp\/bh-[0-9a-f-]{16,}\.log$/i
@@ -109,6 +110,15 @@ echo LEFT`
 }
 
 export const boxStopped = (output: string): boolean => answer(output).trim().split('\n').at(-1)?.trim() === 'GONE'
+
+/** Ends a command in a Bot's computer. Resolves once nothing of it is left there; throws when that is not known. */
+export async function stopInBox(box: Pick<Sandbox, 'state' | 'exec'>, agentId: string, pid: number, log: string, as?: ExecOpts['as']): Promise<void> {
+  const state = await box.state(agentId)
+  if (state === 'stopped' || state === 'absent') return // a computer that is off runs nothing
+  if (state !== 'running') throw new Error('the computer did not answer')
+  const r = await box.exec(agentId, boxStopScript(pid, log), { timeoutSec: 20, ...(as ? { as } : {}) })
+  if (!boxStopped(r.output)) throw new Error(`exit ${r.exitCode}: ${r.output.trim().slice(-200) || 'no output'}`)
+}
 
 export function readTail(file: string | undefined, max = 4000): string {
   if (!file) return ''
