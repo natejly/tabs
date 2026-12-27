@@ -1085,6 +1085,8 @@ export interface Task {
   homeAgentId?: string
   /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
   chain?: number
+  /** The call that started it waits for its result, so it is part of the turn and not background work. Gone once it is left running in the background. */
+  foreground?: true
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */

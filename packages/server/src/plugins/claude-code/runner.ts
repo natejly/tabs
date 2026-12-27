@@ -214,6 +214,8 @@ interface Live {
   launchEnv?: Record<string, string | undefined>
   /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
   webTools?: Set<string>
+  /** Monitor calls of this process: the task each one starts is reported as a plain shell (sdkmsgs.ts). */
+  monitors?: Set<string>
   /** Main-thread commands and subagents in flight: an owner steer moves them to the background (steermove.ts). */
   movable?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
@@ -496,6 +498,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const input = b.input ?? {}
         noteUse(l.query, b.id, b.name, input)
         if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
+        if (b.name === 'Monitor') (l.monitors ??= new Set()).add(b.id)
         if (!parent && !s.engine && movable(b.name, input)) (l.movable ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
@@ -536,7 +539,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void refreshStatusLine(ctx, s).catch(() => {})
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query), monitor: (id) => !!l.monitors?.has(id) })) save(ctx, s) // everything else Claude Code sends: never dropped
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'compact_boundary') { const post = (m as unknown as { compact_metadata?: { post_tokens?: number } }).compact_metadata?.post_tokens; l.ctxTokens = post && post > 0 ? post : undefined; delete l.ctxCached; askContext(ctx, l) } // the pre-compaction count must not come back from a failed getContextUsage; post_tokens leaves out the system prompt and tools, so Claude Code is asked for the full count
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
@@ -1627,7 +1630,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   else if (ev === 'PreCompact') { s.step = 'Compacting the conversation'; save(ctx, s, true) }
   else if (ev === 'PostCompact') note(ctx, s, `Conversation compacted${typeof h.trigger === 'string' ? ` (${h.trigger})` : ''}`)
   else if (ev === 'PermissionDenied') note(ctx, s, `Claude Code denied ${typeof h.tool_name === 'string' ? h.tool_name : 'a tool'}${typeof h.reason === 'string' ? ` (${h.reason})` : ''}`)
-  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), status: 'completed' })) save(ctx, s, true) }
+  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') { if (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: String(h.task_id ?? h.id ?? ''), description: String(h.task_subject ?? h.subject ?? h.description ?? ''), task_type: 'todo', status: 'completed' })) save(ctx, s, true) }
   else if (ev === 'Elicitation') note(ctx, s, `${typeof h.mcp_server_name === 'string' ? h.mcp_server_name : 'An MCP server'} is asking for input in the Terminal view`)
   else if (typeof ev === 'string' && !KNOWN_HOOKS.has(ev)) note(ctx, s, `Claude Code hook ${ev}`) // a hook event this file does not know yet still shows
 }
