@@ -3,7 +3,7 @@ import { toolCalls } from '../../../lib/visibility'
 import { promptLink } from '../../../lib/osLink'
 import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { Button } from '../../../ui'
 import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
@@ -323,6 +323,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
   const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: (turn: number) => setRewindTurn({ turn }), onEdit: (turn: number, text: string) => setRewindTurn({ turn, edit: text }), ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
   const diffOpen = useMemo(() => (onDiff ? (path: string, seq: number) => diff({ mode: 'turn', turn: pointFor(seq, rw?.points ?? [])?.turn, path: relPath(path, session.cwd) }) : undefined), [onDiff, diff, rw, session.cwd]) // the turn is known once its rewind point is
+  const offFoot = (e: SyntheticEvent) => { if ((e.target as Element).closest('.tl-outgrip')) stick.current = false } // resizing an output: following the foot would slide the handle away from the pointer
   const cardBelow = needsYou(session) && !!approval && !!w?.approvalId
   const hasQueued = !!onQueued, hasBot = !!botName, hasDiff = !!onDiff
   const drawn = useMemo(() => runsOf(list, ranges).map((run, i) => run.rewound
@@ -338,7 +339,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
       <FindTarget.Provider value={target}>
       <RowSession.Provider value={sessionId}>
       <DiffOpen.Provider value={diffOpen}>
-      <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
+      <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }} onPointerMoveCapture={offFoot} onKeyDownCapture={offFoot}>
         {rows.length === 0 && <p className="hint ct-empty">{t('Nothing yet. It starts writing here.')}</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>{t('Show {v0} earlier ({v1} not shown)', { v0: Math.min(WINDOW, all.length - list.length), v1: (all.length - list.length).toLocaleString(localeTag()) })}</Button></div>}
         {drawn}

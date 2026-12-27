@@ -1,0 +1,12 @@
+/* A command and its output (OutputBox.tsx): one scroll area and the handle under it. The body around it does not scroll. */
+.tl-body.tl-cmdbody { max-height: none; overflow: visible; gap: 0; }
+.tl-outbox { min-width: 0; }
+.tl-outscroll { max-height: min(384px, 60vh); overflow: auto; min-width: 0; border-radius: var(--radius-sm); }
+.tl-outscroll:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+.tl-outgrip { display: flex; align-items: center; justify-content: center; height: 12px; cursor: row-resize; touch-action: none; user-select: none; }
+.tl-outgrip::before { content: ''; width: 32px; height: 2px; border-radius: var(--radius-full); background: var(--border); transition: background var(--dur-1, 150ms) var(--ease, ease); }
+.tl-outgrip:hover::before { background: var(--text-3); }
+.tl-outgrip:active::before { background: var(--text-2); }
+.tl-outgrip:focus-visible { outline: none; }
+.tl-outgrip:focus-visible::before { background: var(--focus-ring-color); height: 4px; }
+@media (any-pointer: coarse) { .tl-outgrip { height: 20px; } }
