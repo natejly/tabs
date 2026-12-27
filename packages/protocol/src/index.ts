@@ -1141,8 +1141,8 @@ export interface Routine {
   code?: RoutineCode
   /** Shell command run before each timed run; the run starts only if it exits 0 within 60 s. Needs the `routineGateScripts` setting. */
   gate?: string
-  /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
-  pausedBy?: 'halt'
+  /** Who paused it, when that was not the owner or a Bot. 'halt': Stop all, so Resume can offer exactly those back (E29). 'errors': five errors in a row, so a good "Run now" switches it back on. Cleared by any owner pause/resume. */
+  pausedBy?: 'halt' | 'errors'
   agentId: string
   name: string
   prompt: string
