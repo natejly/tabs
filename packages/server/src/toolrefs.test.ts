@@ -18,7 +18,7 @@ const NOT_TOOLS = new Set([
 ])
 const IDENT = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_\*|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g
 
-/** Every tool name (any provider), every parameter name and enum value (a prompt may say `from` or `read_page`), and the first word of each tool name. */
+/** Every tool name (any provider), every app event name, every parameter name and enum value (a prompt may say `from` or `read_page`), and the first word of each tool name. */
 function known() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
@@ -37,6 +37,7 @@ function known() {
     }
     for (const m of ctx.plugins.list()) {
       if (m.guide) texts.push({ where: `guide of plugin ${m.id}`, text: m.guide })
+      for (const e of m.triggers ?? []) for (const w of e.event.match(IDENT) ?? []) words.add(w) // an app event a routine can start on (gmail.new_mail): it must be one a plugin declares
       const sets: { tools?: ToolDef[]; serverTools?: ToolParam[] }[] = [{ tools: m.tools, serverTools: m.serverTools }]
       for (const p of ['anthropic', 'openai', 'fireworks', 'claude-cli', 'local']) sets.push(m.forProvider?.(p, ctx, ctx.agents.ensureMain()) ?? {})
       for (const s of sets) {

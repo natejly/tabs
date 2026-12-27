@@ -260,6 +260,20 @@ test('a calendar that cannot be read changes nothing, and what was due in the me
   } finally { t.cleanup() }
 })
 
+test('a calendar list that cannot be read is a failed read, not an empty calendar', async () => {
+  const t = setup()
+  try {
+    const r = t.routine('0')
+    t.set(ev('sync', T0 + 3 * MIN))
+    down = (p) => p.endsWith('/calendarList')
+    await assert.rejects(t.poll(0), /calendar list could not be read/)
+    await assert.rejects(t.poll(1))
+    down = () => false
+    await t.poll(2); await t.poll(3)
+    await idle(t.ctx, r.id, 1)
+  } finally { t.cleanup() }
+})
+
 test('refused while the Bot is out of computer time: offered again, once', async () => {
   const t = setup()
   try {
