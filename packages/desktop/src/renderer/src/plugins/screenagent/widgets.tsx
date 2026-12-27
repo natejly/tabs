@@ -6,7 +6,7 @@ import type { ScreenAgentRun, ScreenAgentStep } from './api'
 
 const WORDS: Record<ScreenAgentRun['status'], string> = {
   starting: msg('Starting'), running: msg('Working'), done: msg('Done'), asked: msg('Needs you'), stopped: msg('Stopped'), denied: msg('Denied'), blocked: msg('Paused: you have the screen'),
-  max_turns: msg('Ran out of steps'), timeout: msg('Ran out of time'), stuck: msg('Got stuck'), error: msg('Failed'),
+  off: msg('The computer is off'), limit: msg('Ran out of steps'), timeout: msg('Ran out of time'), stuck: msg('Got stuck'), error: msg('Failed'),
 }
 const tone = (s: ScreenAgentRun['status']): 'ok' | 'bad' | 'warn' | 'info' | undefined =>
   s === 'done' ? 'ok' : s === 'running' || s === 'starting' ? 'info' : s === 'error' || s === 'denied' ? 'bad' : 'warn'
@@ -18,6 +18,7 @@ const Run: FC<WidgetProps> = ({ data, state, act }) => {
   const status: ScreenAgentRun['status'] = d.status && d.status in WORDS ? d.status : 'error'
   const steps: ScreenAgentStep[] = Array.isArray(d.steps) ? d.steps : []
   const live = state === 'active' && status === 'running'
+  const calls = Number(d.calls) || 0, max = Number(d.maxCalls) || 0
   return (
     <Card label={t('Screen agent run')}>
       <Row>
@@ -25,6 +26,7 @@ const Run: FC<WidgetProps> = ({ data, state, act }) => {
         <span className="truncate grow wg-name">{String(d.task ?? '')}</span>
         {live && <Actions><ActionButton label={t('Stop')} onClick={() => void act('stop')} /></Actions>}
       </Row>
+      {max > 0 && calls > 0 && <Row><Meta>{t('{n} of {max} planning calls', { n: calls, max })}</Meta></Row>}
       {(d.summary || d.said) && !live && <Row><span className="wg-meta-line">{String(d.summary || d.said)}</span></Row>}
       {steps.length > 0 && (
         <details className="wg-srow">

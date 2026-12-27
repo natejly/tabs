@@ -50,7 +50,7 @@ export function LabsPage() {
       <SettingRow setting="labs.agent-mcp" label={t('Let agents suggest MCP servers')} desc={t('Every change asks you first.')}>
         <Switch checked={codeMcp.agentAdd === true} label={t('Let agents suggest MCP servers')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'agentAdd', v) as never).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="labs.screenagent" label={t('Screen agent (unverified)')} desc={t("Type /screenagent and a task in a Bot's chat, or let a Bot call it, and a screen agent works on that Bot's computer from screenshots, step by step. Each click and key still goes through that Bot's approvals, and Stop ends it.")}>
+      <SettingRow setting="labs.screenagent" label={t('Screen agent')} desc={t("Type /screenagent and a task in a Bot's chat. Every click and key still goes through that Bot's approvals.")}>
         <Switch checked={screenagent.enabled === true} label={t('Screen agent')} onChange={(v) => void patchSettings(schemaPatch('screenagent', 'enabled', v) as never).catch(notifyError)} />
       </SettingRow>
       {devMode && (

@@ -213,9 +213,9 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode, settings) : []
   const parsed = parseCommand(text)
-  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const found = parsed ? findCommand(parsed.name, devMode, settings) : undefined
   const cmd = found
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
@@ -225,7 +225,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
   const argMatch = /^\/([\w-]+)\s+([\s\S]*)$/.exec(text)
-  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode) : undefined
+  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode, settings) : undefined
   const [, bumpArgs] = useState(0)
   useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
   const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
