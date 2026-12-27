@@ -62,6 +62,9 @@ export function stepFeedback(turn: TurnState, key: string, obs: Observation, exp
 /** Records an observation from a plain screenshot (no action), so the next action's diff starts from what the model saw. */
 export function observe(turn: TurnState, obs: Observation): void { of(turn).last = obs }
 
+/** The fingerprint of the screen the turn's latest element list was read from; undefined before the first look. */
+export const lastShot = (turn: TurnState): string | undefined => of(turn).last?.shot
+
 /** Done check: the stated evidence must be visible in the latest observation (URL, title, page map or a dialog). */
 export function checkDone(turn: TurnState, evidence: string, latest: Observation, mapText: string): { ok: boolean; message: string } {
   const e = evidence.trim().toLowerCase()

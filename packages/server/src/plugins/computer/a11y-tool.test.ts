@@ -100,6 +100,19 @@ test('press_element: the box is asked by id, role and name as the Bot; no coordi
   } finally { s.cleanup() }
 })
 
+test('the card names the element from the latest list, not from what the model says it is', async () => {
+  const s = setup(fake().sb)
+  try {
+    await tool.run({ action: 'screenshot' }, s.c)
+    const x = { ctx: s.ctx, agent: s.agent }
+    assert.equal(tool.summary({ action: 'press_element', element: 7, label: 'Cancel' }, x), 'Press element [7] "Pay now"')
+    assert.equal(tool.summary({ action: 'type_element', element: 2, text: 'element [2]', coordinate: [50, 105] }, x), 'Type "element [2]" into element [2] "Name" (50, 105)')
+    assert.equal(tool.summary({ action: 'press_element', element: 5 }, x), 'Press element [5]') // no name
+    assert.equal(tool.summary({ action: 'press_element', element: 99 }, x), 'Press element [99]')
+    assert.deepEqual((await tool.present!(s.ctx, { action: 'click_element', element: 7 }, { agent: s.agent })).fields, [{ label: 'Action', value: 'Click element [7] "Pay now"' }])
+  } finally { s.cleanup() }
+})
+
 test('set_text: the text is on stdin only, never in argv or the audit', async () => {
   const f = fake()
   const s = setup(f.sb)

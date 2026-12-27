@@ -2,13 +2,15 @@
 
 A typed task ("open example.com and read the title") handed to a screen agent that works on a Bot's own computer: the Linux desktop in that Bot's container, never the computer the server runs on. No voice. The owner types `/screenagent <task>` in a Bot's chat on any client; a Bot can call the `screenagent_run` tool. The code is the `screenagent` plugin (`packages/server/src/plugins/screenagent/`, desktop card in `packages/desktop/src/renderer/src/plugins/screenagent/`).
 
-It is off until the owner turns on **Settings > Labs > Screen agent**. With the switch off there is no tool and no prompt text, `/screenagent` is not offered (typed, it is an ordinary message), and the API refuses. Turning it off ends the runs that are going. The one switch is enough: every Bot has the plugin, and the owner can take a single Bot off it in that Bot's plugins. A run also needs the Bot to have a computer.
+It is off until the owner turns on **Settings > Labs > Screen agent**. With the switch off there is no tool and no prompt text, `/screenagent` is not offered (typed, it is an ordinary message), and the API refuses. Turning it off ends the runs that are going. The one switch is enough: every Bot has the plugin, and the owner can take a single Bot off it in that Bot's plugins. A Bot without a computer is not offered the tool and has no prompt text about it.
 
 ## How a run works
 
 1. The first look is the `computer` tool's own screenshot, which also lists the elements on the screen.
 2. The planner model gets the screenshot, the task, what its last commands did, and the element list. It answers with command lines only (`click X Y`, `press #N`, `type "text"`, `done "summary"`).
 3. Each line runs the moment its newline arrives, as one call of the `computer` tool. After at most six commands, or a line that was refused, the loop looks again.
+   - Every action numbers the elements anew, so `#N` runs only while it still means the control the planner read: same role and name, and one of a kind (of several "Delete" buttons, one per reply). Otherwise the rest of that reply is dropped and the planner gets the new list. The name goes along as the tool's `label`, and the approval card shows what the element is called.
+   - The list always belongs to the screenshot beside it. After a reply that waited, zoomed or did nothing, and whenever the picture changed since the last list (a page that finished loading), the elements are listed again, before planning and before an element is pressed.
 4. `done` is checked once against the screen when the run changed something. If the check says no, the planner gets one more try; if it insists, the report says the screen did not confirm it. A reply with only `say` ends the run as "Needs you".
 
 One run is one tool call inside a turn of the Bot. `/screenagent <task>` is the owner's message in the Bot's chat: the plugin's `turnRoute` hook keeps the task as typed and tells the Bot to call `screenagent_run`, and the tool runs the owner's text whatever the model passed. Only that message's own turn can start it. Text from another Bot, a plugin or a webhook is never read as the command. This keeps every action inside the kernel's pipeline and needs no new power for the plugin.
@@ -33,7 +35,7 @@ Every planning call sends a screenshot, so the number of them is what a run cost
 
 - **25 planning calls** per run unless the Bot asks for another number, and never more than **40**. All runs of one turn of the Bot share the same 40, so starting run after run does not get around it. Replies, the retry after a failed one and the `done` check all count. The run card shows "7 of 25 planning calls".
 - 60 actions, six commands per reply, 2,000 characters of typed text per command, and 8 minutes, not counting time spent waiting on an approval.
-- **No progress ends the run.** Three looks in a row at a screen it has already been shown, or the same commands four times running, end it as "Got stuck".
+- **No progress ends the run.** Three looks in a row at a screen it has already been shown, or the same commands four times running, end it as "Got stuck". Replies that only zoom in do not count, and replies that only wait may find nothing new eight times (a slow page, a download).
 
 ## What ends a run at once
 
@@ -47,7 +49,10 @@ Every wait in the loop (the model, an action, a card, a screenshot) is raced aga
 | Stop on the card, the chat's Stop, Stop all, `POST /api/screenagent/runs/:id/stop` | Stopped |
 | An action is denied, by the owner or by a rule | Denied. It does not look for another way. |
 | The owner writes in the chat instead of answering a card | Stopped. The Bot reads what they wrote. |
+| The owner writes in the chat while it works | Stopped, once the action under way is over. The Bot reads the message next and decides whether to go on. |
 | The computer is off, or stops in the middle | The computer is off |
+
+The card speaks to the owner; the Bot gets its own sentence for each of these (who stopped it, who has the screen, that a No is a No) ahead of the fenced report. After Stop, no other run starts in that turn of the Bot unless the owner writes again.
 
 A card that was waiting on the run closes with it, so an answer that comes later runs nothing. On the way out the loop lets go of every key and mouse button it pressed, straight on the display, so that works after the turn was cancelled too. A run that was asked for but not started yet is withdrawn with its turn. The loop lives in the server process and holds no process or container of its own; a card left "Working" by a server restart is closed at start.
 
@@ -73,7 +78,7 @@ Nothing new is exposed. A phone or another computer reaches this server the way 
 
 ## Tests
 
-- `grammar.test.ts`, `loop.test.ts`: the parser and the loop against a fake computer and a scripted planner: dispatch while streaming, refusals, limits, repeated screens, Stop letting go of held input, the `done` check, the prompt's fence.
+- `grammar.test.ts`, `loop.test.ts`: the parser and the loop against a fake computer and a scripted planner: dispatch while streaming, refusals, limits, repeated screens, renumbered elements, Stop letting go of held input, the `done` check, the prompt's fence.
 - `screenagent.test.ts`: the plugin in a real server context with a fake screen: off by default, the owner command, the Bot tool, approvals with and without Skip permissions, a page that gives orders, a computer that is off, takeover, Bot delete, and the API with owner, device and no token.
 - `packages/desktop/e2e/pr/freefall-driven-bot-computer-c7b3.spec.ts`: the Labs switch, the slash command and the run card.
 - `live.apple.test.ts`, opt-in on a Mac with Apple containers: `BOATHOUSE_LIVE_SCREENAGENT=1` runs a typed command on a real Bot computer with a scripted planner (no model usage). `BOATHOUSE_LIVE_SCREENAGENT_MODEL=1` adds a run planned by the owner's signed-in Claude, which spends plan usage. There is no such test for Docker.
@@ -83,5 +88,5 @@ Nothing new is exposed. A phone or another computer reaches this server the way 
 - **An owner command is a Bot turn**, so the Bot's model has to make one tool call first. If it answers without doing so, the run ends as "The Bot answered without starting the run." Starting the loop without a Bot turn would need the plugin to ask the approval gate itself; `plugins/contract.test.ts` keeps the list of plugins that may, for the owner to review.
 - **Approvals make it slow.** Without Skip permissions every action after the first look asks. Even with Skip on, Enter asks wherever the `computer` tool cannot rule out a send, and the browser's address bar is such a place.
 - **One model does everything.** The planner and the `done` check share the Bot's model.
-- **Two screenshots per action.** The `computer` tool takes one and the loop takes its own.
+- **Two screenshots per action.** The `computer` tool takes one and the loop takes its own. On a screen that never stands still (a video, a blinking cursor) it also lists the elements again before each element command, which is one more `computer` line in the chat.
 - The command runs on the computer of the Bot whose chat it is typed in; there is no picker.

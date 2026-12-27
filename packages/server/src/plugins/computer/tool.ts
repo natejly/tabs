@@ -8,7 +8,7 @@ import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
 import { elementCenter, elementName, forgetElements, lastElementNumber, pageMapText, rememberElements } from './pagemap.js'
 import { a11yArgs, a11yCenter, a11yEntry, forgetA11y, helperCall, nativeLook, staleLabel } from './a11y.js'
-import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
+import { checkDone, elementLines, lastShot, observe, sig, stepFeedback, type Observation } from './feedback.js'
 import { clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
@@ -182,7 +182,10 @@ export function toDisplayAction(i: Record<string, unknown>, scale = 1): DisplayA
   }
 }
 
-const label = (i: Record<string, unknown>): string => {
+/** `agentId`: also say what `[n]` is, as the latest list names it (never the name the model gave), so a card shows what will be pressed. */
+const label = (i: Record<string, unknown>, agentId?: string): string => {
+  const name = agentId && isElementAction(i.action) && typeof i.element === 'number' ? a11yEntry(agentId, i.element)?.shown || elementName(agentId, i.element) : ''
+  const el = `element [${String(i.element)}]${name ? ` ${JSON.stringify(name.length > 60 ? `${name.slice(0, 60)}…` : name)}` : ''}`
   const c = rawCoord(i)
   const at = c ? ` (${c[0]}, ${c[1]})` : ''
   switch (i.action) {
@@ -193,12 +196,12 @@ const label = (i: Record<string, unknown>): string => {
     case 'triple_click': return `Triple-click${at}`
     case 'left_click_drag': return `Drag ${Array.isArray(i.start_coordinate) ? `(${i.start_coordinate.join(', ')}) to` : 'to'}${at}`
     case 'type': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"` }
-    case 'click_element': return `Click element [${String(i.element)}]${at}`
-    case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into element [${String(i.element)}]${at}` }
-    case 'press_element': return `Press element [${String(i.element)}]${at}`
-    case 'focus_element': return `Focus element [${String(i.element)}]${at}`
-    case 'select_element': return `Select element [${String(i.element)}]${at}`
-    case 'set_text': { const t = String(i.text ?? ''); return `Set the text of element [${String(i.element)}] to "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"${at}` }
+    case 'click_element': return `Click ${el}${at}`
+    case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into ${el}${at}` }
+    case 'press_element': return `Press ${el}${at}`
+    case 'focus_element': return `Focus ${el}${at}`
+    case 'select_element': return `Select ${el}${at}`
+    case 'set_text': { const t = String(i.text ?? ''); return `Set the text of ${el} to "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"${at}` }
     case 'key': return `Press ${String(i.text ?? '')}`
     case 'key_down': return `Hold down ${String(i.text ?? '')}`
     case 'key_up': return `Release ${String(i.text ?? '')}`
@@ -232,6 +235,14 @@ async function shot(c: ToolCtx, d: SandboxDisplay, maxWidth = SCREEN.width): Pro
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
   return { width: full.width, height: full.height, kept: true, sig: sig(still) }
+}
+
+/** Does the screen look different from when this turn last listed its elements? Compared by the same fingerprint as the step feedback; true when there is no list yet. */
+export async function movedSinceLook(turn: TurnState, d: SandboxDisplay, id: string): Promise<boolean> {
+  const was = lastShot(turn)
+  if (!was) return true
+  const s = await d.screenshot(id, { maxWidth: THUMB_WIDTH, pixels: true })
+  return sig(s.pixels || s.jpegBase64) !== was
 }
 
 /** Page map for the focused Chromium window ('' when it is not a browser or the map fails), and what the step feedback compares. */
@@ -324,10 +335,10 @@ export const computerTool: ToolDef = {
   gateWhenTainted: true,
   // Typed text and keys can be passwords: the audit log and approval rule keep the length only (`textChars`).
   auditRedact: ['text'],
-  summary: (i) => label(i),
-  detail: (i) => label(i),
+  summary: (i, x) => label(i, x?.agent.id),
+  detail: (i, x) => label(i, x?.agent.id),
   // The card the owner sees, in plain words. Typed text shows only as the (shortened) label, as in the summary.
-  present: async (_ctx, i) => ({ title: "Use the Bot's screen?", fields: [{ label: 'Action', value: label(i) }] }),
+  present: async (_ctx, i, o) => ({ title: "Use the Bot's screen?", fields: [{ label: 'Action', value: label(i, o.agent.id) }] }),
   async run(input, c) {
     let i = input
     const action = i.action as Action

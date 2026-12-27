@@ -1,7 +1,7 @@
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import type { TurnState } from '../../tools/types.js'
 import { DEFAULT_LIMITS, MAX_CALLS } from './loop.js'
-import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun } from './runs.js'
+import { botAct, enabled, MAX_TASK_CHARS, plannerModel, refusal, report, startRun, stoppedHere } from './runs.js'
 
 /** Planning calls spent per turn, so a Bot that starts run after run is held to one run's most. */
 const spent = new WeakMap<TurnState, number>()
@@ -20,9 +20,9 @@ export const screenAgentTool: ToolDef = {
   required: ['task'],
   callsTools: true,
   parentOnly: true,
-  // Off until the owner turns the plugin's switch on: not offered, and no prompt text.
-  when: (ctx) => enabled(ctx),
-  whenNot: 'The screen agent is turned off in Settings.',
+  // Off until the owner turns the plugin's switch on, and of no use to a Bot without a computer: not offered, and no prompt text.
+  when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('computer'),
+  whenNot: 'the screen agent is turned off in Settings > Labs, or you have no Bot computer',
   summary: (i) => `Screen agent: ${String(i.task ?? '').slice(0, 120)}`,
   async run(input, c) {
     const task = str(input.task, 'task').trim()
@@ -30,13 +30,14 @@ export const screenAgentTool: ToolDef = {
     if (task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
     if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent
+    if (stoppedHere(c.ctx, c.t, c.turn)) return 'Not started: the owner stopped the screen agent and has not asked for it since. Do not try again and do not do the task another way; tell them what is done and what is left.'
     const no = refusal(c.ctx, agent, { model: plannerModel(c.ctx, agent, c.source, c.t.mSessionId), messageId: c.turn.messageId })
     if (no) throw new Error(no.message)
     const left = MAX_CALLS - (spent.get(c.turn) ?? 0)
     if (left <= 0) throw new Error(`The screen agent has used all ${MAX_CALLS} planning calls of this turn. Tell the owner what is done and what is left.`)
     const maxCalls = Math.min(left, Math.max(1, Math.round(optNum(input.max_calls) ?? DEFAULT_LIMITS.maxCalls)))
     const { view, done } = startRun(c.ctx, {
-      t: c.t, turn: c.turn, task, by: 'bot', source: c.source, act: botAct(c), signal: c.signal, limits: { maxCalls },
+      t: c.t, turn: c.turn, task, by: 'bot', source: c.source, act: botAct(c), signal: c.signal, ...(c.steerSignal ? { steer: c.steerSignal } : {}), limits: { maxCalls },
       onEvent: (e) => { if (e.type === 'step') c.tail(`${e.status === 'running' ? '…' : e.status === 'done' ? '✓' : '✗'} ${e.label}`) },
     })
     const result = await done

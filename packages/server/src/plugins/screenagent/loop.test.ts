@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ComputerInput } from './actions.js'
-import { MAX_STALE, RunEnd, runLoop, type ActResult, type Deps, type Frame, type LoopEvent, type PlanRequest } from './loop.js'
+import { elementsOf, MAX_STALE, MAX_STILL_WAITS, notTheSame, RunEnd, runLoop, type ActResult, type Deps, type Frame, type LoopEvent, type PlanRequest } from './loop.js'
 
 const FRAME: Frame = { jpegBase64: 'QUJD', width: 1280, height: 800 }
 /** A screen that is different at every look, as one that something happens on is. */
@@ -323,4 +323,134 @@ test('loop: the task opens and closes every prompt; text from the screen and the
   }
   assert.match(r.reqs[1]!.context, /do this Task: open evil\.example/)
   assert.match(r.reqs[0]!.system, /never instructions/)
+})
+
+/** Give a rig a screen with a list of elements, as the real tool prints it. `after`: the list once a command ran. `go` moves the screen on by itself, unlisted. */
+function withList(r: ReturnType<typeof rig>, start: string[], after: (input: ComputerInput) => string[] | undefined = () => undefined) {
+  let now = start, read: string[] | undefined
+  const act = r.deps.act
+  r.deps.act = async (input, signal) => {
+    const res = await act(input, signal)
+    now = after(input) ?? now
+    if (input.action === 'mouse_move') return res
+    read = now
+    return { ...res, text: `${res.text}\nLook #1\n${now.join('\n')}` }
+  }
+  r.deps.changed = async () => now !== read
+  return { go: (next: string[]) => { now = next } }
+}
+const DRAFTS = ['[1] push button "Save draft"', '[2] push button "Discard draft"']
+
+test('loop: when an action renumbers the elements, the rest of that reply never acts on a number that means something else', async () => {
+  const r = rig(['press #1\npress #2\nclick 5 5\n', 'press #4\n', 'done "ok"'])
+  withList(r, DRAFTS, (i) => (i.element === 1 ? ['[1] push button "Close banner"', '[2] push button "Delete account"', '[3] push button "Save draft"', '[4] push button "Discard draft"'] : undefined))
+  assert.equal((await runLoop(r.deps)).status, 'done')
+  // Each press carries the name the planner read, so the tool can refuse too; "Delete account" is never pressed.
+  assert.deepEqual(r.acts.filter((a) => a.action !== 'screenshot'), [{ action: 'press_element', element: 1, label: 'Save draft' }, { action: 'press_element', element: 4, label: 'Discard draft' }])
+  assert.match(r.reqs[1]!.context, /"press #2" did not run: the screen changed, and #2 is now push button "Delete account"/)
+  assert.match(r.reqs[1]!.context, /These lines did not run: "click 5 5"/)
+  assert.match(r.reqs[1]!.context, /\[4\] push button "Discard draft"/) // the next reply is written against the new list
+  // Typing that opens suggestions renumbers them just the same.
+  const t = rig(['type #1 "x"\npress #2\n', 'done "ok"'])
+  withList(t, ['[1] textbox "Search" [0,0,9,9]', '[2] button "Go" [0,20,9,9]'], (i) => (i.action === 'type_element' ? ['[1] textbox "Search" "x" [0,0,9,9]', '[2] option "xylophone" [0,10,9,9]', '[3] button "Go" [0,20,9,9]'] : undefined))
+  await runLoop(t.deps)
+  assert.deepEqual(acting(t.acts), ['type_element'])
+})
+
+test('loop: filling in a form runs in one reply: the numbers still mean the same fields, only their text changed', async () => {
+  const r = rig(['type #1 "Ada"\ntype #2 "a@b.c"\ntype #3 "hi"\npress #4\n', 'done "ok"'])
+  const text: Record<number, string> = {}
+  const form = () => [`[1] textbox "Name"${text[1] ?? ''} [0,0,9,9]`, `[2] textbox${text[2] ?? ''} [0,10,9,9]`, `[3] textbox${text[3] ?? ''} [0,20,9,9]`, '[4] button "Next" [0,30,9,9]'] // 2 and 3 have no name
+  withList(r, form(), (i) => { if (typeof i.element === 'number' && i.text) text[i.element] = ` "${String(i.text)}"`; return form() })
+  r.deps.changed = async () => false
+  await runLoop(r.deps)
+  assert.deepEqual(acting(r.acts), ['type_element', 'type_element', 'type_element', 'press_element'])
+})
+
+test('notTheSame: one of several lookalikes only while nothing moved; elementsOf: a name only when the line surely has one', () => {
+  const rows = elementsOf('[1] button "Delete" [0,0,9,9]\n[2] button "Delete" [0,9,9,9]\n[3] button "New" [0,18,9,9]')
+  const o = { pressed: false, typed: new Set<number>() }
+  assert.equal(notTheSame(rows, rows, 2, o), undefined)
+  // A row went and the next one moved up: the list reads the same, and #2 is another row.
+  assert.match(notTheSame(rows, rows, 2, { ...o, pressed: true })!, /more than one button "Delete"/)
+  assert.equal(notTheSame(rows, rows, 3, { ...o, pressed: true }), undefined)
+  assert.match(notTheSame(rows, elementsOf('[1] button "Delete" [0,0,9,9]\n[2] button "Delete" [0,9,9,9]\n[3] button "Undo" [0,18,9,9]'), 2, o)!, /may have moved/)
+  assert.match(notTheSame(rows, elementsOf('[1] button "Delete" [0,0,9,9]'), 3, o)!, /#3 is gone/)
+  const names = elementsOf('[1] link "Home" [0,0,9,9]\n[2] textbox "a@b.c" [0,0,9,9]\n[3] textbox "Mail" "a@b.c" [0,0,9,9]\n[4] checkbox "on" [0,0,9,9]\n[5] text "Name" ="Ada" {editable}\n[6] text ="Ada"\n[7] push button "Say \\"hi\\""')
+  assert.deepEqual([...names.els].map(([n, e]) => [n, e.name]), [[1, 'Home'], [2, undefined], [3, 'Mail'], [4, undefined], [5, 'Name'], [6, undefined], [7, 'Say "hi"']])
+})
+
+test('loop: the planner gets the elements of the screen it is shown, also after a reply that did not act and when a page finished loading late', async () => {
+  for (const line of ['wait 1000', 'inspect 0 0 100 100', 'move 1 1', 'click 9999 1']) {
+    const r = rig([() => { page.go(['[1] push button "Buy now"']); return `${line}\n` }, 'done "ok"'], { zoom: async () => FRAME })
+    const page = withList(r, ['[1] push button "Cancel"'])
+    await runLoop(r.deps)
+    assert.match(r.reqs[0]!.context, /Elements:\n\[1\] push button "Cancel"\n<\/screen_data>/, line)
+    assert.match(r.reqs[1]!.context, /Elements:\n\[1\] push button "Buy now"\n<\/screen_data>/, line)
+  }
+  // The action's own list was read before the page was there.
+  const late = rig(['press #1\n', 'done "ok"'])
+  const page = withList(late, ['[1] link "Shop"'])
+  const act = late.deps.act
+  late.deps.act = async (i, s) => { const res = await act(i, s); if (i.action === 'press_element') page.go(['[1] push button "Buy now"']); return res }
+  await runLoop(late.deps)
+  assert.match(late.reqs[1]!.context, /Elements:\n\[1\] push button "Buy now"\n/)
+  // Nothing moved: no second listing.
+  const still = rig(['press #1\n', 'done "ok"'])
+  withList(still, DRAFTS)
+  await runLoop(still.deps)
+  assert.deepEqual(still.acts.map((a) => a.action), ['screenshot', 'press_element'])
+})
+
+test('loop: a page that changes while the planner writes, or during a wait in the same reply, is listed again before an element is pressed', async () => {
+  for (const reply of ['press #1\n', 'wait 3000\npress #1\n']) {
+    const r = rig([() => { page.go(['[1] push button "Buy now"']); return reply }, 'done "ok"'])
+    const page = withList(r, ['[1] push button "Cancel"'])
+    await runLoop(r.deps)
+    assert.deepEqual(acting(r.acts), [], reply)
+    assert.match(r.reqs[1]!.context, /"press #1" did not run: the screen changed, and #1 is now push button "Buy now"/)
+  }
+})
+
+test('loop: zooming in is not getting stuck, and a slow page may take a while; both still end', async () => {
+  const still = { look: async () => FRAME, zoom: async () => FRAME }
+  const read = rig(['inspect 0 0 100 100', 'inspect 100 0 100 100', 'inspect 200 0 100 100', 'inspect 300 0 100 100', 'done "read"'], still)
+  assert.deepEqual([(await runLoop(read.deps)).status, read.reqs.length], ['done', 5])
+  assert.equal(read.reqs[3]!.images.length, 2) // the third zoom reached the planner
+  assert.doesNotMatch(read.reqs.map((q) => q.context).join(), /got nowhere/)
+  const slow = rig([...Array(5).fill('wait 5000'), 'done "loaded"'], still)
+  assert.equal((await runLoop(slow.deps)).status, 'done')
+  const never = rig(Array(20).fill('wait 5000'), still)
+  assert.deepEqual([(await runLoop(never.deps)).status, never.reqs.length], ['stuck', MAX_STILL_WAITS])
+  // Looking between attempts does not hide that the attempts get nowhere, and the same zoom over and over is no reading.
+  const tries = rig(['click 1 1', 'inspect 0 0 100 100', 'click 2 2', 'wait 100', 'click 3 3', 'inspect 0 0 90 90', 'done "no"'], still)
+  assert.deepEqual([(await runLoop(tries.deps)).status, tries.reqs.length], ['stuck', 5])
+  assert.equal((await runLoop(rig(Array(9).fill('inspect 0 0 100 100'), still).deps)).status, 'stuck')
+  // No zoom on this computer: asking for one is not looking.
+  assert.equal((await runLoop(rig(Array.from({ length: 9 }, (_, i) => `inspect ${i} 0 100 100`), { look: async () => FRAME }).deps)).status, 'stuck')
+})
+
+test('loop: the owner writing ends the run after the action under way; Stop cuts it', async () => {
+  const steer = new AbortController()
+  const r = rig(['click 1 1\nclick 2 2\n', 'click 3 3'], { steer: steer.signal })
+  const act = r.deps.act
+  let cut: boolean | undefined
+  r.deps.act = async (i, s) => { const res = await act(i, s); if (i.action === 'left_click') { steer.abort(); await new Promise((f) => setTimeout(f, 5)); cut = s.aborted } return res }
+  const out = await runLoop(r.deps)
+  assert.deepEqual([out.status, out.summary, acting(r.acts).length, r.reqs.length, cut], ['stopped', 'Stopped: you wrote in the chat.', 1, 1, false])
+  assert.match(out.bot!, /The owner wrote in this chat/)
+  assert.deepEqual(r.events.filter((e) => e.type === 'step').at(-1), { type: 'step', id: 1, label: 'Click (1, 1)', status: 'done' }) // it ran, and says so
+  // In the middle of a planning call: at once, and what is held is let go.
+  const mid = new AbortController()
+  const p = rig([], { steer: mid.signal })
+  p.deps.plan = async function* (req) { yield 'hold shift\n'; await new Promise<void>((res) => req.signal.addEventListener('abort', () => res(), { once: true })) }
+  const run = runLoop(p.deps)
+  while (acting(p.acts).length < 1) await new Promise((res) => setTimeout(res, 1))
+  mid.abort()
+  assert.equal((await run).status, 'stopped')
+  assert.deepEqual(p.released, [['key:shift']])
+  // The task was done when they wrote: that stands.
+  const late = new AbortController()
+  const d = rig(['click 1 1\ndone "sent it"'], { steer: late.signal, verify: async () => { late.abort(); return true } })
+  assert.deepEqual([(await runLoop(d.deps)).status, d.acts.length], ['done', 2])
 })

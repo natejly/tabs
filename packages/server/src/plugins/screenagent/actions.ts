@@ -26,11 +26,13 @@ const WHEEL_PX = 100
 
 /**
  * The `computer` tool calls that carry out one command, in order. `scale` maps screenshot pixels back to screen pixels.
+ * `label` is the name the planner's list gave the element a command names: the tool refuses when the number means another one by the time it runs.
  * Throws with a sentence the planner reads when the command cannot be expressed (an unknown key).
  * `inspect`, `say`, `note` and `done` are not actions: the loop handles them itself.
  */
-export function toComputer(cmd: Command, scale = 1): ComputerInput[] {
+export function toComputer(cmd: Command, scale = 1, label?: string): ComputerInput[] {
   const pt = (x: number, y: number): [number, number] => [Math.round(x * scale), Math.round(y * scale)]
+  const el = { ...('element' in cmd ? { element: cmd.element } : {}), ...(label ? { label } : {}) }
   switch (cmd.verb) {
     case 'move': return [{ action: 'mouse_move', coordinate: pt(cmd.x, cmd.y) }]
     case 'click': {
@@ -60,9 +62,9 @@ export function toComputer(cmd: Command, scale = 1): ComputerInput[] {
     case 'hold_mouse': return [{ action: 'mouse_down', button: cmd.button }]
     case 'release_mouse': return [{ action: 'mouse_up', button: cmd.button }]
     case 'wait': return [{ action: 'wait', duration: cmd.ms / 1000 }]
-    case 'el_press': return [{ action: 'press_element', element: cmd.element }]
-    case 'el_focus': return [{ action: 'focus_element', element: cmd.element }]
-    case 'el_type': return [{ action: 'type_element', element: cmd.element, text: cmd.text }]
+    case 'el_press': return [{ action: 'press_element', ...el }]
+    case 'el_focus': return [{ action: 'focus_element', ...el }]
+    case 'el_type': return [{ action: 'type_element', ...el, text: cmd.text }]
     default: return []
   }
 }
