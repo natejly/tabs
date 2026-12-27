@@ -19,7 +19,7 @@ import { rawCtx } from '../../rawctx.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
 import { offAware, startComputer } from './gate.js'
-import { capsOf } from '../../providers/caps.js'
+import { capsOf, providerCaps } from '../../providers/caps.js'
 import { computerTool, forgetInput, releaseHeldKeys } from './tool.js'
 import { forgetWindows, windowTool } from './windows.js'
 import { handoffTool } from './handoff.js'
@@ -72,7 +72,7 @@ const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join
 
 /** Whether this turn's model gets the `computer` tool: it reads images and screenshots in tool results reach it. Both are capability data (Claude's rows are true; Cursor and grok are `imageResults: false` until a live round trip passes, so an owner vision flag alone cannot flip them). No model known means no screen. */
 function offersScreen(provider: string, model?: string): boolean {
-  const c = capsOf(model || `${provider}:`) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ)
+  const c = model ? capsOf(model) : providerCaps(provider) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ). Never `capsOf('<provider>:')`: an id it does not know reads as Claude
   return c.vision && c.imageResults
 }
 
