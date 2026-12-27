@@ -18,7 +18,7 @@ const noE2e = process.argv.includes('--no-e2e')
 const branch = process.env.SCOPED_SLUG || sh('git rev-parse --abbrev-ref HEAD')
 const slug = branch.replace(/[^A-Za-z0-9._-]+/g, '-')
 
-const pkgs = { 'packages/server': [], 'packages/protocol': [], 'packages/daemon': [], 'packages/desktop': [] }
+const pkgs = { 'packages/server': [], 'packages/protocol': [], 'packages/daemon': [], 'packages/desktop': [], 'packages/backup-watch': [] }
 // Flags come from each package's own `test` script, so the two cannot drift apart.
 const pkgFlags = (pkg) => flagsFromTestScript(JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).scripts?.test ?? '', pkg)
 
@@ -52,6 +52,9 @@ for (const f of changed) {
     }
   }
 }
+// Its setup.mjs and rules.json are not TypeScript, so the loop above skips them. It is small: any change runs all of it.
+const watch = 'packages/backup-watch'
+if (touched.some((f) => f.startsWith(`${watch}/`)) && existsSync(join(watch, 'src'))) for (const t of readdirSync(join(watch, 'src'))) if (t.endsWith('.test.ts')) add(watch, join('src', t))
 if (['packages/protocol/src/display.ts', 'packages/desktop/src/renderer/src/lib/statusClock.ts', 'packages/desktop/src/renderer/src/lib/typing.ts', 'clients/browser-extension/display.js'].some((f) => changed.has(f))) add('packages/protocol', 'src/displayWeb.test.ts')
 if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
