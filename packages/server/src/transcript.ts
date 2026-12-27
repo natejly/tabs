@@ -333,14 +333,14 @@ export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string
   })
 }
 
+/** What the history holds for a turn that ended without words: an empty assistant message is not valid there. */
+export const EMPTY_REPLY = '(no reply)'
+
 /**
  * A tool that reports the current state of something (`ToolDef.observation`: a page, a file) makes its older results stale once a
  * newer one for the same key exists. Replace the older ones with a short note; the newest per key stays whole. Pure and idempotent
  * (a stub is never re-stubbed), tool_use/tool_result pairing is untouched, errors are neither stubbed nor count as newer.
  */
-/** What the history holds for a turn that ended without words: an empty assistant message is not valid there. */
-export const EMPTY_REPLY = '(no reply)'
-
 export const SUPERSEDED_STUB = '[older result omitted: a newer one for the same target follows. Call the tool again if you need it.]'
 export function stubSuperseded(msgs: Msg[], keyOf: (toolName: string, input: Record<string, unknown>) => string | undefined): Msg[] {
   const uses = new Map<string, string>() // tool_use id -> observation key
