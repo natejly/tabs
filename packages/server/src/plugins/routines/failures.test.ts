@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { ProviderError } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
+import { PlanStop } from '../chatgpt/pay.js'
 import { flag, MAY_HAVE_ACTED } from './failures.js'
 import { holdOf, keepEvent } from './hold.js'
 import { putRun } from './runs.js'
@@ -159,6 +160,7 @@ const runNow = async (ctx: Ctx, id: string) => {
 for (const [name, fail, title] of [
   ['the model cannot be reached', () => { throw blip() }, 'the model could not be reached'],
   ['the model is not set up', () => { throw new ConfigError('No model is connected.') }, 'the model provider is not set up'],
+  ['there is no key', () => { throw new PlanStop('Add an API key first.', 'config') }, 'the model provider is not set up'],
   ['the sign-in expired', () => { throw new ProviderError('OpenAI', 401, '{"error":"token_expired"}') }, 'the model provider refused the sign-in'],
 ] as [string, () => never, string][]) {
   test(`${name}, six runs in a row: the routine stays on, with one card, one push and one line in the chat`, async () => {
