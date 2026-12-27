@@ -226,6 +226,24 @@ test('a retry that waits its turn does not hold the stop up; it runs after the s
   } finally { s.end() }
 })
 
+test('a reminder that an event sets off during the stop is delivered once after the start, and nothing of the event stays behind', async () => {
+  const s = site(new FakeClaude([]))
+  try {
+    let ctx = await s.up()
+    const r = ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'Door', prompt: 'door', reminder: 'Somebody is at the door', trigger: { kind: 'webhook' } } as never)
+    ctx.boot.quiet = true
+    assert.ok(ctx.triggers.admit(r.id, { label: 'webhook', text: 'ring' }), 'its sender is told it was taken')
+    const told = () => ctx.tx.page(r.agentId).filter((e) => e.body.kind === 'assistant_text' && e.body.text === 'Somebody is at the door').length
+    assert.equal(told(), 0)
+    for (let i = 1; i <= 2; i++) {
+      s.down(ctx)
+      ctx = await s.up()
+      await waitFor(() => told() > 0 && !ctx.triggers.busy(r.id))
+      assert.deepEqual([told(), holdOf(ctx, r.id), ctx.inbox.list().filter((x) => x.id.startsWith('routine-fail:')).map((x) => x.summary)], [1, undefined, []], `start ${i}`)
+    }
+  } finally { s.end() }
+})
+
 test('plugin jobs skip their ticks', async () => {
   const s = site(new FakeClaude([]))
   let stop = () => {}

@@ -345,7 +345,7 @@ export class Triggers {
       return Promise.resolve()
     }
     if (r.code) return this.fireCode(r, payload)
-    if (r.reminder) return this.fireReminder(r, agent, !!o.manual)
+    if (r.reminder) return this.fireReminder(r, agent, !!o.manual, payload)
     return this.execute(r, agent, payload)
   }
 
@@ -631,7 +631,7 @@ export class Triggers {
    * The post-fire state is saved BEFORE delivering (a crash cannot redeliver); put() recomputes a cron's nextRunAt.
    * Late (> 5 min after its due time, e.g. the app was closed) is marked in the tag and the push.
    */
-  private async fireReminder(r: Stored, agent: Agent, manual: boolean): Promise<void> {
+  private async fireReminder(r: Stored, agent: Agent, manual: boolean, payload?: Payload): Promise<void> {
     const { ctx } = this
     const now = this.now()
     const due = r.trigger.kind === 'once' ? r.trigger.at : r.nextRunAt // read before put() overwrites it
@@ -642,6 +642,7 @@ export class Triggers {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, errStreak: 0, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'reported', text: r.reminderUntrusted ? 'Reminder sent' : r.reminder! } }, done ? 'done' : undefined)
       const sent = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: late ? '⏰ Reminder (late)' : '⏰ Reminder', ...(r.reminderUntrusted ? { plain: true } : {}), proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
       putRun(ctx, r.id, r.agentId, { id: uid(), startedAt: now, endedAt: now, status: 'ok', summary: 'Reminder sent', entryId: sent.entryId })
+      doneEvents(ctx, r.id, payload?.refs) // one that came in during a stop or a hold was kept (`later`)
       await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! + (late ? ' (late)' : ''), evenQuiet: true })
     } catch (e) {
       ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: scrub(errMsg(e)) })
