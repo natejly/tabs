@@ -387,6 +387,7 @@
   "Always ⌘/Ctrl+Enter": "Always ⌘/Ctrl+Enter",
   "Ambition": "Ambition",
   "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.": "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.",
+  "An answer takes at most 100 files, so the rest were not attached.": "An answer takes at most 100 files, so the rest were not attached.",
   "An image was too large and was removed from this conversation.": "An image was too large and was removed from this conversation.",
   "An open pull request on the session's branch links itself. Paste a link here for any other.": "An open pull request on the session's branch links itself. Paste a link here for any other.",
   "An update is ready": "An update is ready",

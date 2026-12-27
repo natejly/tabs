@@ -1,4 +1,5 @@
 import { useContext, type DragEvent } from 'react'
+import type { FromServer } from '@boathouse/protocol'
 import { absoluteIn } from '../../../shared/chipPath'
 import { FileLinkCtx } from '../components/fileLinkEnv'
 
@@ -15,12 +16,12 @@ export function useFileChipDrag(file: string | undefined): { draggable?: true; o
   return abs ? { draggable: true, onDragStart: (e) => dragFileOut(e, abs, env?.local !== false) } : {}
 }
 
-/** A file the session holds as bytes (media the agent sent, files the owner attached): copied to a staged temp file when the pointer arrives, because the OS drag has to start inside the dragstart event. */
+/** A file the session holds (media the agent sent, by its address on the server; files the owner attached, as bytes): copied to a staged temp file when the pointer arrives, because the OS drag has to start inside the dragstart event. */
 const staged = new Map<string, number>()
-export function stageChip(key: string, name: string, fetchBytes: () => Promise<Blob>): void {
+export function stageChip(key: string, name: string, from: FromServer | (() => Promise<Blob>)): void {
   if (typeof window.desktop?.stageDrag !== 'function' || Date.now() - (staged.get(key) ?? 0) < 30_000) return
   staged.set(key, Date.now())
-  void fetchBytes().then((b) => b.arrayBuffer()).then((data) => window.desktop.stageDrag(key, name, data)).then((ok) => { if (!ok) staged.delete(key) }).catch(() => staged.delete(key))
+  void (typeof from === 'function' ? from().then((b) => b.arrayBuffer()) : Promise.resolve(from)).then((data) => window.desktop.stageDrag(key, name, data)).then((ok) => { if (!ok) staged.delete(key) }).catch(() => staged.delete(key))
 }
 export function dragChipOut(e: Pick<DragEvent, 'preventDefault' | 'dataTransfer'>, key: string, name: string): void {
   if (staged.has(key) && typeof window.desktop?.startDrag === 'function') { e.preventDefault(); window.desktop.startDrag(key); return }
