@@ -15,7 +15,7 @@ type Other = DataFolderState['others'][number]
 type Props = { folder: DataFolderState; onChange(f: DataFolderState): void }
 
 const USE = '/api/apps/backup/use'
-/** The server reads the whole database first and gives up after 10 minutes (ON_DEMAND_TIMEOUT_MS): its answer is waited for. Given up on here, the switch would still happen at the next start. */
+/** The server reads the whole database first and gives up after 10 minutes (ON_DEMAND_TIMEOUT_MS): its answer is waited for. A request that is given up on switches nothing. */
 const CHECK_MS = 11 * 60_000
 const ask = (root: string) => req<DataFolderState>('POST', USE, { root }, undefined, false, CHECK_MS)
 /** Drops a switch that has not happened yet, and the note about one that failed. */

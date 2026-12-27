@@ -174,6 +174,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
   const said = async (call: (m: string, p: string) => Promise<any>, bot: string) => ((await call('GET', `/api/agents/${bot}/transcript?limit=200`)).entries as { body: { kind: string; text: string } }[]).filter((e) => e.body.kind === 'user_message').map((e) => e.body.text)
   // What the owner sees: the chat is drawn from the app's own copy first, and the server's page is merged into it.
   const seen = async (page: Page, has: string[], not: string[]) => {
+    await page.locator('.rail').waitFor() // a key pressed in a window that has just opened reaches nobody
     await openBotChat(page, 'Keeper')
     const chat = shownChat(page).transcript
     for (const text of has) await expect(chat.getByText(text, { exact: true })).toBeVisible()
