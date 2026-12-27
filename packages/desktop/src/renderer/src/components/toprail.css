@@ -98,6 +98,22 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 .top-rail .bs-group:not([data-on]) .bs-tab + .bs-tab::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); }
 .top-rail .bs-group[data-on] .bs-tab.on .bs-dot { border-color: transparent; }
 
+/* Tabs in one of your groups: half a tab wide (down to the icon alone), flush together over the group's tinted band (.bs-ug::before). The front tab is wider so its title shows. The columns come from lib/tabGroups.ts groupColumns. */
+.top-rail .bs-ug { --g-min: 32px; --g-max: 116px; --g-front-min: 128px; --g-front-max: 168px; display: grid; grid-auto-flow: column; align-items: end; flex: 0 1 auto; }
+.top-rail .bs-ug > .bs-tab { width: auto; min-width: 0; max-width: none; z-index: 1; }
+.top-rail .bs-ug > .bs-tab.on { z-index: 2; }
+/* Closing with the mouse holds every width (lib/stripMotion.ts holdWidths): the columns then follow the held tabs. */
+.top-rail .bs-ug:has(> .bs-tab[data-held]) { flex: none; grid-template-columns: none !important; grid-auto-columns: max-content; }
+.top-rail .bs-ug > .bs-tab::after, .top-rail .bs-tab:has(+ .bs-ug)::after { content: none; }
+.top-rail .bs-ug > .bs-tab:not(.on):hover::before { border-radius: var(--r-card); background: color-mix(in srgb, var(--tg) 24%, transparent); }
+.top-rail .bs-ug > .bs-tab:not(.on) { color: var(--text-2); }
+.top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-x { display: none; } /* a resting grouped tab gives the room to its name */
+.top-rail .bs-ug > .bs-ghw { margin-bottom: 11px; align-self: end; }
+.top-rail .bs-ug::after { content: none; } /* the band says it: an underline at the rail's foot would float clear of it */
+/* A group snaps as one, from its chip: a member's own snap point would pull a group at the strip's edge past its name. */
+.top-rail .bs-scroll .bs-ug { scroll-snap-align: start; }
+.top-rail .bs-scroll .bs-ug > .bs-tab { scroll-snap-align: none; }
+
 /* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 7px; }
 
