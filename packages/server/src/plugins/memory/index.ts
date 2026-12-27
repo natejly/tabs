@@ -16,7 +16,7 @@ import { quoted } from '../../eventline.js'
 import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
-import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
+import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel } from './facts.js'
 import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
 import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
@@ -239,11 +239,11 @@ const memory: PluginManifest = {
     // Text another assistant wrote, split into lines for the owner to tick. Nothing is stored here: the ticked lines go to POST /api/memories/import.
     app.post('/api/memories/import/preview', async (c) => {
       const no = denyNonOwner(c); if (no) return no
-      const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
+      const { agentId, text, shared, from } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional(), from: z.number().int().min(0).optional() }).parse(await c.req.json())
       const agent = ctx.agents.get(agentId)
       if (!agent) throw new HttpError(404, 'No such Bot')
       if (text.length > IMPORT_TEXT_MAX) throw new HttpError(413, `That is over ${IMPORT_TEXT_MAX.toLocaleString('en-US')} characters. Paste it in parts.`)
-      return c.json(await previewImport(ctx, agent, text, !!shared))
+      return c.json(await previewImport(ctx, agent, text, !!shared, from))
     })
     app.post('/api/memories/import', async (c) => {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
@@ -265,8 +265,8 @@ const memory: PluginManifest = {
         rows.push({ ...r, at: n })
       })
       rows.sort((a, b) => a.createdAt - b.createdAt || a.at - b.at) // the log is ordered by index: import oldest first
-      // A clean line and an untrusted line with the same text are different memories: the key says which one it is.
-      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${untrustedLabel(source) ? 'untrusted' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
+      // The same text from the owner, from a labelled source and from a source prompts hide are different memories: the key says which one it is.
+      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${hiddenSource(source) ? 'hidden' : untrustedLabel(source) ? 'labelled' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
       const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text, l.source)))
       let imported = 0, skipped = 0
       for (const r of rows) {

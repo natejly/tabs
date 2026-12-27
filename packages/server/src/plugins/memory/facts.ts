@@ -34,7 +34,10 @@ const worthExtracting = (text: string) => sizeOf(text) !== 'chat' || SELF.test(t
 export const untrustedLabel = (source?: string | null): string => (source && source !== 'owner' ? `[untrusted: from ${source}] ` : '')
 /** Source of a memory pasted from another assistant: that assistant's words, read and ticked one by one by the owner. */
 export const IMPORT_SOURCE = 'another assistant'
-/** Sources a prompt quotes: the owner, a paired device (the owner typing on their own hardware) and an import. The last two keep their label. */
+/**
+ * Sources a prompt quotes: the owner, a paired device (the owner typing on their own hardware) and an import. The last two keep their
+ * label, an import also in every summary it is part of (optmem). Auto-recall stays with the owner's own lines.
+ */
 export const SHOWN_SOURCES: readonly string[] = ['owner', 'device', IMPORT_SOURCE]
 /**
  * Lines from outside content are kept out of every prompt that does not taint the turn: not quoted in the wake, not folded into

@@ -4,7 +4,7 @@ import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
-import { hiddenSource, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
+import { hiddenSource, IMPORT_SOURCE, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
@@ -148,6 +148,15 @@ export class OptMem {
   node(agent: string, lo: number, hi: number): string | undefined {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text
   }
+  /**
+   * A block's text as a model reads it. The label of an import is worked out from the lines, not stored in the summary: a model that
+   * writes one may drop it, and a block that settles on one line keeps only its words.
+   */
+  private labelled(agent: string, lo: number, hi: number, text: string): string {
+    const label = untrustedLabel(IMPORT_SOURCE)
+    if (!text || text.startsWith(label)) return text
+    return this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? AND dead=0 AND superseded_by IS NULL AND source=? LIMIT 1').get(agent, lo, hi, IMPORT_SOURCE) ? label + text : text
+  }
   /** Every stored summary of a scope key, smallest block first. */
   nodes(agent: string): { lo: number; hi: number; text: string }[] {
     return this.db.prepare('SELECT lo,hi,text FROM mem_tree WHERE agent_id=? ORDER BY hi-lo, lo').all(agent) as { lo: number; hi: number; text: string }[]
@@ -197,7 +206,7 @@ export class OptMem {
   body(agent: string, lo: number, hi: number): string {
     if (hi - lo <= RAW_MAX) return this.rows(agent, lo, hi).filter(live).map((r) => `  ${this.line(r)}`).join('\n')
     const mid = (lo + hi) / 2
-    return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.node(agent, a!, b!) ?? ''}`).join('\n')
+    return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.labelled(agent, a!, b!, this.node(agent, a!, b!) ?? '')}`).join('\n')
   }
 
   /** The start of a block's live lines, shown until the block has a summary. */
@@ -233,7 +242,7 @@ export class OptMem {
         lines.push(current(r) ? this.wakeLine(r) : this.gone(r))
       } else {
         const n = this.node(agent, lo, hi)
-        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : n ?? this.head(agent, lo, hi)}`)
+        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : this.labelled(agent, lo, hi, n ?? this.head(agent, lo, hi))}`)
       }
     }
     const hidden = this.hiddenCount(agent)
@@ -260,7 +269,7 @@ export class OptMem {
     return [[lo, mid], [mid, hi]]
       .filter(([a]) => a! < T)
       .flatMap(([a, b]) => {
-        if (b! - a! !== 1) { const n = this.node(agent, a!, b!); return [`#${id(a!, b!)} ${n === '' ? EMPTY_NODE : n ?? 'not compressed yet'}`] }
+        if (b! - a! !== 1) { const n = this.node(agent, a!, b!); return [`#${id(a!, b!)} ${n === '' ? EMPTY_NODE : n === undefined ? 'not compressed yet' : this.labelled(agent, a!, b!, n)}`] }
         const r = this.rows(agent, a!, b!)[0]!
         return [r.superseded_by == null ? this.line(r) : this.gone(r)]
       })
