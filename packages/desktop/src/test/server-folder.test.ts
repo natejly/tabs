@@ -152,9 +152,11 @@ test('when the background service takes the folder after a crash, the app uses t
   const service = other(port) // waits for the folder, as a service that is started again does
   await sleep(1500)
   process.kill(own, 'SIGKILL')
+  await until('the app to try its own again', () => { try { return started() !== own } catch { return false } }) // 1 s after the crash
   await until('the service to have it', () => { try { return note().pid === service.pid } catch { return false } })
   await until('the service to answer', () => answers(port))
-  await sleep(8000) // ours is tried once 1 s after the crash and gives up 5 s later
+  await until('that try to be over', () => !existsSync(join(root, 'server.pid'))) // 5 s after it has started, which takes longer on a busy machine
+  await sleep(4000) // a second try would come within 2 s
   assert.equal(note().pid, service.pid)
   assert.equal(service.exitCode, null)
   assert.equal(existsSync(join(root, 'server.pid')), false, 'the app keeps none of its own')
