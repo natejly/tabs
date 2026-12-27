@@ -14,7 +14,7 @@ export const linkable = (ctx: Ctx) => listCodeMachines(ctx).machines.filter((m) 
 
 /**
  * `request_link_machine`: a Bot that wants a coding session on another computer asks the owner to link it. This only raises a card. The owner's click on the card (an owner-only action, so no Bot
- * and no paired phone can press it) gives the same one-time yes as Settings > Connections > Computers; pairing itself is that existing flow (autolink.ts). Nothing here pairs, moves or starts anything.
+ * and no paired phone can press it) gives the same one-time yes as Settings > Serving; pairing itself is that existing flow (autolink.ts). Nothing here pairs, moves or starts anything.
  */
 export const linkMachineTool: ToolDef = {
   name: 'request_link_machine',
@@ -41,7 +41,7 @@ export const linkMachineWidget: WidgetType = {
     return { machineId: d.machineId.slice(0, 200), label: d.label.slice(0, 80), platform: typeof d.platform === 'string' ? d.platform.slice(0, 20) : '', reason: typeof d.reason === 'string' ? d.reason.slice(0, 300) : '', state: d.state === 'linking' || d.state === 'dismissed' ? d.state : 'asked' } satisfies LinkMachineData
   },
   actions: {
-    // Owner click only: the same one-time yes as Settings > Connections (routes.machines.ts confirm-link), then the background link.
+    // Owner click only: the same one-time yes as Settings > Serving (routes.machines.ts confirm-link), then the background link.
     link: {
       ownerOnly: true,
       async run(ctx, w) {

@@ -8,7 +8,7 @@ export interface TerminalRow { engine: NativeEngine; id: string; title: string; 
 const B = '/api/claude-code'
 
 /** GET /api/claude-code/project-defaults: one project's (or, with no repo, all projects') settings with where each value comes from. */
-export interface ProjectDefaultsView { repo: { id: string; label: string } | null; rows: ProjectRow[]; overrides: CodeProjectDefaults; engines: { id: CodeEngineId; label: string; on: boolean }[]; mcp: string[]; skills: string[]; projects: { id: string; label: string; overrides: number }[] }
+export interface ProjectDefaultsView { repo: { id: string; label: string } | null; rows: ProjectRow[]; overrides: CodeProjectDefaults; own?: { model: string; workspace: '' | 'new' | 'current' }; automaticWorkspace?: 'new' | 'current'; engines: { id: CodeEngineId; label: string; on: boolean }[]; mcp: string[]; skills: string[]; projects: { id: string; label: string; overrides: number }[] }
 export interface CodeCandidate { path: string; label: string; lastUsedAt: number }
 
 /** Engine accounts (profiles). Listing the names is open; the rest is owner-only. */

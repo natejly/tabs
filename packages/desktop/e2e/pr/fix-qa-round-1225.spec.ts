@@ -126,7 +126,7 @@ test('Settings: Esc while recording a shortcut stays in Settings, and search lan
   await find('font', /^Font/)
   await page.waitForTimeout(1500) // the theme list above it has loaded by now
   await expect(settings.locator('.settings-page [data-setting][tabindex="-1"]').first()).toBeInViewport()
-  await find('Permissions for new coding', /Permissions for new coding sessions/)
+  await find('Permissions for new coding', /Permissions for new sessions/)
   await inView('coding.permission-default')
   await openSettingsPage(page, 'Keybindings')
   const rec = settings.getByRole('button', { name: /^Quick entry shortcut/ })

@@ -1,6 +1,6 @@
 import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@boathouse/protocol'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { aimSettings, onAim, takeAim } from '../lib/botSettings'
+import { aimSettings, landOn, onAim, takeAim } from '../lib/botSettings'
 import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
 import { api, errText } from '../api'
@@ -131,7 +131,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   const [aim, setAim] = useState(() => takeAim(agent.id))
   useEffect(() => onAim(() => { const a = takeAim(agent.id); if (a) setAim(a) }), [agent.id])
   const settingsRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (aim) requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ block: 'start' })) }, [aim])
+  useEffect(() => { const el = settingsRef.current, panel = el?.closest<HTMLElement>('.stage-panel'); if (aim && el && panel) return landOn(el, panel) }, [aim])
   const past = oldThreads(useThreads(agent.id, thread?.sessionId ?? agent.currentSessionId))
   const setup = usePanelCount('bot-setup', () => true), links = usePanelCount('bot-links', () => true)
   const quiet = !showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0
@@ -198,7 +198,7 @@ function Fold({ id, title, count, force, children }: { id: string; title: string
   const toggle = () => { const next = !open; setOpen(next); try { localStorage.setItem(FOLDS, JSON.stringify([...openFolds().filter((x) => x !== id), ...(next ? [id] : [])])) } catch { /* private mode */ } }
   return (
     <section className="bd-fold" aria-label={title} data-fold={id}>
-      <button type="button" className="bd-fold-head" aria-expanded={open} onClick={toggle}><span className="grow">{title}</span>{count !== undefined && <span className="hint tnum">{count}</span>}<Icon name="chevron" size={14} /></button>
+      <Button variant="ghost" className="bd-fold-head" aria-expanded={open} onClick={toggle}><span className="grow">{title}</span>{count !== undefined && <span className="hint tnum">{count}</span>}<Icon name="chevron" size={14} /></Button>
       {open && <div className="bd-fold-body">{children}</div>}
     </section>
   )

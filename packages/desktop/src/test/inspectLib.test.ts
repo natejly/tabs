@@ -11,7 +11,7 @@ describe('file previews', () => {
     assert.equal(passwordNeeded({ status: 400, message: 'password' }), undefined)
   })
   it('lets the composer attach what the viewers open', () => {
-    assert.equal(kindOfName('a.zip'), 'other'); assert.equal(inspectKind('a.dmg'), 'archive')
+    assert.equal(kindOfName('a.zip'), 'other'); assert.equal(inspectKind('a.dmg'), 'archive'); assert.equal(inspectKind('a.WEBM'), 'video')
     assert.equal(kindOfName('x.py'), 'text'); assert.equal(kindOfName('x.exe'), undefined)
   })
   it('spots text the server cut short', () => {

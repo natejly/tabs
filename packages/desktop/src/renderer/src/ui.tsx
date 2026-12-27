@@ -55,16 +55,16 @@ export function Avatar({ agent, size = 'sm' }: {
 }
 
 /** Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mood and the chat's name (the Bot for its Main chat, the thread title for a side thread). Draggable, no handlers. */
-export function ChatIdentity({ agent, status, label, onOpen, onShow, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; /** Click does this instead of opening the menu (the rail opens Details); the menu is on right-click, the menu key and ArrowDown (no chevron). */ onShow?(): void; open?: boolean }) {
+export function ChatIdentity({ agent, status, label, onOpen, onShow, shows = 'Details', open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; /** Click does this instead of opening the menu (the rail opens Details); the menu is on right-click, the menu key and ArrowDown (no chevron). */ onShow?(): void; /** What that click shows, for the tooltip and the name. */ shows?: 'Chat' | 'Details'; open?: boolean }) {
   const s = status ?? agent.status ?? 'idle'
   const name = label || agent.name
   const body = (<><Avatar agent={{ ...agent, status: s }} size={24} /><span className="chat-id-name truncate">{name}</span></>)
   const title = name === agent.name ? name : `${agent.name}: ${name}`
   if (onOpen) {
     const menu = (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget.getBoundingClientRect())
-    const pill = <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — details` : name} aria-haspopup="menu" aria-expanded={!!open} onClick={onShow ?? menu}
+    const pill = <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — ${shows.toLowerCase()}` : name} aria-haspopup="menu" aria-expanded={!!open} onClick={onShow ?? menu}
       {...(onShow ? { onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); menu(e) }, onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'ArrowDown') { e.preventDefault(); menu(e) } } } : {})}>{body}</button>
-    return <Tooltip label={onShow ? `${title} · Details (right-click for more)` : title} whenCut={!onShow}>{pill}</Tooltip>
+    return <Tooltip label={onShow ? `${title} · ${shows} (right-click for more)` : title} whenCut={!onShow}>{pill}</Tooltip>
   }
   return <Tooltip label={title} whenCut><div className="chat-id" data-testid="chat-identity" role="group" aria-label={name}>{body}</div></Tooltip>
 }

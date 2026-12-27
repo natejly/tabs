@@ -1,14 +1,14 @@
 import { expect, test } from '../fixtures'
-import { openBotSettings } from '../settingsNav'
+import { openSettingsPage } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openBotSettings(page, 'routines') // Check-ins are a section of the Bot editor's Routines tab
+  await openSettingsPage(page, 'general') // the one check-in switch is on General
 }
 
-test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page, env }) => {
+test('General shows the check-in switch and Check every; Run a check now is Dev mode', async ({ page, env }) => {
   await openSettings(page)
-  const sw = page.getByRole('switch', { name: 'Check-ins' })
+  const sw = page.getByRole('switch', { name: 'Check my mail and calendar' })
   await expect(sw).not.toBeChecked() // off until the owner turns it on
   const every = page.getByRole('combobox', { name: 'Check every' })
   await expect(every).toBeDisabled()
@@ -31,10 +31,10 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await expect(page.getByText('Run a check now')).toBeVisible()
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.getByText('Nothing new')).toBeVisible()
-  await page.getByRole('switch', { name: 'Check-ins' }).click()
-  await expect(page.getByRole('switch', { name: 'Check-ins' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Check my mail and calendar' }).click()
+  await expect(page.getByRole('switch', { name: 'Check my mail and calendar' })).not.toBeChecked()
   await expect(page.getByRole('combobox', { name: 'Check every' })).toBeDisabled()
-  await page.getByRole('switch', { name: 'Check-ins' }).click()
+  await page.getByRole('switch', { name: 'Check my mail and calendar' }).click()
   await page.getByRole('combobox', { name: 'Check every' }).selectOption('3')
 })
 

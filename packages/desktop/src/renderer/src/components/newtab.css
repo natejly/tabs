@@ -38,7 +38,7 @@
 .ntp-sections .ntp-row:hover { background: var(--hv-card); }
 .ntp-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ntp-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
-.ntp-text { flex: 1; min-width: 0; display: flex; font-size: var(--t-15); color: var(--text); }
+.ntp-text { flex: 1; min-width: 0; display: flex; font-size: var(--t-15); line-height: 1.35; /* room for the tails of g, y and p in a cut-off name */ color: var(--text); }
 .ntp-text.inline { align-items: baseline; gap: var(--s-2); }
 .ntp-text.inline > .truncate:first-child { flex: none; max-width: 70%; }
 .ntp-sub { font-size: var(--t-13); color: var(--text-3); min-width: 0; }
@@ -78,5 +78,5 @@
   .ntp-sec { margin-top: var(--s-4); }
 }
 
-/* Chrome's corner button: it stays in the corner while the page scrolls. */
-.ntp-cust.ui-btn { position: sticky; bottom: 0; align-self: flex-end; flex: none; margin-top: var(--s-6); }
+/* The page's last thing, in the corner; a longer page scrolls to it, so it never lies over a file. */
+.ntp-cust.ui-btn { align-self: flex-end; flex: none; margin-top: var(--s-6); }

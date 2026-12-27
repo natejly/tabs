@@ -261,7 +261,7 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
           </Section>
         )}
 
-        {hasWorkspace && <MachineLoad sessionId={id} machineId={s.machineId} only="issues" />}
+        {hasWorkspace && <MachineLoad sessionId={id} machineId={s.machineId} />}
 
         {hasWorkspace && s.vcs !== 'none' && (
           <div className="dp-sec">
@@ -329,10 +329,7 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
             </MenuTrigger>
           </Section>
         )}
-        {(isClaude(s) || hasWorkspace) && <CcDetails s={s} extra={hasWorkspace ? <>
-          <MachineLoad sessionId={id} machineId={s.machineId} only="ok" />
-          <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
-        </> : undefined} />}
+        {(isClaude(s) || hasWorkspace) && <CcDetails s={s} extra={hasWorkspace ? <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} /> : undefined} />}
       </div>
       {isActive(s) && (
         <section className="dp-end-sec" aria-label={t('End')}>

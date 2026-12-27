@@ -14,7 +14,7 @@ test('a boathouse:// link from a second launch lands in the composer', async ({ 
 
 test('Settings says how things work on Linux: import, background service, local speech', async ({ page }) => {
   await openSettingsPage(page, 'Browser')
-  const browser = page.getByRole('region', { name: 'Browser', exact: true })
+  const browser = page.getByRole('region', { name: 'Import from Chrome', exact: true })
   await browser.getByRole('button', { name: /^Import from Chrome…|^Import again/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })
   await expect(sheet).toContainText('keyring')

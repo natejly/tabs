@@ -66,7 +66,7 @@ function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
     return () => { off = true; clearInterval(t); if (cur) URL.revokeObjectURL(cur) }
   }, [id, viewActive])
   if (!url) return null
-  return <button type="button" className="wg-shot" onClick={onOpen} aria-label={t('Take control of the screen')}><img src={url} alt={t('The bot\'s screen')} /></button>
+  return <button type="button" className="wg-shot" onClick={onOpen} aria-label={t('Take over the screen')}><img src={url} alt={t('The bot\'s screen')} /></button>
 }
 
 function Handoff({ data, state, act }: WidgetProps) {
@@ -81,7 +81,7 @@ function Handoff({ data, state, act }: WidgetProps) {
       {state === 'active' && (
         <Actions>
           <ActionButton primary label={t('Open screen')} onClick={() => { grantScreen(id); requestPane('Computer') }} />
-          <ActionButton label={t('Take control')} onClick={take} />
+          <ActionButton label={t('Take over')} onClick={take} />
           <ActionButton label={t('Cancel')} onClick={() => void act('cancel')} />
         </Actions>
       )}

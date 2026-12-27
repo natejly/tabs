@@ -1,6 +1,11 @@
 .pr { display: flex; flex-direction: column; height: 100%; gap: var(--s-3); padding: var(--s-3); min-height: 0; }
 .pr-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .pr-bar .grow { flex: 1; min-width: 160px; }
+/* A pull request's head: the name wraps, its actions stay together at the right (under the name in a narrow pane). */
+.pr-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-2); }
+.pr-head-name { flex: 1 1 200px; min-width: 0; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
+.pr-head-name > strong { min-width: 0; overflow-wrap: anywhere; }
+.pr-head-acts { display: flex; gap: var(--s-2); margin-left: auto; }
 .pr-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); }
 .pr-group { display: flex; flex-direction: column; gap: var(--s-1); }
 .pr-group > h4 { margin: var(--s-2) 0 var(--s-1); font-size: var(--t-12); font-weight: 600; color: var(--text-3); }
@@ -16,6 +21,9 @@
 .pr-badge[data-tone='ok'] { background: var(--ok-soft); color: var(--ok); }
 .pr-badge[data-tone='warn'] { background: var(--warn-soft); color: var(--warn); }
 .pr-badge[data-tone='bad'] { background: var(--bad-soft); color: var(--bad); }
+.pr-tag { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.pr-x.ui-btn { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; color: var(--text-3); }
+.pr-x.ui-btn:hover:not(:disabled) { color: var(--text); }
 .pr-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-tl { display: flex; flex-direction: column; gap: var(--s-2); }
 .pr-item { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }

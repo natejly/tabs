@@ -45,7 +45,7 @@ import { osTarget } from './lib/osLink'
 import { setStartLink } from './lib/startLink'
 import { PR_LINK } from './plugins/pulls/PrLink'
 import { newWebTab } from './lib/webTab'
-import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { itemFor, layoutOf, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
@@ -580,7 +580,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreview(e.agentId, pv.slice(0, 400)) // lib/previews: not context state, it changes per frame
         setFailedChats((m) => failedAfter(m, e))
         if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) lastUser.current[e.agentId] = b.text
-        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
+        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), inChat: layoutOf(stageGet()) !== 'full' && agentsRef.current.find((a) => a.id === e.agentId)?.currentSessionId === e.sessionId, startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
         if (flag) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }

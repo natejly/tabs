@@ -142,9 +142,10 @@ test('tab menu: Hand to excludes the tab owner; address pill parts ellipsize', a
     expect(pill).toBe('ellipsis')
     await page.locator('.top-rail [role=tab]').last().click({ button: 'right' })
     const menu = page.getByRole('menu', { name: 'Tab menu' })
-    await expect(menu).toBeVisible()
-    await expect(menu.getByRole('menuitem', { name: /Bot 07/ })).toHaveCount(1) // web-first: the list renders a beat after the click
-    const items = await menu.getByRole('menuitem').allTextContents()
+    await menu.getByRole('menuitem', { name: 'Hand to…' }).click()
+    const hand = page.getByRole('menu', { name: 'Hand to' })
+    await expect(hand.getByRole('menuitem', { name: /Bot 07/ })).toHaveCount(1)
+    const items = await hand.getByRole('menuitem').allTextContents()
     expect(items.some((t) => /^\s*Bot 06\s*$/.test(t)), items.join('|')).toBe(false)
     await page.keyboard.press('Escape')
   } finally { srv.close() }

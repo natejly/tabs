@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'
@@ -632,31 +636,90 @@ const CLASS: Record<string, Class> = {
   'POST /api/workflows/store': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
 }
 
-/** Mutating calls the iOS app makes (ios/ Swift call sites). None may be 'owner'. */
-const IOS: Record<string, string> = {
-  'PATCH /api/crews/:id': 'Parity.swift:369', 'PUT /api/settings': 'Parity.swift:386',
-  'POST /api/widgets/:entryId/action': 'WidgetCards.swift:206, API.swift:284',
-  'DELETE /api/chromeimport/grants/:id': 'ChromeLogins.swift:54',
-  'DELETE /api/devices/me': 'API.swift:119', 'DELETE /api/devices/:id': 'API.swift:125', 'POST /api/devices/me/refresh': 'API.swift:132',
-  'POST /api/agents': 'API.swift:140', 'PATCH /api/agents/:id': 'API.swift:141', 'POST /api/botid/avatar/:id': 'API.swift:143', 'DELETE /api/agents/:id': 'API.swift:149',
-  'POST /api/agents/:id/archive': 'API.swift:151', 'POST /api/agents/:id/merge': 'API.swift:153', 'PUT /api/crews/layout': 'API.swift:155',
-  'POST /api/sendPrompt': 'API.swift:165', 'POST /api/interrupt': 'API.swift:169',
-  'POST /api/agents/:id/display/wake': 'API.swift:175', 'POST /api/agents/:id/display/control': 'API.swift:177', 'POST /api/agents/:id/display/input': 'API.swift:180',
-  'POST /api/stop-all': 'API.swift:205', 'POST /api/approvals/:id/resolve': 'API.swift:211',
-  'DELETE /api/agents/:id/chat-rules/:ruleId': 'API.swift:217', 'POST /api/approvals/deny-all': 'API.swift:218',
-  'POST /api/suggestions/:id/accept': 'API.swift:220', 'POST /api/suggestions/:id/dismiss': 'API.swift:221',
-  'POST /api/crews': 'API.swift:226', 'DELETE /api/crews/:id': 'API.swift:228', 'POST /api/crews/:id/stop': 'API.swift:230',
-  'POST /api/attachments': 'API.swift:253', 'PUT /api/files/:id': 'API.swift:274', 'POST /api/files/:id/commit': 'API.swift:277', 'POST /api/entries/:entryId/reactions': 'API.swift:281',
-  'POST /api/tasks/:id/cancel': 'API.swift:341', 'POST /api/tasks/:id/retry': 'API.swift:342',
-  'POST /api/routines/:id/run': 'API.swift:344', 'PATCH /api/routines/:id': 'API.swift:345',
-  'POST /api/files/:id/rename': 'API.swift:358', 'POST /api/files/:id/duplicate': 'API.swift:359', 'DELETE /api/files/:id': 'API.swift:361', 'POST /api/files/transfer': 'API.swift:367',
-  'POST /pair/complete': 'API.swift:109',
+/**
+ * What the phone app really calls, read from its Swift source, so the app and the server cannot drift apart unseen. A call is `call|request|json("METHOD", "/path")`;
+ * `\(x)` in a path is one value (':'), except a leading `\(name)`, which is the literal its `let name = …` was given, and `\(c ? "a" : "b")`, which is both.
+ */
+const IOS_DIR = fileURLToPath(new URL('../../../ios/', import.meta.url))
+interface PhoneCall { method: string; path: string; at: string }
+/** A Swift string literal starting at the quote at `i`: its pieces, literal text and `\(…)` insides in turn, and where it ends. */
+function swiftString(s: string, i: number): { parts: { text: string; code: boolean }[]; end: number } {
+  const parts: { text: string; code: boolean }[] = []
+  let text = ''
+  for (i++; s[i] !== '"'; i++) {
+    if (s[i] === undefined || s[i] === '\n') throw new Error('unterminated Swift string')
+    if (s[i] === '\\' && s[i + 1] === '(') {
+      parts.push({ text, code: false }); text = ''
+      let depth = 1, from = i + 2
+      for (i = from; depth; i++) { if (s[i] === '"') i = swiftString(s, i).end; else if (s[i] === '(') depth++; else if (s[i] === ')') depth-- }
+      parts.push({ text: s.slice(from, --i), code: true })
+    } else text += s[i]
+  }
+  parts.push({ text, code: false })
+  return { parts, end: i }
 }
-/** The iOS app calls these but an earlier change (E22) already made them owner-only. Not touched here: owner call whether the phone should get them back. */
-const IOS_ALREADY_OWNER: Record<string, string> = {
-  'PUT /api/plugins/:id/enabled': 'Parity.swift:382', 'POST /api/approvals/:id/rule': 'API.swift:219',
-  'POST /api/coding/terminals/:id/input': 'Terminal.swift:146', 'POST /api/coding/terminals/:id/resize': 'Terminal.swift:149',
+function phoneCalls(): { calls: PhoneCall[]; sockets: PhoneCall[]; unread: string[] } {
+  const files = fs.readdirSync(IOS_DIR, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.swift') && !/(^|\/)(Tests|\.build|build|DerivedData)\//.test(f))
+  const src = files.map((f) => ({ f, s: fs.readFileSync(path.join(IOS_DIR, f), 'utf8').replace(/^\s*\/\/.*$/gm, '') })) // a comment naming a route is not a call; its line stays, so line numbers hold
+  const calls: PhoneCall[] = [], sockets: PhoneCall[] = [], unread: string[] = []
+  for (const { f, s } of src) {
+    const at = (i: number) => `${path.basename(f)}:${s.slice(0, i).split('\n').length}`
+    const used = new Set<number>()
+    const literals = (text: string, off: number): { v: string; i: number }[] => [...text.matchAll(/"(?=\/|")/g)].map((m) => ({ v: paths(off + m.index)[0] ?? '', i: off + m.index }))
+    /** Every path the literal at `i` can be. */
+    const paths = (i: number): string[] => {
+      used.add(i)
+      let out = ['']
+      swiftString(s, i).parts.forEach((p, n, all) => {
+        let vs = [p.text]
+        if (p.code) {
+          const pick = /\?\s*"([^"]*)"\s*:\s*"([^"]*)"\s*$/.exec(p.text)
+          const lead = n === 1 && !all[0]!.text ? s.lastIndexOf(`let ${p.text} = `, i) : -1
+          vs = pick ? [pick[1]!, pick[2]!] : lead >= 0 ? literals(s.slice(lead, s.indexOf('\n', lead)), lead).map((l) => l.v) : [':']
+        }
+        out = out.flatMap((a) => vs.map((v) => a + v))
+      })
+      return out
+    }
+    for (const m of s.matchAll(/\b(?:call|request|json)\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*/g)) {
+      const i = m.index + m[0].length, method = m[1]!
+      if (s[i] === '"') { for (const p of paths(i)) calls.push({ method, path: p, at: at(i) }); continue }
+      // a constant: Type.name, given its path where the type is declared
+      const [, type, name] = /^(\w+)\.(\w+)/.exec(s.slice(i)) ?? []
+      const given = type ? new RegExp(`static let ${name} = "([^"\\\\]*)"`).exec(src.find((x) => new RegExp(`(enum|struct|class) ${type}\\b`).test(x.s))?.s ?? '') : null
+      if (given) calls.push({ method, path: given[1]!, at: at(i) }); else unread.push(`${at(i)} ${s.slice(i, i + 60).split('\n')[0]}`)
+    }
+    for (const m of s.matchAll(/"\/?api\//g)) {
+      if (used.has(m.index)) continue
+      const p = paths(m.index).map((x) => (x.startsWith('/') ? x : `/${x}`))
+      if (p.every((x) => x.endsWith('/ws'))) sockets.push(...p.map((x) => ({ method: 'WS', path: x, at: at(m.index) })))
+      else if (!/static let \w+ = $/.test(s.slice(0, m.index))) unread.push(`${at(m.index)} ${p[0]}`)
+    }
+  }
+  return { calls, sockets, unread }
 }
+
+/** Calls in the phone app that a phone paired without an owner code is always refused. The app must not offer them there (AppState.limited, OwnerOnly.limited): say how. */
+const PHONE_OWNER: Record<string, string> = {
+  'POST /api/approvals/:id/rule': 'no card offers the rule button (ApprovalRules.ui)',
+  'GET /api/claude-code/machines': 'only the new-session sheet asks, which WorkView does not open',
+  'GET /api/claude-code/browse': 'the same sheet', 'POST /api/claude-code/repos': 'the same sheet', 'GET /api/claude-code/start-engines': 'the same sheet',
+  'POST /api/claude-code/sessions': 'WorkView and PullRequestsView have no start button',
+  'POST /api/claude-code/sessions/:id/stop': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/pin': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/settle': 'WorkView.sortable',
+  'POST /api/claude-code/sessions/:id/unread': 'WorkView.sortable, and opening a session does not mark it read', 'POST /api/claude-code/sessions/:id/snooze': 'WorkView.sortable', 'PATCH /api/claude-code/sessions/:id': 'WorkView.sortable (rename)',
+  'PUT /api/devices/:id/name': 'nothing in the app calls renameDevice',
+  'PUT /api/agents/:id/chatprefs': 'the model sheet is disabled with a note; /model and /effort say why',
+  'PUT /api/plugins/:id/enabled': 'the plugin switches are disabled with a note',
+  'POST /api/coding/terminals/:id/input': 'the list says interactive: false, so there is no keyboard', 'POST /api/coding/terminals/:id/resize': 'the same',
+}
+/** Calls refused until the owner turns on a plugin's phone switch. The refusal names the switch and the app shows it. */
+const PHONE_SWITCHED = new Set<string>([
+  'GET /api/claude-code/sessions/:id/diff', 'GET /api/claude-code/sessions/:id/diff/commit/:sha', 'GET /api/claude-code/sessions/:id/diff/turn/:n', 'GET /api/claude-code/sessions/:id/review', 'POST /api/claude-code/sessions/:id/review/guide',
+  'GET /api/claude-code/sessions/:id/commits', 'GET /api/claude-code/sessions/:id/checkpoints', 'GET /api/claude-code/sessions/:id/files', 'GET /api/claude-code/sessions/:id/file',
+  'GET /api/pulls', 'GET /api/pulls/view', 'GET /api/pulls/diff',
+  'GET /api/boathouse-browser/phone/tabs', 'GET /api/boathouse-browser/phone/:id/frame', 'POST /api/boathouse-browser/:id/chooser',
+])
+const switches = (on: boolean) => ({ 'claude-code': { phoneReview: on }, 'boathouse-browser': { phoneWatch: on, phoneControl: on }, devicepanel: { phoneDevices: on } })
 
 const devicePlugin: PluginManifest = {
   id: 'testdev', name: 'Test device', icon: 'terminal', version: '1.0.0', description: 'device tokens', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
@@ -676,9 +739,6 @@ test('every mutating route is classified owner/device/mixed/public', () => {
     const missing = routes.filter((k) => !(k in CLASS))
     assert.deepEqual(missing, [], `classify these routes in routeclass.test.ts (owner = gate it with denyNonOwner; device only if a phone should call it):\n${missing.join('\n')}`)
     for (const k of routes) if (CLASS[k] === 'public') assert.ok(!k.includes(' /api/') || k === 'POST /api/ssh/askpass', `${k} is public but lives under /api (that is behind auth)`)
-    for (const k of Object.keys(IOS)) assert.ok(k in CLASS, `${k} is in the iOS map but not in the table`)
-    for (const k of Object.keys(IOS)) assert.notEqual(CLASS[k], 'owner', `${k} is called by iOS (${IOS[k]}) and must stay open to a device`)
-    for (const k of Object.keys(IOS_ALREADY_OWNER)) assert.equal(CLASS[k], 'owner', k)
   } finally { cleanup() }
 })
 
@@ -694,14 +754,71 @@ test('owner routes: a paired device gets 403, and no token gets 401 on everythin
   } finally { cleanup() }
 })
 
-async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; dev: (m: string, p: string, b?: unknown) => Promise<Response>; own: (m: string, p: string, b?: unknown) => Promise<Response>; base: string; token: string }) => Promise<T>): Promise<T> {
+async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; app: ReturnType<typeof boot>['app']; dev: (m: string, p: string, b?: unknown) => Promise<Response>; own: (m: string, p: string, b?: unknown) => Promise<Response>; base: string; token: string }) => Promise<T>): Promise<T> {
   const { ctx, root, app, cleanup } = boot()
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const hit = (tok: string) => (m: string, p: string, b?: unknown) => fetch(base + p, { method: m, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) })
-  try { return await fn({ ctx, dev: hit('dev-token'), own: hit(ensureToken(root)), base, token: ensureToken(root) }) } finally { server.close(); cleanup() }
+  try { return await fn({ ctx, app, dev: hit('dev-token'), own: hit(ensureToken(root)), base, token: ensureToken(root) }) } finally { server.close(); cleanup() }
 }
+
+/** Runs `fn` where no route can reach the programs and sign-ins of whoever runs this test: a read such as the plan's limits asks the real coding CLI. */
+async function sealed(fn: () => Promise<void>): Promise<void> {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-sealed-'))
+  const env = { BOATHOUSE_FAKE_PROVIDER: '1', PATH: empty, HOME: empty, SHELL: path.join(empty, 'none') }
+  const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
+  Object.assign(process.env, env)
+  try { await fn() } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    fs.rmSync(empty, { recursive: true, force: true })
+  }
+}
+
+test('every call and socket in the phone app reaches a route on this server, and a paired phone is refused only the ones listed', async () => {
+  await sealed(() => withServer(async ({ ctx, app, dev }) => {
+    const { calls, sockets, unread } = phoneCalls()
+    assert.deepEqual(unread, [], 'a request in the phone app this test cannot read: write its path as a string literal, or teach phoneCalls() the new form')
+    assert.ok(calls.length > 100 && sockets.length >= 3, `read only ${calls.length} calls and ${sockets.length} sockets: did the Swift sources move?`)
+    const served = app.routes.filter((r) => r.path.startsWith('/') && !/^\/?(api\/)?\*$/.test(r.path)) // not the middleware on everything
+    const segs = (p: string) => p.split('/')
+    const fits = (route: string, p: string, loose: boolean) => { const a = segs(route), b = segs(p); if (a.at(-1) === '*' && b.length > a.length) { a.pop(); b.length = a.length } return a.length === b.length && a.every((x, n) => x === b[n] || (x.startsWith(':') && (loose || b[n]!.includes(':') || !b[n]!.startsWith(':'))) || (loose && b[n] === ':')) }
+    const owner = new Set<string>(), switched = new Set<string>()
+    const ask = async (c: PhoneCall): Promise<string | undefined> => {
+      ctx.store<{ id: string }>('devices').put({ id: 'phone', platform: 'ios', label: 'Phone', createdAt: 1 } as { id: string }) // the row a real pairing leaves; one of the calls unpairs
+      const r = await dev(c.method, c.path.replace(/:/g, 'x'), c.method === 'GET' ? undefined : {})
+      if (r.status === 403) return r.text()
+      await r.body?.cancel() // a stream would stay open
+      return undefined
+    }
+    for (const c of calls) {
+      assert.ok(!/[?#]/.test(c.path), `${c.at}: "${c.path}" has a query in its path, which is sent escaped and matches no route: pass it as query:`)
+      // a value in the app stands for a parameter; failing that, for one of several fixed words (missions/:id/start, pause, …)
+      const of = served.filter((r) => r.method === c.method || (r.method === 'ALL' && r.path.endsWith('/relay/*')))
+      const same = of.filter((r) => fits(r.path, c.path, false))
+      const routes = same.length ? same : of.filter((r) => fits(r.path, c.path, true))
+      assert.ok(routes.length, `${c.at}: the phone app calls ${c.method} ${c.path}, which this server does not have`)
+      const k = `${c.method} ${routes[0]!.path}`
+      ctx.settings.setHalted(false) // one of the calls is Stop everything
+      ctx.settings.put({ plugins: switches(false) }, 'owner')
+      const why = await ask(c)
+      if (!why) continue
+      ctx.settings.put({ plugins: switches(true) }, 'owner')
+      const still = await ask(c)
+      ;(still ? owner : switched).add(k)
+      if (still) assert.ok(PHONE_OWNER[k], `${c.at}: a paired phone is refused ${k} (${still}): open it, or stop offering it on a limited phone and say how in PHONE_OWNER`)
+      else assert.ok(PHONE_SWITCHED.has(k) && /Turn on/.test(why), `${c.at}: a paired phone is refused ${k} until a switch is on (${why}): the refusal must name the switch; list it in PHONE_SWITCHED`)
+    }
+    assert.deepEqual([...Object.keys(PHONE_OWNER).filter((k) => !owner.has(k)), ...[...PHONE_SWITCHED].filter((k) => !switched.has(k))], [], 'listed as refused, but the app no longer calls it or a phone may now')
+    const upgrades = ctx.plugins.list().flatMap((p) => p.upgrades?.(ctx) ?? []).map((u) => u.pattern)
+    for (const c of sockets) {
+      const hit = upgrades.find((u) => u.test(c.path.replace(/:/g, 'x')))
+      assert.ok(hit, `${c.at}: the phone app opens ${c.path}, which this server does not have`)
+      assert.notEqual(WS[hit.source], 'owner', `${c.at}: ${c.path} is owner-only`)
+    }
+    assert.deepEqual(calls.filter((c) => c.path.endsWith('/mode')), [], 'only the owner\'s own app changes a coding session\'s permissions: a phone is always refused')
+  }))
+})
 
 test('claude-code import and search read the owner\'s private transcripts: a paired device is refused on every one, the owner is not', async () => {
   await withServer(async ({ dev, own }) => {
@@ -837,9 +954,9 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
 /** WebSocket upgrades (GET, so not in the table above). owner: refused for a device. view-only: a device may watch, input is owner-only. device: a phone uses it (iOS call site). */
 const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
-  '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
+  '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift watches
   '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'view-only', // viewroutes.ts: a non-owner is refused unless the owner turned on "Share terminals with a paired phone" (watch only; typing needs a second switch, sharedterm.ts)
-  '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
+  '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'view-only', // stream.ts: a phone is let in only while "Let a paired phone watch Bot browsers" is on, and drives only with its second switch (stream.test.ts)
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
   '^\\/api\\/voice\\/live\\/ws$': 'device', // the phone's live call transcription (iOS LiveTranscriber): owner or an unscoped device token, refused while Settings > Voice > Live call transcription is off (the default)

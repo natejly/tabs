@@ -86,7 +86,10 @@ struct WorkView: View {
     @ViewBuilder private var codingSection: some View {
         let sections = SessionOrder.sections(sessions, query: query, nowMs: Date().timeIntervalSince1970 * 1000)
         Section {
-            if !searching { Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") } }
+            if !searching {
+                if state.limited { LimitedNote(what: "start, stop or sort coding sessions") }
+                else { Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") } }
+            }
             if let codeNote { Text(codeNote).font(.footnote).foregroundStyle(Theme.warn) }
             if searching && sections.isEmpty { Text("No sessions match.").font(.footnote).foregroundStyle(Theme.text3) }
         } header: { Text("Coding sessions") }
@@ -99,15 +102,14 @@ struct WorkView: View {
 
     private func sessionLink(_ s: CodeSessionRow) -> some View {
         NavigationLink { CodeSessionView(id: s.id, onChange: { Task { await load() } }) } label: { SessionRow(s: s) }
-            // A linked server's session takes none of these through this server.
             .swipeActions(edge: .leading) {
-                if s.peer == nil {
+                if sortable(s) {
                     if s.settledAt == nil { pinButton(s).tint(Theme.info) }
                     unreadButton(s)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if s.peer == nil {
+                if sortable(s) {
                     if s.isActive { Button("Stop", role: .destructive) { stop(s) } }
                     if !s.live { settleButton(s) }
                     if s.settledAt == nil {
@@ -116,9 +118,12 @@ struct WorkView: View {
                 }
             }
             .contextMenu {
-                if s.peer == nil { sessionMenu(s) }
+                if sortable(s) { sessionMenu(s) }
             }
     }
+
+    /// Stop, pin, snooze, rename and settle: not on a linked server's session (none of them go through this server), nor from a phone with limited access.
+    private func sortable(_ s: CodeSessionRow) -> Bool { s.peer == nil && !state.limited }
 
     @ViewBuilder private func sessionMenu(_ s: CodeSessionRow) -> some View {
         if s.settledAt == nil {
@@ -320,7 +325,7 @@ struct CodeSessionView: View {
                         }
                         if s.isActive {
                             Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }
-                            if s.peer == nil { Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } } }
+                            if s.peer == nil, !state.limited { Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } } }
                         }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
@@ -450,7 +455,7 @@ struct CodeSessionView: View {
         if force || !live, let page = try? await api.codeEvents(id, after: events.last?.seq ?? 0), !page.isEmpty { events = CodeTranscript.merge(events, page); seqBox.seq = events.last?.seq ?? 0 }
         approval = row?.state == "waiting" ? ((try? await api.codeApproval(id)) ?? nil) : nil
         // Opening it is reading it, as on desktop. The server takes this from an owner code only.
-        if let r = row, r.peer == nil, r.isUnread, r.unreadAt != readMark { readMark = r.unreadAt; try? await api.codeSetUnread(id, false) }
+        if !state.limited, let r = row, r.peer == nil, r.isUnread, r.unreadAt != readMark { readMark = r.unreadAt; try? await api.codeSetUnread(id, false) }
     }
 
     private func send() {

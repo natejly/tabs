@@ -40,7 +40,7 @@ test('import: only what is ticked, counts, no duplicates, honest about what was 
   try {
     await page.reload(); await page.locator('.rail').waitFor() // bookmarks are loaded before the import: it still has to show up without a restart
     await openSettingsPage(page, 'browser')
-    const sec = page.getByRole('region', { name: 'Browser', exact: true })
+    const sec = page.getByRole('region', { name: 'Import from Chrome', exact: true })
     const open = async (name: string) => { await sec.getByRole('button', { name }).click(); return page.getByRole('dialog', { name: /Chrome/ }) }
     let sheet = await open('Import from Chrome…')
     for (const n of [/Sign-ins \(cookies\)/, /Bookmarks/, /History/]) await expect(sheet.getByRole('checkbox', { name: n })).toBeChecked()
@@ -49,7 +49,7 @@ test('import: only what is ticked, counts, no duplicates, honest about what was 
     await shot('pick')
     for (const n of [/Sign-ins \(cookies\)/, /Passwords/]) await sheet.getByRole('checkbox', { name: n }).uncheck() // left out: nothing of them is read
     await sheet.getByRole('button', { name: 'Import', exact: true }).click()
-    await expect(sheet.getByRole('status')).toHaveText('2 bookmarks · 1 pages of history')
+    await expect(sheet.getByRole('status').locator('div')).toHaveText(['2bookmarks', '1pages of history'])
     expect(await status()).toMatchObject({ cookies: 0, passwords: 0, bookmarks: 2, history: 1 })
     expect(await titles()).toEqual(['Deep', 'Fixture Docs', 'Fixture Folder', 'My own'])
     await sheet.getByRole('button', { name: 'Use DuckDuckGo here too' }).click()

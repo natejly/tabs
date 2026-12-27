@@ -14,12 +14,15 @@
 .dp-card { flex: 0 1 auto; min-width: 0; min-height: 0; overflow-y: auto; background: var(--surface); border: var(--hairline) solid var(--border); border-radius: 16px; }
 .dp-sec { padding: var(--s-2); }
 .dp-sec + .dp-sec { border-top: var(--hairline) solid var(--border); }
-.dp-empty { margin: 0; padding: var(--s-2) var(--s-2); color: var(--text-3); font-size: var(--t-12); }
+.dp-sec.dp-session { padding: var(--s-3) var(--s-4) 10px; }
+.dp-session > .ct-row > .ui-btn.ghost:first-child { margin-left: calc(-1 * var(--s-2)); } /* a bare button at the edge: its glyph lines up, not its hover fill */
+.dp-state { font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.dp-empty { margin: 0; padding: var(--s-2); color: var(--text-3); font-size: var(--t-12); }
 .dp-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 var(--s-2); margin-bottom: var(--s-1); }
 .dp-head h3 { margin: 0; font-size: var(--t-11); font-weight: 500; color: var(--text-3); user-select: none; }
 
 .dp-row.ui-btn, .dp-srv.ui-btn, .dp-chev.ui-btn, .dp-icon-btn.ui-btn, .dp-row, .dp-srv, .dp-chev, .dp-icon-btn { font: inherit; border: 0; background: transparent; color: var(--text-2); text-align: left; }
-.dp-row.ui-btn, .dp-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); font-weight: 500; }
+.dp-row.ui-btn, .dp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); font-weight: 500; }
 .dp-row > svg, .dp-srv > svg, .dp-chev > svg, .dp-icon-btn > svg, .dp-trail > svg { flex: none; color: var(--text-3); }
 .dp-srv:hover, .dp-chev:hover, .dp-icon-btn:hover { background: var(--surface-hover); }
 .dp-row:disabled { cursor: default; color: var(--text-3); }
@@ -38,7 +41,7 @@
 .dp-add { color: var(--ok); }
 .dp-del { color: var(--bad); }
 .dp-add.zero, .dp-del.zero { color: var(--text-3); }
-.dp-icon-btn.ui-btn, .dp-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--radius-sm); }
+.dp-icon-btn.ui-btn, .dp-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: -4px; border-radius: var(--radius-sm); } /* its glyph sits in the column of the chevrons */
 
 /* Split control: the primary half and a 32px chevron half; the hairline between them shows only while the pair is hovered or open. */
 .dp-split { display: flex; align-items: stretch; border-radius: var(--radius-sm); position: relative; }
@@ -57,8 +60,8 @@
 .dp-servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .dp-srv-row { display: flex; align-items: center; min-width: 0; }
 .dp-srv-row > .dp-srv.ui-btn { flex: 1; width: auto; }
-.dp-srv-row > .dp-icon-btn { flex: none; }
-.dp-srv.ui-btn, .dp-srv { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; padding: 6px var(--s-2); border-radius: var(--radius-sm); }
+.dp-srv-row > .dp-icon-btn { flex: none; margin-right: var(--s-1); }
+.dp-srv.ui-btn, .dp-srv { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px var(--s-2); border-radius: var(--radius-sm); }
 .dp-srv-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .dp-srv-title { font-size: var(--t-13); font-weight: 500; line-height: 16px; color: var(--text); }
 .dp-srv-sub { font-size: var(--t-11); line-height: 16px; color: var(--text-3); }
@@ -81,12 +84,12 @@
 .dp-pick { padding: var(--s-1) var(--s-2) 0; }
 
 /* Claude Code section (CcDetails.tsx) */
-.dp-list { list-style: none; margin: 0 0 var(--s-1); padding: 0 var(--s-3) 0 var(--s-8); display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow: auto; font-size: var(--t-12); color: var(--text-2); }
+.dp-list { list-style: none; margin: 0 0 var(--s-1); padding: 0 var(--s-2) 0 var(--s-8); display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow: auto; font-size: var(--t-12); color: var(--text-2); }
 .dp-list li { min-width: 0; overflow-wrap: anywhere; }
 .dp-cc-desc, .dp-cc-st { color: var(--text-3); }
 .dp-cc-st.connected, .dp-cc-st.allow { color: var(--ok); }
 .dp-cc-st.failed, .dp-cc-st.deny, .dp-cc-err { color: var(--bad); }
-.dp-sub { margin: var(--s-2) 0 var(--s-1); padding: 0 var(--s-3); font-size: var(--t-11); font-weight: 500; color: var(--text-3); }
+.dp-sub { margin: var(--s-2) 0 var(--s-1); padding: 0 var(--s-2); font-size: var(--t-11); font-weight: 500; color: var(--text-3); }
 .dp-mem { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2); }
 .dp-mem textarea { font-family: var(--mono); font-size: var(--t-12); }
 .dp-mem-actions { display: flex; gap: var(--s-2); }
@@ -94,7 +97,7 @@
 .dp-log:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; }
 
 /* Usage block (CcUsage) */
-.dp-usage { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3); font-size: var(--t-12); color: var(--text-2); }
+.dp-usage { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
 .dp-usage-line { display: flex; justify-content: space-between; gap: var(--s-2); }
 .dp-usage-line .tnum { color: var(--text); }
 .dp-usage-bar { display: block; width: 100%; height: 6px; margin: var(--s-1) 0 var(--s-2); }
@@ -103,7 +106,7 @@
 .dp-usage .dp-note.warn { color: var(--warn, var(--bad)); display: flex; gap: var(--s-1); align-items: flex-start; }
 
 .dp-sec .ct-todos { width: 100%; max-width: none; margin: 0; }
-.dp-end.ui-btn { color: var(--bad); margin-left: 2px; } /* quiet: danger-coloured words only */
+.dp-end.ui-btn { color: var(--bad); } /* quiet: danger-coloured words only */
 
 /* Goal section: compact text, small buttons under it */
 .dp-goal-st { font-size: var(--t-11); color: var(--text-3); }
@@ -113,10 +116,10 @@
 .dp-goal-text[data-ended] { color: var(--text-2); }
 .dp-goal-none { padding: 0 var(--s-2); }
 .dp-goal-meta { margin-top: 2px; }
-.dp-goal-btns { display: flex; gap: var(--s-1); margin: var(--s-2) 6px 0; }
+.dp-goal-btns { display: flex; gap: var(--s-1); margin: var(--s-2) 0 0; }
 .dp-goal-edit { display: flex; flex-direction: column; padding: 0 var(--s-2); }
 .dp-goal-edit .textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: var(--t-13); }
-.dp-goal-edit .dp-goal-btns { margin: var(--s-2) -4px 0; }
+.dp-goal-edit .dp-goal-btns { margin: var(--s-2) 0 0; }
 
 /* Tidy pass: one quiet line for an empty section, a skeleton with reserved room instead of "Loading…", End session on its own below the card. */
 .dp-loading { min-height: 48px; padding: var(--s-2); }
@@ -125,9 +128,5 @@
 .dp-goal-empty .dp-goal-none { flex: 1; min-width: 0; padding: 0; font-size: var(--t-12); color: var(--text-3); }
 .dp-link-row .gx-field { flex: 1 1 0; min-width: 0; }
 .dp-end-sec { flex: none; padding: var(--s-1) var(--s-2); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: 16px; }
-.dp-end-sec .dp-end { margin-left: 0; }
-/* Nothing to say about where it runs: no empty strip at the top of the card. */
-.dp-session:not(:has(> :not(:empty))) { display: none; }
-.dp-session:not(:has(> :not(:empty))) + .dp-sec { border-top: 0; }
 .dp-head > .dp-pick { flex: 0 1 60%; min-width: 0; padding: 0; }
 .dp-head > .dp-pick > * { width: 100%; }

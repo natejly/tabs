@@ -6,8 +6,8 @@ import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
 import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, botTabOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
-  assert.equal(settingsPage('usage'), 'models') // Usage folded into Models
-  assert.equal(settingsPage('settings:usage'), 'models')
+  assert.equal(settingsPage('usage'), 'usage')
+  assert.equal(settingsPage('settings:usage'), 'usage')
   assert.equal(settingsPage('settings:voice'), 'voice') // the Voice page is back (parity)
   assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
   assert.equal(settingsPage('activity'), 'safety')
@@ -27,7 +27,7 @@ test('deep links map to settings pages', () => {
 })
 
 test('the retired ids still aliased resolve to their new home; the rest were removed when nothing produced them', () => {
-  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
+  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts', privacy: 'safety', tools: 'connections', integrations: 'connections', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
   for (const [old, now] of Object.entries(ALIASES)) {
     assert.equal(settingsPage(`settings:${old}`), now, old)
     assert.equal(resolvePage(old), now, old)
@@ -41,7 +41,7 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
 })
 
 test('the everyday pages, Advanced, Labs and About, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'advanced', 'labs', 'about'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'advanced', 'labs', 'about'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })
@@ -86,7 +86,7 @@ test('a stored page id from before the five pages still lands; Dev pages fall ba
   const plain = visibleSettingsPages(false)
   assert.ok(plain.includes('advanced') && !plain.includes('advanced/server'))
   assert.equal(currentSettingsPage('privacy', plain), 'safety')
-  assert.equal(currentSettingsPage('usage', plain), 'models')
+  assert.equal(currentSettingsPage('usage', plain), 'usage')
   assert.equal(currentSettingsPage('advanced/context', plain), 'general')
   assert.equal(currentSettingsPage('nope', plain), 'general')
   assert.equal(currentSettingsPage('advanced/logs', plain), 'general')
@@ -98,7 +98,7 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   const swift = fs.readFileSync(file, 'utf8')
   const arr = (name: string) => [...new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"([\w/]+)"/g)].map((m) => m[1]!)
   const fix = 'update ios/BoathouseKit/Sources/BoathouseKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
-  const desktopOnly = ['appearance', 'chat', 'browser', 'tools', 'voice', 'snapshots', 'archive', 'labs', 'about', 'integrations'] // integrations: the phone shows its status in INT-8; the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
+  const desktopOnly = ['appearance', 'chat', 'browser', 'coding', 'usage', 'voice', 'snapshots', 'archive', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
   assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false).filter((p) => !desktopOnly.includes(p)), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
   assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())
@@ -120,14 +120,15 @@ test('every settings: target a plugin, server string or screen emits opens the p
   const EMITTED: Record<string, { dev: string; plain: string }> = {
     'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode has no such page and falls back to General
     'settings:models': { dev: 'models', plain: 'models' },
-    'settings:usage': { dev: 'models', plain: 'models' },
+    'settings:usage': { dev: 'usage', plain: 'usage' },
     'settings:voice': { dev: 'voice', plain: 'voice' },
     'settings:shortcuts': { dev: 'shortcuts', plain: 'shortcuts' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
     'settings:general': { dev: 'general', plain: 'general' },
     'settings:connections': { dev: 'connections', plain: 'connections' },
-    'settings:integrations': { dev: 'integrations', plain: 'integrations' },
-    'settings:integrations/notion': { dev: 'integrations', plain: 'integrations' },
+    'settings:integrations': { dev: 'connections', plain: 'connections' },
+    'settings:tools': { dev: 'connections', plain: 'connections' },
+    'settings:integrations/notion': { dev: 'connections', plain: 'connections' },
     'settings:advanced/tuning': { dev: 'advanced/tuning', plain: 'general' },
     'settings:privacy': { dev: 'safety', plain: 'safety' },
     'settings:safety': { dev: 'safety', plain: 'safety' },

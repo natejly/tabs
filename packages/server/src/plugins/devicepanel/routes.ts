@@ -16,8 +16,8 @@ const f = z.number().min(0).max(1)
 export const PHONE_INPUTS_PER_MINUTE = 120
 /** Owner-only: the device panel lists, opens, watches and drives Simulators. Paired devices and Bots never reach these. */
 export function deviceRoutes(app: Hono, ctx: Ctx): void {
-  // Owner only, and only while Settings > Devices > Use devices is on (the panel starts no helper process until then).
-  const need = (): void => { if (!useDevices(ctx)) throw new HttpError(409, 'Turn on Use devices in Settings > Devices first.') }
+  // Owner only, and only while Settings > Serving > Use devices is on (the panel starts no helper process until then).
+  const need = (): void => { if (!useDevices(ctx)) throw new HttpError(409, 'Turn on Use devices in Settings > Serving first.') }
   const owner = (c: Parameters<typeof denyNonOwner>[0]) => { const no = denyNonOwner(c); if (no) return no; need(); return undefined }
   app.get('/api/devicepanel/state', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ useDevices: useDevices(ctx), float: ctx.settings.pluginSetting('devicepanel', 'floatOnOpen') !== false, opened: opened.udid, at: opened.at }) })
   type Q = { req: { param(k: string): string; query(k: string): string | undefined } }
@@ -39,7 +39,7 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
   const phone = (c: Parameters<typeof denyNonOwner>[0]) => {
     need()
     if ((c.get('principal') as { kind: string } | undefined)?.kind === 'owner') return undefined
-    if (ctx.settings.pluginSetting('devicepanel', 'phoneDevices') !== true) return c.json({ error: 'Turn on "Let a paired phone use devices" in Settings > Devices' }, 403)
+    if (ctx.settings.pluginSetting('devicepanel', 'phoneDevices') !== true) return c.json({ error: 'Turn on "Let a paired phone use devices" in Settings > Serving' }, 403)
     return ownerOrPhone(ctx, c)
   }
   app.get('/api/devicepanel/phone/sims', async (c) => { const no = phone(c); if (no) return no; return c.json({ sims: (await sim.listSims(runner.run)).filter((s) => s.booted), opened: opened.udid }) })
@@ -74,9 +74,9 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/devicepanel/sources', (c) => { const no = owner(c); if (no) return no; return c.json({ remote: remoteOn(ctx), pools: poolsOn(ctx), defaults: DEFAULT_CAPS, sources: [{ id: LOCAL, kind: 'local', name: 'This Mac' }, ...(remoteOn(ctx) ? sources(ctx).list().filter((s) => s.kind !== 'pool' || poolsOn(ctx)).map(view) : [])] }) })
   app.post('/api/devicepanel/sources', async (c) => {
     const no = owner(c); if (no) return no
-    if (!remoteOn(ctx)) throw new HttpError(409, 'Turn on Remote device sources in Settings > Devices first.')
+    if (!remoteOn(ctx)) throw new HttpError(409, 'Turn on Remote device sources in Settings > Serving first.')
     const parsed = AddSource.parse(await c.req.json()), token = parsed.kind === 'ssh' ? undefined : parsed.token, b = parsed.kind === 'ssh' ? parsed : (({ token: _t, ...r }) => r)(parsed)
-    if (b.kind === 'pool' && !poolsOn(ctx)) throw new HttpError(409, 'Device pools are a Labs feature: turn on Device pools in Settings > Devices.')
+    if (b.kind === 'pool' && !poolsOn(ctx)) throw new HttpError(409, 'Device pools are a Labs feature: turn on Device pools in Settings > Serving.')
     const s: Source = { ...b, id: uid(), createdAt: Date.now(), ...(token ? { tokenSealed: seal(ctx.cfg.dataRoot, token) } : {}) }
     sources(ctx).put(s); ctx.audit.log('device_source_added', undefined, { sourceId: s.id, kind: s.kind })
     return c.json(view(s))

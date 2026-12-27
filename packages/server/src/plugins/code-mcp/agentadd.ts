@@ -106,7 +106,7 @@ export async function callAgentWrite(ctx: Ctx, sid: string, args: Record<string,
   if (!rec) return errResult('This session has ended.')
   const t = targetFor(ctx, rec)
   if (!t) return errResult('The Bot that owns this session no longer exists')
-  if (rec.tainted) return errResult('Not changed: this session read untrusted content, so it may not change MCP servers. Ask the owner to do it in Settings > Tools.')
+  if (rec.tainted) return errResult('Not changed: this session read untrusted content, so it may not change MCP servers. Ask the owner to do it in Settings > Connections.')
   try {
     const action = args.action, name = typeof args.name === 'string' ? args.name.trim() : ''
     if (action !== 'add' && action !== 'replace' && action !== 'remove') throw new Error('action must be add, replace or remove')
@@ -141,6 +141,6 @@ export async function callAgentWrite(ctx: Ctx, sid: string, args: Record<string,
       store(ctx).put({ ...next, ...(old?.oauth && old.url === next.url ? { oauth: old.oauth } : {}), approvedSig: signature(next), approvedAt: Date.now(), from: 'agent' })
     }
     void ctx.audit.log('code_mcp_agent_update', rec.agentId, { sessionId: rec.id, action, name, type: next?.type, scope })
-    return text(`${action === 'remove' ? 'Removed' : action === 'add' ? 'Added' : 'Replaced'} "${name}". Sessions started from now on get it${next?.type === 'http' ? '; it may still need the owner to sign in (Settings > Tools)' : ''}.`)
+    return text(`${action === 'remove' ? 'Removed' : action === 'add' ? 'Added' : 'Replaced'} "${name}". Sessions started from now on get it${next?.type === 'http' ? '; it may still need the owner to sign in (Settings > Connections)' : ''}.`)
   } catch (e) { return errResult(`Not changed: ${errMsg(e)}`) }
 }

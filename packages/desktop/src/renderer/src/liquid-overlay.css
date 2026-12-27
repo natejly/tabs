@@ -1,7 +1,8 @@
 /* Liquid Glass: liquid-overlay surfaces. Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials). */
 
 /* ---- 1. menus, popovers, selects (Popover/Menu carry .g-surface; the legacy bar/ctx/dock/thread/cc panels keep glass.css) ---- */
-html.glass [data-ui-layer].g-surface { border: 0; border-radius: var(--gr-4); padding: 4px; }
+html.glass [data-ui-layer].g-surface { border: 0; border-radius: var(--gr-4); }
+html.glass [data-ui-layer].g-surface[role='menu'], html.glass [data-ui-layer].g-surface[role='listbox'] { padding: 4px; } /* lists of rows only: a card keeps the space it asks for */
 html.glass [data-ui-layer] [role^='menuitem'] { border-radius: var(--gr-2); }
 html.glass [role^='menuitem']:hover:not(:disabled), html.glass [role^='menuitem']:focus-visible, html.glass [role^='menuitem'][aria-expanded='true'] { background: var(--glass-accent); color: var(--glass-on-accent); outline: 0; }
 html.glass [role^='menuitem']:hover:not(:disabled) * { color: inherit; }

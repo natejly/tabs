@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { forPlatform } from '../../../../shared/platformWords'
 import { errText } from '../../api'
+import { formatRelative } from '../../lib/format'
 import { Button, MenuTrigger, Select, Spinner, Switch, askConfirm, Dialog, SegmentedControl, type MenuEntry } from '../../ui'
 import { Combobox, PopoverTrigger } from '../../ui/index'
 import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
 import { Badges } from './Badges'
 import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, type TimelineItem } from './api'
-import { mergeRisk } from './model'
+import { mergeRisk, reactionSign } from './model'
 import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
 import { PrArtifacts } from './PrArtifacts'
 import { ReviewGuide } from '../claude-code/tab/ReviewGuide'
@@ -16,9 +17,10 @@ import { fixChecks, resolveConflicts } from './handoff'
 import { t } from '../../../../shared/i18n'
 
 const METHODS: { value: Method; label: string }[] = [{ value: 'squash', get label() { return t('Squash and merge') } }, { value: 'merge', get label() { return t('Create a merge commit') } }, { value: 'rebase', get label() { return t('Rebase and merge') } }]
-const EMOJI: Record<string, string> = { THUMBS_UP: '+1', THUMBS_DOWN: '-1', LAUGH: 'laugh', HOORAY: 'hooray', CONFUSED: 'confused', HEART: 'heart', ROCKET: 'rocket', EYES: 'eyes' }
+const MERGE_ASK: Record<Method, string> = { squash: 'Squash and merge', merge: 'Merge', rebase: 'Rebase and merge' }
+const REACTIONS = ['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']
 const copy = (t: string): void => void navigator.clipboard.writeText(t).catch(() => {})
-const ago = (iso: string): string => iso.slice(0, 16).replace('T', ' ')
+const ago = (iso: string): string => formatRelative(Date.parse(iso), Date.now())
 
 /** Text prompt in a dialog, for a comment on close/reopen. */
 function CommentDialog({ title, confirm, onDone, onClose }: { title: string; confirm: string; onDone(c: string): void; onClose(): void }) {
@@ -39,8 +41,8 @@ function Reactions({ id, groups, onReact }: { id: string; groups: TimelineItem['
   const shown = [...new Set([...counts.keys(), ...mine])].filter((c) => (counts.get(c) ?? 0) + (extra[c] ?? 0) > 0)
   return (
     <div className="pr-react">
-      {shown.map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{EMOJI[c] ?? c} {(counts.get(c) ?? 0) + (extra[c] ?? 0)}</Button>)}
-      <Select label={t('Add reaction')} value="" placeholder={t('React')} options={Object.entries(EMOJI).filter(([v]) => !mine.has(v)).map(([value, label]) => ({ value, label }))} onChange={(v) => flip(v)} />
+      {shown.map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{reactionSign(c)} {(counts.get(c) ?? 0) + (extra[c] ?? 0)}</Button>)}
+      <Select label={t('Add reaction')} value="" placeholder={t('React')} options={REACTIONS.filter((v) => !mine.has(v)).map((value) => ({ value, label: reactionSign(value) }))} onChange={(v) => flip(v)} />
     </div>
   )
 }
@@ -99,9 +101,9 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
     return () => window.removeEventListener('keydown', on, true)
   }, [d, toast])
 
-  const run = async (b: ActBody, ask?: string, danger = false) => {
+  const run = async (b: ActBody, ask?: string, danger = false, yes = t('Yes')) => {
     if ((b.action === 'merge' || b.action === 'auto-merge') && (await headMoved(url, toast))) return
-    if (ask && !(await askConfirm({ title: ask, confirmLabel: t('Yes'), danger }))) return
+    if (ask && !(await askConfirm({ title: ask, confirmLabel: yes, danger }))) return
     setBusy(true)
     const pinned = (b.action === 'merge' || b.action === 'auto-merge') && d?.sha ? { ...b, sha: d.sha } : b // a merge is for the head this page shows; GitHub refuses it when new commits landed
     try { await pullsApi.act(url, pinned); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
@@ -114,6 +116,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   }, [d, tab, showBots, showResolved, showDismissed, newest])
   if (!d) return <Spinner />
   const open = d.state === 'open'
+  const mergeable = d.checks === 'passed' && d.decision === 'approved' && d.mergeable !== 'conflicting' && !d.draft // Merge leads then, Approve until then
   const menu: MenuEntry[] = [
     { label: t('Copy link'), icon: 'copy', shortcut: forPlatform('⌘⇧C'), onSelect: () => copy(d.url) },
     { label: t('Copy number'), icon: 'copy', shortcut: forPlatform('⌘⇧K'), onSelect: () => copy(String(d.number)) },
@@ -122,6 +125,12 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
     { label: t('Open on GitHub'), icon: 'branch', onSelect: () => void window.desktop.openExternal(d.url) },
     'sep',
     ...(open ? [
+      d.autoMerge
+        ? { label: t('Turn off auto-merge'), disabled: busy, onSelect: () => void run({ action: 'disable-auto' }) }
+        : { label: t('Auto-merge'), disabled: busy || d.draft, onSelect: () => void run({ action: 'auto-merge', method, deleteBranch: delBranch }) },
+      { label: d.draft ? t('Ready for review') : t('Convert to draft'), disabled: busy, onSelect: () => void run({ action: d.draft ? 'ready' : 'draft' }) },
+      { label: t('Close'), disabled: busy, onSelect: () => setComment('close') },
+      'sep' as const,
       { label: t('Update branch by merge'), onSelect: () => void run({ action: 'update-branch' }) },
       { label: t('Update branch by rebase'), onSelect: () => void run({ action: 'update-branch', rebase: true }) },
       { label: t('Remove from merge queue'), onSelect: () => void run({ action: 'dequeue', id: d.id }, `Remove #${d.number} from the merge queue?`) },
@@ -133,7 +142,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   const title = (label: string, list: string[], remove: (v: string) => void, add: { options: string[]; onAdd(v: string): void; label: string }) => (
     <div className="pr-bar">
       <strong>{label}</strong>
-      {list.map((v) => <span key={v} className="pr-badge">{v} <Button variant="ghost" aria-label={`Remove ${v}`} className="pr-link" onClick={() => remove(v)}>x</Button></span>)}
+      {list.map((v) => <span key={v} className="pr-badge pr-tag">{v}<Button size="sm" variant="ghost" icon="x" className="pr-x" aria-label={`Remove ${v}`} onClick={() => remove(v)} /></span>)}
       {opts && add.options.length > 0 && <Combobox label={add.label} value="" options={add.options} onChange={(v) => v && add.onAdd(v)} />}
     </div>
   )
@@ -148,12 +157,14 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
       )}
       {checkout && <PrCheckoutDialog input={d.url} onClose={() => setCheckout(false)} />}
       {hand && <PrCheckoutDialog input={d.url} draft={hand} onClose={() => setHand('')} />}
-      <div className="pr-bar">
+      <div className="pr-head">
         <Button size="sm" variant="secondary" onClick={back}>{t('Back')}</Button>
-        <strong>{d.title} #{d.number}</strong><Badges r={d} />
-        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => { if (ok) void load() }) }}>{t('Approve')}</Button>}
+        <div className="pr-head-name"><strong>{d.title} #{d.number}</strong><Badges r={d} /></div>
+        <div className="pr-head-acts">
+        {open && !d.host && <Button size="sm" variant={mergeable ? 'secondary' : 'primary'} disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => { if (ok) void load() }) }}>{t('Approve')}</Button>}
         <Button size="sm" variant="secondary" onClick={() => setCheckout(true)}>{t('Check out')}</Button>
         <MenuTrigger label={t('More actions')} items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>{t('More')}</Button>}</MenuTrigger>
+        </div>
       </div>
       <div className="pr-meta">{t('{repo}: {head} into {base} by {author}{v4}{v5}', { repo: d.repo, head: d.head, base: d.base, author: d.author, v4: d.autoMerge ? ' - auto-merge is on' : '', v5: d.mergeState && d.mergeState !== 'clean' ? ` - ${d.mergeState}` : '' })}</div>
       {!d.host && <PrStack d={d} method={method} go={go} toast={toast} onDone={() => void load()} />}
@@ -161,12 +172,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
         <div className="pr-bar">
           <Select label={t('Merge method')} value={method} options={METHODS} onChange={(v) => setMethod(v as Method)} />
           <Switch label={t('Delete branch after')} showLabel checked={delBranch} onChange={setDelBranch} />
-          <Button size="sm" disabled={busy || d.draft} onClick={() => void run({ action: 'merge', method, deleteBranch: delBranch }, `${mergeRisk(d)}Merge #${d.number} into ${d.base}?`)}>{t('Merge')}</Button>
-          {d.autoMerge
-            ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ action: 'disable-auto' })}>{t('Turn off auto-merge')}</Button>
-            : <Button size="sm" variant="secondary" disabled={busy || d.draft} onClick={() => void run({ action: 'auto-merge', method, deleteBranch: delBranch })}>{t('Auto-merge')}</Button>}
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ action: d.draft ? 'ready' : 'draft' })}>{d.draft ? t('Ready for review') : t('Convert to draft')}</Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('close')}>{t('Close')}</Button>
+          <Button size="sm" variant={mergeable ? 'primary' : 'secondary'} disabled={busy || d.draft} onClick={() => void run({ action: 'merge', method, deleteBranch: delBranch }, `${mergeRisk(d)}${MERGE_ASK[method]} #${d.number} into ${d.base}${delBranch ? ' and delete the branch' : ''}?`, false, t('Merge'))}>{t('Merge')}</Button>
           {d.cross && <Switch label={t('Allow maintainer edits')} showLabel checked={d.maintainerEdits} onChange={(on) => void run({ action: 'maintainer-edits', on })} />}
         </div>
       )}

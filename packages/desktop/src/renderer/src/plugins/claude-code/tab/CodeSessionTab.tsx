@@ -510,6 +510,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
         {s.pages && <div className="ct-row"><Pages pages={s.pages} agentId={s.agentId} /></div>}
       </>}>
+        <div className="ct-row"><span className="dp-state truncate" data-testid="dp-state">{stat.label}</span></div>
         <div className="ct-row">
           {envs.machines.length > 1 && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}

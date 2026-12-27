@@ -38,10 +38,10 @@ test('⌘K: open anything', async ({ page, env }, info) => {
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`ControlOrMeta+${k}`) }
   const openBox = async () => { await press('k'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
 
-  // opens with recents and no new-thread row; the footer points at > for commands
+  // opens with recents and no new-thread row; the box itself points at > for commands
   await openBox()
   await expect(box.getByText(/new thread/i)).toHaveCount(0)
-  await expect(box.locator('.omni-foot')).toContainText('for commands')
+  await expect(input).toHaveAttribute('placeholder', /for commands/)
   await expect(box.getByText('beside')).toBeVisible()
   await shot('01-empty')
 

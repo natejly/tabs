@@ -3,12 +3,12 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', integrations: 'Integrations', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 }
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */
 const LEGACY_IDS: Record<string, SettingsPage> = {
-  autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'connections', providers: 'models', modelsaccounts: 'models',
+  autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'backends', providers: 'models', modelsaccounts: 'models',
   system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines', 'engines&plugins': 'advanced/engines',
   context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
   notifications: 'general', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
@@ -49,7 +49,7 @@ export async function openSettingsPage(page: Page, idOrLabel: string): Promise<v
 export async function openFolds(page: Page): Promise<void> {
   await page.locator('.settings-page').waitFor()
   await page.locator('.settings-page details[data-setting="general.phone-setup"]:not([open])').evaluateAll((els) => els.forEach((e) => ((e as HTMLDetailsElement).open = true)))
-  const folds = page.locator('.settings-page [data-more] .more-toggle[aria-expanded=false]:not(:has-text("Coding agents"))')
+  const folds = page.locator('.settings-page [data-more] .more-toggle[aria-expanded=false]')
   for (let i = 0; i < 2; i++) {
     await folds.evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
     await page.waitForTimeout(150)
@@ -65,10 +65,9 @@ export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | '
   await page.getByTestId('bot-settings').getByRole('tab').first().waitFor()
 }
 
-/** Settings > Models with the Usage view open (the 'Open usage' button; Usage is no longer a page of its own). */
+/** Settings > Usage. */
 export async function openUsage(page: Page): Promise<void> {
-  await openSettingsPage(page, 'Models')
-  await page.getByRole('button', { name: 'Open usage' }).click()
+  await openSettingsPage(page, 'usage')
 }
 
 /** Turn Dev mode on (its switch is on Labs), leaving Settings open on that page. */
@@ -85,9 +84,7 @@ export async function openBotEditor(page: Page, botId: string, tab: 'General' | 
   await page.getByRole('tab', { name: tab, exact: true }).click()
 }
 
-/** Models > Coding agents is collapsed until opened: open it (once) so the engine rows inside it can be reached. */
+/** The coding engine rows are on Settings > Coding, with the rarely used ones in its More group. */
 export async function openCodingAgents(page: Page): Promise<void> {
-  const toggle = page.locator('.settings-page button.more-toggle', { hasText: 'Coding agents' })
-  await toggle.waitFor()
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await openSettingsPage(page, 'Coding')
 }

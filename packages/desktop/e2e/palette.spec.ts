@@ -40,7 +40,7 @@ test('⌘N commands: every item reachable by ArrowDown', async ({ page }) => {
   await open(page)
   await page.locator('.palette input').fill('>')
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
-  for (const n of ['New bot', 'New crew', 'New routine', 'Template: Coding', 'Models settings']) await expect(page.getByRole('option', { name: new RegExp(`^${n}( |$)`) })).toBeVisible() // the selected row's name carries its hint (Create ↵); the Bots settings page is gone (Bots edit in their own editor)
+  for (const n of ['New Bot', 'New crew', 'New routine', 'Template: Coding', 'Models settings']) await expect(page.getByRole('option', { name: new RegExp(`^${n}( |$)`) })).toBeVisible() // the selected row's name carries its hint (Create ↵); the Bots settings page is gone (Bots edit in their own editor)
   await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: 'Usage', exact: true })).toHaveCount(0)
   await walk(page)

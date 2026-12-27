@@ -50,21 +50,18 @@ test('a server disconnect and reconnect is a toast, not a transcript row', async
   expect(await rows(env, 'Bot 06')).toBe(rowsBefore)
 })
 
-test('a failed turn is an error toast plus a small marker on that turn, no grey paragraph', async ({ page, env }) => {
+test('a failed turn is one open line on that turn with Try again, and no toast as well', async ({ page, env }) => {
   writeFileSync(env.fakeScript, JSON.stringify({ 'toast-fail': { match: 'toast fail now', tool: 'calendar_list', input: {}, failWith: 'The scripted provider said no' }, ...JSON.parse(before) }, null, 2))
   await open(page, 'Bot 07')
   await send(page, 'toast fail now')
-  const err = toast(page, /Something went wrong/) // the plain sentence; the raw message is Dev mode only
-  await expect(err).toBeVisible({ timeout: 30_000 })
-  await expect(err).toHaveAttribute('data-state', 'error') // errors stay until dismissed
-  await expect(err.locator('[data-sileo-button]')).toHaveText('Try again') // the one-click action
-  await expect(page.locator('[role=alert]', { hasText: 'Something went wrong' }).first()).toBeAttached() // announced assertively
   const mark = page.locator('.error-entry.error-mark')
-  await expect(mark).toHaveCount(1)
-  await expect(mark.locator('summary')).toContainText('Failed')
+  await expect(mark).toHaveCount(1, { timeout: 30_000 })
+  await expect(mark).toContainText('Something went wrong') // the plain sentence; the raw message is Dev mode only
+  await expect(mark).toHaveAttribute('role', 'alert') // announced assertively
+  await expect(mark.getByRole('button', { name: 'Try again' })).toBeVisible() // the one-click action
   await expect(page.locator('.error-entry:not(.error-mark)')).toHaveCount(0)
-  await mark.locator('summary').click() // the details open on demand
-  await expect(mark.locator('.error-mark-body')).toContainText('Something went wrong')
+  await page.waitForTimeout(1500)
+  await expect(toast(page, /Something went wrong/)).toHaveCount(0)
 })
 
 test('an approval card stays inline', async ({ page, env }) => {

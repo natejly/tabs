@@ -13,7 +13,7 @@ import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
 import { mem } from './memory.js'
 import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
 import { startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
-import { modeLevel, ownerWords } from './startmode.js'
+import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
 import { create, stop } from './runner.js'
@@ -246,8 +246,29 @@ test('the session tab can change the picked mode (owner only), also on a session
   assert.equal(sessions(w.ctx).get(id)!.startMode, 'review')
   const plain = newRec(w.ctx.agents.ensureMain().id, w.repo, { source: 'user' })
   sessions(w.ctx).put(plain)
-  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'skip' })).status, 409, 'a Bot\'s session gets no Full access here')
+  assert.equal((await patch(w.as('device'), plain.id, { mode: 'skip' })).status, 403, 'only the owner')
+  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'skip' })).status, 200, 'a session a Bot started takes Full access from the owner')
+  assert.equal(skipOn(w.ctx, sessions(w.ctx).get(plain.id)!), true)
   assert.equal((await patch(w.as('owner'), plain.id, { mode: 'ask' })).status, 200)
+  assert.equal(skipOn(w.ctx, sessions(w.ctx).get(plain.id)!), false)
+  const step = newRec(plain.agentId, w.repo, { source: 'task', noSkip: true })
+  sessions(w.ctx).put(step)
+  assert.equal((await patch(w.as('owner'), step.id, { mode: 'skip' })).status, 409, 'a workflow step never runs in Full access')
+}))
+
+test('a stricter mode the owner picks for one session wins over its Bot\'s Skip permissions, there only; Full access hands it back', opts, () => world(async (w) => {
+  const bot = w.ctx.agents.ensureMain()
+  w.ctx.agents.update(bot.id, { skipPermissions: true })
+  const patch = (id: string, mode: string) => w.as('owner').request(`/api/claude-code/sessions/${id}/mode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) })
+  const [a, b] = [0, 1].map(() => { const r = newRec(bot.id, w.repo, { state: 'running', live: true, source: 'user', origin: 'agent' } as never); sessions(w.ctx).put(r); return r }) as [ReturnType<typeof newRec>, ReturnType<typeof newRec>]
+  const run = (id: string) => Promise.race([ask(w.ctx, sessions(w.ctx).get(id)!, 'Bash', { command: 'touch /tmp/ownerstart-outside.txt' }, new AbortController().signal).then((v) => v.behavior), new Promise((r) => setTimeout(() => r('CARD'), 1500))])
+  assert.equal(await run(a.id), 'allow')
+  assert.equal((await patch(a.id, 'ask')).status, 200)
+  assert.equal(await run(a.id), 'CARD', 'Supervised asks although the Bot skips')
+  assert.equal(await run(b.id), 'allow', 'the Bot\'s other session is unchanged')
+  assert.equal((await patch(a.id, 'skip')).status, 200)
+  assert.equal(await run(a.id), 'allow')
+  for (const e of w.ctx.tx.page(bot.id)) if (e.body.kind === 'approval' && (e.body as { status?: string }).status === 'pending') w.ctx.approvals.resolve((e.body as unknown as { approvalId: string }).approvalId, 'deny' as never)
 }))
 
 test('classifier context for an owner-started session is what the owner said to it, not the main chat', opts, () => world(async (w) => {

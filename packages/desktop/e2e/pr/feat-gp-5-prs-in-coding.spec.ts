@@ -67,6 +67,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
+  await expect(tab.getByTestId('dp-pr-state')).toBeVisible() // the pull request is named once, in its own section
   await shot(`after-session-header-${size}`)
   // the header must not stagger or overlap: the view buttons sit on one line, nothing overlaps another, the title is not cut
   const geo = await tab.locator('.ct-head > .ct-row:first-child').evaluate((row) => {

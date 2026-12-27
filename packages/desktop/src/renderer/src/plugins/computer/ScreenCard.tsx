@@ -1,6 +1,7 @@
 import type { Agent, DisplayResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
+import { useApp } from '../../context'
 import { on, requestPane } from '../../lib/bus'
 import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from './screen'
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../../lib/screenLink'
@@ -9,9 +10,10 @@ import { askConfirm, Skeleton, Button, Tip } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
 import { t } from '../../../../shared/i18n'
 
-/** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
-export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: the tab says what it is, and the button says Take over. */ tab?: boolean }) {
+/** The Bot's screen: live and view-only by default, with an explicit Take over / Hand back. Remount (key) per Bot. */
+export function ScreenCard({ agent }: { agent: Agent }) {
   const id = agent.id
+  const { devMode } = useApp()
   const [d, setD] = useState<DisplayResponse | null>(null)
   const [conn, setConn] = useState<Conn>('idle')
   const [ctl, setCtl] = useState(INITIAL_CONTROL)
@@ -40,7 +42,7 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
     if (claim.current) { claim.current.viewOnly = viewOnly(r.state); refreshScreen(id) }
     clearTimeout(idleTimer.current)
     if (r.state.on) idleTimer.current = setTimeout(() => void apply('idle'), CONTROL_IDLE_MS)
-    if (r.effect === 'confirm-dialog') return apply(await askConfirm({ title: t('Take control?'), body: "You'll control this Bot's screen. It will pause while you do.", confirmLabel: t('Take control') }) ? 'confirm' : 'cancel')
+    if (r.effect === 'confirm-dialog') return apply(await askConfirm({ title: t('Take over?'), body: "You'll control this Bot's screen. It will pause while you do.", confirmLabel: t('Take over') }) ? 'confirm' : 'cancel')
     if (r.effect === 'post-on') await api.setDisplayControl(id, true).catch((x) => { setErr(x); void apply('off') })
     if (r.effect === 'post-off') {
       const n = noteRef.current.trim()
@@ -112,7 +114,7 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
     const t0 = Date.now(), tick = setInterval(() => setWaking(Math.floor((Date.now() - t0) / 1000)), 1000)
     try { setD(await api.wakeDisplay(id)); setConn('idle') } catch (e) { setErr(e) } finally { clearInterval(tick); setWaking(null) }
   }
-  const v = screenView(d, conn)
+  const v = screenView(d, conn, agent.name)
   const working = v.live && !ctl.on && agent.status === 'working'
   const bar = controlBar(ctl, v.live, agent.name)
   const copy = (t: string) => void navigator.clipboard?.writeText(t)
@@ -125,12 +127,12 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
   return (
     <section className={`pane-section screen-card${pop ? ' popped' : ''}`}>
       <ErrorBanner error={err} onRetry={() => { setErr(null); void refresh() }} onDismiss={() => setErr(null)} />
-      <div className="row gap">
+      {v.badge && <div className="row gap">
         <span className="grow" /> {/* the Computer pane's one heading ("Bot's computer") is above */}
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
-      </div>
+      </div>}
       <div className="row gap wrap">
-        <Tip label={t('Mouse and keyboard go to the Bot\'s screen. It will pause while you do.')}><button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? t('Hand back') : tab ? t('Take over') : t('Take control')}</button></Tip>
+        <Tip label={t('Mouse and keyboard go to the Bot\'s screen. It will pause while you do.')}><Button size="sm" variant={ctl.on ? 'secondary' : 'primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? t('Hand back') : t('Take over')}</Button></Tip>
         {ctl.on && <input className="input grow" aria-label={t('Note for the Bot')} placeholder={t('Note for the Bot (optional)')} maxLength={500} value={note} onChange={(e) => { noteRef.current = e.target.value; setNote(e.target.value) }} />}
         {!ctl.on && <span className="grow" />}
         <Button aria-pressed={fit} onClick={() => setFit((x) => !x)} variant="ghost" size="sm">{fit ? t('Fit') : '100%'}</Button>
@@ -145,7 +147,7 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
         {!v.live && d && (
           <div className="screen-placeholder">
             {waking !== null ? <span>{`Waking… ${waking}s`}</span> : v.canWake ? <Button onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</Button> : <span>{v.placeholder}</span>}
-            {d.display === 'unavailable' && d.state !== 'unavailable' && <Button onClick={() => copy('pnpm box:build')} size="sm">{t('Copy build command')}</Button>}
+            {devMode && d.display === 'unavailable' && d.state !== 'unavailable' && <Button onClick={() => copy('pnpm box:build')} size="sm">{t('Copy build command')}</Button>}
           </div>
         )}
         {full && <Button type="button" aria-label={t('Exit full screen')} onClick={toggleFull} size="sm" className="screen-exit">{t('Exit full screen')}</Button>}
