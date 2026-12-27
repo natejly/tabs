@@ -48,4 +48,7 @@ test('a steer acknowledgement is not the Bot answering: the steer still says wai
   assert.equal(answeredAfter([s, ack, { ...reply, body: { ...reply.body, streaming: true } }], 's'), false)
   assert.equal(answeredAfter([s, ack, reply], 's'), true)
   assert.equal(answeredAfter([reply, s], 's'), false) // a reply before it does not count
+  const waiting = { entryId: 's', body: { kind: 'user_message', steering: true } }
+  assert.equal(answeredAfter([waiting, reply], 's'), false) // the running turn's own text, posted before it read this one
+  assert.equal(answeredAfter([{ ...waiting, body: { ...waiting.body, steering: false } }, reply], 's'), true)
 })

@@ -178,7 +178,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
-        if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
+        if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming && !b.ack) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Replays of old entries must not jump the view.
         if (m.data.createdAt < mountedAt.current - 10_000) return
