@@ -25,6 +25,7 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
   - `keychain` mode: a random 32-byte key in the macOS login keychain (service `Boathouse Backup`, account `<repo-id>`; passphrase mode caches under `<repo-id>.passphrase`, so switching modes never overwrites a key an old repo needs). It is written via `security -i` on stdin, so the key never appears in argv, and read with `security find-generic-password -w`.
   - `passphrase` mode: scrypt(passphrase, salt; N=2^17, r=8, p=1). The derived key (never the passphrase) is cached in the keychain so scheduled runs work, and a restore on a new Mac needs only the passphrase.
   - Nothing key-like is ever written to disk in plaintext. The keychain access is injectable so tests use an in-memory store.
+- **What plugins keep outside the data folder** (manifest hooks `backupSecrets` / `restoreSecrets`; the vault's Keychain key): one manifest entry, `backup-secrets.sealed`, whose object is JSON sealed twice: under HMAC(key, "boathouse-backup-secrets") and then like any object. A restore hands the values to their plugins and never writes the entry out. A version from before the hooks treats it as an ordinary file and restores unreadable bytes.
 - **Retention**: keep the newest N snapshots per target (default 14). After pruning, objects that no snapshot references are removed.
 
 ## Behaviour

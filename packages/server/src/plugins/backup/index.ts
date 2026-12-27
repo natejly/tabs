@@ -13,7 +13,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
-import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
+import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type Mode, type Secrets } from './engine.js'
 
 /** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
 export const deps: { keys?: KeyStore; home: string; volumes: string; platform: NodeJS.Platform } = { home: os.homedir(), volumes: '/Volumes', platform: process.platform }
@@ -78,6 +78,32 @@ export function sweepStaleTmp(root: string): void {
   try { for (const e of fs.readdirSync(root)) if (e.startsWith('backup-tmp-')) fs.rmSync(path.join(root, e), { recursive: true, force: true }) } catch { /* root unreadable: nothing to sweep */ }
 }
 
+/** What each plugin keeps outside the data folder, and a line for the owner for each one that could not be read (that never fails the backup). */
+async function gatherSecrets(ctx: Ctx): Promise<{ secrets: Secrets; missing: string }> {
+  const secrets: Secrets = {}, missing: string[] = []
+  for (const p of ctx.plugins.list()) {
+    try {
+      const v = await p.backupSecrets?.(ctx)
+      if (!v || !Object.keys(v).length) continue
+      Object.values(v).forEach(rememberSecret)
+      secrets[p.id] = v
+    } catch (e) { missing.push(redact(errMsg(e))) }
+  }
+  return { secrets, missing: missing.join(' ') }
+}
+/** Hands each plugin its own values, or none, for the folder just restored. Returns what the owner should know. */
+async function returnSecrets(ctx: Ctx, dest: string, secrets: Secrets | undefined): Promise<string[]> {
+  for (const v of Object.values(secrets ?? {})) Object.values(v).forEach(rememberSecret)
+  const warnings: string[] = []
+  for (const p of ctx.plugins.list()) {
+    try {
+      const w = await p.restoreSecrets?.(ctx, dest, secrets?.[p.id])
+      if (w) warnings.push(redact(w))
+    } catch (e) { warnings.push(redact(`${p.name}: some of its data may not open in the restored folder (${errMsg(e)})`)) }
+  }
+  return warnings
+}
+
 /** One backup pass over every chosen target. Single-flight; a failing target never stops the others. */
 export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   const mid = repoIdOf(ctx)
@@ -91,6 +117,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
     tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-')) // inside the try: a failure here must not leave `busy` stuck
     const db = path.join(tmp, 'server.db')
     await ctx.db.backup(db)
+    const { secrets, missing } = await gatherSecrets(ctx) // after the database copy, so a key made meanwhile is never missing for a row that is in it
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
     const files = listFiles(ctx.cfg.dataRoot, [tmp, path.join(ctx.cfg.dataRoot, 'engine-profiles') /* CLI sign-ins stay out of backups */, ...bases.map((b) => path.resolve(b))])
     for (const t of TARGETS) {
@@ -101,14 +128,14 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       try {
         const repo = path.join(base, REPO_DIR, mid)
         const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: keysOf(ctx), account: mid })
-        const res = await backup(repo, key, ctx.cfg.dataRoot, db, files)
+        const res = await backup(repo, key, ctx.cfg.dataRoot, db, files, secrets)
         const lastFull = runs(ctx).targets[t]?.fullAt
         const full = !lastFull || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
         const v = await verify(repo, key, res.snapshot, full ? undefined : new Set(res.added))
         if (v.ok) prune(repo, key, c.keep)
         else quarantine(repo, res.snapshot, v.errors)
         const fullAt = v.ok && full ? at : lastFull
-        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
+        r.targets[t] = v.ok ? { at, status: 'ok', ...(missing && { message: missing }), snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
       } catch (e) { r.targets[t] = { at, status: 'error', message: redact(errMsg(e)) } }
     }
   } finally {
@@ -270,8 +297,9 @@ function routes(app: Hono, ctx: Ctx): void {
     try {
       fs.mkdirSync(dest, { recursive: true })
       const res = restore(repo, key, b.snapshot, dest)
-      ctx.audit.log('backup_restore', undefined, { files: res.files })
-      return c.json({ dest, files: res.files })
+      const warnings = await returnSecrets(ctx, dest, res.secrets)
+      ctx.audit.log('backup_restore', undefined, { files: res.files, warnings: warnings.length })
+      return c.json({ dest, files: res.files, warnings })
     } catch (e) { throw new HttpError(400, errMsg(e)) }
   })
 }
