@@ -9,6 +9,8 @@ import { sessions as codeSessions } from '../claude-code/store.js'
 import { accounts, invalidId, needsGrant, permsOf } from '../google/client.js'
 import { backupStale } from '../backup/index.js'
 import { hasModelRoute } from '../onboarding/models.js'
+import { lastBackupProblem } from '../../db.js'
+import { copyDate } from './restored.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
@@ -58,6 +60,8 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const model = ctx.settings.globalModel()
   // Pasted API keys are gone: the routes are the Claude plan, ChatGPT, a local server, Cursor and Grok; the fix names them all.
   if (!hasModelRoute(ctx)) out.push({ id: 'model', title: 'No model is connected', summary: `Fix: turn on the Claude plan, sign in with ChatGPT, start a local model server, or turn on Cursor or Grok in ${SETTINGS_PATHS.connect}. The current model is ${model || 'not set'}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
+  const copy = copyFinding(ctx)
+  if (copy) out.unshift(copy)
   // No Mac row: it has nowhere useful to send the owner (pairing happens in the Tabs app itself), and every row on the card needs a button.
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
@@ -80,6 +84,18 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in ${SETTINGS_PATHS.stopAll}.`, go: { label: 'Open Safety', navigate: 'settings:safety' } })
   }
   return out
+}
+
+/** The daily copy of the database: damage in it, or no new copy. No button: the way back is outside the app. Short: the Bot gets 300 characters of title and text. */
+function copyFinding(ctx: Ctx): Finding | undefined {
+  const p = lastBackupProblem(ctx.db), root = ctx.cfg.dataRoot
+  if (!p) return
+  const newest = p.backupAt ? `Newest good copy: ${copyDate(ctx, p.backupAt)}.` : 'There is no good copy.'
+  if (!p.damaged) return { id: 'db-copy', parts: ['failed'], title: 'The daily copy of the database failed', summary: `"${p.error.slice(0, 80)}". ${newest} Fix: check that the disk with ${root} works. Tabs tries again every hour.` }
+  return {
+    id: 'db-copy', parts: ['damaged'], title: 'The database may be damaged',
+    summary: `Its daily copy failed a check. ${newest} Fix: ${p.backupAt ? `to go back to it, quit Tabs, move server.db out of its folder and start Tabs again. Anything newer is lost. The folder is ${root}.` : `restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
+  }
 }
 
 /** Armed heartbeats and active routines whose Bot's model refuses unattended turns. Reminders never call the model. Cheap: no probing. */
@@ -178,10 +194,11 @@ export function watchResume(ctx: Ctx, run: () => void, delayMs: number): () => v
   return () => { off(); clearTimeout(timer) }
 }
 
-/** Re-run the full check (it spawns probes, and publishHealth replaces the whole item) only when the disk band changes. Not gated on halted. */
+/** Re-run the full check (it spawns probes, and publishHealth replaces the whole item) only when the disk band or the daily copy's finding changes. Not gated on halted. */
 export function watchDisk(ctx: Ctx, run: () => void, everyMs: number): () => void {
-  let known = diskBand(ctx)
-  const t = setInterval(() => { const b = diskBand(ctx); if (b !== known) { known = b; run() } }, everyMs)
+  const now = () => `${diskBand(ctx)} ${copyFinding(ctx)?.parts}`
+  let known = now()
+  const t = setInterval(() => { const b = now(); if (b !== known) { known = b; run() } }, everyMs)
   t.unref()
   return () => clearInterval(t)
 }
