@@ -1,0 +1,12 @@
+[Unit]
+Description=Finish or undo an interrupted Tabs update
+After=local-fs.target
+Before=tabs-server.service tabs-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# /run/tabs holds the "hold" and "maintenance" markers. Only root writes them.
+RuntimeDirectory=tabs
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/sbin/tabs-server boot

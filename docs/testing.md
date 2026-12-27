@@ -57,3 +57,5 @@ It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourl
 ## CI
 
 `.github/workflows/pr.yml` runs `pnpm typecheck` + `pnpm test:scoped` on pull requests.
+
+`.github/workflows/hosted-setup.yml` runs `scripts/hosted-setup.test.mjs` on Ubuntu for a pull request that changes `packaging/hosted`. On macOS most of those tests are skipped. A change there also runs that file in `pnpm test:scoped`. On Ubuntu the firewall tests need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, or they are skipped too.
