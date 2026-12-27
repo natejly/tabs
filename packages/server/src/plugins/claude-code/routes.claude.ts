@@ -21,6 +21,7 @@ import { addEvent, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 import { readImage } from './toolimages.js'
 import { readMedia } from './sendmedia.js'
+import { fileStream, opener } from '../../uploads/filestream.js'
 import { workflowScript } from './workflowscript.js'
 
 /**
@@ -124,9 +125,10 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
     const nm = (c.req.query('name') ?? 'file').replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 120) || 'file'
     const ext = c.req.param('name').split('.').pop()!
     const filename = ext === 'bin' || /\.[A-Za-z0-9]{1,6}$/.test(nm) ? nm : `${nm}.${ext}`
-    const body = fs.readFileSync(m.path)
-    return new Response(new Uint8Array(body), { headers: {
-      'content-type': m.mime, 'content-length': String(body.length), 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600',
+    const f = fileStream(opener(m.path)) // any size
+    if (!f) throw new HttpError(404, 'No such file')
+    return new Response(f.body, { headers: {
+      'content-type': m.mime, 'content-length': String(f.size), 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; sandbox", 'cross-origin-resource-policy': 'same-origin',
     } })

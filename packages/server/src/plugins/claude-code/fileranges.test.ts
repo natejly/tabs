@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FileRefused, readRange, readRaw } from './worktreefiles.js'
+import { FileRefused, MAX_RAW, readRange, readRaw, streamRaw } from './worktreefiles.js'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rng-'))
 const c = { root: dir }
@@ -25,6 +25,21 @@ const c = { root: dir }
     assert.equal(readRange(c, 'a.bin', 0).binary, true)
     assert.equal(readRaw(c, 'p.png').mime, 'image/png')
     assert.throws(() => readRaw(c, 'a.bin'), FileRefused)
+  })
+  test('a video or a download of any size is served whole, a piece at a time; the same files are refused', async () => {
+    const size = MAX_RAW + 1
+    for (const n of ['v.mp4', 'd.bin']) { fs.writeFileSync(path.join(dir, n), 'start'); fs.truncateSync(path.join(dir, n), size) }
+    assert.throws(() => readRaw(c, 'v.mp4'), /Too large/) // whole in memory: still capped
+    for (const [n, any] of [['v.mp4', false], ['d.bin', true]] as const) {
+      const r = streamRaw(c, n, any)
+      let got = 0, most = 0
+      for await (const b of r.body as ReadableStream<Uint8Array>) { got += b.length; most = Math.max(most, b.length) }
+      assert.deepEqual([r.size, got, most <= 1024 * 1024], [size, size, true], n)
+      fs.rmSync(path.join(dir, n))
+    }
+    fs.writeFileSync(path.join(dir, '.env'), 'K=1')
+    assert.throws(() => streamRaw(c, 'a.bin'), FileRefused)
+    assert.throws(() => streamRaw(c, '.env', true), FileRefused)
   })
 
 import { detectEncoding, readFile } from './worktreefiles.js'

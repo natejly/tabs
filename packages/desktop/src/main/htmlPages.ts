@@ -32,9 +32,12 @@ const auth = async () => ({ authorization: `Bearer ${await checkedToken()}` })
 const api = async <T>(path: string): Promise<T | null> => {
   try { const r = await fetch(`${serverUrl()}${path}`, { headers: await auth(), signal: AbortSignal.timeout(15_000) }); return r.ok ? ((await r.json()) as T) : null } catch { return null }
 }
-interface LibFile { id: string; name: string; path?: string; agentId: string; ownerKind?: string; blobId?: string; text?: string }
+interface LibFile { id: string; name: string; path?: string; agentId: string; ownerKind?: string; blobId?: string; text?: string; size?: number }
 const libPath = (f: LibFile): string => f.path ?? f.name
+/** The page itself is held whole (its hash decides whether it may use the internet); what it loads is streamed at any size. */
 const MAX = 100 * 1024 * 1024
+const TOO_BIG = `This page is over ${MAX / 1024 / 1024} MB, too large to show here. Open it in your browser instead.`
+const blobOf = (att: boolean, f: LibFile): string | null => (f.blobId || (!f.text && f.size) ? `${serverUrl()}${att ? '/api/attachments' : '/api/files'}/${encodeURIComponent(f.id)}/blob` : null) // no text but a size: only the folder holds it
 
 export type OpenResult = { ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }
 
@@ -51,9 +54,11 @@ const netAllowed = (b: Buffer): boolean => allowList().includes(hashOf(b))
 
 /** A Library file's bytes (text or the stored blob), or null. */
 async function libBytes(att: boolean, f: LibFile): Promise<Buffer | null> {
-  if (f.blobId) {
-    const r = await auth().then((headers) => fetch(`${serverUrl()}${att ? '/api/attachments' : '/api/files'}/${encodeURIComponent(f.id)}/blob`, { headers, redirect: 'follow', signal: AbortSignal.timeout(30_000) })).catch(() => null)
-    return r?.ok ? Buffer.from(await r.arrayBuffer()) : null
+  const at = blobOf(att, f)
+  if (at) {
+    const r = await auth().then((headers) => fetch(at, { headers, redirect: 'follow', signal: AbortSignal.timeout(30_000) })).catch(() => null)
+    if (!r?.ok || Number(r.headers.get('content-length')) > MAX) { await r?.body?.cancel().catch(() => {}); return null }
+    return Buffer.from(await r.arrayBuffer())
   }
   return typeof f.text === 'string' ? Buffer.from(f.text, 'utf8') : null
 }
@@ -103,7 +108,8 @@ async function serveDir(reg: Extract<Reg, { kind: 'dir' }>, urlPath: string, ran
   const real = resolveInRoot(reg.root, urlPath === '/' ? reg.entry.slice(reg.root.length) : urlPath)
   if (!real || !mayServe(reg.net, real === reg.entry)) return text(404, 'Not found') // an internet page is its own file and nothing beside it
   const st = await stat(real).catch(() => null)
-  if (!st || st.size > MAX) return text(404, 'Not found')
+  if (!st) return text(404, 'Not found')
+  if (st.size > MAX && isHtmlFileName(real)) return text(413, TOO_BIG)
   reg.served.set(real, st.mtimeMs)
   if (/\.html?$/i.test(real)) return body(reg, real, await readFile(real))
   const r = await net.fetch(pathToFileURL(real).toString(), { bypassCustomProtocolHandlers: true, ...(range ? { headers: { range } } : {}) }) // streams, and answers ranges for video
@@ -126,6 +132,13 @@ async function serveLib(reg: Extract<Reg, { kind: 'lib' }>, urlPath: string): Pr
   }
   if (!f) return text(404, 'Not found')
   reg.served.add(f.id)
+  const at = blobOf(reg.att, f)
+  if (at && !isHtmlFileName(libPath(f))) { // a picture, a film, data: passed on as it comes
+    const r = await fetch(at, { headers: await auth(), redirect: 'follow' })
+    const len = r.headers.get('content-length')
+    return r.ok && r.body ? new Response(r.body, { headers: headers(libPath(f), reg.net, len ? { 'content-length': len } : {}) }) : text(404, 'Not found')
+  }
+  if ((f.size ?? 0) > MAX) return text(413, TOO_BIG)
   const bytes = await libBytes(reg.att, f)
   return bytes ? body(reg, libPath(f), bytes) : text(404, 'Not found')
 }

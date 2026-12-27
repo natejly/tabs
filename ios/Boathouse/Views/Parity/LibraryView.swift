@@ -75,7 +75,7 @@ struct LibraryView: View {
         }
         .searchable(text: $query, prompt: "Search titles and contents")
         .refreshable { await load() }
-        .photosPicker(isPresented: $showPhotos, selection: $picks, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .photosPicker(isPresented: $showPhotos, selection: $picks, maxSelectionCount: nil, matching: .any(of: [.images, .videos]))
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
             Task { await upload(urls.compactMap(Self.copyOut)) }

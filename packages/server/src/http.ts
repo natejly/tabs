@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, MESSAGE_FILES, MESSAGE_IMAGES, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -28,12 +28,13 @@ import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
-import { isStreamedUploadPath } from './uploads/multipart.js'
+import { isStreamedUpload } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
+/** The largest /api/* body a route may hold in memory (JSON, or raw bytes). Files go through the routes that stream to disk, which have no size limit. */
 const MAX_API_BODY = 64 * 1024 * 1024
+const BODY_TOO_LARGE = 'That is too large to send in one request (over 64 MB). Attach it as a file instead.'
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -103,9 +104,9 @@ const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
   text: z.string().max(1_000_000),
-  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(MESSAGE_IMAGES, `Up to ${MESSAGE_IMAGES} pictures can sit in the message itself; attach the rest as files`).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
-  attachments: z.array(z.string().min(1)).max(10).optional(),
+  attachments: z.array(z.string().min(1)).max(MESSAGE_FILES, `One message can carry up to ${MESSAGE_FILES} files; send the rest in another message`).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   now: z.boolean().optional(),
@@ -139,13 +140,13 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  // Every body, whatever its Content-Type (c.req.json() ignores it); the routes that stream a file to disk check the free space instead.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
-    // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
-    if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    // Only registered routes are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped. Nothing is read here: the sign-in check below runs before any route touches the body.
+    if (isStreamedUpload(c.req.method, new URL(c.req.url).pathname, c.req.header('content-type'))) return next()
     const len = c.req.header('content-length')
-    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: BODY_TOO_LARGE }, 413) : next()
     const raw = c.req.raw.body
     if (!raw) return next()
     const reader = raw.getReader()
@@ -155,7 +156,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         const { done, value } = await reader.read()
         if (done) return ctl.close()
         size += value.length
-        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, BODY_TOO_LARGE)) }
         ctl.enqueue(value)
       },
       cancel: (why) => reader.cancel(why),

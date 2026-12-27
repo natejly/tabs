@@ -23,6 +23,8 @@ export interface JobBind {
   homeAgentId?: string
   /** Bot-to-Bot chain length of the starting turn (the finish wake carries it). */
   chain?: number
+  /** See Task.foreground. */
+  foreground?: true
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
   /** See Task.quietEnd. */

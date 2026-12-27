@@ -116,7 +116,7 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
         : !s.remote && (AGENT_MCP_TOOLS as readonly string[]).includes(p.name) ? (p.name === AGENT_MCP_READ ? Promise.resolve(callAgentRead(ctx)) : park(p, extra, (done) => void callAgentWrite(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e))))))
         : !s.remote && (WT_TOOLS as readonly string[]).includes(p.name) ? park(p, extra, (done) => void wtIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
-        : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
+        : media && p.name === SEND_TOOL ? callMedia(ctx, s.id, p.arguments ?? {})
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),
     })
   } catch { return } // no host for this session; it runs without

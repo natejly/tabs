@@ -10,7 +10,7 @@ import { csv, docx, hello, pdf, png, xlsx } from '../../uploads/fixtures/make-fi
 import { FakeClaude, holdFirstCall, makeCtx, text, waitFor } from '../../testutil.js'
 import { attachments, expire, type Attachment } from './attach.js'
 import { caps, diskFiles } from './disk.js'
-caps.files = 50 // these tests exercise the cap; the real one is 500
+caps.files = 50 // these tests exercise the cap; the real one is 5000
 
 const A = { authorization: 'Bearer tok' }
 function withCtx(fn: (x: { ctx: Ctx; a: string; app: ReturnType<typeof createApp>; claude: FakeClaude }) => Promise<void>, script: ConstructorParameters<typeof FakeClaude>[0] = []): Promise<void> {

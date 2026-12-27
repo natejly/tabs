@@ -19,7 +19,8 @@ import { classify, policyInput, touchesOwnerData } from './policy.js'
 import { beginTurn, endTurn } from './checkpoint.js'
 import * as gitMod from './git.js'
 import { save, stop } from './runner.js'
-import { dirBytes, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot, scratchRootProblem } from './scratch.js'
+import { disk } from '../../uploads/blobs.js'
+import { capOf, dirBytes, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot, scratchRootProblem, sessionCapOf } from './scratch.js'
 import { checkDest, checkDestWarn, enforceCap, moveEnv } from './scratchops.js'
 import { shipAllowed } from './ship.js'
 import { config, DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
@@ -625,6 +626,14 @@ t('cleanup: a project that was a scratch folder is not touched by scratch deleti
   assert.equal(removeScratchDir(x.ctx, path.join(scratchRoot(x.ctx), 'linky')), false)
   assert.ok(fs.existsSync(path.join(outside, 'keep.txt')))
   for (const d of [dest, outside]) fs.rmSync(d, { recursive: true, force: true })
+})
+
+t('caps follow the free disk: a share of it, never under what they always were, and the least when it cannot be told', hold, async (x) => {
+  const was = disk.free, GB = 1024 ** 3
+  const at = (free: () => number) => { disk.free = free; return [capOf(x.ctx) / GB, sessionCapOf(x.ctx) / GB] }
+  try {
+    assert.deepEqual([at(() => GB), at(() => 100 * GB), at(() => 4000 * GB), at(() => { throw new Error('no such folder') })], [[2, 1], [25, 10], [200, 50], [2, 1]])
+  } finally { disk.free = was }
 })
 
 t('cap: a new scratch session is refused once scratch folders use the allowance; deleting one makes room', hold, async (x) => {
