@@ -64,11 +64,11 @@ export function readBotFile(text: string): { file: BotFile; cleaned: boolean } {
   if (v > VERSION) throw new HttpError(400, 'This file was made by a newer version of Tabs. Update Tabs, then import it again.')
   const seen = redactDeep(raw, visible)
   const r = schema.safeParse(seen)
-  if (!r.success) {
+  if (!r.success) { // kept short: the app shows a long message as "Something went wrong"
     const i = r.error.issues[0]!
     const at = i.path.join('.')
-    const what = i.code === 'unrecognized_keys' ? `${at ? `${at}: ` : ''}a Bot file cannot set ${i.keys.slice(0, 5).map((k) => visible(k).slice(0, 40)).join(', ')}` : `${at}: ${i.message}`
-    throw new HttpError(400, `This Bot file cannot be used. ${what.slice(0, 300)}`)
+    const what = i.code === 'unrecognized_keys' ? `A Bot file cannot set ${i.keys.slice(0, 5).map((k) => visible(k).slice(0, 40)).join(', ')}` : `${at}: ${i.message}`
+    throw new HttpError(400, `This Bot file cannot be used. ${what.slice(0, 120)}`)
   }
   return { file: r.data, cleaned: JSON.stringify(seen) !== JSON.stringify(redactDeep(raw, (s) => s.replace(/\r\n?/g, '\n'))) }
 }
