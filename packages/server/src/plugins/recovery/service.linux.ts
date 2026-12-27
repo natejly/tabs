@@ -39,7 +39,7 @@ export function linuxSpec(dataRoot: string, port: number): ServiceSpec | { why: 
 const spec = (s: string) => s.replace(/%/g, '%%')
 const quoted = (s: string) => `"${spec(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 const arg = (s: string) => quoted(s).replace(/\$/g, '$$$$')
-/** Waits until nothing holds the port (the app's own server does while the app is open): a second server must not boot on the same data folder before it fails to listen. */
+/** Waits until nothing holds the port (the app's own server does while the app is open): without this the service would start and give up again (datalock.ts) for as long as the app is open. */
 export const waitForPort = (port: number): string => `const n=require('net');const t=()=>{const s=n.createServer().once('error',()=>setTimeout(t,2000)).listen(${port},'127.0.0.1',()=>s.close())};t()`
 
 export function unit(s: ServiceSpec): string {

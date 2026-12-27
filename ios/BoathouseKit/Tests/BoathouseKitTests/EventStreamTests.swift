@@ -282,7 +282,8 @@ final class EventStreamTests: XCTestCase {
         first.stop() // nothing listens now: connection refused
         let rec = Recorder()
         let waits = Waits()
-        let es = stream({ port }, rec, stableAfter: 0.3, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
+        // At least 2 s from how long either connection below lives: a busy machine can notice that one opened or closed more than a second late.
+        let es = stream({ port }, rec, stableAfter: 2, base: 0.1, cap: 0.4, waits: waits); es.start(); defer { es.stop() }
         let trying = await eventually(10) { rec.times(.connecting).count >= 3 }
         XCTAssertTrue(trying, "keeps trying while down")
         XCTAssertFalse(rec.states.contains { $0.0 == .connected })
@@ -290,7 +291,7 @@ final class EventStreamTests: XCTestCase {
         let back = Date()
         let srv = try TinyServer(port: port) { req, c in
             c.open()
-            if req.index == 1 { Thread.sleep(forTimeInterval: 0.6); c.close() } // held past stableAfter, then drops
+            if req.index == 1 { Thread.sleep(forTimeInterval: 5); c.close() }   // held past stableAfter, then drops
             else if req.index == 0 { c.close() }                                 // a quick hang-up: backoff grows
             else { _ = c.waitForClientToLeave(10) }
         }
@@ -300,8 +301,8 @@ final class EventStreamTests: XCTestCase {
         guard let connectedAt = rec.times(.connected).first else { return }
         XCTAssertTrue(waits.asked.allSatisfy { $0.wait <= 0.4 * 1.3 }, "no wait is longer than one capped step: \(waits.asked)")
         XCTAssertLessThan(connectedAt.timeIntervalSince(back), 0.4 * 1.3 + 2, "within one backoff step (cap 0.4 s + jitter) of the server returning, plus slack for a busy machine")
-        // request 0 hung up at once (attempt 1), request 1 held 0.6 s (> stableAfter 0.3): the wait after it is the base again.
-        _ = await eventually(10) { srv.requests.count >= 3 }
+        // request 0 hung up at once (attempt 1), request 1 held 5 s (> stableAfter 2): the wait after it is the base again.
+        _ = await eventually(20) { srv.requests.count >= 3 }
         XCTAssertGreaterThanOrEqual(srv.requests.count, 3)
         XCTAssertEqual(waits.asked.last?.step, 0, "backoff was reset by the stable connection: \(waits.asked)") // request 2 stays open, so its wait is the last one
         XCTAssertGreaterThan(waits.asked.dropLast().last?.step ?? 0, 0, "and had grown before it")
