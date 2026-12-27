@@ -220,8 +220,11 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     } catch { /* the server may be gone when a spec killed it on purpose */ }
     const page = await mainWindow(env.app)
     // The window opened at the app's own 1280x840 on a worker's first test (the launch-time setContentSize lost to the app's window setup), and a spec may resize it: every test starts at the project's size.
-    await setMainSize(env.app, page, size.width, size.height)
-    await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight]), { message: 'the window is the project size' }).toEqual([size.width, size.height])
+    // Set again on each try: on a screen smaller than the project (CI's Mac), macOS can cut the height to the screen when the window is first shown, after our size went in.
+    await expect.poll(async () => {
+      await setMainSize(env.app, page, size.width, size.height)
+      return page.evaluate(() => [innerWidth, innerHeight])
+    }, { message: 'the window is the project size' }).toEqual([size.width, size.height])
     const errors: string[] = []
     // A session's /events/stream and the Details panel's polled /details, /ports, /lineage, /git and /scripts: a spec that stubs fetch for a fake session cannot stub EventSource, so the 404 only means "poll instead" (and it can land during the next test's setup, before that spec's allow-console-error). Same for the Files panel's /api/files/trash and /tree of a crew a spec just deleted (the request was already in flight; the panel keeps its list), and for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
     // A spec that breaks something on purpose (a route stub that answers garbage) lists the console errors it expects: test.info().annotations.push({ type: 'allow-console-error', description: '<regex source>' }).
