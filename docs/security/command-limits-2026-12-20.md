@@ -28,6 +28,7 @@ A command the owner approves runs on this computer outside the sandbox, with the
 - Only the owner's own sign-in helpers are asked.
 - A repository does not decide whether a commit or a tag is signed, or with which program. Commits and tags are signed when the owner's own git settings say so, with the owner's program and key.
 - Options that a repository adds to a merge, a rebase or a push are off (`branch.*.mergeOptions`, `rebase.instructionFormat`, `push.pushOption`, `push.followTags`, `remote.*.mirror`).
+- Git's record of earlier conflicts (`rerere`) is off, also when the owner uses it: git takes the names of the files for it from a list that the Bot can write.
 
 **Filters.** A file that has to go through a filter (`filter.*.required`, which git-crypt and a local Git LFS set) is not stored without it: git stops, and the result says why. A filter that the owner set up under the same name is used instead. A filter that is not required is left out, as git does when it is not set up, so the file goes in as it is.
 
@@ -36,10 +37,15 @@ A command the owner approves runs on this computer outside the sandbox, with the
 **When nothing runs.** The command is refused, with the reason, when:
 
 - there are more than 100,000 folders or 200 repositories to check, or a folder or a repository's settings cannot be read;
-- a repository goes on outside the Bot's computer: its working folder or its git folder is there, a link leads to a repository there, or the command goes into one there. A repository that the owner allowed as a clone source is fine. A link inside a git folder may not lead outside at all, because git writes through it;
+- a repository goes on outside the Bot's computer: its working folder, its git folder or more of its objects (`objects/info/alternates`) are there, a link leads to a repository there, or the command takes git into one there. A repository that the owner allowed as a clone source is fine. A link inside a git folder may not lead outside at all, because git writes through it;
+- the index of a repository names a file that is not in its working folder, or one in a `.git` folder. Git does not check that itself, and `git add -A`, `git restore .` or `git rm` would read, write or delete the file. The same goes for a tracked file behind a link that leads outside, which `git rm` would delete;
+- git's own files are where git also writes working files: a link in a git folder, or a `.git` that is a file or a link, leads into a working folder. A checkout could then change the settings after they were read. Links in `hooks` and `info` are fine;
 - a repository has a setting that git does not let another value replace. Those are included settings files, the program that answers a push or a fetch at the other end, `remote.*.push`, `gc.recentObjectsHook`, `gc.repackFilterTo`, `imap.*`, `sendemail.*`, and `credential.*` settings other than the helper, the user name and `useHttpPath`;
 - the command can go on with a rebase, and the list of steps that the repository kept for it has anything but git's own steps in it (`exec` runs a program);
-- the command can push, and a repository says in another way which branch that goes to: a file in `.git/remotes` or `.git/branches`, or a name that stands for another branch. In a plain command only the names it pushes count.
+- the command can go on with a rebase, a cherry-pick or a revert, and the repository kept a merge strategy for it that is not git's own (git runs a program for another one);
+- the command can push, and a repository says in another way which branch that goes to: a file in `.git/remotes` or `.git/branches`, or a name that stands for another branch, also when it is a file beside `refs` in the git folder. In a plain command only the names it pushes count.
+
+A command takes git into a folder with `cd`, `git -C`, `--git-dir` or `--work-tree`. A folder outside that it only copies from or deletes (`cp`, `mv`, `rm`, `rsync`) may be in a repository. When only the shell can read the command, because it has a variable, a pattern or output to a file in it, any folder that it names counts.
 
 `ws_pr_open` follows the same rules when it is approved, and its push names the branch in full on both sides.
 
@@ -47,7 +53,7 @@ A command the owner approves runs on this computer outside the sandbox, with the
 
 **Where a push can go.** To a web or ssh address, or to a repository on this computer that the owner allowed as a clone source. A fetch and a pull follow the same rule. For a repository on this computer, git itself is asked for the final address of each push, fetch and pull, with the settings the command gets, and that has to be the allowed path itself. This works in a plain command: `cd`, the usual git commands that stay in the repository (`add`, `commit`, `status`, `switch` and so on), `gh pr`, `gh issue` and `gh run`, and programs that only read, such as `ls`, with no variables, patterns, groups, background commands or output to a file. A push without a remote's name cannot follow a step that can change the branch or its remote (`switch`, `branch`, `stash branch`, `rebase <upstream> <branch>`, `rebase --continue`). In any other command git uses no repository on this computer as a remote, and the result says to ask for the push on its own. A pull from a repository on this computer does not go on to submodules.
 
-**What to know.** Because hooks are off, a repository that uses Git LFS needs `git lfs push` before the push. What the command itself starts (a script, `npm`) or unpacks is not limited, and it can read what the owner can read. The card does not show where a remote's name leads. In the sandbox a command has a `/tmp` and a `/dev/shm` of its own, which are gone when it ends.
+**What to know.** Because hooks are off, a repository that uses Git LFS needs `git lfs push` before the push. What the command itself starts (a script, `npm`) or unpacks is not limited, and it can read what the owner can read. The checks see what is there when the command starts, not every folder or link that it brings in on the way. The card does not show where a remote's name leads. In the sandbox a command has a `/tmp` and a `/dev/shm` of its own, which are gone when it ends.
 
 ## Taint gates in the Bot computer tools
 

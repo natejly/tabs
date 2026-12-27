@@ -5,16 +5,16 @@ import { promisify } from 'node:util'
 import { execPairsOf, HARDEN } from '../../gitenv.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
-import { inTheWay } from './gitfiles.js'
+import { inTheWay, isWorkingPath } from './gitfiles.js'
 import { resolveIn } from './home.js'
-import { inRepository, repositorySearch, topOf } from './nested.js'
+import { fold, inRepository, isGitName, partsOf, repositorySearch, topOf } from './nested.js'
 import { plainSteps, tripsOf, type Trip } from './plaincommand.js'
 import { pathValues, segments } from './policy.js'
 
 // Git for a command the owner approved. It uses the owner's sign-in in a repository the Bot set up, so git does what the approval card shows: the repository's own hooks, aliases, helper programs and connection settings stay off.
 
 type Env = NodeJS.ProcessEnv
-const git = async (args: string[], cwd: string, env: Env): Promise<string> => String((await promisify(execFile)('git', args, { cwd, env, timeout: 10_000, maxBuffer: 4 * 1024 * 1024 })).stdout)
+const git = async (args: string[], cwd: string, env: Env, maxMb = 4): Promise<string> => String((await promisify(execFile)('git', args, { cwd, env, timeout: 10_000, maxBuffer: maxMb * 1024 * 1024 })).stdout)
 
 /** What a message calls the repository at `dir`, its folder or its git folder. */
 const nameOf = (dir: string): string => path.basename(dir.replace(/[\\/]\.git$/i, ''))
@@ -78,41 +78,90 @@ function replaced({ key, value }: Setting, owner: Setting[]): [string, string][]
 
 /** Each folder's git settings are read before the command starts, so it may not name any number of them. */
 const FOLDERS_MAX = 40
+/** Does word `i` of a step say where git goes? A step that starts git in another way (`sh -c 'git ...'`, `env git ...`) counts with every word, and what a script or `make` does with a folder is not looked at. */
+const takesGit = (words: string[], i: number): boolean => words[0] === 'cd' || (words[0] === 'git'
+  ? ['-C', '-c', '--git-dir', '--work-tree'].includes(words[i - 1]!) || /^--(?:git-dir|work-tree)=/.test(words[i]!)
+  : words.some((w) => /(?:^|[\s;&|(])(?:git|cd|pushd)(?:\s|$)/.test(w)))
 /**
  * Where a command works: `cwd` and each folder in the home that it names. Throws when git would start in a repository outside the home that is not one of `sources`, the owner's own.
- * `plain`: only `cd` and `git -C` take git to a folder, so another name for a folder outside does not matter.
+ * `read`: the steps are what the shell will run, so a folder outside that is only copied from or deleted does not matter.
  */
-function foldersOf(home: string, cwd: string, steps: string[][], plain: boolean, sources: string[]): string[] {
+function foldersOf(home: string, cwd: string, steps: string[][], read: boolean, sources: string[]): string[] {
   const all = [cwd]
   for (const words of steps) for (const [i, word] of words.entries()) for (const v of pathValues(word)) for (const from of [...all]) for (const p of [path.resolve(from, v), path.isAbsolute(v) ? v : `${from}/${v}`]) { // `x/..` is not the same folder for `cd` and `git -C` when x is a link
     let dir: string
     try { if (!fs.statSync(p).isDirectory()) continue; dir = fs.realpathSync.native(p) } catch { continue }
-    if (all.includes(dir) || (!under(dir, home) && (sources.some((s) => under(dir, s)) || (plain && words[0] !== 'cd' && words[i - 1] !== '-C')))) continue
+    if (all.includes(dir) || (!under(dir, home) && (sources.some((s) => under(dir, s)) || (read && !takesGit(words, i))))) continue
     if (!under(dir, home) && inRepository(dir)) throw new Error(`The folder ${v.slice(0, 150)} is in a git repository outside the Bot's computer, so nothing was run.`)
     if (all.push(dir) > FOLDERS_MAX) throw new Error('That command names too many folders to check, so nothing was run.')
   }
   return all.filter((d, i) => !i || under(d, home))
 }
 
-/** What the repositories that git can come to from the folders `at` set, those inside another one too. `may`: what the command could do there, `roam` when it can go to any folder. */
-async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; roam: boolean }): Promise<Setting[][]> {
-  const search = repositorySearch(home, may.roam, sources), all: Setting[][] = [], from = at.map((d) => topOf(home, d))
-  while (from.length) {
-    const repos = await search(from.shift()!)
-    for (let i = 0; i < repos.length; i += 8) await Promise.all(repos.slice(i, i + 8).map(async (dir) => {
-      const settings = (await settingsAt(home, env, dir) ?? []).filter((s) => !own(s)), tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
-      all.push(settings)
-      const stop = inTheWay(dir, may)
-      if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
-      if (may.roam) await noOtherNames(dir, home, env)
-      if (!tree) return
-      const to = await fs.promises.realpath(path.isAbsolute(tree) ? tree : `${dir}/${tree}`).catch((e: NodeJS.ErrnoException) => {
-        if (!['ENOENT', 'ENOTDIR'].includes(e.code ?? '')) throw new Error(`The folder that the repository ${nameOf(dir)} works in could not be checked, so nothing was run.`)
-      })
-      if (!to) return // git goes nowhere either
-      try { from.push(resolveIn(home, to)) } catch { throw new Error(`The repository ${nameOf(dir)} works in a folder outside the Bot's computer, so nothing was run.`) }
-    }))
+/** For a look at a repository before its settings are switched off: git starts nothing, and fetches nothing that is missing. */
+const LOOK: Env = { LC_ALL: 'C', GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' }
+const NOT_ONE = /not a git repository/i // it only looks like one: git goes nowhere either
+/**
+ * Git does not check the paths in an index that it reads. With one that is outside the working folder, a plain `git add -A`, `git restore .` or `git rm` stores, writes or deletes that file, and with one in `.git` it changes the settings that were read here.
+ * `git rm` also follows a link in the place of a folder. `trees`: where the repository works.
+ */
+async function checkIndex(home: string, dir: string, trees: string[], links: Set<string>, env: Env): Promise<void> {
+  if (!fs.existsSync(path.join(dir, 'index'))) return
+  const list = await git([`--git-dir=${dir}`, `--work-tree=${home}`, 'ls-files', '-z'], home, { ...env, ...LOOK }, 256).catch((e: Error) => {
+    if (NOT_ONE.test(e.message)) return ''
+    throw new Error(`The list of files in the repository ${nameOf(dir)} could not be read, so nothing was run.`)
+  })
+  const refuse = (p: string): never => { throw new Error(`The index of the repository ${nameOf(dir)} names ${p.slice(0, 150) || 'a file without a name'}, which is not in its working folder, so nothing was run. Take it out of the index and ask again.`) }
+  const folders = new Set<string>()
+  for (const p of list.split('\0').slice(0, -1)) { if (!isWorkingPath(p)) refuse(p); folders.add(path.posix.dirname(p)) }
+  for (const tree of trees) {
+    const here = new Set([...links].filter((l) => under(l, tree)).map(fold))
+    if (here.size) for (const f of folders) { const names = f.split('/'); if (names.some((_, i) => here.has(fold(path.join(tree, ...names.slice(0, i + 1))))) && !under(real(path.join(tree, f)), home)) refuse(f) }
   }
+}
+
+/** What the repositories that git can come to from the folders `at` set, those inside another one too. `may`: what the command could do there, `roam` when it can go to any folder. */
+async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; goesOn: boolean; roam: boolean }): Promise<Setting[][]> {
+  const search = repositorySearch(home, may.roam, sources), all: Setting[][] = [], from = at.map((d) => topOf(home, d))
+  const repos: string[] = [], tops = new Map<string, string>() // tops: the working folder that a repository's own settings name
+  const each = async (dirs: string[], f: (dir: string) => Promise<void>): Promise<void> => { for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map(f)) }
+  const read = async (dir: string): Promise<void> => {
+    const settings = (await settingsAt(home, env, dir) ?? []).filter((s) => !own(s)), tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
+    all.push(settings); repos.push(dir)
+    const stop = inTheWay(dir, may)
+    if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
+    if (may.roam) await noOtherNames(dir, home, env)
+    if (!tree) return
+    const to = await fs.promises.realpath(path.isAbsolute(tree) ? tree : `${dir}/${tree}`).catch((e: NodeJS.ErrnoException) => {
+      if (!['ENOENT', 'ENOTDIR'].includes(e.code ?? '')) throw new Error(`The folder that the repository ${nameOf(dir)} works in could not be checked, so nothing was run.`)
+    })
+    if (!to) return // git goes nowhere either
+    try { from.push(resolveIn(home, to)) } catch { throw new Error(`The repository ${nameOf(dir)} works in a folder outside the Bot's computer, so nothing was run.`) }
+    tops.set(dir, to)
+  }
+  /** Git comes to it by itself, or the command names it. A folder with a repository's files in it, as a commit can have, is not used otherwise. */
+  const used = (dir: string): boolean => search.trees.has(dir) || at.includes(dir)
+  /**
+   * Git's own files must not be where git also writes working files: a pull or a checkout would change the settings after they were read. Only a folder named `.git` is safe from that.
+   * True when the way to them goes over another working folder. That one can be replaced by a link to any place in the home.
+   */
+  const crosses = (): boolean => {
+    const named = [...tops].filter(([dir]) => used(dir))
+    for (const [dir, to] of named) if (repos.some((r) => under(to, r))) throw new Error(`The repository ${nameOf(dir)} works in a git folder, so nothing was run.`)
+    const trees = [...new Set([...[...search.trees.values()].flatMap((t) => [...t]), ...named.map(([, to]) => to)].map(fold))]; let over = false
+    for (const { name, way } of [...search.ways, ...named.map(([d]) => ({ name: path.relative(home, d), way: [d] }))]) for (const p of way.map(fold)) for (const t of trees) if (under(p, t)) {
+      const n = partsOf(path.relative(t, p)).findIndex(isGitName)
+      if (n < 0) throw new Error(`${name} has git read its own files from a working folder, where a pull or a checkout can change them, so nothing was run. Keep them in a folder named .git and ask again.`)
+      over ||= n > 0
+    }
+    return over
+  }
+  for (let whole = may.roam; ; whole = true) {
+    while (from.length) await each(await search.look(from.shift()!), read)
+    if (!crosses() || whole) break
+    from.push(home)
+  }
+  await each(repos, (dir) => checkIndex(home, dir, tops.has(dir) ? [tops.get(dir)!] : [...search.trees.get(dir) ?? []], search.links, env))
   return all
 }
 
@@ -133,7 +182,7 @@ const standsFor = (repository: string, name: string, branch: string): Error => n
 /** Stops a command that is not plain, so may push any name, when a name in the repository stands for a branch. */
 async function noOtherNames(dir: string, home: string, env: Env): Promise<void> {
   const refs = await git([`--git-dir=${dir}`, 'for-each-ref', '--format=%(if)%(symref)%(then)%(refname) %(symref)%(end)'], home, { ...env, LC_ALL: 'C' }).catch((e: Error) => {
-    if (/not a git repository/i.test(e.message)) return '' // it only looks like one: git goes nowhere either
+    if (NOT_ONE.test(e.message)) return ''
     throw new Error(`The branches of the repository ${nameOf(dir)} could not be read, so nothing was run.`)
   })
   for (const l of refs.split('\n')) { const [name, to] = l.split(' '); if (to?.startsWith('refs/heads/')) throw standsFor(dir, name!, to) }
@@ -197,11 +246,12 @@ const PAIRS_MAX = 256 * 1024
 export async function approvedGit(env: Env, homeDir: string, cwd: string, command: string, sources: string[]): Promise<{ env: Env; note: (output: string) => string }> {
   const home = real(homeDir), start = real(cwd), steps = plainSteps(command), trips = tripsOf(steps, start), allowed = sources.map(real)
   const base: Env = { GIT_CEILING_DIRECTORIES: path.dirname(home), GIT_PROXY_COMMAND: '' } // git looks for a repository in the home, not around it; core.gitProxy: the first one set counts, so it cannot be emptied as a setting
-  const reads = { ...env, ...base }, at = foldersOf(home, start, steps ?? segments(command), !!trips, allowed)
+  const reads = { ...env, ...base }, at = foldersOf(home, start, steps ?? segments(command), !!steps, allowed)
   const here: Setting[][] = []
   for (const d of at) here.push(await settingsAt(d, reads) ?? [])
   // a command that is not plain can go anywhere in the home, and do anything there
-  const may = { push: !trips || trips.some((t) => t.push), rebase: !trips || !!steps?.some((w) => w[0] === 'git' && w.includes('rebase')), roam: !trips }
+  const runs = (...subs: string[]): boolean => !trips || !!steps?.some((w) => w[0] === 'git' && subs.some((s) => w.includes(s)))
+  const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips }
   const owner = here[0]!.filter(own), each = [...here.map((h) => h.filter((s) => !own(s))), ...await repositorySettings(home, trips ? at : [...at, home], reads, allowed, may)]
   const theirs = each.flat(), off = new Map<string, [string, string][]>()
   for (const settings of each) for (const [k, v] of execPairsOf(settings.map((s) => `${s.scope}\0${s.key}\0`).join(''))) {
@@ -212,6 +262,7 @@ export async function approvedGit(env: Env, homeDir: string, cwd: string, comman
   const defaults = [...owner, ...theirs].filter((s) => s.key === 'push.default').map((s) => s.value), ofOwner = ownersFor(owner, 'push.default').at(-1)?.[1] ?? ''
   const pairs: [string, string][] = [...[...off.values()].flat(), ...HARDEN.fixed.filter(([k, v]) => v && !k.startsWith('remote.')), // the empty ones only matter where a repository sets them
     ...owner.filter((s) => SIGNING.test(s.key)).map((s): [string, string] => [s.key, s.value]), ['push.recurseSubmodules', 'no'],
+    ['rerere.enabled', 'false'], // it copies the files that a list in the git folder names, and reads them through links
     ...(defaults.every((v) => ONE_BRANCH.includes(v)) ? [] : [['push.default', ONE_BRANCH.includes(ofOwner) ? ofOwner : 'simple'] as [string, string]]),
     ['safe.bareRepository', 'explicit'], // a folder in a commit can look like a repository, with settings that nobody read
     // An empty helper clears the list, and the owner's own helpers follow, those for one site too (what `gh auth setup-git` writes).

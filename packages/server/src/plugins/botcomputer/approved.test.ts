@@ -4,40 +4,14 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { test, type TestContext } from 'node:test'
-import { FakeClaude, makeCtx } from '../../testutil.js'
-import type { ToolCtx } from '../../tools/types.js'
-import { actionItem, decideAction, queueAction } from './exec.js'
-import { ensureHome } from './home.js'
-import botcomputer from './index.js'
+import { test } from 'node:test'
+import { byGit, clones, filtered, git, hook, identity, LOOKS, ownerSet, repo, setup, stopped, type Setup } from './approved.testutil.js'
+import { actionItem, decideAction } from './exec.js'
 import { SEARCH } from './nested.js'
 import { resetSandboxProbe, sandboxAvailable } from './procs.js'
 import { actionsOf, saveSettings, settingsOf } from './state.js'
-import { botComputerTools } from './tools.js'
 
 // An approved command does what its card shows: git uses the owner's sign-in, and nothing that the Bot's repository names as a program runs with it.
-resetSandboxProbe(false)
-const git = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@x.test', '-c', 'init.defaultBranch=main', ...a], { cwd, env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }).toString()
-
-function setup(t: TestContext) {
-  const m = makeCtx(new FakeClaude([]), undefined, [botcomputer]), ownHome = process.env.HOME
-  t.after(() => { process.env.HOME = ownHome; m.cleanup() })
-  const bot = m.ctx.agents.create({ name: 'Rowan', kind: 'bot' } as never), home = ensureHome(m.ctx, bot.id, 'Rowan')
-  saveSettings(m.ctx, { ...settingsOf(m.ctx, bot.id), autonomy: 'workspace' })
-  const owner = path.join(m.root, 'owner'), ran = path.join(m.root, 'ran.txt')
-  fs.mkdirSync(owner); process.env.HOME = owner
-  /** A program that notes its name, and what it says when git asks it something. */
-  const program = (name: string, says = ''): string => { const f = path.join(m.root, name); fs.writeFileSync(f, `#!/bin/sh\necho ${name} >> '${ran}'\n${says}\n`, { mode: 0o755 }); return f }
-  const app = path.join(home, 'repos', 'app')
-  fs.mkdirSync(app); git(app, 'init', '-q'); git(app, 'commit', '-q', '--allow-empty', '-m', 'first')
-  const approve = async (command: string, cwd = app) => decideAction(m.ctx, queueAction(m.ctx, { agentId: bot.id, kind: 'shell', command, cwd, risk: 'credentials' as never, why: 'w', title: 't', tainted: false }).id, 'approve')
-  const call = (name: string, input: Record<string, unknown>): Promise<string> => botComputerTools.find((x) => x.name === name)!.run(input, { ctx: m.ctx, t: { agent: m.ctx.agents.get(bot.id)! }, signal: new AbortController().signal, turn: { tainted: false }, source: 'routine' } as unknown as ToolCtx)
-  return { ...m, bot, home, app, owner, program, approve, call, ran: () => { const s = fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8').trim().split('\n') : []; fs.rmSync(ran, { force: true }); return s } }
-}
-/** Is a request git's? A Tabs that is open on this computer looks for local servers, and asks this one too. */
-const byGit = (q: http.IncomingMessage): boolean => /^git\//.test(q.headers['user-agent'] ?? '')
-const hook = (repo: string, name: string, program: string): void => { const d = path.join(repo, fs.existsSync(path.join(repo, '.git')) ? '.git/hooks' : 'hooks'); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(program, path.join(d, name)); fs.chmodSync(path.join(d, name), 0o755) }
-
 test('an approved push uses the owner\'s sign-in and none of the programs the repository names', async (t) => {
   const s = setup(t), seen: string[] = []
   const srv = http.createServer((q, r) => { if (byGit(q)) seen.push(Buffer.from((q.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString()); r.writeHead(q.headers.authorization ? 403 : 401, { 'www-authenticate': 'Basic realm="x"' }); r.end() })
@@ -117,14 +91,6 @@ test('an approved command without a repository runs as before, and one whose set
   assert.match((await s.approve(`ls ${Array.from({ length: 45 }, (_, i) => `d${i}`).join(' ')}`, path.join(s.home, 'work'))).result ?? '', /too many folders/)
 })
 
-type Setup = ReturnType<typeof setup>
-const identity = (s: Setup): void => { for (const [k, v] of [['user.name', 'Owner'], ['user.email', 'o@x.test']]) git(s.owner, 'config', '--file', path.join(s.owner, '.gitconfig'), k!, v!) }
-/** A repository in `dir` with one commit. */
-function repo(dir: string, text = 'one'): string { fs.mkdirSync(dir, { recursive: true }); git(dir, 'init', '-q'); fs.writeFileSync(path.join(dir, 'a.txt'), text); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'one'); return dir }
-/** Makes the repository in `dir` name a program that git runs when it looks at a changed file there. */
-function filtered(s: Setup, dir: string, name = 'filter'): void { git(dir, 'config', 'filter.x.clean', s.program(name, 'cat')); fs.writeFileSync(path.join(dir, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(dir, 'a.txt'), 'two') }
-const LOOKS = ['git status --porcelain', 'git diff', 'git add -A && git commit -qm next && git status']
-
 test('the programs of a repository inside another one stay off too', async (t) => {
   const kinds: Record<string, (s: Setup) => void> = {
     'a folder with its own .git': (s) => { const sub = repo(path.join(s.app, 'sub')); git(s.app, 'add', '-A'); filtered(s, sub) },
@@ -195,16 +161,6 @@ test('an approved command does not run when a repository it can come to cannot b
   fs.appendFileSync(path.join(sub, '.git/config'), Buffer.concat([Buffer.from('[filter "'), Buffer.from([0xff]), Buffer.from('"]\n\tclean = x\n')])); await refuses(/repository sub has the git setting filter/)
   fs.rmSync(sub, { recursive: true }); assert.equal((await s.approve('echo x > here.txt')).status, 'done')
 })
-
-/** `mine`: a clone, on the branch `topic`, of a repository that the owner allowed. `up`: a repository of the Bot's own whose hook notes that it ran. */
-async function clones(t: TestContext) {
-  const s = setup(t), up = path.join(s.home, 'work/up.git'), allowed = repo(path.join(s.root, 'allowed')), mine = path.join(s.home, 'repos/mine')
-  identity(s); fs.mkdirSync(up); git(up, 'init', '-q', '--bare'); hook(up, 'pre-receive', s.program('receive'))
-  saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), cloneSources: [allowed] })
-  await s.call('ws_clone', { source: allowed, name: 'mine' }); git(mine, 'checkout', '-qb', 'topic')
-  fs.mkdirSync(path.join(mine, 'docs')); fs.writeFileSync(path.join(mine, 'docs/a.md'), 'x'); git(mine, 'add', '-A'); git(mine, 'commit', '-qm', 'docs')
-  return { ...s, up, allowed, mine }
-}
 
 test('the usual ways to add, commit and push reach the repository the owner allowed', async (t) => {
   const s = await clones(t); let n = 0
@@ -295,12 +251,6 @@ test('a repository does not choose who gets the owner\'s sign-in on the way', as
   assert.deepEqual(await get('remote.origin.proxy', 'http.extraHeader'), ['http://owners.test', 'X: owner'])
 })
 
-const ownerSet = (s: Setup, k: string, v: string): string => git(s.owner, 'config', '--file', path.join(s.owner, '.gitconfig'), k, v)
-/** The approved command does not run at all, and says why. */
-async function stopped(s: Setup, command: string, cwd: string, why: RegExp): Promise<void> {
-  const r = await s.approve(command, cwd); assert.equal(r.status, 'failed', `${command}: ${r.result}`); assert.match(r.result ?? '', why, command); assert.match(r.result ?? '', /so nothing was run/); assert.deepEqual(s.ran(), [], command)
-}
-
 test('a file that must go through a filter is not stored without it', async (t) => {
   const s = await clones(t), add = 'git add -A && git commit -qm s && git push origin topic', stored = () => { try { return git(s.allowed, 'show', 'topic:secret.txt') } catch { return undefined } }
   fs.writeFileSync(path.join(s.mine, '.gitattributes'), 'secret.txt filter=hide\n'); fs.writeFileSync(path.join(s.mine, 'secret.txt'), 'plain')
@@ -377,7 +327,7 @@ test('an approved push updates the branch that the card shows, and nothing else'
   git(s.mine, 'symbolic-ref', 'refs/heads/other', 'refs/heads/main'); fs.writeFileSync(path.join(g, 'odd'), 'ref: refs/heads/main\n')
   const odd = (() => { try { return git(s.mine, 'rev-parse', '--symbolic-full-name', 'odd').trim() } catch { return '' } })() // not every git takes such a file for a name
   for (const c of ['git push origin other', 'git push origin topic +other', ...(odd ? ['git push origin odd'] : []), 'to=origin; git push $to other']) await stopped(s, c, s.mine, /(?:other|odd) stands for the branch main/)
-  assert.equal((await s.approve('git push origin topic', s.mine)).status, 'done'); git(s.mine, 'symbolic-ref', '-d', 'refs/heads/other'); undo()
+  assert.equal((await s.approve('git push origin topic', s.mine)).status, 'done'); git(s.mine, 'symbolic-ref', '-d', 'refs/heads/other'); fs.rmSync(path.join(g, 'odd')); undo()
   // switched off: the named branch goes to its own name
   for (const [k, v, command] of [['push.default', 'upstream', 'git push -u origin topic'], ['push.default', 'matching', 'git push origin HEAD && git push'], ['push.followTags', 'true', 'git push origin topic'], ['remote.origin.mirror', 'true', 'git push origin topic'], ['push.pushOption', 'merge.now', 'git push origin topic']] as const) {
     set('branch.topic.merge', v === 'upstream' ? 'refs/heads/main' : 'refs/heads/topic'); set('branch.topic.remote', 'origin'); set(k, v)

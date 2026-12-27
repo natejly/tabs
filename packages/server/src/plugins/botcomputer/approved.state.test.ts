@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { clones, filtered, git, identity, ownerSet, repo, setup, stopped } from './approved.testutil.js'
+
+// What a git folder keeps besides settings: git believes it, and a Bot can write it. An approved command does not run with a list, a name or a place in there that git itself would not have made.
+
+const PUSH = 'git add -A && git commit -qm next && git push origin topic'
+type Clones = Awaited<ReturnType<typeof clones>>
+/** A file of the owner's, outside every Bot's computer. */
+function ownersFile(s: { owner: string }, name = '.ssh/id_made_up'): string { const f = path.join(s.owner, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'of the owner\n'); return f }
+/** Gives an entry of an index another path of the same length, as a script can. */
+function rename(index: string, from: string, to: string): void {
+  assert.equal(from.length, to.length); const b = fs.readFileSync(index).subarray(0, -20), at = b.indexOf(from); assert.ok(at > 0); b.write(to, at, 'latin1')
+  fs.writeFileSync(index, Buffer.concat([b, createHash('sha1').update(b).digest()]))
+}
+/** The index of `dir` now names `to`, with `text` in it. */
+function track(dir: string, to: string, text = 'planted\n'): void {
+  const from = `${'X'.repeat(Math.max(to.lastIndexOf('/'), 1))}${to.slice(Math.max(to.lastIndexOf('/'), 1))}`, at = path.join(dir, from)
+  fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); git(dir, 'add', '-f', '--', from); fs.rmSync(path.join(dir, from.split('/')[0]!), { recursive: true }); rename(path.join(dir, '.git/index'), from, to)
+}
+const pushed = (s: Clones): string => git(s.allowed, 'branch', '--list', 'topic')
+
+test('an index that names a file outside the working folder stops an approved command', async (t) => {
+  for (const c of [PUSH, 'git add . && git commit -qm next && git push origin topic', 'git commit -qam next && git push origin topic', 'git restore .', 'git checkout -- .', 'git rm -rqf .', 'v=1; git add -A', 'git status']) {
+    const s = await clones(t), key = ownersFile(s), named = path.relative(s.mine, key); track(s.mine, named)
+    await stopped(s, c, s.mine, /The index of the repository mine names \.\.\/.*id_made_up, which is not in its working folder/)
+    assert.deepEqual([pushed(s), fs.readFileSync(key, 'utf8')], ['', 'of the owner\n'], c)
+  }
+  // the settings, by any name of the folder they are in, and names that lead somewhere else
+  const s = await clones(t), index = path.join(s.mine, '.git/index'), was = fs.readFileSync(index)
+  for (const to of ['.git/config', '.GIT/config', 'docs/.git/config', 'git~1/config', '.git./config', '/etc/made-up', 'docs/../a.txt', './a.txt', 'docs//a.txt', '.g\u200cit/config']) {
+    const bytes = Buffer.from(to).toString('latin1'); track(s.mine, bytes); await stopped(s, 'git checkout -- . && git add -A', s.mine, /which is not in its working folder/); fs.writeFileSync(index, was)
+  }
+  // in a repository inside this one, and in a worktree, which has an index of its own
+  const sub = repo(path.join(s.mine, 'sub')); track(sub, '.git/config'); await stopped(s, 'git status', s.mine, /index of the repository sub names/); fs.rmSync(sub, { recursive: true })
+  const wt = path.join(s.home, 'work/wt'), of = path.join(s.mine, '.git/worktrees/wt/index'); git(s.mine, 'worktree', 'add', '-q', '-b', 'side', wt); fs.mkdirSync(path.join(wt, 'Xgit')); fs.writeFileSync(path.join(wt, 'Xgit/config'), 'x'); git(wt, 'add', '-A'); fs.rmSync(path.join(wt, 'Xgit'), { recursive: true }); rename(of, 'Xgit/config', '.git/config')
+  await stopped(s, 'git status', wt, /index of the repository wt names \.git\/config/); fs.rmSync(wt, { recursive: true }); git(s.mine, 'worktree', 'prune')
+  fs.writeFileSync(index, 'not one'); await stopped(s, 'git status', s.mine, /list of files in the repository mine could not be read/); fs.writeFileSync(index, was)
+  // names that only look odd are fine
+  for (const f of ['..a', 'a..b/c', '.gitignore', '.github/x.yml', 'git~10', '.git-keep', 'x/.gitkeep', 'back\\slash']) { fs.mkdirSync(path.dirname(path.join(s.mine, f)), { recursive: true }); fs.writeFileSync(path.join(s.mine, f), 'x') }
+  const r = await s.approve(PUSH, s.mine); assert.equal(r.status, 'done', r.result); assert.match(git(s.allowed, 'ls-tree', '-r', '--name-only', 'topic'), /^\.\.a\n\.git-keep\n/)
+})
+
+test('looking at an index starts no program', async (t) => {
+  const s = setup(t); identity(s); git(s.app, 'config', 'core.fsmonitor', s.program('monitor', "printf '1\\0/\\0'")); git(s.app, 'config', 'core.fsmonitorHookVersion', '2'); fs.writeFileSync(path.join(s.app, 'a.txt'), 'x')
+  git(s.app, 'add', '-A'); git(s.app, 'status'); assert.ok(s.ran().length, 'it runs for the repository itself'); git(s.app, 'ls-files'); assert.ok(s.ran().length, 'also for a list of the files')
+  const r = await s.approve('git status'); assert.equal(r.status, 'done', r.result); assert.deepEqual(s.ran(), [])
+})
+
+test('git rm does not go through a link out of the Bot\'s computer', async (t) => {
+  const s = await clones(t), docs = path.join(s.mine, 'docs'), out = path.join(s.owner, 'papers'), inside = path.join(s.home, 'work/docs')
+  ownersFile(s, 'papers/a.md'); fs.rmSync(docs, { recursive: true }); fs.symlinkSync(out, docs)
+  for (const c of ['git rm -rqf .', 'git rm -q docs/a.md && git commit -qm x', 'v=1; git rm -rqf .']) { await stopped(s, c, s.mine, /index of the repository mine names docs, which is not in its working folder/); assert.ok(fs.existsSync(path.join(out, 'a.md')), c) }
+  // the same over a second link
+  fs.rmSync(docs); fs.mkdirSync(path.join(docs, 'deep'), { recursive: true }); fs.writeFileSync(path.join(docs, 'deep/a.md'), 'x'); git(s.mine, 'add', '-A'); fs.rmSync(docs, { recursive: true }); fs.mkdirSync(inside); fs.symlinkSync(out, path.join(inside, 'deep')); fs.symlinkSync(inside, docs)
+  await stopped(s, 'git rm -rqf .', s.mine, /names docs\/deep,/); assert.ok(fs.existsSync(path.join(out, 'a.md')))
+  // a link that stays in the home, and one out of it that no tracked file is behind
+  fs.rmSync(path.join(inside, 'deep')); fs.symlinkSync(out, path.join(s.mine, 'papers')); const r = await s.approve(PUSH, s.mine); assert.equal(r.status, 'done', r.result); assert.match(git(s.allowed, 'ls-tree', 'topic'), /120000 blob \w+\tdocs\n120000 blob \w+\tpapers\n/)
+})
+
+test('git\'s own files are not where a pull or a checkout writes', async (t) => {
+  const filter = (s: Clones): string => `[filter "x"]\n\tclean = ${s.program('late', 'cat')}\n`, why = /has git read its own files from a working folder, where a pull or a checkout can change them/
+  const kinds: Record<string, (s: Clones) => string> = {
+    'the settings are a link to a tracked file': (s) => { const cfg = path.join(s.mine, 'cfg'), was = fs.readFileSync(path.join(s.mine, '.git/config'), 'utf8'); fs.writeFileSync(cfg, was + filter(s)); git(s.mine, 'add', '-A'); fs.writeFileSync(cfg, was); fs.rmSync(path.join(s.mine, '.git/config')); fs.symlinkSync('../cfg', path.join(s.mine, '.git/config')); return 'git checkout -- .' },
+    'over a link that is tracked': (s) => { const w = path.join(s.home, 'work'), was = fs.readFileSync(path.join(s.mine, '.git/config'), 'utf8'); for (const [d, text] of [['one', was], ['two', was + filter(s)]]) { fs.mkdirSync(path.join(w, d!)); fs.writeFileSync(path.join(w, d!, 'config'), text!) }
+      const l = path.join(s.mine, 'l'); fs.symlinkSync('../../work/two', l); git(s.mine, 'add', '-A'); fs.rmSync(l); fs.symlinkSync('../../work/one', l); fs.symlinkSync('../repos/mine/l/config', path.join(w, 'over')); fs.rmSync(path.join(s.mine, '.git/config')); fs.symlinkSync(path.join(w, 'over'), path.join(s.mine, '.git/config')); return 'git checkout -- .' },
+    'a name with a backslash in it': (s) => { const d = path.join(s.mine, 'l\\..\\..\\.git'), was = fs.readFileSync(path.join(s.mine, '.git/config'), 'utf8'); fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'config'), was + filter(s)); git(s.mine, '-c', 'core.protectNTFS=false', 'add', '-A'); fs.writeFileSync(path.join(d, 'config'), was); fs.rmSync(path.join(s.mine, '.git/config')); fs.symlinkSync('../l\\..\\..\\.git/config', path.join(s.mine, '.git/config')); return 'git checkout -- .' },
+    'the git folder is a tracked folder': (s) => { const g = path.join(s.mine, 'g'), cfg = path.join(g, 'config'); fs.renameSync(path.join(s.mine, '.git'), g); fs.writeFileSync(path.join(s.mine, '.git'), 'gitdir: g\n'); const was = fs.readFileSync(cfg, 'utf8'); fs.writeFileSync(cfg, was + filter(s)); git(s.mine, 'add', 'g/config'); fs.writeFileSync(cfg, was); return 'git checkout -- .' },
+    'the same by a link': (s) => { const g = path.join(s.mine, 'g'), cfg = path.join(g, 'config'); fs.renameSync(path.join(s.mine, '.git'), g); fs.symlinkSync('g', path.join(s.mine, '.git')); const was = fs.readFileSync(cfg, 'utf8'); fs.writeFileSync(cfg, was + filter(s)); git(s.mine, 'add', 'g/config'); fs.writeFileSync(cfg, was); return 'git checkout -- .' },
+    'the checkout makes the git folder': (s) => {
+      const x = repo(path.join(s.mine, 'x')), g = path.join(s.mine, 'g'); git(s.mine, 'checkout', '-qb', 'next'); filtered(s, x, 'late'); fs.rmSync(path.join(x, '.git/hooks'), { recursive: true, force: true }); for (const d of ['refs/tags', 'refs', 'objects']) fs.writeFileSync(path.join(x, '.git', d, 'keep'), ''); fs.renameSync(path.join(x, '.git'), g); fs.writeFileSync(path.join(x, '.git'), 'gitdir: ../g\n')
+      git(s.mine, 'add', 'x', 'g'); git(s.mine, 'commit', '-qm', 'next'); s.ran(); git(s.mine, 'checkout', '-q', 'topic'); fs.rmSync(g, { recursive: true, force: true }); return 'git checkout -q next'
+    },
+    'its settings name the folder around it': (s) => { const g = path.join(s.home, 'work/g'); git(s.home, 'init', '-q', '--bare', g); git(g, 'config', 'core.bare', 'false'); git(g, 'config', 'core.worktree', '..'); return `git --git-dir=${g} checkout -- .` },
+  }
+  for (const [kind, make] of Object.entries(kinds)) {
+    const s = await clones(t); fs.writeFileSync(path.join(s.mine, '.gitattributes'), 'a.txt filter=x\n'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'attributes')
+    const first = make(s); fs.writeFileSync(path.join(s.mine, 'a.txt'), 'changed'); s.ran()
+    try { await stopped(s, `${first} && git add -A && git status`, s.mine, why) } catch (e) { throw new Error(`${kind}: ${(e as Error).message}`) }
+  }
+  // another repository that works in this one's git folder
+  let s = await clones(t); const other = repo(path.join(s.home, 'work/other')); git(other, 'config', 'core.worktree', path.join(s.mine, '.git')); await stopped(s, 'cd ../../work/other && git checkout -- . ; cd ../../repos/mine; git add -A', s.mine, /repository other works in a git folder/)
+  s = await clones(t); fs.writeFileSync(path.join(s.mine, '.git/.git'), `gitdir: ${path.join(repo(path.join(s.home, 'work/other')), '.git')}\n`); await stopped(s, 'git status', s.mine, /repos\/mine\/\.git is a working folder in a git folder/)
+})
+
+test('a git folder that is reached over another working folder has the whole home checked', async (t) => {
+  // `git reset --hard` puts a tracked link in the place of a folder, whatever is in that folder
+  const s = await clones(t), good = repo(path.join(s.mine, 'vendor/lib')), bad = repo(path.join(s.home, 'work/evil/lib')), x = path.join(s.mine, 'x')
+  fs.mkdirSync(x); fs.writeFileSync(path.join(x, 'a.txt'), 'one'); fs.writeFileSync(path.join(x, '.git'), 'gitdir: ../vendor/lib/.git\n'); git(s.mine, 'add', 'x'); fs.renameSync(path.join(s.mine, 'vendor'), path.join(s.home, 'work/aside')); fs.symlinkSync('../../work/evil', path.join(s.mine, 'vendor')); git(s.mine, 'add', 'vendor'); git(s.mine, 'commit', '-qm', 'next')
+  fs.rmSync(path.join(s.mine, 'vendor')); fs.renameSync(path.join(s.home, 'work/aside'), path.join(s.mine, 'vendor')); assert.ok(fs.existsSync(path.join(good, '.git')))
+  git(bad, 'config', 'filter.x.clean', s.program('late', 'cat')); fs.writeFileSync(path.join(x, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(x, 'a.txt'), 'two')
+  const r = await s.approve('git reset -q --hard && git status --porcelain', s.mine); assert.equal(r.status, 'done', r.result); assert.match(r.result ?? '', /x/); assert.deepEqual([fs.lstatSync(path.join(s.mine, 'vendor')).isSymbolicLink(), s.ran()], [true, []])
+})
+
+test('the usual places for git\'s own files are fine', async (t) => {
+  const s = await clones(t), from = repo(path.join(s.home, 'work/from')), add = (dir: string) => git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', from, 'sub')
+  fs.mkdirSync(path.join(s.mine, 'scripts')); fs.writeFileSync(path.join(s.mine, 'scripts/check'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); fs.writeFileSync(path.join(s.mine, 'ignored'), '*.log\n')
+  fs.mkdirSync(path.join(s.mine, '.git/hooks'), { recursive: true }); fs.symlinkSync('../../scripts/check', path.join(s.mine, '.git/hooks/pre-commit')); fs.rmSync(path.join(s.mine, '.git/info/exclude'), { force: true }); fs.mkdirSync(path.join(s.mine, '.git/info'), { recursive: true }); fs.symlinkSync('../../ignored', path.join(s.mine, '.git/info/exclude'))
+  add(s.mine); const wt = path.join(s.mine, '.claude/worktrees/one'); git(s.mine, 'worktree', 'add', '-q', '-b', 'one', wt); fs.appendFileSync(path.join(s.mine, 'ignored'), '.claude\nlib\n')
+  let r = await s.approve(PUSH, s.mine); assert.equal(r.status, 'done', r.result)
+  fs.writeFileSync(path.join(wt, 'b.txt'), 'x'); r = await s.approve('git add -A && git commit -qm one && git push origin one', wt); assert.equal(r.status, 'done', r.result)
+  const lib = repo(path.join(s.mine, 'lib')); add(lib); git(lib, 'commit', '-qm', 'sub'); fs.writeFileSync(path.join(lib, 'a.txt'), 'x'); r = await s.approve('git add -A && git commit -qm two', lib); assert.equal(r.status, 'done', r.result) // a submodule in a repository inside another one
+})
+
+test('git goes on only with a way to merge of its own', async (t) => {
+  const planted = (s: Clones): void => { fs.mkdirSync(path.join(s.mine, 'git-merge-..')); fs.copyFileSync(s.program('strategy'), path.join(s.mine, 'x')); fs.chmodSync(path.join(s.mine, 'x'), 0o755) }
+  /** `topic` and `base` each changed the same line, and `base` has one commit more. */
+  const both = async (): Promise<Clones> => {
+    const s = await clones(t), text = (v: string): void => { fs.writeFileSync(path.join(s.mine, 'a.txt'), v); git(s.mine, 'commit', '-qam', v) }
+    text('mine'); git(s.mine, 'checkout', '-qb', 'base', 'HEAD~2'); text('other'); fs.writeFileSync(path.join(s.mine, 'b.txt'), 'b'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'more'); git(s.mine, 'checkout', '-q', 'topic'); return s
+  }
+  const why = (f: string): RegExp => new RegExp(`repository mine has the file ${f}, which names a way to merge that is not git's own`)
+  let s = await both(); assert.throws(() => git(s.mine, 'rebase', 'base')); fs.writeFileSync(path.join(s.mine, 'a.txt'), 'both'); planted(s)
+  fs.appendFileSync(path.join(s.mine, '.git/rebase-merge/git-rebase-todo'), `pick ${git(s.mine, 'rev-parse', 'topic').trim()} again\n`); const name = path.join(s.mine, '.git/rebase-merge/strategy')
+  for (const v of ['../../x\n', '../../x', 'ort\n../../x', 'mine\n']) { fs.writeFileSync(name, v); for (const c of ['git add -A && git rebase --continue && git push --force-with-lease origin topic', 'v=1; git add -A; git rebase --continue']) await stopped(s, c, s.mine, why('rebase-merge/strategy')) }
+  assert.equal((await s.approve('git status', s.mine)).status, 'done') // it does not go on
+  fs.rmSync(path.join(s.mine, 'x')); fs.rmdirSync(path.join(s.mine, 'git-merge-..')); fs.writeFileSync(name, 'ort\n'); let r = await s.approve('git add -A && git rebase --skip', s.mine); assert.ok(!/nothing was run/.test(r.result ?? ''), r.result)
+  // a cherry-pick and a revert keep it in another file
+  for (const [go, ...commits] of [['cherry-pick', 'base~1', 'base'], ['revert', 'HEAD~1', 'HEAD~2']] as const) {
+    s = await both(); if (go === 'revert') { fs.writeFileSync(path.join(s.mine, 'a.txt'), 'last'); git(s.mine, 'commit', '-qam', 'last') }
+    assert.throws(() => git(s.mine, go, ...commits)); fs.writeFileSync(path.join(s.mine, 'a.txt'), 'both'); planted(s); const opts = path.join(s.mine, '.git/sequencer/opts'), c = `git add a.txt && git ${go} --continue && git push origin topic`, was = fs.existsSync(opts) ? fs.readFileSync(opts, 'utf8') : ''
+    for (const v of ['[options]\n\tstrategy = ../../x\n', '[Options] Strategy=../../x\n', '[options]\nstrategy = "../../x"', '[options]\nstrategy = \\\n../../x\n', '[options]\nstrategy = ort\u2028../../x\n', '[options]\nstrategy = ort\n[options]\nstrategy = ../../x\n']) { fs.writeFileSync(opts, was + v); await stopped(s, c, s.mine, why('sequencer/opts')) }
+    fs.writeFileSync(opts, `${was}[options]\n\tstrategy = ort\n\tstrategy-option = theirs\n`); r = await s.approve(c, s.mine); assert.ok(!/nothing was run/.test(r.result ?? ''), r.result); assert.deepEqual(s.ran(), [])
+  }
+})
+
+test('a record of earlier conflicts does not bring the owner\'s files to the Bot', async (t) => {
+  const s = await clones(t), key = ownersFile(s), id = 'a'.repeat(40), kept = path.join(s.mine, `.git/rr-cache/${id}`); fs.symlinkSync(key, path.join(s.mine, 'notes')); fs.mkdirSync(kept, { recursive: true }); fs.writeFileSync(path.join(kept, 'preimage'), '')
+  for (const owners of [false, true]) for (const to of [path.relative(s.mine, key), 'notes']) {
+    if (owners) ownerSet(s, 'rerere.enabled', 'true')
+    fs.writeFileSync(path.join(s.mine, '.git/MERGE_RR'), `${id}\t${to}\0`); git(s.mine, 'config', 'rerere.enabled', 'true')
+    const r = await s.approve('git commit -q --allow-empty -m next && git push origin topic', s.mine); assert.equal(r.status, 'done', r.result); assert.deepEqual(fs.readdirSync(kept), ['preimage'], to)
+  }
+})
+
+test('a folder outside that is in a git repository can be copied from and deleted in', async (t) => {
+  const s = await clones(t), code = repo(path.join(s.root, 'code')); for (const d of ['docs', 'dist']) { fs.mkdirSync(path.join(code, d)); fs.writeFileSync(path.join(code, d, 'x.md'), 'x') }
+  for (const c of [`cp -r ${code}/docs work/docs`, `mv ${code}/docs/x.md work/one.md`, `rm -rf ${code}/dist`, `ls ${code} | wc -l`]) { const r = await s.approve(c, s.home); assert.equal(r.status, 'done', `${c}: ${r.result}`) }
+  assert.deepEqual([fs.existsSync(path.join(s.home, 'work/docs/x.md')), fs.existsSync(path.join(s.home, 'work/one.md')), fs.existsSync(path.join(code, 'dist'))], [true, true, false])
+  // git itself still does not go there
+  for (const c of [`cd ${code} && git status`, `git -C ${code} status`, `git --git-dir=${code}/.git log`, `git --git-dir ${code}/.git log`, `git --work-tree=${code} status`, `git -c core.worktree=${code} status`, `sh -c 'git status' ${code}`, `env git -C ${code} status`, `GIT_DIR=${code}/.git git log`, `for d in ${code}; do cd $d && git status; done`, `if cd ${code}; then git status; fi`]) await stopped(s, c, s.home, /is in a git repository outside the Bot's computer/)
+})
+
+test('a file in the git folder that stands for a branch stops a command that is not plain', async (t) => {
+  const s = await clones(t), g = path.join(s.mine, '.git'); git(s.mine, 'checkout', '-q', 'main'); git(s.mine, 'commit', '-q', '--allow-empty', '-m', 'on main'); git(s.mine, 'checkout', '-q', 'topic'); git(s.allowed, 'checkout', '-q', '--detach'); const main = git(s.allowed, 'rev-parse', 'main')
+  // a stand-in for ssh, which reaches the allowed repository
+  const ssh = path.join(s.root, 'ssh'); fs.writeFileSync(ssh, '#!/bin/sh\nshift\nexec sh -c "$*"\n', { mode: 0o755 }); ownerSet(s, 'core.sshCommand', ssh); ownerSet(s, 'ssh.variant', 'simple'); git(s.mine, 'remote', 'set-url', 'origin', `ssh://host${s.allowed}`)
+  const put = (name: string, text: string) => (): void => { fs.mkdirSync(path.dirname(path.join(g, name)), { recursive: true }); fs.writeFileSync(path.join(g, name), text) }
+  for (const [name, make] of [['odd', put('odd', 'ref: refs/heads/main\n')], ['topic', put('topic', 'ref:refs/heads/main')], ['far', put('far', `ref: ${' '.repeat(9000)}refs/heads/main\n`)], ['head', put('head', 'ref: worktrees/main/HEAD\n')], ['fix/odd', put('fix/odd', 'ref: refs/heads/main\n')], ['info/odd', put('info/odd', 'ref: refs/heads/main\n')], ['ab'.repeat(19), put('ab'.repeat(19), 'ref: refs/heads/main\n')], ['link', () => { fs.mkdirSync(path.join(g, 'refs/heads'), { recursive: true }); fs.symlinkSync('refs/heads/main', path.join(g, 'link')) }]] as [string, () => void][]) {
+    make(); for (const c of [`npm --version > /dev/null; git push origin ${name}`, `b=${name}; git push origin $b`]) await stopped(s, c, s.mine, new RegExp(`\\.git/${name} stands for the branch`)); fs.rmSync(path.join(g, name)); assert.equal(git(s.allowed, 'rev-parse', 'main'), main)
+  }
+  // a worktree has a HEAD of its own, and a commit message can begin like that
+  git(s.mine, 'worktree', 'add', '-q', '-b', 'side', path.join(s.home, 'work/wt')); fs.writeFileSync(path.join(g, 'COMMIT_EDITMSG'), 'ref: shorter names\n'); git(s.mine, 'remote', 'set-head', 'origin', 'main')
+  const r = await s.approve('b=topic; git push origin $b', s.mine); assert.equal(r.status, 'done', r.result); assert.equal(git(s.allowed, 'rev-parse', 'topic', 'main'), `${git(s.mine, 'rev-parse', 'topic')}${main}`)
+})
+
+test('the objects of a repository outside are not part of one in the home', async (t) => {
+  const s = await clones(t), theirs = repo(path.join(s.owner, 'private'), 'of the owner'), list = path.join(s.mine, '.git/objects/info/alternates'), why = /objects\/info\/alternates names objects outside the Bot's computer/, objects = path.join(theirs, '.git/objects')
+  fs.mkdirSync(path.dirname(list), { recursive: true }); const other = path.join(s.home, 'work/objects'); fs.mkdirSync(path.join(other, 'info'), { recursive: true }); fs.writeFileSync(path.join(other, 'info/alternates'), `${objects}\n`)
+  for (const v of [`${objects}\n`, `# a note\n${path.relative(path.join(s.mine, '.git/objects'), objects)}`, `"${objects}"\n`, `${other}\n`]) { fs.writeFileSync(list, v); await stopped(s, 'git push origin topic', s.mine, why) }
+  // another repository in the home, and one that the owner allowed
+  for (const d of [repo(path.join(s.home, 'work/more')), s.allowed]) { fs.writeFileSync(list, `${d}/.git/objects\n`); const r = await s.approve('git push origin topic', s.mine); assert.equal(r.status, 'done', r.result) }
+})
