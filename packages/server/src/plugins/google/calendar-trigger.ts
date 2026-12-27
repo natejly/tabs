@@ -66,9 +66,12 @@ interface Place {
   owed?: Record<string, number>
   nextAt: number
   told: Record<string, Told>
+  /** The routine is paused, and something it was started with still waits. Back on, it starts from then, but still knows what those events are. */
+  off?: true
 }
 /** `ref`: what the event was started with, for as long as it may still wait for its run. */
 interface Told { start: number; at: number; ref?: string }
+const waiting = (ctx: Ctx, routineId: string, x?: Told): boolean => !!x?.ref && ctx.triggers.willRun(routineId, x.ref)
 export const places = (ctx: Ctx) => ctx.store<Place>('google_cal_place')
 
 /** The same meeting in two accounts, or read again after it moved, is one event. An occurrence of a series keeps the time it was first planned for. */
@@ -126,7 +129,7 @@ async function check(ctx: Ctx, id: string, now: number, read: Read, signal?: Abo
   const failed = got.flatMap((x, i) => (x.status === 'rejected' ? [from[i]!.email] : x.value.failed.map((c) => `${from[i]!.email}|${c}`)))
   const down = Object.fromEntries(failed.map((k) => [k, p.down?.[k] ?? p.readAt]))
   const lastRead = (e: GEv) => p.down?.[`${e.account}|${e.calendarName}`] ?? p.down?.[e.account!] ?? p.readAt
-  const waits = (x?: Told): boolean => !!x?.ref && ctx.triggers.willRun(p.id, x.ref)
+  const waits = (x?: Told): boolean => waiting(ctx, p.id, x)
   const due: Found[] = [], late: Found[] = [], seen = new Set<string>(), owed: Record<string, number> = {}
   let next = now + READ_MS
   for (const e of got.flatMap((x) => (x.status === 'fulfilled' ? x.value.events : []))) {
@@ -161,9 +164,7 @@ async function check(ctx: Ctx, id: string, now: number, read: Read, signal?: Abo
   // What just stopped answering is tried again at the next tick; what stays broken must not keep the rest at that pace.
   if (Object.values(down).some((at) => now - at < 2 * READ_MS)) next = Math.min(next, now + TICK_MS)
   places(ctx).put({ ...p, readAt: now, down, owed, nextAt: next, told })
-  // After the start above, so that run's good end leaves this card: it did not cover these.
-  const r = late.length ? ctx.scheduler.get(p.id) : undefined
-  if (r?.state === 'active') ctx.triggers.missed(r, late.some((x) => p.owed?.[x.id]) ? 'an event had begun before it could start' : 'Tabs was closed or could not read the calendar when an event was due')
+  if (late.length) ctx.triggers.forPlugin('google').missed(p.id, brief(late), late.some((x) => p.owed?.[x.id]) ? 'an event had begun before it could start' : 'Tabs was closed or could not read the calendar when an event was due', Math.max(...late.map((x) => x.start)))
 }
 
 /** `eventsNow`: the calendar as it is when an event that waited gets its run. */
@@ -198,17 +199,29 @@ export async function calendarNow(ctx: Ctx, { routineId, refs, now }: { routineI
   return out
 }
 
+/** Is this place still for what its routine waits for, in this state? */
+const current = (ctx: Ctx, p: Place, state: string): boolean => {
+  const r = ctx.scheduler.get(p.id)
+  return r?.state === state && r.trigger.kind === 'plugin' && r.trigger.event === EVENT && (r.trigger.key ?? '') === p.key
+}
 /** It only waits for its accounts to be signed in again: its place stays, so what passes meanwhile is told then. */
 const signedOut = (ctx: Ctx, p: Place): boolean => {
-  const r = ctx.scheduler.get(p.id), from = readers(ctx, p.agentId, parseKey(p.key)?.account)
-  return r?.state === 'active' && r.trigger.kind === 'plugin' && r.trigger.event === EVENT && (r.trigger.key ?? '') === p.key && from.length > 0 && from.every((a) => a.invalid)
+  const from = readers(ctx, p.agentId, parseKey(p.key)?.account)
+  return current(ctx, p, 'active') && from.length > 0 && from.every((a) => a.invalid)
 }
 
 /** One pass over the routines waiting for an event. One failing does not stop the others; the first error is thrown at the end. */
 export async function pollCalendar(ctx: Ctx, signal?: AbortSignal, now = Date.now()): Promise<void> {
-  const waiting = ctx.triggers.forPlugin('google').routines(EVENT)
-  for (const p of places(ctx).list()) if (!waiting.some((r) => r.id === p.id && (r.trigger.key ?? '') === p.key) && !signedOut(ctx, p)) places(ctx).del(p.id) // paused, gone or changed: start from now when it is back
-  const mine = waiting.map((r) => places(ctx).get(r.id) ?? places(ctx).put({ id: r.id, agentId: r.agentId, key: r.trigger.key ?? '', since: now, readAt: now, nextAt: now, told: {} }))
+  const on = ctx.triggers.forPlugin('google').routines(EVENT)
+  const begin = (p: Pick<Place, 'id' | 'agentId' | 'key' | 'told'>): Place => places(ctx).put({ id: p.id, agentId: p.agentId, key: p.key, told: p.told, since: now, readAt: now, nextAt: now })
+  for (const p of places(ctx).list()) {
+    if (on.some((r) => r.id === p.id && (r.trigger.key ?? '') === p.key)) continue
+    // Paused, gone or changed: start from now when it is back.
+    if (current(ctx, p, 'paused') && Object.values(p.told).some((x) => waiting(ctx, p.id, x))) places(ctx).put({ ...p, off: true })
+    else if (!signedOut(ctx, p)) places(ctx).del(p.id)
+    else if (p.off) begin(p)
+  }
+  const mine = on.map((r) => { const p = places(ctx).get(r.id); return p && !p.off ? p : begin(p ?? { id: r.id, agentId: r.agentId, key: r.trigger.key ?? '', told: {} }) })
     .filter((p) => p.nextAt <= now + TICK_MS / 2 || p.nextAt > now + READ_MS) // the tick nearest the moment; a next read further off than READ_MS means the clock went back
   if (!mine.length) return
   const from = Math.max(now - DAY, Math.min(now - GRACE_MS, ...mine.flatMap((p) => [p.readAt, ...Object.values(p.down ?? {}), ...Object.values(p.owed ?? {}).map((start) => start - TICK_MS)]))) // a minute more, for an event with no length

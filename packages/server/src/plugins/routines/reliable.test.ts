@@ -94,13 +94,69 @@ test('a full queue refuses the newcomer and "Run now", and lets go of nothing it
     assert.equal(s.ctx.triggers.admit(r.id, { label: 'app', text: 'order 7' }), false)
     assert.deepEqual(kept(), all)
     await s.ctx.plugins.get('routines')!.inbox!.act!(s.ctx, cards(s.ctx)[0]!, { id: 'dismiss', label: 'Dismiss' })
-    assert.deepEqual(kept(), all.slice(2), 'Dismiss leaves the queued ones') // the running one is on its way without it
+    assert.deepEqual(kept(), all.slice(1), 'Dismiss leaves the running one, in case that run fails, and the queued ones')
     s.script.f = () => {}
     release()
     await waitFor(() => s.seen.length === 7)
     await settle(s.ctx, r.id)
     assert.deepEqual(s.seen.map((x) => /order \d/.exec(x)![0]), [0, 1, 2, 3, 4, 5, 6].map((i) => `order ${i}`))
     assert.equal(holdOf(s.ctx, r.id), undefined)
+  } finally { s.cleanup() }
+})
+
+test('"Run now" on a card while the next event runs waits its turn; when the queue is full, the card stays', async () => {
+  const s = setup()
+  try {
+    const r = s.ctx.scheduler.create(s.main, { name: 'Orders', prompt: 'handle it', trigger: { kind: 'webhook' } } as never)
+    const press = () => s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'app', text: 'order 0' })
+    let release!: () => void
+    s.script.f = () => new Promise<void>((res) => { release = res })
+    for (let i = 1; i <= 6; i++) assert.ok(s.ctx.triggers.admit(r.id, { label: 'app', text: `order ${i}` }))
+    await assert.rejects(press(), /Orders did not start: too much was already waiting behind its run/)
+    assert.equal(cards(s.ctx).length, 1)
+    release()
+    await waitFor(() => s.seen.length === 3)
+    await press()
+    assert.equal(cards(s.ctx).length, 0)
+    assert.equal(s.ctx.triggers.eventState(r.id, holdOf(s.ctx, r.id)!.events[0]!.ref), 'running')
+    s.script.f = () => {}
+    release()
+    await waitFor(() => !holdOf(s.ctx, r.id) && !s.ctx.triggers.busy(r.id))
+    assert.equal(s.seen.filter((x) => /order 0/.test(x)).length, 2, 'the failed run and one more')
+    assert.equal(cards(s.ctx).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('a card that names several routines stays while one of them could not start', async () => {
+  const s = setup()
+  try {
+    const a = s.cron('Brief'), other = s.ctx.agents.create({ name: 'Other' }).id
+    const b = s.ctx.scheduler.create(other, { name: 'Mail', prompt: 'read it', cron: '0 9 * * *' })
+    s.script.f = () => { throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) }
+    await s.ctx.triggers.fireRoutine(a.id)
+    await s.ctx.triggers.fireRoutine(b.id)
+    s.script.f = () => {}
+    s.ctx.usage.pause(other)
+    const shared = () => s.ctx.inbox.get('routine-fail:all:unreachable')
+    await assert.rejects(s.ctx.inbox.act(shared()!.id, 'run', { owner: true }), /^Error: Mail did not start: computer time for today is used up\.$/)
+    await settle(s.ctx, a.id)
+    assert.equal(shared()!.title, 'Mail did not run: the model could not be reached')
+  } finally { s.cleanup() }
+})
+
+test('an earlier run that may have sent something is said on every card that would run it again', async () => {
+  const s = setup()
+  try {
+    const r = s.hook()
+    s.script.f = (x) => { touch(s.ctx, x.id, 'gmail_send'); throw new Error('bad request') }
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+    assert.equal(cards(s.ctx).length, 1)
+    assert.match(cards(s.ctx)[0]!.summary, /An earlier run may already have sent or changed something\./)
+    assert.deepEqual(actions(s.ctx), ['Run again', 'Dismiss'])
   } finally { s.cleanup() }
 })
 
@@ -298,6 +354,49 @@ test('a retry that is waiting when the app closes runs after the restart', async
       assert.equal(listRuns(s.ctx, r.id)[0]!.status, 'ok')
     } finally { s.cleanup() }
   }
+})
+
+test('"Run now" that meets a blip is still that event\'s run after a restart; what waits for the plan keeps waiting', async () => {
+  const claude = new Plan([]), s = setup(claude)
+  try {
+    let now = Date.now()
+    s.ctx.triggers.now = () => now
+    const r = s.hook()
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    s.ctx.triggers.retryMs = 60_000
+    s.script.f = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
+    await s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+    await waitFor(() => holdOf(s.ctx, r.id)?.resumeAt != null)
+    s.ctx.triggers.stop()
+    await waitFor(() => !s.ctx.triggers.busy(r.id))
+    s.ctx.triggers = new Triggers(s.ctx)
+    s.ctx.triggers.notifier = { push: async () => 'sent' }
+    s.ctx.triggers.now = () => now
+    closeStaleRuns(s.ctx)
+    s.script.f = () => {}
+    now += 61_000
+    s.ctx.triggers.tickOnce(now)
+    await waitFor(() => s.seen.length === 3 && !s.ctx.triggers.busy(r.id))
+    assert.match(s.seen[2]!, /order 1/)
+    assert.equal(holdOf(s.ctx, r.id), undefined)
+    // The plan is out for order 2; then another model runs order 3, after one blip.
+    const reset = now + 3_600_000
+    claude.until = reset
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+    claude.until = 0
+    s.ctx.triggers.retryMs = 1
+    let n = 0
+    s.script.f = () => { if (!n++) throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 3' })
+    assert.equal(s.ctx.triggers.willRun(r.id, holdOf(s.ctx, r.id)!.events[0]!.ref), true)
+    now = reset + 60_000
+    s.ctx.triggers.tickOnce(now)
+    await waitFor(() => !holdOf(s.ctx, r.id))
+    assert.match(s.seen.at(-1)!, /order 2/)
+    await settle(s.ctx, r.id)
+    assert.equal(cards(s.ctx).length, 0)
+  } finally { s.cleanup() }
 })
 
 test('a one-time routine that was cut off or missed says so on a card, and its button runs it', async () => {

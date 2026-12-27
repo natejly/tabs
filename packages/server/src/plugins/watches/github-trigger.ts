@@ -105,7 +105,7 @@ export async function pollEvents(ctx: Ctx, gh: (args: string[]) => Promise<strin
   const waiting = EVENTS.flatMap((event) => mine.routines(event).map((r) => ({ r, event, key: r.trigger.key ?? '' })))
   for (const p of places(ctx).list()) if (!waiting.some((w) => w.r.id === p.id && w.event === p.event && w.key === p.key)) { // paused, gone or changed: start from now when it is back
     places(ctx).del(p.id)
-    if (p.failures) unflag(ctx, p.id, 'needs') // "It keeps trying" is over
+    if (p.failures) unflag(ctx, p.id, 'unread') // "It keeps trying" is over
   }
   const reads = new Map<string, Promise<Row[]>>()
   const list = (args: string[]): Promise<Row[]> => {
@@ -123,11 +123,11 @@ export async function pollEvents(ctx: Ctx, gh: (args: string[]) => Promise<strin
       const failures = p.failures + 1
       places(ctx).put({ ...p, failures, nextAt: now + Math.min(HOUR, EVERY_MS * 2 ** (failures - 1)) })
       // Asked each time: a "Run now" that works takes the card away, and nothing else says this cannot start by itself.
-      if (failures >= (p.at ? QUIET_FAILURES : 1) && !flagged(ctx, r.id, 'needs')) flag(ctx, ctx.triggers.notifier, r, 'needs', `${k.repo} could not be read on GitHub`, `${sanitize(errMsg(e), 200)} It keeps trying.`)
+      if (failures >= (p.at ? QUIET_FAILURES : 1) && !flagged(ctx, r.id, 'unread')) flag(ctx, ctx.triggers.notifier, r, 'unread', `${k.repo} could not be read on GitHub`, `${sanitize(errMsg(e), 200)} It keeps trying.`)
       continue
     }
     if (signal?.aborted) return // Stop all
-    unflag(ctx, r.id, 'needs')
+    unflag(ctx, r.id, 'unread')
     const found = news(event, k, rows, p.at, now)
     const more = found.events.length - MAX_PER_RUN
     const ok = !found.events.length || mine.start(r.id, { repo: k.repo, events: found.events.slice(0, MAX_PER_RUN), ...(more > 0 ? { note: `and ${more} more` } : {}) })

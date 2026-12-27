@@ -76,6 +76,8 @@ const needs = (ctx: Ctx, id: string) => pub(ctx, ctx.scheduler.get(id) as Stored
 const runs = (ctx: Ctx, id: string) => ctx.scheduler.get(id)!.runs ?? 0
 /** Waits until nothing is running, so the next poll does not meet a busy routine. */
 const idle = (ctx: Ctx, id: string, n: number) => waitFor(() => runs(ctx, id) === n && !holdOf(ctx, id)?.events.length && listRuns(ctx, id)[0]?.status === 'ok')
+/** The same when a card still stands for an event of before. */
+const good = (ctx: Ctx, id: string, n: number) => waitFor(() => listRuns(ctx, id).filter((x) => x.status === 'ok').length === n && !ctx.triggers.busy(id))
 
 test('starts once, N minutes before, and not again on later ticks or after a restart', async () => {
   const t = setup()
@@ -246,7 +248,7 @@ test('closed while it was due: late but not begun still runs; begun is reported 
     t.set(ev('soon', T0 + 60 * MIN), ev('over', T0 + 40 * MIN))
     await t.poll(0)
     await t.poll(50) // both moments passed while the app was closed; "over" began ten minutes ago
-    await idle(t.ctx, r.id, 1)
+    await good(t.ctx, r.id, 1)
     const sent = JSON.stringify(t.claude.calls[0]!.messages)
     assert.match(sent, /title[^,]*soon/)
     assert.doesNotMatch(sent, /title[^,]*over/)
@@ -263,6 +265,10 @@ test('closed while it was due: late but not begun still runs; begun is reported 
     assert.match(card.summary, /\(2 times\)/) // "over" and "gone"
     await t.poll(135)
     assert.equal(missedCard(t.ctx, r.id)!.summary, card.summary) // each told once
+    await t.ctx.inbox.act(card.id, 'run', { owner: true })
+    await idle(t.ctx, r.id, 2)
+    assert.match(JSON.stringify(t.claude.calls[1]!.messages), /title[^,]*over.*title[^,]*gone/) // and "Run now" has both
+    assert.equal(missedCard(t.ctx, r.id), undefined)
   } finally { t.cleanup() }
 })
 
@@ -520,7 +526,7 @@ test('the account a routine reads is signed out: it says so, and what passed mea
   } finally { t.cleanup() }
 })
 
-test('the plan comes back after the meeting began: the card stops promising a run and says it was skipped, and the next good run clears it', async () => {
+test('the plan comes back after the meeting began: the card stops promising a run and says it was skipped, until its "Run now" has run it', async () => {
   const t = setup()
   try {
     const plan = () => t.ctx.inbox.get('routine-fail:all:plan')
@@ -540,9 +546,13 @@ test('the plan comes back after the meeting began: the card stops promising a ru
     await t.poll(205)
     t.ctx.triggers.now = () => T0 + 210 * MIN
     await t.poll(210)
-    await idle(t.ctx, r.id, 1)
-    await waitFor(() => !missedCard(t.ctx, r.id))
-    assert.doesNotMatch(JSON.stringify(t.claude.calls[0]!.messages), /title[^,]*short/)
+    await good(t.ctx, r.id, 1)
+    assert.deepEqual(prompts(t), ['next'])
+    assert.ok(missedCard(t.ctx, r.id)) // that run was not for "short"
+    await t.ctx.inbox.act(missedCard(t.ctx, r.id)!.id, 'run', { owner: true })
+    await idle(t.ctx, r.id, 2)
+    assert.deepEqual(prompts(t), ['next', 'short'])
+    assert.equal(missedCard(t.ctx, r.id), undefined)
   } finally { t.cleanup() }
 })
 
@@ -623,14 +633,18 @@ test('asleep through one meeting, awake for the next: the card for the skipped o
       await t.poll(90) // the lid opens ten minutes before "next"
       assert.match(missedCard(t.ctx, r.id)!.title, /Tabs was closed or could not read the calendar/)
       first.open()
-      await idle(t.ctx, r.id, 2)
+      await good(t.ctx, r.id, 2)
       assert.deepEqual(prompts(t), ['first', 'next'])
       assert.ok(missedCard(t.ctx, r.id), waits ? 'after waiting' : 'at once')
       assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /\d times/)
       if (waits) t.ctx.triggers = new Triggers(t.ctx) // the same after a restart
       await t.poll(120); await t.poll(125)
-      await idle(t.ctx, r.id, 3)
-      await waitFor(() => !missedCard(t.ctx, r.id)) // a run that started after the card clears it, as for every routine
+      await good(t.ctx, r.id, 3)
+      assert.ok(missedCard(t.ctx, r.id)) // the owner may have been away for all of these runs
+      await t.ctx.inbox.act(missedCard(t.ctx, r.id)!.id, 'run', { owner: true })
+      await idle(t.ctx, r.id, 4)
+      assert.deepEqual(prompts(t), ['first', 'next', 'last', 'slept'])
+      assert.equal(missedCard(t.ctx, r.id), undefined)
     } finally { t.cleanup() }
   }
 })
@@ -641,7 +655,6 @@ test('the plan comes back between two meetings: the routine runs for the one ahe
     try {
       const plan = () => t.ctx.inbox.get('routine-fail:all:plan')
       const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
-      const good = (n: number) => waitFor(() => listRuns(t.ctx, r.id).filter((x) => x.status === 'ok').length === n)
       const r = t.routine('60')
       t.claude.until = T0 + 70 * MIN
       t.set(ev('short', T0 + 65 * MIN), ev('ahead', T0 + 100 * MIN), ev('later', T0 + 200 * MIN), ev('last', T0 + 230 * MIN))
@@ -658,7 +671,7 @@ test('the plan comes back between two meetings: the routine runs for the one ahe
       at(90)
       if (how === 'before the reset') await t.poll(90) // the owner picked another model, so the next event starts before the wait is over
       else t.ctx.triggers.tickOnce()
-      await good(1)
+      await good(t.ctx, r.id, 1)
       assert.deepEqual(prompts(t), ['ahead'], how)
       assert.equal(plan(), undefined)
       assert.match(missedCard(t.ctx, r.id)!.title, /Prep did not run: an event had passed/, how)
@@ -666,7 +679,9 @@ test('the plan comes back between two meetings: the routine runs for the one ahe
       assert.match(heldPayload(t.ctx, r.id, 1000)!.text, /short/) // "Run now" has it, and nothing else
       assert.equal(holdOf(t.ctx, r.id)!.events.length, 1)
       at(140); await t.poll(135); await t.poll(140)
-      await good(2)
+      await good(t.ctx, r.id, 2)
+      assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /\d times/)
+      await t.ctx.inbox.act(missedCard(t.ctx, r.id)!.id, 'dismiss', { owner: true })
       assert.equal(missedCard(t.ctx, r.id), undefined)
       assert.equal(holdOf(t.ctx, r.id), undefined)
     } finally { t.cleanup() }
@@ -675,11 +690,11 @@ test('the plan comes back between two meetings: the routine runs for the one ahe
 
 /** Every title in what each finished run was told. */
 const ran = (t: { claude: FakeClaude }) => t.claude.calls.flatMap((c) => [...JSON.stringify(c.messages).matchAll(/title[^,]*?([\w-]+)\\*"/g)].map((m) => m[1]!))
-/** Where each meeting is: it ran, it still will, or it did not and a card is up. More than one, or none ("lost"), breaks the rule. */
+/** Where each meeting is: it ran, it still will, or a card is up whose "Run now" has it. More than one, or none ("lost"), breaks the rule. */
 const ends = (ctx: Ctx, t: { claude: FakeClaude }, id: string, titles: string[]) => Object.fromEntries(titles.map((title) => {
   const held = holdOf(ctx, id)?.events.find((e) => e.text.includes(`"title":"${title}"`))
   const n = ran(t).filter((x) => x === title).length, waits = !!held && ctx.triggers.willRun(id, held.ref)
-  const card = !n && !waits && ctx.inbox.list().some((i) => i.id.startsWith('routine-fail:') && i.actions?.some((a) => a.id === 'run'))
+  const card = !n && !waits && held && ctx.inbox.list().some((i) => [id, 'all'].some((x) => i.id === `routine-fail:${x}:${held.why}`) && i.actions?.some((a) => a.id === 'run'))
   return [title, [...Array.from({ length: n }, () => 'ran'), ...(n && held ? ['held'] : []), ...(waits ? ['waits'] : []), ...(card ? ['card'] : [])].join('+') || 'lost']
 }))
 /** A routine 15 minutes before each event, on a clock the test moves. A run waits, answers or fails as `meets` says. */
@@ -689,7 +704,8 @@ const timeline = (key = '15') => {
   const go = async (m: number) => { at(m); await t.poll(m) }
   const tick = async (m: number) => { at(m); t.ctx.triggers.tickOnce(); await t.poll(m) }
   const still = () => waitFor(() => !t.ctx.triggers.busy(r.id) && !holdOf(t.ctx, r.id)?.events.some((e) => t.ctx.triggers.queued(r.id, e.ref)))
-  return { ...t, r, at, go, tick, still, ends: (...titles: string[]) => ends(t.ctx, t, r.id, titles) }
+  const press = (why: string, action = 'run') => t.ctx.inbox.act(`routine-fail:${why === 'plan' ? 'all' : r.id}:${why}`, action, { owner: true })
+  return { ...t, r, at, go, tick, still, press, ends: (...titles: string[]) => ends(t.ctx, t, r.id, titles) }
 }
 const cut = (g: { shut: () => Promise<void> }) => async () => { await g.shut(); throw new Error('aborted') } // a stopped run never gets its answer
 const titlesOf = (ctx: Ctx, id: string) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).map((i) => i.title)
@@ -729,7 +745,7 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       assert.equal(holdOf(t.ctx, t.r.id)!.events.length, 2)
     } finally { t.cleanup() }
   })
-  await tt.test('failed after it began, with another one waiting behind it; a later meeting clears the card', async () => {
+  await tt.test('failed after it began, with another one waiting behind it; a later meeting does not clear the card', async () => {
     const t = timeline(), a = gate()
     try {
       t.claude.meets = [async () => { await a.shut(); throw new Error('bad request') }]
@@ -739,7 +755,11 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       await t.still()
       assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'ran' })
       await t.go(70); await t.go(75)
-      await idle(t.ctx, t.r.id, 3)
+      await good(t.ctx, t.r.id, 2)
+      assert.deepEqual(t.ends('alpha', 'beta', 'gamma'), { alpha: 'card', beta: 'ran', gamma: 'ran' })
+      await t.press('failed')
+      await idle(t.ctx, t.r.id, 4)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'ran' })
       assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
     } finally { t.cleanup() }
   })
@@ -749,7 +769,7 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       t.claude.meets = [a.shut]
       t.set(...names.map((n, i) => ev(n, T0 + (5 + i * 60) * MIN)))
       for (let m = 0; m <= 427; m++) await t.go(m)
-      assert.equal(holdOf(t.ctx, t.r.id)!.events.length, 6) // the run and the five that fit
+      assert.equal(holdOf(t.ctx, t.r.id)!.events.length, 7) // the run, the five that fit, and m7 on its card
       assert.match(missedCard(t.ctx, t.r.id)!.title, /Prep did not run: an event had begun before it could start/) // m7
       t.at(428); a.open()
       await t.still()
@@ -764,7 +784,12 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       assert.deepEqual(ran(t), ['m1', 'm8'])
       for (let m = 430; m <= 460; m++) await t.go(m)
       assert.equal(runs(t.ctx, t.r.id), 2)
-      assert.deepEqual(titlesOf(t.ctx, t.r.id), []) // a good run that came after the card closes it, as always; nothing is told twice
+      assert.deepEqual(t.ends(...names), { m1: 'ran', m2: 'card', m3: 'card', m4: 'card', m5: 'card', m6: 'card', m7: 'card', m8: 'ran' }) // m8's good run was not for the others
+      assert.match(missedCard(t.ctx, t.r.id)!.summary, /\(2 times\)/) // nothing is told twice
+      await t.press('missed')
+      await idle(t.ctx, t.r.id, 3)
+      assert.deepEqual(t.ends(...names), Object.fromEntries(names.map((n) => [n, 'ran'])))
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
     } finally { t.cleanup() }
   })
   await tt.test('the app closes with one running and two waiting', async () => {
@@ -841,8 +866,244 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       await t.still()
       assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
       assert.match(titlesOf(t.ctx, t.r.id)[0]!, /Prep did not run: it failed/)
+      await t.press('failed') // and when "Run now" fails as well
+      await waitFor(() => runs(t.ctx, t.r.id) === 2)
+      await t.still()
+      assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+      assert.equal(titlesOf(t.ctx, t.r.id).length, 1)
     } finally { t.cleanup() }
   })
+  await tt.test('a routine that starts a coding session fails after the plan is back: the card no longer promises a run', async () => {
+    const t = timeline()
+    try {
+      t.ctx.scheduler.put({ ...t.ctx.scheduler.get(t.r.id)!, code: { repoId: 'gone', destination: 'new', send: 'queue' } } as Stored)
+      t.claude.until = T0 + 10 * MIN
+      t.set(ev('alpha', T0 + 20 * MIN))
+      await t.go(0); await t.go(5)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'waits' })
+      t.claude.until = 0
+      await t.tick(11)
+      await waitFor(() => runs(t.ctx, t.r.id) === 1)
+      await t.still()
+      assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: it failed'])
+    } finally { t.cleanup() }
+  })
+})
+
+test('"Run now" on a card never closes it for nothing: the event is run, waits its turn, or the card stays and says why', async (tt) => {
+  await tt.test('the next meeting is running just then', async () => {
+    const t = timeline(), a = gate(), b = gate()
+    try {
+      t.claude.meets = [cut(a), b.shut]
+      t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+      await t.go(0); await t.go(5); await t.go(25)
+      t.ctx.loop.interrupt(t.main); a.open()
+      await waitFor(() => runs(t.ctx, t.r.id) === 2)
+      await t.press('stopped')
+      assert.deepEqual(t.ends('alpha'), { alpha: 'waits' })
+      b.open()
+      await idle(t.ctx, t.r.id, 3)
+      assert.deepEqual(ran(t), ['beta', 'alpha'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the app closes while it waits its turn', async () => {
+    const t = timeline(), a = gate(), b = gate()
+    try {
+      t.claude.meets = [cut(a), b.shut]
+      t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+      await t.go(0); await t.go(5); await t.go(25)
+      t.ctx.loop.interrupt(t.main); a.open()
+      await waitFor(() => runs(t.ctx, t.r.id) === 2)
+      await t.press('stopped')
+      const before = t.ctx.triggers
+      t.ctx.triggers = new Triggers(t.ctx)
+      closeStaleRuns(t.ctx)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'card' })
+      before.stop(); t.ctx.scheduler.update(t.r.id, { paused: true })
+    } finally { b.open(); await waitFor(() => listRuns(t.ctx, t.r.id)[0]?.status === 'ok'); t.cleanup() }
+  })
+  await tt.test('the app closes while the routine is paused, with one on a card and one in the queue', async () => {
+    const t = timeline(), a = gate()
+    try {
+      t.claude.meets = [cut(a)]
+      t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+      await t.go(0); await t.go(5); await t.go(25)
+      t.ctx.scheduler.update(t.r.id, { paused: true })
+      t.ctx.loop.interrupt(t.main); a.open()
+      await waitFor(() => !t.ctx.triggers.busy(t.r.id))
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'waits' })
+      t.ctx.triggers.stop()
+      t.ctx.triggers = new Triggers(t.ctx)
+      closeStaleRuns(t.ctx)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'card' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id).sort(), ['Prep did not run: it was stopped', 'Prep did not run: the app closed first'])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the computer time is still used up, and later Stop all is on', async () => {
+    const t = timeline(), a = gate()
+    try {
+      t.claude.meets = [a.shut]
+      t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+      await t.go(0); await t.go(5); await t.go(25)
+      t.ctx.usage.pause(t.main); a.open()
+      await waitFor(() => titlesOf(t.ctx, t.r.id).length > 0)
+      await assert.rejects(t.press('paused'), /Prep did not start: computer time for today is used up/)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'ran', beta: 'card' })
+      for (let m = 26; m < 40; m++) await t.tick(m)
+      t.ctx.usage.unpause(t.main)
+      t.ctx.settings.setHalted(true)
+      await assert.rejects(t.press('paused'), /Stop all was on/)
+      t.ctx.settings.setHalted(false)
+      assert.deepEqual(t.ends('beta'), { beta: 'card' })
+      assert.equal(titlesOf(t.ctx, t.r.id).length, 1)
+      await t.press('paused')
+      await idle(t.ctx, t.r.id, 2)
+      assert.deepEqual(ran(t), ['alpha', 'beta'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the plan went out meanwhile: it runs at the reset instead', async () => {
+    const t = timeline(String(DAY))
+    try {
+      t.claude.meets = [() => { throw new Error('bad request') }]
+      t.set(ev('alpha', T0 + (DAY + 5) * MIN))
+      await t.go(0); await t.go(5); await t.still()
+      t.claude.until = T0 + 60 * MIN
+      await assert.rejects(t.press('failed'), /Prep did not start: Claude plan limit/)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'waits' })
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: the Claude plan is out'])
+      t.claude.until = 0
+      await t.tick(61)
+      await idle(t.ctx, t.r.id, 2)
+      assert.deepEqual(ran(t), ['alpha'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+    } finally { t.cleanup() }
+  })
+  await tt.test('it already ran 30 times this hour', async () => {
+    const t = timeline()
+    try {
+      t.at(0)
+      for (let i = 0; i < 30; i++) await t.ctx.triggers.fireRoutine(t.r.id)
+      t.set(ev('alpha', T0 + 20 * MIN))
+      await t.go(1); await t.go(5)
+      await assert.rejects(t.press('limit'), /Prep did not start: rate limited/)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+      t.at(61)
+      await t.press('limit')
+      await idle(t.ctx, t.r.id, 31)
+      assert.deepEqual(t.ends('alpha'), { alpha: 'ran' })
+    } finally { t.cleanup() }
+  })
+})
+
+test('a meeting that was refused until it began is behind "Run now" of its card', async () => {
+  const t = timeline('0')
+  try {
+    t.set(ev('solo', T0 + 5 * MIN))
+    await t.go(0)
+    t.ctx.usage.pause(t.main)
+    for (let m = 5; m <= 12; m++) await t.go(m)
+    t.ctx.usage.unpause(t.main)
+    assert.match(missedCard(t.ctx, t.r.id)!.title, /had begun before it could start/)
+    assert.deepEqual(t.ends('solo'), { solo: 'card' })
+    assert.deepEqual(missedCard(t.ctx, t.r.id)!.actions!.map((a) => a.label), ['Run now', 'Dismiss'])
+    await t.press('missed')
+    await idle(t.ctx, t.r.id, 1)
+    assert.deepEqual(t.ends('solo'), { solo: 'ran' })
+    assert.deepEqual(titlesOf(t.ctx, t.r.id), []) // the one that said the computer time was used up went as well
+  } finally { t.cleanup() }
+})
+
+test('"Dismiss" lets go of what its own card is about, and of nothing else', async () => {
+  for (const which of ['failed', 'plan']) {
+    const t = timeline(String(DAY))
+    try {
+      t.claude.meets = [() => { throw new Error('bad request') }]
+      t.set(ev('alpha', T0 + (DAY + 5) * MIN), ev('beta', T0 + (DAY + 10) * MIN))
+      await t.go(0); await t.go(5); await t.still()
+      t.claude.until = T0 + 60 * MIN
+      await t.go(10)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'waits' })
+      await t.press(which, 'dismiss')
+      assert.equal(titlesOf(t.ctx, t.r.id).length, 1)
+      assert.deepEqual(t.ends('alpha', 'beta'), which === 'failed' ? { alpha: 'lost', beta: 'waits' } : { alpha: 'card', beta: 'lost' })
+      t.claude.until = 0
+      for (let m = 61; m < 70; m++) await t.tick(m)
+      await t.still()
+      assert.deepEqual(ran(t), which === 'failed' ? ['beta'] : [])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), which === 'failed' ? [] : ['Prep did not run: it failed'])
+    } finally { t.cleanup() }
+  }
+})
+
+test('refused all day because computer time is used up: one line in the history and one skip on the card, not one per try', async () => {
+  const t = timeline(String(DAY))
+  try {
+    t.set(ev('alpha', T0 + (DAY + 5) * MIN), ev('beta', T0 + (DAY + 100) * MIN))
+    t.at(0)
+    await t.ctx.triggers.fireRoutine(t.r.id)
+    await t.go(0)
+    t.ctx.usage.pause(t.main)
+    for (let m = 1; m <= 4 * HOUR; m++) await t.go(m)
+    assert.deepEqual(listRuns(t.ctx, t.r.id).map((x) => x.status), ['skipped', 'ok'])
+    assert.doesNotMatch(t.ctx.inbox.get(`routine-fail:${t.r.id}:paused`)!.summary, /\d times/)
+    t.ctx.usage.unpause(t.main)
+    await t.go(4 * HOUR + 1); await t.go(4 * HOUR + 2)
+    await idle(t.ctx, t.r.id, 2)
+    assert.deepEqual(ran(t), ['alpha', 'beta'])
+  } finally { t.cleanup() }
+})
+
+/** A run that sends a mail and then meets the plan limit. */
+const sent = (t: ReturnType<typeof timeline>, until: number, first?: () => Promise<void>) => async () => {
+  await first?.()
+  t.ctx.tx.add(`rt:${t.r.id}`, `rt:${t.r.id}:x`, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_send', input: {}, status: 'done', startedAt: 1, endedAt: 2 } as never)
+  t.claude.until = until
+  throw new PlanStop('Claude plan limit reached.', 'plan_limit', until)
+}
+
+test('a run that sent something and then met the plan limit is not run again by the reset, whatever else waits for it', async () => {
+  for (const queued of [true, false]) {
+    const t = timeline(String(DAY)), a = gate()
+    try {
+      t.claude.meets = [sent(t, T0 + 60 * MIN, queued ? a.shut : undefined)]
+      t.set(ev('alpha', T0 + (DAY + 5) * MIN), ev('beta', T0 + (DAY + 10) * MIN))
+      await t.go(0); await t.go(5)
+      if (!queued) await t.still()
+      await t.go(10); a.open()
+      await waitFor(() => titlesOf(t.ctx, t.r.id).length === 2)
+      await t.still()
+      const own = () => t.ctx.inbox.get(`routine-fail:${t.r.id}:cut`)!
+      assert.match(own().summary, /^It was not run again by itself\. It may already have sent or changed something\./)
+      assert.equal(own().title, 'Prep did not run: the Claude plan ran out partway')
+      assert.match(t.ctx.inbox.get('routine-fail:all:plan')!.summary, /runs again by itself after that.* An earlier run may already have sent/)
+      assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'waits' })
+      t.claude.until = 0
+      for (let m = 61; m < 64; m++) await t.tick(m)
+      await good(t.ctx, t.r.id, 1)
+      assert.deepEqual(ran(t), ['beta'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), [own().title])
+      assert.deepEqual(own().actions!.map((x) => x.label), ['Run again', 'Dismiss'])
+      await t.press('cut')
+      await idle(t.ctx, t.r.id, 3)
+      assert.deepEqual(ran(t), ['beta', 'alpha'])
+    } finally { t.cleanup() }
+  }
+})
+
+test('the routine\'s own "Run now", pressed while it runs, does not take the event that is being handled', async () => {
+  const t = timeline(), a = gate()
+  try {
+    t.claude.meets = [a.shut]
+    t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+    await t.go(0); await t.go(5); await t.go(25)
+    t.ctx.scheduler.runNow(t.r.id)
+    a.open()
+    await idle(t.ctx, t.r.id, 2)
+    assert.deepEqual(ran(t), ['alpha', 'beta'])
+  } finally { t.cleanup() }
 })
 
 test('an event that waited for the plan is looked up again at the reset: cancelled ones are dropped, a moved one counts once, at its new time', async (tt) => {
@@ -917,6 +1178,49 @@ test('an event that waited for the plan is looked up again at the reset: cancell
       assert.deepEqual(ran(t), ['beta'])
     } finally { t.cleanup() }
   })
+  await tt.test('the routine was paused, or Stop all was on, while it waited', async () => {
+    for (const pausedBy of [undefined, 'halt'] as const) {
+      const t = await out(), later = T0 + (DAY + 395) * MIN
+      try {
+        await t.go(6)
+        t.set(ev('alpha', T0 + (DAY + 5) * MIN), ev('beta', T0 + (DAY + 7) * MIN), ev('off', T0 + (DAY + 12) * MIN))
+        await t.go(7); await t.go(10)
+        assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'waits', beta: 'waits' })
+        t.ctx.scheduler.update(t.r.id, { paused: true, ...(pausedBy ? { pausedBy } : {}) })
+        await t.go(11); await t.go(12)
+        t.set(ev('beta', later), ev('off', T0 + (DAY + 12) * MIN)) // alpha is cancelled, beta is put off; "off" came due during the pause
+        await t.go(20)
+        t.ctx.scheduler.update(t.r.id, { paused: false })
+        for (let m = 21; m <= 300; m++) await t.go(m)
+        t.claude.until = 0
+        await t.tick(301)
+        await waitFor(() => !holdOf(t.ctx, t.r.id))
+        for (let m = 302; m <= 420; m++) await t.go(m)
+        await idle(t.ctx, t.r.id, 1)
+        assert.deepEqual(ran(t), ['beta'])
+        assert.ok(when(t, 0).includes(new Date(later).toISOString()))
+        assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
+      } finally { t.cleanup() }
+    }
+  })
+  await tt.test('the routine was paused while it waited, and the account was signed out when it was back on', async () => {
+    const t = timeline()
+    try {
+      const sign = (gone: boolean) => { const { invalid: _i, ...x } = accounts(t.ctx).get('main')!; accounts(t.ctx).put({ ...x, ...(gone ? { invalid: true } : {}) }) }
+      t.claude.until = T0 + 300 * MIN
+      t.set(ev('alpha', T0 + 20 * MIN), ev('off', T0 + 27 * MIN), ev('on', T0 + 50 * MIN))
+      await t.go(0); await t.go(5)
+      t.ctx.scheduler.update(t.r.id, { paused: true })
+      await t.go(6); await t.go(12); await t.go(28) // "off" comes and goes during the pause: nobody waits for it
+      sign(true)
+      t.ctx.scheduler.update(t.r.id, { paused: false })
+      await t.go(30); await t.go(35); await t.go(51)
+      sign(false)
+      await t.go(55)
+      assert.deepEqual(t.ends('alpha', 'off', 'on'), { alpha: 'waits', off: 'lost', on: 'card' })
+      assert.match(missedCard(t.ctx, t.r.id)!.title, /could not read the calendar/)
+    } finally { t.cleanup() }
+  })
   await tt.test('the calendar cannot be read then: it runs with what was known', async () => {
     const t = await out()
     try {
@@ -962,5 +1266,39 @@ test('refused until it began, and the calendar cannot be read just then: the car
     assert.match(missedCard(t.ctx, t.r.id)!.title, /had begun before it could start/)
     assert.doesNotMatch(missedCard(t.ctx, t.r.id)!.summary, /\d times/)
     assert.equal(runs(t.ctx, t.r.id), 0)
+  } finally { t.cleanup() }
+})
+
+test('refused until it began, and only its own calendar cannot be read just then: the card comes once it can', async () => {
+  const t = timeline('0')
+  try {
+    t.addCal('team')
+    google['tok-main']!.events.team = [ev('sync', T0 + 5 * MIN, { end: { dateTime: new Date(T0 + 5 * MIN).toISOString() } })]
+    await t.go(0)
+    t.ctx.usage.pause(t.main)
+    await t.go(5); await t.go(7)
+    lost = ['team']
+    for (const m of [9, 11, 13]) await t.go(m)
+    assert.equal(missedCard(t.ctx, t.r.id), undefined)
+    t.ctx.usage.unpause(t.main)
+    lost = []
+    for (const m of [14, 15, 16, 20]) await t.go(m)
+    assert.match(missedCard(t.ctx, t.r.id)!.title, /had begun before it could start/)
+    assert.deepEqual(t.ends('sync'), { sync: 'card' })
+  } finally { t.cleanup() }
+})
+
+test('a meeting that turns out to be put off by a few minutes, when its run is about to start, starts the routine on time', async () => {
+  const t = timeline(), a = gate()
+  try {
+    t.claude.meets = [a.shut]
+    t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 40 * MIN))
+    for (let m = 0; m <= 30; m++) await t.go(m)
+    t.set(ev('alpha', T0 + 20 * MIN), ev('beta', T0 + 48 * MIN)) // just after a read; the next one would be at minute 35
+    t.at(31); a.open()
+    await waitFor(() => !holdOf(t.ctx, t.r.id))
+    await t.go(32); await t.go(33)
+    await idle(t.ctx, t.r.id, 2)
+    assert.deepEqual(ran(t), ['alpha', 'beta'])
   } finally { t.cleanup() }
 })

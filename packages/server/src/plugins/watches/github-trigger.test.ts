@@ -43,7 +43,7 @@ const setup = () => {
 }
 const runs = (ctx: Ctx, id: string) => ctx.scheduler.get(id)!.runs ?? 0
 const idle = (ctx: Ctx, id: string, n: number) => waitFor(() => runs(ctx, id) === n && !holdOf(ctx, id)?.events.length && listRuns(ctx, id)[0]?.status === 'ok')
-const needsCard = (ctx: Ctx, id: string) => ctx.inbox.get(`routine-fail:${id}:needs`)
+const unreadCard = (ctx: Ctx, id: string) => ctx.inbox.get(`routine-fail:${id}:unread`)
 
 test('a pull request that is opened starts the routine once; what was there before does not', async () => {
   const t = setup()
@@ -189,22 +189,22 @@ test('GitHub cannot be read: told at once when it never worked, only after a few
     t.g.error = 'To get started with GitHub CLI, please run: gh auth login'
     const r = t.routine('github.issue', '@o/n')
     await t.poll(0)
-    assert.match(needsCard(t.ctx, r.id)!.title, /Triage did not run: o\/n could not be read on GitHub/)
-    assert.match(needsCard(t.ctx, r.id)!.summary, /gh auth login/)
+    assert.match(unreadCard(t.ctx, r.id)!.title, /Triage did not run: o\/n could not be read on GitHub/)
+    assert.match(unreadCard(t.ctx, r.id)!.summary, /gh auth login/)
     t.g.error = ''
     await t.poll(5)
-    assert.equal(needsCard(t.ctx, r.id), undefined)
+    assert.equal(unreadCard(t.ctx, r.id), undefined)
     t.g.error = 'HTTP 502'
     await t.poll(10); await t.poll(15); await t.poll(20)
-    assert.equal(needsCard(t.ctx, r.id), undefined)
+    assert.equal(unreadCard(t.ctx, r.id), undefined)
     assert.equal(t.calls.length, 4) // each wait is longer than the last
     await t.poll(25)
-    assert.ok(needsCard(t.ctx, r.id))
+    assert.ok(unreadCard(t.ctx, r.id))
     t.g.error = ''
     t.g.issue = [issue(4)] // opened while it could not be read
     await t.poll(45)
     await idle(t.ctx, r.id, 1)
-    assert.equal(needsCard(t.ctx, r.id), undefined)
+    assert.equal(unreadCard(t.ctx, r.id), undefined)
   } finally { t.cleanup() }
 })
 
@@ -307,13 +307,13 @@ test('GitHub cannot be read: a "Run now" that works does not hide it for good', 
     t.g.error = 'please run: gh auth login'
     const r = t.routine('github.issue', '@o/n')
     await t.poll(0)
-    assert.ok(needsCard(t.ctx, r.id))
-    await t.ctx.inbox.act(`routine-fail:${r.id}:needs`, 'run')
-    await waitFor(() => runs(t.ctx, r.id) === 1 && listRuns(t.ctx, r.id)[0]?.status === 'ok' && !needsCard(t.ctx, r.id))
+    assert.ok(unreadCard(t.ctx, r.id))
+    await t.ctx.inbox.act(`routine-fail:${r.id}:unread`, 'run')
+    await waitFor(() => runs(t.ctx, r.id) === 1 && listRuns(t.ctx, r.id)[0]?.status === 'ok' && !unreadCard(t.ctx, r.id))
     await t.poll(5)
-    assert.match(needsCard(t.ctx, r.id)!.summary, /gh auth login/)
+    assert.match(unreadCard(t.ctx, r.id)!.summary, /gh auth login/)
     await t.poll(20)
-    assert.doesNotMatch(needsCard(t.ctx, r.id)!.summary, /times in a row/) // one card, not one per try
+    assert.doesNotMatch(unreadCard(t.ctx, r.id)!.summary, /times in a row/) // one card, not one per try
   } finally { t.cleanup() }
 })
 
@@ -323,15 +323,15 @@ test('GitHub cannot be read: the card goes when the routine is paused or watches
     t.g.error = 'please run: gh auth login'
     const a = t.routine('github.issue', '@o/n'), b = t.routine('github.issue', '@o/n')
     await t.poll(0)
-    assert.ok(needsCard(t.ctx, a.id) && needsCard(t.ctx, b.id))
+    assert.ok(unreadCard(t.ctx, a.id) && unreadCard(t.ctx, b.id))
     t.ctx.scheduler.update(a.id, { paused: true }, owner)
     t.ctx.scheduler.update(b.id, { trigger: { kind: 'plugin', pluginId: 'watches', event: 'github.issue', key: '@o/other' } }, owner)
     t.g.error = ''
     await t.poll(5) // "It keeps trying" is no longer true of a paused one
-    assert.deepEqual([needsCard(t.ctx, a.id), needsCard(t.ctx, b.id)], [undefined, undefined])
+    assert.deepEqual([unreadCard(t.ctx, a.id), unreadCard(t.ctx, b.id)], [undefined, undefined])
     t.ctx.scheduler.update(a.id, { paused: false }, owner)
     await t.poll(10); await t.poll(15)
-    assert.equal(needsCard(t.ctx, a.id), undefined)
+    assert.equal(unreadCard(t.ctx, a.id), undefined)
   } finally { t.cleanup() }
 })
 
@@ -360,5 +360,45 @@ test('a routine a Bot made stops when the owner removes the watch that allowed i
     assert.equal(needs(bots.id), undefined)
     await t.poll(10)
     assert.ok(t.calls.length > 0)
+  } finally { t.cleanup() }
+})
+
+test('an event that was refused because Watches was off keeps its card when GitHub reads fine again, and "Run now" has it', async () => {
+  const t = setup()
+  let open!: () => void
+  const shut = new Promise<void>((r) => { open = r }), orig = t.claude.stream.bind(t.claude)
+  t.claude.stream = async (req, h) => { await shut; return orig(req, h) }
+  try {
+    t.g.issue = [issue(1)]
+    const r = t.routine('github.issue', '@o/n'), card = `routine-fail:${r.id}:needs`
+    await t.poll(0)
+    t.g.issue = [issue(2), ...t.g.issue]; await t.poll(5)
+    t.g.issue = [issue(3), ...t.g.issue]; await t.poll(10)
+    t.ctx.agents.update(t.main, { plugins: ['core'] })
+    open()
+    await waitFor(() => !!t.ctx.inbox.get(card))
+    await t.poll(11)
+    t.ctx.agents.update(t.main, { plugins: ['core', 'watches'] })
+    for (const m of [12, 17, 22]) { await t.poll(m); t.ctx.triggers.tickOnce() }
+    assert.match(t.ctx.inbox.get(card)!.title, /Triage did not run: Watches is not connected/)
+    await t.ctx.inbox.act(card, 'run', { owner: true })
+    await idle(t.ctx, r.id, 2)
+    assert.match(t.sent(1), /Issue 3/)
+    assert.equal(t.ctx.inbox.get(card), undefined)
+  } finally { t.cleanup() }
+})
+
+test('refused for hours because computer time is used up: one line in the history', async () => {
+  const t = setup()
+  try {
+    const r = t.routine('github.issue', '@o/n')
+    await t.poll(0)
+    t.g.issue = [issue(1)]
+    t.ctx.usage.pause(t.main)
+    for (let m = 5; m <= 125; m++) await t.poll(m)
+    assert.deepEqual(listRuns(t.ctx, r.id).map((x) => x.status), ['skipped'])
+    t.ctx.usage.unpause(t.main)
+    for (const m of [126, 127, 128]) await t.poll(m)
+    await idle(t.ctx, r.id, 1)
   } finally { t.cleanup() }
 })

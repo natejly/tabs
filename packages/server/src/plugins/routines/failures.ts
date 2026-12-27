@@ -1,18 +1,19 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { doneEvents, holdOf, isOver, setResume, tellOver } from './hold.js'
+import { HttpError } from '../../util.js'
+import { doneEvents, holdOf, putOnCard, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
-/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do) never come here; the hourly limit only when it kept an event. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
-export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped' | 'limit'
+/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do) never come here; the hourly limit only when it kept an event. `unread`: what starts it cannot be read, so nothing is kept. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
+export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped' | 'limit' | 'unread'
 
 const PREFIX = 'routine-fail:'
 /** One incident hits every routine at once: these share a card. */
 const SHARED: Why[] = ['provider', 'unreachable', 'plan']
 const ALL = 'all'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped', 'limit']
+const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped', 'limit', 'unread']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
 
@@ -23,7 +24,7 @@ export function onlyReads(ctx: Ctx, routineId: string): boolean {
   return rows.every((r) => reads.has(r.n))
 }
 
-interface Options { href?: string; connect?: string; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean }
+interface Options { href?: string; connect?: string; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean; /** The held events this card is about: it stays for as long as it stands for one. */ refs?: string[] }
 interface Member { name: string; agentId: string; acted?: boolean }
 type Members = Record<string, Member>
 
@@ -53,47 +54,46 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
     const shared = SHARED.includes(why) && !o.fix && !o.connect
     const key = id(shared ? ALL : r.id, why)
     const fresh = !ctx.inbox.get(key)
-    const members: Members = { ...(shared && !fresh ? membersOf(ctx, why) : {}), [r.id]: { name: r.name, agentId: r.agentId, ...(o.acted ? { acted: true } : {}) } }
+    const held = holdOf(ctx, r.id)?.events ?? []
+    const from = held.flatMap((e) => (e.why && e.why !== why && o.refs?.includes(e.ref) ? [e.why] : []))
+    putOnCard(ctx, r.id, o.refs, why, o.acted)
+    const earlier = !o.acted && held.some((e) => e.acted) // "Run now" runs everything that is held, also what another card is about
+    const members: Members = { ...(shared && !fresh ? membersOf(ctx, why) : {}), [r.id]: { name: r.name, agentId: r.agentId, ...(o.acted || earlier ? { acted: true } : {}) } }
     const ids = Object.keys(members)
     const n = fresh ? 1 : Number(kvGet(ctx.db, countKey(r.id, why)) ?? 1) + 1
     kvSet(ctx.db, countKey(r.id, why), String(n))
     if (shared) kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
-    if (holdOf(ctx, r.id)?.events.length) ctx.triggers.told(r.id)
     const many = ids.length > 1
     const acted = ids.some((x) => members[x]!.acted)
     const title = many ? `${ids.length} routines did not run: ${reason}` : o.title ?? `${r.name} did not run: ${reason}`
-    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times${why === 'missed' ? '' : ' in a row'})` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
+    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times${why === 'missed' ? '' : ' in a row'})` : ''}${acted ? ` ${earlier && !many ? `An earlier run ${MAY_HAVE_ACTED.slice(3)}` : MAY_HAVE_ACTED}` : ''}`
     ctx.inbox.publish({
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true, ...(o.fix ? { fix: o.fix } : {}),
       actions: buttons(ctx, ids, acted, o),
     })
+    for (const w of from) if (!standsFor(ctx, r.id, w)) unflag(ctx, r.id, w)
+    if (why !== 'plan') endPromise(ctx, r.id)
     if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
-/**
- * The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled, or one that waits for its own run; one that is
- * over by now goes with its card. `skipped`: a card went up after this run was on its way, so that card and its event wait for a later run.
- */
-export function clearFailures(ctx: Ctx, routineId: string, now = Date.now(), skipped = false): void {
-  const held = holdOf(ctx, routineId)?.events ?? []
-  if (held.some((e) => !isOver(e, now) || ctx.triggers.eventState(routineId, e.ref) === 'running')) return
-  // The plan card promised a run of its own to an event that is over by now: say that it was skipped before that card goes.
-  const plan = ctx.inbox.get(id(ALL, 'plan')) && membersOf(ctx, 'plan')[routineId]
-  if (plan && !plan.acted && tellOver(ctx, routineId, now)) {
-    ctx.triggers.missed(ctx.scheduler.get(routineId) as Stored, 'an event had passed before it could run again')
-    skipped = true
-  }
-  if (skipped && held.length) { // so do the other cards about them, but not one that promised a run
-    if (plan && !plan.acted && flagged(ctx, routineId, 'missed')) unflag(ctx, routineId, 'plan')
-    return
-  }
-  doneEvents(ctx, routineId, held.map((e) => e.ref))
-  for (const w of WHYS) if (!skipped || w !== 'missed') unflag(ctx, routineId, w)
+/** Does this card stand for an event that is still held? */
+const standsFor = (ctx: Ctx, routineId: string, why: Why): boolean => !!holdOf(ctx, routineId)?.events.some((e) => e.why === why)
+
+/** The routine ran: its failure items are stale. A card that stands for a held event stays until that event has run or the owner dismisses it. */
+export function clearFailures(ctx: Ctx, routineId: string): void {
+  // Kept before cards knew their events: any of the cards may be about it.
+  if (holdOf(ctx, routineId)?.events.some((e) => !e.why && !ctx.triggers.onItsWay(routineId, e.ref))) return
+  for (const w of WHYS) if (!standsFor(ctx, routineId, w)) unflag(ctx, routineId, w)
 }
 
-/** Is any card about this routine on screen, its own or a shared one that names it? */
-export const carded = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]))
+/** The run that the shared plan card promised this routine has been, or is not coming: it no longer belongs on that card. */
+export function endPromise(ctx: Ctx, routineId: string): void {
+  if (holdOf(ctx, routineId)?.resumeAt == null && !standsFor(ctx, routineId, 'plan')) leave(ctx, routineId, 'plan')
+}
+
+/** Is a card about this routine on screen, its own or a shared one that names it? With `why`: that card. */
+export const carded = (ctx: Ctx, routineId: string, why?: Why): boolean => (why ? [why] : WHYS).some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]))
 
 /** Is this routine's own card for `why` on screen? */
 export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))
@@ -122,17 +122,24 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
   ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
 }
 
-/** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
+/** Inbox `act` for the card's buttons. "Run now" that starts nothing is refused, so the card stays. "Dismiss" lets go of what this card is about, and of nothing that still runs. */
 export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promise<void> {
+  const why = item.id.slice(item.id.lastIndexOf(':') + 1) as Why
+  const not: string[] = []
   for (const routineId of onCard(ctx, item)) {
     const r = ctx.scheduler.get(routineId)
     if (!r) continue
-    if (actionId === 'run' && !ctx.triggers.busy(routineId)) ctx.scheduler.runNow(routineId)
+    if (actionId === 'run') {
+      const no = ctx.triggers.again(routineId)
+      if (no) not.push(`${r.name} did not start: ${no}.`)
+    }
     if (actionId === 'dismiss') {
-      doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.map((e) => e.ref).filter((ref) => !ctx.triggers.queued(routineId, ref))) // a queued one still runs
-      setResume(ctx, routineId, r.agentId, undefined)
+      if (why === 'plan') setResume(ctx, routineId, r.agentId, undefined) // that card is about the run to come
+      doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.filter((e) => (!e.why || e.why === why) && !ctx.triggers.onItsWay(routineId, e.ref)).map((e) => e.ref))
     }
   }
+  if (not.length) throw new HttpError(409, not.join(' '))
+  if (actionId === 'run') ctx.inbox.retract(item.id) // before the run can fail: its card is then a new one, not the one this press closes
 }
 
 /** Does any open card of this routine say that a repeat could double something? */

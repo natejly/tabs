@@ -31,13 +31,18 @@ export function closeStaleRuns(ctx: Ctx): void {
     // A code or thread run leaves no tool cards here, so what it did is unknown.
     const acted = !!r && (!!r.code || !ctx.agents.get(d.agentId) || !onlyReads(ctx, r.id))
     if (r && !r.reminder && (r.trigger.kind === 'once' || (r.trigger.kind === 'cron' && !r.until) || holdOf(ctx, r.id)?.events.length)) {
-      flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed while it ran', 'The run was cut off and did not finish.', { acted })
+      // Which event it was handling is not known: every one that no card stands for yet.
+      const refs = holdOf(ctx, r.id)?.events.filter((e) => !e.why || !carded(ctx, r.id, e.why)).map((e) => e.ref)
+      flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed while it ran', 'The run was cut off and did not finish.', { acted, refs })
     }
     coll(ctx).put({ ...d, runs: d.runs.map((x) => (x.status === 'running' ? { ...x, status: 'failed' as const, endedAt: x.startedAt, summary: `Interrupted when the app closed${acted ? `. ${MAY_HAVE_ACTED}` : ''}` } : x)) })
   }
   // Events still waiting behind a run when the app closed: nothing else would ever start them.
   for (const h of holds(ctx)) {
     const r = ctx.scheduler.get(h.id)
-    if (r && h.events.length && h.resumeAt == null && !carded(ctx, r.id)) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
+    if (!r) continue
+    const old = h.events.every((e) => !e.why) && carded(ctx, r.id) // kept before cards knew their events: the card that is up is about them
+    const refs = h.events.filter((e) => !ctx.triggers.willRun(r.id, e.ref) && !(e.why ? carded(ctx, r.id, e.why) : old)).map((e) => e.ref)
+    if (refs.length) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.', { refs })
   }
 }
