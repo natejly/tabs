@@ -50,14 +50,14 @@ export async function readAt(fd: number, offset: number, length: number): Promis
   }
   return b.subarray(0, n)
 }
-/** Write an open file to `dst` without holding it or the server up: a new file unless `replace`, whole or not at all. */
-export async function saveOpen(f: { fd: number; size: number }, dst: string, o: { mode: number; replace: boolean }): Promise<number> {
+/** Write an open file to `dst` without holding it or the server up: a new file unless `replace`, whole or not at all. `see` gets each piece first and may throw to stop it. */
+export async function saveOpen(f: { fd: number; size: number }, dst: string, o: { mode: number; replace: boolean; see?: (b: Buffer) => void }): Promise<number> {
   const { dir, tmp } = beside(dst), at = o.replace ? tmp : dst, room = roomWatch(dir)
   let out: fs.promises.FileHandle | undefined, n = 0
   try {
     assertRoomFor(dir, f.size)
     out = await fs.promises.open(at, 'wx', o.mode)
-    for (let b: Buffer; (b = await readAt(f.fd, n, MB)).length; n += b.length) { room(b.length); await out.writeFile(b) } // on a handle this appends, and never writes short
+    for (let b: Buffer; (b = await readAt(f.fd, n, MB)).length; n += b.length) { o.see?.(b); room(b.length); await out.writeFile(b) } // on a handle this appends, and never writes short
     await out.close()
     if (o.replace) fs.renameSync(tmp, dst)
     return n
