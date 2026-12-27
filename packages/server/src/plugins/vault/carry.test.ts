@@ -243,10 +243,30 @@ test('entries saved with another key are named as such; the rest open', async (t
   const s = setup(t)
   s.fill()
   secrets(s.ctx).put({ ...byName(s.ctx, 'site')!, id: 'stray', name: 'stray', sealed: `k1:${crypto.randomBytes(60).toString('base64')}` })
-  await s.backUp()
+  assert.match((await s.backUp()).message!, /^Some of the vault's saved passwords, cards and keys can't be opened with this computer's vault key/)
   s.newMac()
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
   assert.match(warnings[0]!, /^Some of the vault's saved passwords, cards and keys can't be opened/)
   assert.deepEqual(s.opened(s.start(s.dest)), ALL)
+})
+
+test('a key that opens nothing is called out by the backup itself, while the right one is still on this Mac', async (t) => {
+  const s = setup(t)
+  s.fill()
+  const name = nameOf(s.root), right = s.kc.items.get(name)!
+  // The folder was renamed: its new path names an item that is not there.
+  s.kc.items.delete(name); resetKeys()
+  const none = /^The vault's saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them\. If the data folder was renamed/
+  assert.match((await s.backUp()).message!, none)
+  assert.equal(s.kc.items.size, 0, 'a backup never makes a key')
+  // Using the vault there made a new key, which opens none of the old entries.
+  s.kc.items.set(name, crypto.randomBytes(32).toString('base64')); resetKeys()
+  assert.match((await s.backUp()).message!, none)
+  // Moved back: the right key is found again and the next backup is whole.
+  s.kc.items.set(name, right); resetKeys()
+  assert.equal((await s.backUp()).message, undefined)
+  // A Mac's folder on a computer with no Keychain.
+  s.kc.on = false; resetKeys()
+  assert.match((await s.backUp()).message!, /their key is in a Mac's Keychain\. Make the backup on that Mac\.$/)
 })

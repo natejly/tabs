@@ -78,12 +78,12 @@ export function sweepStaleTmp(root: string): void {
   try { for (const e of fs.readdirSync(root)) if (e.startsWith('backup-tmp-')) fs.rmSync(path.join(root, e), { recursive: true, force: true }) } catch { /* root unreadable: nothing to sweep */ }
 }
 
-/** What each plugin keeps outside the data folder, and a line for the owner for each one that could not be read (that never fails the backup). */
+/** What each plugin keeps outside the data folder, and a line for the owner for each one that could not be read or will not open everything (that never fails the backup). */
 async function gatherSecrets(ctx: Ctx): Promise<{ secrets: Secrets; missing: string }> {
   const secrets: Secrets = {}, missing: string[] = []
   for (const p of ctx.plugins.list()) {
     try {
-      const v = await p.backupSecrets?.(ctx)
+      const v = await p.backupSecrets?.(ctx, (line) => void missing.push(redact(line)))
       if (!v || !Object.keys(v).length) continue
       Object.values(v).forEach(rememberSecret)
       secrets[p.id] = v
