@@ -88,7 +88,7 @@ const readOpts = (source: BrowserSourceId) => { const root = sourceRoot(source, 
 const CANNOT_PROTECT = process.platform === 'linux' ? 'This computer cannot protect imported data (no system keyring), so nothing was imported.' : process.platform === 'win32' ? 'This computer cannot protect imported data, so nothing was imported.' : 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.'
 
 export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
-  const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
+  const handle: IpcHandle = (channel, fn) => rawHandle(channel, async function (...a) { await ensure(); return fn.apply(this, a) })
   // Autofill on the owner's own pages. A Bot's tab is another session and a handed tab is refused by guest(), so neither is ever filled or offered a picker.
   // An owner's popup (OAuth-style sign-in window, main/popups.ts onPopupWindow) is filled by the same rules: exact origin, top frame, hidden fields skipped, sensitive sites never automatically. It has no picker (no app UI in that window), so only the one-account auto fill applies. Never a Bot's popup (owner: false), nor one opened from a handed tab.
   const popupTab = new Map<number, number>() // owner popup id -> the tab that opened it

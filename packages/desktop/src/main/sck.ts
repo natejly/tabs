@@ -28,14 +28,15 @@ export interface SckDeps {
 
 export function createSck(d: SckDeps) {
   let child: ChildProcess | null = null
-  let starting = false
+  let cancel: (() => void) | null = null // set while the helper is being found or built, which can take minutes
 
+  const running = () => child !== null || cancel !== null
   async function start(): Promise<void> {
-    if (child || starting) throw new Error('System audio capture is already running.')
-    starting = true
+    if (running()) throw new Error('System audio capture is already running.')
+    let mine!: () => void
+    const stopped = new Promise<never>((_, reject) => { mine = cancel = () => reject(new Error('Capture was stopped.')) })
     let bin: string
-    try { bin = await d.binary() } finally { starting = false }
-    if (child) throw new Error('System audio capture is already running.')
+    try { bin = await Promise.race([d.binary(), stopped]) } finally { if (cancel === mine) cancel = null }
     const p = d.spawn(bin)
     child = p
     const parser = new FrameParser((pcm) => { if (pcm.length % 2 === 0) d.onFrame({ sampleRate: SAMPLE_RATE, pcm }) }) // s16 frames are even-sized; a torn one would throw in the renderer
@@ -69,6 +70,8 @@ export function createSck(d: SckDeps) {
 
   const stopping = new WeakSet<ChildProcess>()
   async function stop(): Promise<void> {
+    cancel?.()
+    cancel = null
     const p = child
     if (!p) return
     stopping.add(p)
@@ -82,7 +85,8 @@ export function createSck(d: SckDeps) {
     })
   }
 
-  return { start, stop, running: () => child !== null }
+  /** `running` = a start would be refused. */
+  return { start, stop, running }
 }
 
 export interface BinDeps {
@@ -131,22 +135,61 @@ export function createBinaryResolver(d: BinDeps) {
   }
 }
 
-/** While recording: hold a sleep blocker and ask before the window closes. `ask` resolves true to keep recording. */
-export function createRecordingGuard(d: { block: () => number; unblock: (id: number) => void; ask: () => Promise<boolean>; stopCapture: () => void }) {
+/**
+ * Who holds the microphone (one key per page: two windows can each run a meeting). While any of them records: hold a sleep blocker.
+ * While any holds it, recording or paused: ask before the window closes. `ask` resolves true to keep the meeting.
+ */
+export function createRecordingGuard<W, K>(d: {
+  block: () => number
+  unblock: (id: number) => void
+  ask: (win: W, paused: boolean) => Promise<boolean>
+  /** Tells these recorders to stop and ends the helper. Resolving proves nothing about the microphone: only each recorder's own set(who, false) does. `only` as in onClose. */
+  stopCapture: (who: K[], only?: K) => Promise<void>
+  /** That proof did not come in time: tell the owner. The window stays open. */
+  failed: (win: W) => Promise<void>
+  confirmMs?: number
+}) {
+  const mics = new Map<K, 'recording' | 'paused'>()
+  const waiting = new Set<() => void>()
+  const closing = new Map<W, Promise<boolean>>()
   let id: number | null = null
+  const holders = (only?: K) => [...mics.keys()].filter((k) => only === undefined || k === only)
+  const changed = () => {
+    const on = [...mics.values()].includes('recording')
+    if (on && id === null) id = d.block()
+    if (!on && id !== null) { d.unblock(id); id = null }
+    for (const f of [...waiting]) f()
+  }
+  async function close(win: W, only?: K): Promise<boolean> {
+    if (await d.ask(win, holders(only).every((k) => mics.get(k) === 'paused'))) return true
+    const off = new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => { clearTimeout(t); waiting.delete(check); resolve(ok) }
+      const check = () => { if (!holders(only).length) done(true) }
+      const t = setTimeout(() => done(false), d.confirmMs ?? 5000)
+      waiting.add(check)
+      check() // it may have ended while the question was open
+    })
+    const [ok] = await Promise.all([off, d.stopCapture(holders(only), only).catch(() => {})])
+    if (ok) return false
+    await d.failed(win)
+    return true
+  }
   return {
-    set(on: boolean) {
-      if (on && id === null) id = d.block()
-      if (!on && id !== null) { d.unblock(id); id = null }
+    /** `false` = every track of this page is released. A paused meeting keeps its microphone open. */
+    set(who: K, state: boolean | 'paused') {
+      if (state) mics.set(who, state === 'paused' ? 'paused' : 'recording')
+      else mics.delete(who)
+      changed()
     },
-    /** Returns true when the close should be prevented. */
-    async onClose(): Promise<boolean> {
-      if (id === null) return false
-      if (await d.ask()) return true
-      d.stopCapture()
-      this.set(false)
-      return false
+    clear() { mics.clear(); changed() },
+    holds: (who: K) => mics.has(who),
+    /** Returns true when the close should be prevented. `only`: closing this window ends that page's meeting and no other; without it, every one. A second close of the same window while the first is being answered shares its answer. */
+    onClose: async (win: W, only?: K): Promise<boolean> => {
+      const open = closing.get(win)
+      if (open || !holders(only).length) return open ?? false
+      const p = close(win, only).finally(() => { closing.delete(win) })
+      closing.set(win, p)
+      return p
     },
-    recording: () => id !== null,
   }
 }

@@ -2,12 +2,16 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { app, dialog, ipcMain, powerSaveBlocker, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, type Event, type WebContents } from 'electron'
 import { meetingsDesktop } from '../renderer/src/plugins/meetings'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { getOverlay, setOverlay } from './local-settings'
+import type { IpcHandle } from './ipc'
 import { createOverlay, type Overlay } from './overlay'
 import { createBinaryResolver, createRecordingGuard, createSck } from './sck'
+import { lifecycle } from './state'
+import { hideWindow } from './windowLifecycleLogic'
+import { t } from '../shared/i18n'
 
 const MEETING_CHANNELS = ['meetings:sck:available', 'meetings:sck:start', 'meetings:sck:stop', 'meetings:setRecording']
 const OVERLAY_CHANNELS = ['overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:toggle', 'overlay:show', 'overlay:isVisible', 'overlay:getSettings', 'overlay:setSettings']
@@ -15,6 +19,8 @@ const OVERLAY_CHANNELS = ['overlay:hide', 'overlay:setCompact', 'overlay:capture
 const run = promisify(execFile)
 const BIN = 'boathouse-sck'
 const SRC = join(__dirname, '../../native/sck/main.swift')
+/** How long the recorder may take after its microphone is off: 15 s for the last audio (recorder.ts), then the notes and the end of the meeting. */
+const FLUSH_MS = 20_000
 const SWIFTC = '/usr/bin/swiftc' // fixed path: a PATH entry must not decide what compiles our helper
 
 const makeBins = () => createBinaryResolver({
@@ -28,48 +34,81 @@ const makeBins = () => createBinaryResolver({
   mkdir: (dir) => mkdirSync(dir, { recursive: true, mode: 0o700 }),
 })
 /** Registers the meetings IPC; `handle` is ipc.ts's sender-validating wrapper. `stop` removes it. */
-export function registerMeetings(handle: (channel: string, fn: (...a: any[]) => unknown) => void, getWindow: () => BrowserWindow | null): { onClose: () => Promise<boolean>; stop: () => void } {
+export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWindow | null): { onClose: () => Promise<boolean>; stop: () => void } {
   const bins = makeBins() // lazily: userData is final by now
-  const send = (ch: string, payload: unknown) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
+  // A chat in its own window can record too, so what belongs to a recording goes to the window that asked for it, not to the main one.
+  let listener: WebContents | null = null // gets the helper's audio
+  const send = (to: WebContents | null, ch: string, payload?: unknown) => { if (to && !to.isDestroyed()) to.send(ch, payload) }
   const sck = createSck({
     spawn: (bin) => spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] }),
     binary: bins.resolve,
     // Copy into a fresh ArrayBuffer so structured clone does not hand the renderer a view over a pooled Buffer.
-    onFrame: (f) => send('meetings:sck:frame', { sampleRate: f.sampleRate, pcm: new Uint8Array(f.pcm).buffer }),
-    onError: (m) => send('meetings:sck:error', m),
+    onFrame: (f) => send(listener, 'meetings:sck:frame', { sampleRate: f.sampleRate, pcm: new Uint8Array(f.pcm).buffer }),
+    onError: (m) => send(listener, 'meetings:sck:error', m),
   })
-  const guard = createRecordingGuard({
+  const guard = createRecordingGuard<BrowserWindow, WebContents>({
     block: () => powerSaveBlocker.start('prevent-app-suspension'),
     unblock: (id) => powerSaveBlocker.stop(id),
-    ask: async () => (await dialog.showMessageBox(getWindow()!, { type: 'question', message: 'Keep recording?', detail: 'A meeting is being recorded.', buttons: ['Keep recording', 'Stop and close'], defaultId: 0, cancelId: 0 })).response === 0,
-    stopCapture: () => void sck.stop(),
+    ask: async (win, paused) => (await dialog.showMessageBox(win, {
+      type: 'question', defaultId: 0, cancelId: 0,
+      ...(paused
+        ? { message: t('Keep the meeting open?'), detail: t('It is paused, but its microphone is still on.'), buttons: [t('Keep meeting'), t('Stop and close')] }
+        : { message: t('Keep recording?'), detail: t('A meeting is being recorded.'), buttons: [t('Keep recording'), t('Stop and close')] }),
+    })).response === 0,
+    stopCapture: async (who, only) => {
+      for (const wc of who) send(wc, 'meetings:stop')
+      if (!only || only === listener) await sck.stop() // the helper may belong to a meeting that goes on in another window
+    },
+    failed: async (win) => { if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'warning', message: t('The recording could not be stopped'), detail: t('The window is still open because the microphone may still be on. Quit Tabs to turn it off.'), buttons: [t('OK')] }) },
   })
-  // Quitting must stop the helper or the macOS capture indicator stays on.
-  const quit = () => void sck.stop()
+  // Quitting must stop the helper or the macOS capture indicator stays on. The microphone goes with its window. A quit that was held back (a running Bot, a download) may still be cancelled, so the meeting keeps its sound.
+  const quit = (e: Event) => { if (!e.defaultPrevented) void sck.stop() }
   app.on('before-quit', quit)
   app.on('will-quit', quit)
   handle('meetings:sck:available', async () => process.platform === 'darwin' && bins.available())
   // A reload, crash or close of the renderer ends its tracks and its banner; the helper and sleep blocker must not outlive them.
-  const watched = new WeakSet<object>()
-  const watch = () => {
-    const wc = getWindow()?.webContents
-    if (!wc || watched.has(wc)) return
+  const watched = new WeakSet<WebContents>()
+  const watch = (wc: WebContents) => {
+    if (watched.has(wc)) return
     watched.add(wc)
-    const off = () => { void sck.stop(); guard.set(false) }
+    const off = () => { if (listener === wc) void sck.stop(); guard.set(wc, false) }
     wc.on('render-process-gone', off)
     wc.on('destroyed', off)
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) off() })
+    const win = BrowserWindow.fromWebContents(wc)
+    if (!win || win === getWindow()) return // index.ts asks for the main window
+    win.on('close', (e) => {
+      if (lifecycle.isQuitting || !guard.holds(wc)) return
+      e.preventDefault()
+      void guard.onClose(win, wc).then((keep) => {
+        if (keep || win.isDestroyed()) return
+        // Closing this window ends its page, so it goes out of sight first and closes once the last audio is sent. Opened again meanwhile, it stays.
+        hideWindow(win)
+        // Unsaved edits make the page refuse to close, then or at a Quit: out of sight it would hold both back and nobody would know why. No focus: by then the owner is typing elsewhere.
+        wc.once('will-prevent-unload', () => win.showInactive())
+        const last = setTimeout(() => { if (!win.isDestroyed() && !win.isVisible()) win.close() }, FLUSH_MS).unref()
+        win.once('show', () => clearTimeout(last)) // for good: macOS calls a minimized or hidden window not visible, and it may be that again by then
+      })
+    })
   }
-  handle('meetings:sck:start', () => { watch(); return sck.start() })
+  handle('meetings:sck:start', async function () {
+    watch(this.sender)
+    if (!sck.running()) listener = this.sender // running: another window's meeting is using it, and start() refuses
+    await sck.start()
+  })
   handle('meetings:sck:stop', () => sck.stop())
-  handle('meetings:setRecording', (on) => { if (on === true) watch(); guard.set(on === true) })
+  handle('meetings:setRecording', function (state) {
+    const on = state === true || state === 'paused'
+    if (on) watch(this.sender)
+    guard.set(this.sender, on && state)
+  })
   return {
-    onClose: () => guard.onClose(),
+    onClose: async () => { const w = getWindow(); return w ? guard.onClose(w) : false },
     stop() {
       app.removeListener('before-quit', quit)
       app.removeListener('will-quit', quit)
       void sck.stop()
-      guard.set(false)
+      guard.clear()
       for (const c of MEETING_CHANNELS) ipcMain.removeHandler(c)
     },
   }
@@ -77,7 +116,7 @@ export function registerMeetings(handle: (channel: string, fn: (...a: any[]) => 
 
 /** Meetings main-process hooks. Enable registers them; disable runs each returned unregister. */
 export function meetingsMainPlugin(d: {
-  handle: (channel: string, fn: (...a: any[]) => unknown) => void
+  handle: IpcHandle
   getWindow: () => BrowserWindow | null
   showMain: () => void
   slot: { overlay: Overlay | null; onClose: () => Promise<boolean> }
