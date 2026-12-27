@@ -11,8 +11,7 @@ import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_
 import { readStaged } from '../../uploads/read.js'
 import { imageSize, MAX_IMAGE_BYTES, MAX_IMAGE_PX } from '../../image.js'
 import type { ContentBlock } from '../types.js'
-import { audioProblem } from '../transcription/audiofile.js'
-import { isAudio } from './audio.js'
+import { isAudio, transcriptProblem } from './audio.js'
 
 /** A composer upload waiting for (or already sent with) a prompt. Binary kinds keep the original in the blob store. */
 export interface Attachment extends AttachmentRef {
@@ -216,7 +215,7 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       continue
     }
     if (isAudio(a)) { // the words in a recording are untrusted: only attachment_read gives them, and that taints the turn
-      const problem = audioProblem(ctx)
+      const problem = transcriptProblem(ctx, a)
       const t: ContentBlock = { type: 'text', text: `Attached recording "${a.name}" (audio, ${kb(a.size)}, id ${a.id}${caps.computer !== false && !a.source ? `; in your computer at ${boxPath(a)}` : ''}): ${problem
         ? `there is no transcript. ${problem} Tell the owner; after that, attachment_read {id: "${a.id}"} gives the transcript.`
         : `not shown here. Read what is said in it with attachment_read {id: "${a.id}"}: a transcript made on this computer, which takes minutes for a long recording. Reading it marks this turn as having read untrusted content.`}` }

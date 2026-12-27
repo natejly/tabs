@@ -197,6 +197,17 @@ test('attaching the same recording again never starts it over, also not after a 
   assert.equal(runs(), 2)
 }))
 
+test('a finished transcript is announced as readable when the model chosen now is not downloaded', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, up, until }) => {
+  const ref = await up('memo.wav', 'hello')
+  await until(ref.id, 'ready')
+  setModel(ctx, 'large-v3') // chosen at once, still downloading
+  const again = await up('memo.wav', 'hello'), msg = await note(ctx, again)
+  assert.match(msg, new RegExp(`Read what is said in it with attachment_read \\{id: "${again.id}"\\}`))
+  assert.doesNotMatch(msg, /no transcript|Tell the owner/)
+  assert.match(await read(ctx, a, { id: again.id }), /Friday/)
+  assert.match(await note(ctx, await up('new.wav', 'another')), /there is no transcript\. No speech model .*Tell the owner/)
+}))
+
 test('while it is made again the viewer and the Bot keep the old text; stopped, failed or with no model, it is still there', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, app, up, status, until }) => {
   const ref = await up('nota.wav', 'SLOW SPANISH')
   await until(ref.id, 'ready')
