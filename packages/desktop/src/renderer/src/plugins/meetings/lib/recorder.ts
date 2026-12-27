@@ -221,6 +221,7 @@ export const recorder = {
     r.chunkers = []
     r.pausing = Promise.allSettled(cs.map((c) => c.stop())).then(() => { cs.forEach((c, i) => { r.seq[r.tracks[i]!] = c.seq }) })
     await r.pausing
+    if (state.phase !== 'recording') return // stopped meanwhile: stop() reports it once the microphone is released
     set({ paused: true })
     void window.desktop.meetings?.setRecording(false).catch(() => {})
   },

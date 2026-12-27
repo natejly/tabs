@@ -259,6 +259,7 @@ const api: DesktopApi = {
       onError: (cb) => sub('meetings:sck:error', (m: unknown) => cb(String(m))),
     },
     setRecording: (on) => ipcRenderer.invoke('meetings:setRecording', on),
+    onStop: (cb) => sub('meetings:stop', () => cb()),
     overlay: {
       toggle: () => ipcRenderer.invoke('overlay:toggle'),
       show: () => ipcRenderer.invoke('overlay:show'),

@@ -89,16 +89,71 @@ test('unexpected exit after READY reports through onError', async () => {
   assert.deepEqual(errors, [STOPPED])
 })
 
-test('recording guard: blocker, keep prevents close, stop releases', async () => {
+type G = ReturnType<typeof createRecordingGuard<string>>
+/** `onStop` is what the recorder does when it is told to stop. */
+const guarded = (o: { keep?: boolean; confirmMs?: number; onStop?: (g: G) => unknown; ask?: () => Promise<boolean> } = {}) => {
   const log: string[] = []
-  let keep = true
-  const g = createRecordingGuard({ block: () => (log.push('block'), 7), unblock: (id) => log.push(`unblock${id}`), ask: async () => keep, stopCapture: () => log.push('stop') })
-  assert.equal(await g.onClose(), false)
+  const g: G = createRecordingGuard<string>({
+    block: () => (log.push('block'), 7), unblock: (id) => log.push(`unblock${id}`),
+    ask: async (w) => { log.push(`ask ${w}`); return o.ask ? o.ask() : o.keep === true },
+    stopCapture: async () => { log.push('stop'); await o.onStop?.(g) },
+    failed: async (w) => { log.push(`failed ${w}`) },
+    confirmMs: o.confirmMs ?? 1000,
+  })
+  return { g, log }
+}
+
+test('recording guard: not recording asks nothing; Keep recording stops nothing and keeps the window', async () => {
+  const { g, log } = guarded({ keep: true })
+  assert.equal(await g.onClose('main'), false)
   g.set(true); g.set(true)
-  assert.equal(await g.onClose(), true)
-  keep = false
-  assert.equal(await g.onClose(), false)
-  assert.deepEqual(log, ['block', 'stop', 'unblock7'])
+  assert.equal(await g.onClose('main'), true)
+  assert.equal(g.recording(), true)
+  assert.deepEqual(log, ['block', 'ask main'])
+})
+
+test('recording guard: Stop and close lets the window go only once the recorder says the microphone is off', async () => {
+  let stopped!: () => void
+  const told = new Promise<void>((r) => { stopped = r })
+  const { g, log } = guarded({ onStop: () => stopped() }) // the helper ends at once; that alone must not count
+  g.set(true)
+  let result: boolean | undefined
+  const closing = g.onClose('main').then((keep) => { result = keep })
+  await told
+  await tick(); await tick()
+  assert.equal(result, undefined, 'still waiting for the recorder')
+  g.set(false)
+  await closing
+  assert.equal(result, false)
+  assert.deepEqual(log, ['block', 'ask main', 'stop', 'unblock7'])
+})
+
+test('recording guard: no answer from the recorder keeps the window open and says so', async () => {
+  const { g, log } = guarded({ confirmMs: 20 })
+  g.set(true)
+  assert.equal(await g.onClose('main'), true)
+  assert.deepEqual(log, ['block', 'ask main', 'stop', 'failed main'])
+  assert.equal(g.recording(), true)
+  g.set(false) // a late answer is still taken
+  assert.equal(await g.onClose('main'), false, 'the next close asks nothing')
+})
+
+test('recording guard: a meeting that ended while the question was open closes at once, and the stop still goes out', async () => {
+  const x: ReturnType<typeof guarded> = guarded({ ask: async () => { x.g.set(false); return false } })
+  x.g.set(true)
+  assert.equal(await x.g.onClose('main'), false)
+  assert.deepEqual(x.log, ['block', 'ask main', 'unblock7', 'stop'])
+})
+
+test('recording guard: a second close while the question is open shares its answer', async () => {
+  let answer!: (keep: boolean) => void
+  const { g, log } = guarded({ ask: () => new Promise((r) => { answer = r }), onStop: (x) => x.set(false) })
+  g.set(true)
+  const both = [g.onClose('main'), g.onClose('main')]
+  await tick()
+  answer(false)
+  assert.deepEqual(await Promise.all(both), [false, false])
+  assert.equal(log.filter((l) => l.startsWith('ask')).length, 1)
 })
 
 test('meetings: a torn (odd-length) PCM frame is dropped, not delivered', async () => {

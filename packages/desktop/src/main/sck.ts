@@ -131,22 +131,41 @@ export function createBinaryResolver(d: BinDeps) {
   }
 }
 
-/** While recording: hold a sleep blocker and ask before the window closes. `ask` resolves true to keep recording. */
-export function createRecordingGuard(d: { block: () => number; unblock: (id: number) => void; ask: () => Promise<boolean>; stopCapture: () => void }) {
+/** While recording: hold a sleep blocker and ask before the window that shows it closes. `ask` resolves true to keep recording. */
+export function createRecordingGuard<W>(d: {
+  block: () => number
+  unblock: (id: number) => void
+  ask: (win: W) => Promise<boolean>
+  /** Tells the recorder to stop and ends the helper. Resolving proves nothing about the microphone: only the recorder's own set(false) does. */
+  stopCapture: () => Promise<void>
+  /** That proof did not come in time: tell the owner. The window stays open. */
+  failed: (win: W) => Promise<void>
+  confirmMs?: number
+}) {
   let id: number | null = null
+  let released: (() => void) | null = null
+  let closing: Promise<boolean> | null = null
+  const set = (on: boolean) => {
+    if (on && id === null) id = d.block()
+    if (!on && id !== null) { d.unblock(id); id = null; released?.() }
+  }
+  async function close(win: W): Promise<boolean> {
+    if (await d.ask(win)) return true
+    // Ended or paused while the question was open: nothing to wait for, but the stop still goes out (a paused meeting holds the microphone).
+    const proof = id === null ? true : new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => resolve(false), d.confirmMs ?? 5000)
+      released = () => { clearTimeout(t); resolve(true) }
+    })
+    const [ok] = await Promise.all([proof, d.stopCapture().catch(() => {})])
+    released = null
+    if (ok) return false
+    await d.failed(win)
+    return true
+  }
   return {
-    set(on: boolean) {
-      if (on && id === null) id = d.block()
-      if (!on && id !== null) { d.unblock(id); id = null }
-    },
-    /** Returns true when the close should be prevented. */
-    async onClose(): Promise<boolean> {
-      if (id === null) return false
-      if (await d.ask()) return true
-      d.stopCapture()
-      this.set(false)
-      return false
-    },
+    set,
+    /** Returns true when the close should be prevented. A second close while the first is being answered shares its answer. */
+    onClose: async (win: W): Promise<boolean> => closing ?? (id === null ? false : (closing = close(win).finally(() => { closing = null }))),
     recording: () => id !== null,
   }
 }
