@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import type { BoxState, SendPromptResponse } from '@boathouse/protocol'
 import { PRODUCT_PROMPT } from './prompt.js'
-import { FakeBox, FakeClaude, makeCtx, text, waitFor } from './testutil.js'
+import { alive, FakeBox, FakeClaude, family, makeCtx, procs, reap, text, waitFor } from './testutil.js'
 import { taskTools } from './tools/task.js'
 import type { ToolCtx } from './tools/types.js'
 import { backgroundLaunch, boxProbeScript, boxStopped, boxStopScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, readTail, shellJobKind } from './jobs.js'
@@ -434,21 +434,6 @@ class HostBox extends FakeBox {
   }
 }
 const linux = { skip: process.platform !== 'linux' }
-interface Proc { pid: number; state: string; parent: number; session: number }
-const procs = (): Proc[] => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((d) => {
-  try {
-    const f = fs.readFileSync(`/proc/${d}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')
-    return [{ pid: Number(d), state: f[0]!, parent: Number(f[1]), session: Number(f[3]) }]
-  } catch { return [] }
-})
-const alive = (pids: number[]) => procs().filter((p) => pids.includes(p.pid) && p.state !== 'Z').map((p) => p.pid)
-/** Everything the job started: its session, and children that opened a session of their own. */
-const family = (pid: number): number[] => {
-  const all = procs(), ours = new Set([pid])
-  for (let n = 0; n !== ours.size; ) { n = ours.size; for (const p of all) if (p.session === pid || ours.has(p.parent)) ours.add(p.pid) }
-  return [...ours]
-}
-const reap = (pids: number[]) => { for (const p of alive(pids)) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 /** Launch `command` the way box_shell does and wait until it has printed `up` (the login profile is done) and `n` processes run. */
 async function launch(command: string, n: number): Promise<{ pid: number; log: string; pids: number[] }> {
   const { cmd, log } = backgroundLaunch(randomUUID(), command)

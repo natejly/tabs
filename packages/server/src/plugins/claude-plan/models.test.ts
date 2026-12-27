@@ -76,7 +76,7 @@ test('planModels: the CLI\'s own list with the built-in one; a failed ask keeps 
     forgetPlanModels()
     assert.deepEqual(await planModels(ctx, '/nonexistent/claude'), { ids, list: { listed: 3, builtIn: 3, at: kept, failed: true } }, 'a failed ask keeps the last list and when it was read')
     kvSet(ctx.db, 'claudeplan:models', JSON.stringify(['claude-opus-5-5']))
-    assert.deepEqual((await planModels(ctx, '/nonexistent/claude')).list, { listed: 1, builtIn: 5, failed: true }, 'a row from an older version is a bare list with no time')
+    assert.deepEqual((await planModels(ctx, '/nonexistent/claude')).list, { listed: 1, builtIn: 5, failed: true, defaultRuns: 'Claude Opus 5.5' }, 'a row from an older version is a bare list with no time')
   } finally { forgetPlanModels(); r.cleanup(); cleanup() }
 })
 
@@ -151,5 +151,11 @@ test('an older Claude Code: the pickers offer the newer built-in models, and the
     assert.deepEqual(p.models.filter((m) => m.group === 'older').map((m) => m.label), ['Claude Opus 5.5', 'Claude Sonnet 5.5'])
     setRoutes(ctx, [p])
     assert.equal(routeModel(ctx), 'claude-cli:claude-opus-5-5', 'it runs Opus 5.6 with 200k of context and 32k of output, so only a pick does that')
+    // Settings says which model that is, for as long as it is so.
+    assert.equal((await planModels(ctx, FAKE)).list.defaultRuns, 'Claude Opus 5.5')
+    for (const [value, why] of [['claude-opus-5-6', 'updated: it names the default'], ['claude-opus-5-7', 'ahead of the default'], ['claude-sonnet-5-5', 'it names no Opus']] as const) {
+      fs.writeFileSync(path.join(r.dir, 'script.json'), JSON.stringify({ turns: [], models: [row(value, value)] }))
+      assert.deepEqual([(await planModels(ctx, FAKE, true)).list.defaultRuns, routeModel(ctx)], [undefined, undefined], why)
+    }
   } finally { setRoutes(ctx, undefined); setCliProvider(async () => ({ enabled: false, state: 'not_installed' })); forgetPlanModels(); r.cleanup(); cleanup() }
 })

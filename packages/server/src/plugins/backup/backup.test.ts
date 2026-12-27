@@ -10,7 +10,7 @@ import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
 import { keychain, sealedKeys, seal, unseal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, SECRETS_ENTRY, snapshots } from './engine.js'
-import { deps, snapshotNeeds, sweepStaleTmp, tick } from './index.js'
+import { backupStale, deps, leftOutWhy, snapshotNeeds, sweepStaleTmp, tick } from './index.js'
 import type { PluginManifest } from '../types.js'
 
 disk.free = () => Infinity // a nearly-full dev machine must not skip the scheduler tests
@@ -432,6 +432,154 @@ test('H14: a quarantined snapshot does not count toward keep, so it cannot push 
   } finally { s.cleanup() }
 })
 
+test('a damaged database is an error on every target: no snapshot is written and no older one or object goes, and a good copy backs up again', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db
+  try {
+    const ext = path.join(s.volumes, 'Ext')
+    await s.enable({ keep: 1, targets: { external: { volume: ext } } })
+    await s.call('POST', '/run', {})
+    const kept = () => [snapshots(s.local), s.objects().sort(), snapshots(path.join(ext, REPO_DIR, s.mid))]
+    const before = kept()
+    assert.deepEqual([before[0]!.length, before[2]!.length], [1, 1])
+
+    s.ctx.db.backup = (async (to: string) => { // one page of the copy is overwritten, as SQLite copies damage: without a word
+      const r = await backup.call(s.ctx.db, to)
+      const fd = fs.openSync(to, 'r+')
+      fs.writeSync(fd, Buffer.alloc(4096, 0xab), 0, 4096, 4096 * Math.floor(fs.fstatSync(fd).size / 4096 / 2))
+      fs.closeSync(fd)
+      return r
+    }) as typeof backup
+    fs.writeFileSync(path.join(s.root, 'files', 'f1.txt'), 'changed')
+    await sleep(10)
+    const { local, external } = (await s.call('POST', '/run', {})).json.lastRuns
+    for (const r of [local, external]) assert.deepEqual([r.status, r.message, r.snapshot], ['error', 'The database may be damaged, so nothing was backed up. Earlier backups are kept.', undefined])
+    assert.deepEqual(kept(), before)
+    assert.ok(!fs.readdirSync(s.root).some((f) => f.startsWith('backup-tmp-')))
+
+    s.ctx.db.backup = async () => { throw new Error('disk I/O error') }
+    assert.deepEqual((await s.call('POST', '/run', {})).json.lastRuns.local.message, 'The database could not be copied and checked, so nothing was backed up: disk I/O error')
+    assert.deepEqual(kept(), before)
+
+    s.ctx.db.backup = backup
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
+    assert.notDeepEqual(snapshots(s.local), before[0])
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
+})
+
+test('a database that could not be copied is tried again after an hour, a damaged one after the interval; neither hides when the last good backup was', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db, H = 3600_000, WEEK = 168 * H
+  const store = s.ctx.store<any>('backup_config'), last = () => store.get('runs')
+  const fail = (message: string, code: string) => { s.ctx.db.backup = async () => { throw Object.assign(new Error(message), { code }) } }
+  try {
+    const ext = path.join(s.volumes, 'Ext')
+    await s.enable({ intervalHours: 168, targets: { external: { volume: ext } } })
+    await tick(s.ctx)
+    const good = Date.now() - WEEK - H // the last good run, a week and an hour ago
+    const { targets } = last()
+    store.put({ id: 'runs', at: good, targets: { local: { ...targets.local, at: good }, external: { ...targets.external, at: good - H } } })
+    fs.rmSync(ext, { recursive: true })
+
+    fail('database is locked', 'SQLITE_BUSY')
+    await tick(s.ctx)
+    const failed = last()
+    assert.deepEqual([failed.targets.local.status, failed.targets.local.okAt], ['error', good])
+    assert.deepEqual([failed.targets.external.status, failed.targets.external.okAt], ['skipped', good - H])
+    assert.equal(backupStale(s.ctx), false, 'a good one is a week old, and the limit is two')
+    assert.equal(backupStale(s.ctx, good + 2 * WEEK + 1), true)
+    await tick(s.ctx, failed.at + H - 1)
+    assert.equal(last().at, failed.at, 'not on every tick: each try reads the whole database')
+    await sleep()
+    await tick(s.ctx, failed.at + H)
+    assert.ok(last().at > failed.at)
+    assert.deepEqual([last().targets.local.status, last().targets.local.okAt], ['error', good], 'kept over any number of failures')
+
+    s.ctx.db.backup = backup
+    await tick(s.ctx, last().at + H)
+    const { at, targets: { local } } = last()
+    assert.deepEqual([local.status, local.okAt, snapshots(s.local).length], ['ok', undefined, 2])
+    await tick(s.ctx, at + WEEK - 1)
+    assert.equal(last().at, at, 'then at the usual pace')
+
+    fail('malformed', 'SQLITE_CORRUPT')
+    await sleep()
+    await tick(s.ctx, at + WEEK)
+    const damaged = last()
+    assert.deepEqual([damaged.targets.local.status, damaged.targets.local.okAt, backupStale(s.ctx)], ['error', local.at, false])
+    await tick(s.ctx, damaged.at + WEEK - 1)
+    assert.equal(last().at, damaged.at, 'damage does not pass by itself')
+
+    store.put({ id: 'runs', at, targets: { local: { ...local, at: Date.now() + 9 * WEEK } } }) // a good one dated ahead does not put the alarm off by as much
+    await s.call('POST', '/run', {})
+    assert.equal(last().targets.local.okAt, last().targets.local.at)
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
+})
+
+test('files left out are counted and named in the run (20 at most), for the page and the health check; a clean run has nothing extra', async () => {
+  const s = setup()
+  const files = Array.from({ length: 23 }, (_, i) => path.join(s.root, 'files', `no-${i}.txt`)), big = path.join(s.root, 'files', 'big.bin')
+  try {
+    await s.enable()
+    const run = async () => { await sleep(10); await s.call('POST', '/run', {}); return (await s.call('GET', '')).json.lastRuns.local }
+    const clean = await run()
+    assert.deepEqual([clean.status, clean.skipped, clean.left, leftOutWhy(s.ctx)], ['ok', undefined, undefined, []])
+
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 2 ** 31)
+    const one = await run()
+    assert.deepEqual([one.status, one.skipped, one.left, leftOutWhy(s.ctx)], ['ok', 1, [{ path: 'files/big.bin', why: 'large' }], ['large']])
+    fs.rmSync(big)
+
+    for (const f of files) fs.writeFileSync(f, 'x', { mode: 0 })
+    const many = await run()
+    assert.deepEqual([many.status, many.skipped, many.left.length, new Set(many.left.map((f: { why: string }) => f.why))], ['ok', 23, 20, new Set(['read'])])
+    assert.ok(many.left.every((f: { path: string }) => /^files\/no-\d+\.txt$/.test(f.path)))
+
+    // Neither reason is lost among many of the other.
+    const reasons = (r: { left: { why: string }[] }) => ['large', 'read'].map((w) => r.left.filter((f) => f.why === w).length)
+    const movie = (n: number) => { const f = path.join(s.root, 'zvideo', `${n}.mp4`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); fs.truncateSync(f, 2 ** 31) }
+    movie(0)
+    const mixed = await run()
+    assert.deepEqual([mixed.skipped, mixed.left[0], reasons(mixed), leftOutWhy(s.ctx)], [24, { path: 'zvideo/0.mp4', why: 'large' }, [1, 19], ['large', 'read']])
+    for (let i = 1; i < 25; i++) movie(i)
+    assert.deepEqual(reasons(await run()), [10, 10])
+    for (const f of files.slice(1)) fs.chmodSync(f, 0o600)
+    assert.deepEqual([reasons(await run()), leftOutWhy(s.ctx)], [[19, 1], ['large', 'read']])
+    fs.rmSync(path.join(s.root, 'zvideo'), { recursive: true })
+
+    for (const f of files) fs.chmodSync(f, 0o600)
+    assert.deepEqual([(await run()).left, leftOutWhy(s.ctx)], [undefined, []])
+  } finally { s.cleanup() }
+})
+
+test('a last run dated a year ahead is due now, and its snapshot does not push the new one out', async () => {
+  const s = setup()
+  const store = s.ctx.store<any>('backup_config'), YEAR = 365 * 24 * 3600_000, dir = () => path.join(s.local, 'snapshots')
+  try {
+    await s.enable({ keep: 1 })
+    await tick(s.ctx)
+    const [made] = snapshots(s.local), ahead = new Date(Date.now() + YEAR).toISOString().replace(/:/g, '-')
+    fs.renameSync(path.join(dir(), `${made}.bin`), path.join(dir(), `${ahead}.bin`))
+    const wrong = Date.now() + YEAR
+    store.put({ id: 'runs', at: wrong, targets: { local: { ...store.get('runs').targets.local, at: wrong, fullAt: wrong } } })
+    assert.equal(backupStale(s.ctx), false, 'no false alarm in the minute until the next one')
+
+    await sleep(10)
+    await tick(s.ctx)
+    const { at, targets: { local } } = store.get('runs')
+    assert.ok(at <= Date.now() && Date.now() - at < 60_000)
+    assert.deepEqual([local.status, local.fullAt], ['ok', local.at], 'every object was checked again too')
+    assert.deepEqual(snapshots(s.local), [local.snapshot])
+    await tick(s.ctx)
+    assert.equal(store.get('runs').at, at, 'once, then at the usual pace')
+    assert.equal(backupStale(s.ctx), false)
+    assert.equal(backupStale(s.ctx, at + 3 * 24 * 3600_000), true)
+    store.put({ id: 'runs', at: wrong, targets: { local: { at: wrong, status: 'error' } } })
+    assert.equal(backupStale(s.ctx), true, 'a failed one is still a failed one')
+  } finally { s.cleanup() }
+})
+
 test('stale backup-tmp-* folders are swept, other folders kept', () => {
   const s = setup()
   try {
@@ -605,6 +753,27 @@ test('a plugin that cannot read its secret does not fail the backup: the run say
     assert.equal(got.keeper!.values, undefined)
     assert.deepEqual(r.json.warnings, ['keeper will not open', 'nosy will not open'])
   } finally { s.cleanup() }
+})
+
+test('a run that misses a secret and leaves a file out says both, and a database that is not good asks no plugin for its secrets', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db
+  try {
+    let asked = 0
+    keepers(s.ctx, () => { asked++; throw new Error('The key store is locked.') })
+    await s.enable()
+    const big = path.join(s.root, 'files', 'big.bin')
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 2 ** 31)
+    const both = (await s.call('POST', '/run', {})).json.lastRuns.local
+    assert.deepEqual([both.status, both.message, both.skipped, both.left], ['ok', 'The key store is locked.', 1, [{ path: 'files/big.bin', why: 'large' }]])
+    assert.equal(asked, 1)
+
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
+    const bad = (await s.call('POST', '/run', {})).json.lastRuns.local
+    assert.deepEqual([bad.status, bad.message], ['error', 'The database may be damaged, so nothing was backed up. Earlier backups are kept.'])
+    assert.equal(asked, 1, 'nothing would be stored, so a key store is not opened for it')
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
 })
 
 test('a damaged sealed object is caught by verify, and costs the restore only the secrets', async () => {

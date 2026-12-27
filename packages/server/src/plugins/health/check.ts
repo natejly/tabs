@@ -7,7 +7,7 @@ import { resolveClaudeCli } from '../claude-code/cli.js'
 import { repoNames } from '../claude-code/repos.js'
 import { sessions as codeSessions } from '../claude-code/store.js'
 import { accounts, invalidId, needsGrant, permsOf } from '../google/client.js'
-import { backupStale } from '../backup/index.js'
+import { backupStale, leftOutWhy } from '../backup/index.js'
 import { hasModelRoute } from '../onboarding/models.js'
 import { lastBackupProblem } from '../../db.js'
 import { copyDate } from './restored.js'
@@ -67,6 +67,9 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.`, go: { label: 'Open Settings', navigate: 'settings:general' } })
   if (backupStale(ctx)) out.push({ id: 'backup-stale', title: 'Backups have stopped working', summary: 'No backup has finished in over twice the set interval. Fix: open Backups in Settings and check the last run.', go: { label: 'Open Settings', navigate: 'settings:general' } })
+  const left = leftOutWhy(ctx)
+  // No count or names: they change from run to run, and every new text is told again. No button: NAVIGATE does not reach that page.
+  if (left.length) out.push({ id: 'backup-left-out', parts: left, title: 'Backups leave some files out', summary: `The last one has no copy of ${left.map((w) => (w === 'large' ? 'files over 2 GB' : 'files it could not read')).join(' or ')}. Fix: see which in ${SETTINGS_PATHS.backups}, and copy them yourself.` })
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
   for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see ${SETTINGS_PATHS.recentErrors}.`, go: { label: 'Open errors', navigate: 'settings:advanced/server' } })
