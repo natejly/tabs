@@ -44,7 +44,7 @@ test('everyday model rows are Default, the Bot\'s own model and Background; back
 test('the five pages: moved rows point at the Bot, merged rows are found under the surviving row', () => {
   for (const id of ['routines.list', 'insight.jobs', 'routines.recovery']) assert.equal(settingsEntry(id)?.section, 'bot/routines', id)
   assert.equal(settingsEntry('routines.proactive')?.section, 'general') // one switch for every Bot
-  for (const id of ['memory.search', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
+  for (const id of ['memory.search', 'memory.import', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
   for (const id of ['autonomy.standing', 'autonomy.skip-permissions', 'apps.used-by']) assert.equal(settingsEntry(id)?.section, 'bot/permissions', id)
   // the merged rows are gone as rows but their names still find the row they went into
   for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['search destination', 'general.search-engine']] as const) {
@@ -67,6 +67,6 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.ok(searchRemoved('opencode').length > 0)
   assert.ok(REMOVED_SETTINGS.length >= 10)
   // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
-  assert.equal(SETTINGS_REGISTRY.length, 344) // + Library backup, backup and sync, the phone's setup, quiet hours, the browser import, a Bot's browser, new Bots, the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt; minus the five spending limits
+  assert.equal(SETTINGS_REGISTRY.length, 345) // + Library backup, backup and sync, the phone's setup, quiet hours, the browser import, a Bot's browser, new Bots, the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt, memories from another assistant; minus the five spending limits
   assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 284)
 })

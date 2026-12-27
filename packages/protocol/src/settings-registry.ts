@@ -328,6 +328,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Memory
   e('memory.search', 'Search memories', 'bot/memory', { scope: 'mac', cond: true }),
+  e('memory.import', 'Import from another assistant', 'bot/memory', { scope: 'bot', cond: true, kw: ['import memories', 'paste', 'chatgpt', 'migrate'] }),
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
   e('memory.shared', 'Shared with every Bot', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),
