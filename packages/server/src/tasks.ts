@@ -27,6 +27,8 @@ export interface JobBind {
   watchPid?: boolean
   /** See Task.quietEnd. */
   quietEnd?: boolean
+  /** Already being stopped when it is listed: a command that outlived a Stop. */
+  stoppingAt?: number
   /** Subagent: the model the run uses. */
   model?: string
 }
@@ -69,7 +71,7 @@ export class Tasks {
     const ctrl = new AbortController()
     this.ctrls.set(task.id, ctrl)
     this.ctx.hub.publish('task', task)
-    this.event(task, 'started')
+    if (!task.stoppingAt) this.event(task, 'started')
     return { task, signal: ctrl.signal }
   }
 

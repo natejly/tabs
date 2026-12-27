@@ -131,3 +131,21 @@ test('a computer waiting to be rebuilt ends every answer with a notice: a backgr
     }
   } finally { s.cleanup() }
 })
+
+test('a stopped command the computer did not confirm gone becomes a job being stopped, and a saved secret in it stays out of the title', async () => {
+  const box = new ScriptBox(['', 'GONE\n', '', 'GONE\n']), s = setup(box), logPath = '/tmp/bh-0123456789abcdef0123.log'
+  const run = box.exec.bind(box)
+  box.exec = async (a, command, o) => { o?.onStopFailed?.({ pid: 4242, logPath }); return run(a, command, o) }
+  box.launched()
+  try {
+    const shell = boxTools.find((t) => t.name === 'box_shell')!, ids: string[] = []
+    for (const [vaultAllows, title] of [[undefined, 'curl -H "key: s3cret"'], [() => true, 'a command with a saved secret']] as const) {
+      await shell.run({ command: 'curl -H "key: s3cret"' }, { ...s.as(), vaultAllows } as ToolCtx)
+      const job = s.ctx.tasks.list().find((t) => !ids.includes(t.id))!
+      ids.push(job.id)
+      assert.deepEqual([job.title, job.pid, job.logPath, job.boxAgentId, job.homeAgentId], [title, 4242, logPath, s.main.id, s.main.id])
+      await waitFor(() => s.ctx.tasks.get(job.id)!.status === 'cancelled')
+    }
+    assert.deepEqual(box.sent.filter((c) => /^S=4242\n/.test(c.command)).length, 2)
+  } finally { s.cleanup() }
+})

@@ -62,10 +62,11 @@ export const boxTools: ToolDef[] = [
       if (FETCHES_OUTSIDE.test(command)) (c.turn.tainted = true, c.turn.sources.add('computer'), c.turn.chat?.add('computer')) // its output is outside content
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
+      const bind = () => ({ sessionId: c.t.tSessionId, where: 'box' as const, boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
       if (i.background === true) {
         if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
+        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, bind())
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         c.ctx.tasks.attach(task.id, { logPath: launched.log, watchPid: true })
@@ -82,7 +83,11 @@ export const boxTools: ToolDef[] = [
           .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail })
+      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, {
+        timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail,
+        // The card already says it was stopped. From here it is a job being stopped: listed, the owner told once, and tried again until it is gone. A saved secret stays out of the title.
+        onStopFailed: (job) => void c.ctx.tasks.cancel(c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), c.vaultAllows ? 'a command with a saved secret' : command.slice(0, 80), undefined, { ...bind(), ...job, watchPid: true, stoppingAt: Date.now() }).task.id),
+      })
       return fmt(r.output, r.exitCode)
     },
   },
