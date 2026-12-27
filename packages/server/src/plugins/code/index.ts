@@ -55,21 +55,21 @@ export const stubOf = (d: ToolDef): string => {
   return `${d.name}(${tsType(sch)}): Promise<string>`
 }
 
-const STUB_BUDGET = 1800 // ponytail: stubs past this are tools.search; raise if code mode misses hot signatures
+const STUB_BUDGET = 400 // ponytail: signatures past this are tools.search; a hot tool's schema and description are in the Bot's own tool list anyway
 const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno: no network, files, processes or env) that calls your tools as async functions: \`const r = await tools.gmail_search({...})\` resolves to the tool's text. \`return\` a value and/or console.log.
 Use it for 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering big results so only the answer reaches you. For one or two calls, call the tool directly.
-Code calls get the same approvals, audit and secret handling as normal calls. Outbound tools (send, publish) cannot be called from code. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
-tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.
+Code calls get the same approvals, audit and secret handling as normal calls. Outbound tools (send, publish) cannot be called from code. Limits: ${LIMITS.timeoutMs / 1000} s, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
+tools.list() gives [{name, description}]; tools.search(query) gives the best matches with signatures, including tools not shown below.
 A failed tool call does not throw: it resolves to a string starting with "ERROR: ".`
 
 function describe(ctx: Ctx, agent: Agent): string {
   // Conditional tools that are not hot appear and disappear. Leave them out of this description, including the "N more" count, or the cached prefix moves.
   const all = callable(ctx, agent).filter((a) => a.hot || !a.def.when)
-  const shown = all.filter((a) => all.length <= TOOL_SEARCH_THRESHOLD || a.hot)
+  const shown = all.filter((a) => (all.length <= TOOL_SEARCH_THRESHOLD || a.hot) && !a.def.awaitsOwner && !a.def.parentOnly && a.def.required.length) // questions and turn-level tools are not something to script, and one that needs no input needs no signature; tools.search still finds them
   let used = 0
   const lines: string[] = []
   for (const a of shown) {
-    const l = `${stubOf(a.def)} // ${firstSentence(a.def.description, 40)}`
+    const l = stubOf(a.def)
     if (used + l.length > STUB_BUDGET) break
     used += l.length
     lines.push(l)
@@ -108,7 +108,7 @@ const execute: ToolDef = {
   when: (ctx) => ctx.settings.get().loop.codeMode,
   whenNot: 'Code mode is turned off in ' + SETTINGS_PATHS.agentLoop,
   properties: {
-    code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
+    code: S('Body of an async function: use await, return a value'),
     description: S('One line: what this code does'),
   },
   required: ['code', 'description'],

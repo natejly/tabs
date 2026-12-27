@@ -5,15 +5,15 @@ import { ownerBlockReason, ownerWriteBlock } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { FIELDS, profileBlock, readProfile, replaceInProfile, saveProfile } from './profile.js'
 
-const GUIDE = `- profile_replace {field, old, new}: the Owner profile (name, location, people, preferences) is who the owner is, shared by every Bot, in a block before the memory lines. old is copied exactly from that field; "" only when the field is empty. Tasks and one-offs stay in memory_note.`
+const GUIDE = `- profile_replace edits the Owner profile (name, location, people, preferences): who the owner is, shared by every Bot, in a block before the memory lines. Tasks and one-offs stay in memory_note.`
 const REFUSAL = 'The owner profile can only be edited from a normal chat with the owner, before reading untrusted content.'
-const FIELD = { type: 'string', enum: [...FIELDS], description: 'name, location, people, or preferences' }
+const FIELD = { type: 'string', enum: [...FIELDS], description: 'The field' }
 
 
 const replace: ToolDef = {
   name: 'profile_replace',
-  description: 'Edit one field of the owner profile in place. old is copied exactly from that field in the Owner profile block. Use an empty old only when the field is empty.',
-  properties: { field: FIELD, old: S('Exact text to replace, copied from the field. Empty string only if the field is empty.'), new: S('Text that replaces old') },
+  description: 'Edit one field of the owner profile in place.',
+  properties: { field: FIELD, old: S('Text to replace, copied exactly from that field in the Owner profile block; "" only if the field is empty'), new: S('Text that replaces old') },
   required: ['field', 'old', 'new'],
   parentOnly: true,
   summary: (i) => `Profile ${i.field}`,

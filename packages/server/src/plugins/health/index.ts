@@ -4,6 +4,8 @@ import type { PluginManifest } from '../types.js'
 import { collectHealth, forOwner, probeBins, publishHealth, RESUME_HALT, watchDisk, watchResume, watchUnattended } from './check.js'
 import { HttpError } from '../../util.js'
 import { digestItem } from './digest.js'
+import { publishRestore, RESTORE_READ } from './restored.js'
+import { clearRestore } from '../../db.js'
 import { countEvent, recentErrors, watchRepeats } from '../../errors.js'
 import { healthSummary } from './summary.js'
 import { pluginHealth } from '../pluginhealth.js'
@@ -75,9 +77,12 @@ const health: PluginManifest = {
     const stopRepeats = watchRepeats(() => { clearTimeout(repeat); repeat = setTimeout(check, UNATTENDED_CHECK_MS); repeat.unref() })
     return () => { clearInterval(sampler); clearTimeout(repeat); stopRepeats(); clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended(); stopDisk() }
   },
+  // Not in start(): the main Bot, whose chat gets the card, exists only from here on.
+  booted: publishRestore,
   inbox: {
     // Same effect as /api/resume with resumeHaltPaused, for the row's button. Never while Stop all is on.
     act: async (ctx, _item, action) => {
+      if (action.id === RESTORE_READ) return clearRestore(ctx.db)
       if (action.id !== RESUME_HALT) throw new HttpError(400, 'Not an action of this item')
       if (ctx.settings.get().halted) throw new HttpError(409, 'Stop all is still on. Press Resume first, then resume the routines.')
       let n = 0

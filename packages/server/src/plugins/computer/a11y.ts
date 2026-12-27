@@ -166,11 +166,13 @@ export type HelperResult =
   | { kind: 'exit'; code: number | null; json?: unknown; output: string }
 
 const MISSING = /not found|no such file|executable file|no-atspi/i
+/** Room for a full tree (MAX_NODES with long names and values): one JSON object, unreadable once its middle is cut. */
+const HELPER_CHARS = 4_000_000
 
 /** One helper call as the right user. The text for set_text goes on stdin only. */
 export async function helperCall(sb: Pick<Sandbox, 'execArgv'>, agentId: string, as: A11yUser, argv: string[], o: { input?: string; timeoutSec?: number; signal?: AbortSignal } = {}): Promise<HelperResult> {
   if (!sb.execArgv) return { kind: 'missing' }
-  const opts: ExecArgvOpts = { as: as === 'screen' ? 'screen' : 'bot', timeoutSec: o.timeoutSec ?? 12, ...(o.input !== undefined ? { input: o.input } : {}), signal: o.signal }
+  const opts: ExecArgvOpts = { as: as === 'screen' ? 'screen' : 'bot', timeoutSec: o.timeoutSec ?? 12, maxOutput: HELPER_CHARS, ...(o.input !== undefined ? { input: o.input } : {}), signal: o.signal }
   let r: Awaited<ReturnType<NonNullable<Sandbox['execArgv']>>>
   try { r = await sb.execArgv(agentId, argv, opts) } catch (e) { if (o.signal?.aborted) throw e; return { kind: 'exit', code: null, output: '' } }
   const json = jsonOf(r.output)
