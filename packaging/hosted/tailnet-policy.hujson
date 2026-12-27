@@ -1,0 +1,18 @@
+// Tailscale policy for a Tabs server. Paste it at https://login.tailscale.com/admin/acls, then give the server the tag "tag:tabs" on the Machines page.
+// Tailscale's default policy lets every device reach every other. Rules only add access, so REMOVE any rule with "src": ["*"] or "dst": ["*"].
+{
+	"tagOwners": { "tag:tabs": ["autogroup:admin"] },
+
+	"grants": [
+		// Your devices reach the server for repairs (22) and for Tabs (4000).
+		{ "src": ["OWNER"], "dst": ["tag:tabs"], "ip": ["tcp:22", "tcp:4000"] },
+		// Your devices reach each other, as before. Change this if other people share your network.
+		{ "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
+		// Nothing has "tag:tabs" as its source: the server can open a connection to none of your devices.
+	],
+
+	// Tailscale refuses to save the policy if one of these stops being true.
+	"tests": [
+		{ "src": "OWNER", "accept": ["tag:tabs:22", "tag:tabs:4000"], "deny": ["tag:tabs:80"] },
+	],
+}
