@@ -16,6 +16,16 @@ const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
 const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
+export const ERRORS_PAUSED = 'Paused after repeated errors'
+
+/** Five errors in a row paused it, not the owner or Stop all. */
+export const autoPaused = (r: Stored | undefined): boolean => r?.state === 'paused' && r.pausedBy === 'errors'
+/** The end of a card's summary when errors paused a routine on it: often the only place that says it will not run again by itself. */
+function pausedText(ctx: Ctx, members: Members): string {
+  const ids = Object.keys(members)
+  const off = ids.filter((x) => autoPaused(ctx.scheduler.get(x)))
+  return off.length ? ` ${ERRORS_PAUSED}${ids.length > 1 ? `: ${off.map((x) => members[x]!.name).join(', ')}` : ''}.` : ''
+}
 
 /** Tools a retry may repeat: they only read. Anything else (or unknown) may have sent or changed something. */
 export function onlyReads(ctx: Ctx, routineId: string): boolean {
@@ -24,7 +34,7 @@ export function onlyReads(ctx: Ctx, routineId: string): boolean {
   return rows.every((r) => reads.has(r.n))
 }
 
-interface Options { href?: string; connect?: string; /** A button to the page where the owner fixes it (NAVIGATE in inbox.ts). */ open?: { label: string; to: string }; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean }
+interface Options { href?: string; connect?: string; /** A button to the page where the owner fixes it (NAVIGATE in inbox.ts). */ open?: { label: string; to: string }; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean; /** No push: the owner is at the app. */ quiet?: boolean }
 interface Member { name: string; agentId: string; acted?: boolean }
 type Members = Record<string, Member>
 
@@ -63,12 +73,12 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
     const many = ids.length > 1
     const acted = ids.some((x) => members[x]!.acted)
     const title = many ? `${ids.length} routines did not run: ${reason}` : o.title ?? `${r.name} did not run: ${reason}`
-    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times in a row)` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
+    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${pausedText(ctx, members)}${n > 1 && !many ? ` (${n} times in a row)` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
     ctx.inbox.publish({
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true, ...(o.fix ? { fix: o.fix } : {}),
       actions: buttons(ctx, ids, acted, o),
     })
-    if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
+    if (fresh && !o.quiet) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
@@ -94,6 +104,18 @@ export function flagStart(ctx: Ctx, notifier: Notifier, r: Stored, e: unknown, t
 /** Is the shared card for `why` on screen, and does it name this routine? */
 export const carded = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(ALL, why)) && !!membersOf(ctx, why)[routineId]
 
+/** After every run, also one that was stopped or never let in: a routine that errors paused keeps a card that says so ("Run now" took the last one away). */
+export function keepPausedCard(ctx: Ctx, notifier: Notifier, routineId: string): void {
+  try {
+    const r = ctx.scheduler.get(routineId) as Stored | undefined
+    if (!r || !autoPaused(r) || ctx.triggers.busy(routineId)) return
+    const says = (card: string): boolean => !!ctx.inbox.get(card)?.summary.includes(ERRORS_PAUSED)
+    if (WHYS.some((w) => says(id(routineId, w)) || (SHARED.includes(w) && carded(ctx, routineId, w) && says(id(ALL, w))))) return
+    flag(ctx, notifier, r, 'failed', '', '', { title: `${r.name} is still paused`, quiet: true })
+    kvSet(ctx.db, countKey(r.id, 'failed'), '0') // not a failure: the next one is the first
+  } catch { /* the app is closing */ }
+}
+
 /** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled. */
 export function clearFailures(ctx: Ctx, routineId: string): void {
   if (holdOf(ctx, routineId)?.events.length) return
@@ -118,7 +140,7 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
   if (!ids.length) return ctx.inbox.retract(id(ALL, why))
   const names = ids.map((x) => rest[x]!.name).join(', ')
   const reason = cur.title.slice(cur.title.indexOf(': ') + 2)
-  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
+  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, rest)}${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
 }
 
 /** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */

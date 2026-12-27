@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NEEDS_UNATTENDED_MODEL, type Routine } from '@boathouse/protocol'
-import { ConfigError, NeedsUnattendedModel, isTransient } from '../../claude.js'
+import { ChatGPTError } from '@siwc/local'
+import { ConfigError, NeedsUnattendedModel, isTransient, type ClaudeClient } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { createRouter } from '../../providers/router.js'
 import { ProviderError } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
-import { PlanStop } from '../chatgpt/pay.js'
+import { PlanStop, type PlanSource } from '../chatgpt/pay.js'
+import { rig } from '../claude-plan/rig.js'
+import { localBaseFor } from '../local/index.js'
 import { flag, MAY_HAVE_ACTED } from './failures.js'
 import { holdOf, keepEvent } from './hold.js'
 import { putRun } from './runs.js'
-import type { Stored } from './triggers.js'
+import { migrateRoutines, type Stored } from './triggers.js'
 
 const blip = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
 const items = (ctx: Ctx) => ctx.inbox.list({ includeArchived: true }).filter((i) => i.id.startsWith('routine-fail:'))
@@ -178,6 +182,37 @@ for (const [name, fail, title] of [
   })
 }
 
+// The same through the real clients: each says "down" in its own words, and withGuards and the loop sit in between.
+const plan = (token: PlanSource['token']): (() => PlanSource) => () => ({ serves: async () => true, token, allowFallback: () => true, planOnly: () => false, apiKey: () => undefined, needsSignIn() {}, note() {} })
+const DEAD = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+const nothing = () => undefined
+for (const [name, model, router, title, says] of [
+  ['the Claude plan, no internet', 'claude-cli:claude-sonnet-5-5', (_ctx, cli) => createRouter(nothing, undefined, undefined, undefined, () => cli), 'the model could not be reached', /check your internet or DNS/],
+  ['a local model, no server up', 'local:qwen', (ctx) => createRouter(nothing, undefined, (m) => localBaseFor(ctx(), m)), 'the model could not be reached', /No local model server is running/],
+  ['a local model, no server known', 'local:qwen', () => createRouter(nothing), 'the model could not be reached', /No local model server is running/],
+  ['ChatGPT, no internet when its sign-in needs a refresh', 'openai:gpt-5.5', () => createRouter(nothing, undefined, undefined, plan(async () => { throw new ChatGPTError('network_error', 'Could not reach ChatGPT. Check your connection and try again.', true) })), 'the model could not be reached', /Could not reach ChatGPT/],
+  ['ChatGPT, sign-in expired', 'openai:gpt-5.5', () => createRouter(nothing, undefined, undefined, plan(async () => ({ failed: true }))), 'the model provider refused the sign-in', /Your ChatGPT sign-in expired\. Sign in again/],
+] as [string, string, (ctx: () => Ctx, cli: ClaudeClient) => ClaudeClient, string, RegExp][]) {
+  test(`${name}, six runs in a row: the routine stays on and the card says why`, async () => {
+    const cli = rig({ turns: [[{ resultError: DEAD, result: { api_error_status: null, api_error: 'connection_failed' } }]] })
+    const m = makeCtx(router(() => m.ctx, cli.client))
+    const { ctx } = m
+    try {
+      ctx.triggers.notifier = { push: async () => 'sent' }
+      ctx.triggers.retryMs = 1
+      const main = ctx.agents.update(ctx.agents.ensureMain().id, { model }).id
+      const r = daily(ctx, main)
+      for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id)
+      assert.deepEqual([row(ctx, r.id).state, row(ctx, r.id).errStreak, row(ctx, r.id).lastResult?.outcome], ['active', 0, 'error'])
+      assert.equal(holdOf(ctx, r.id)?.resumeAt, undefined, 'its next run is the next slot')
+      assert.deepEqual(items(ctx).map((i) => i.title), [`Brief did not run: ${title}`])
+      assert.match(items(ctx)[0]!.summary, says)
+      assert.match(items(ctx)[0]!.summary, /6 times in a row/)
+      if (model.startsWith('claude-cli:')) assert.equal(cli.of('start').length, 6, 'the CLI has already retried, so a run is one try')
+    } finally { m.cleanup(); cli.cleanup() }
+  })
+}
+
 test('an outage between real errors neither counts nor starts the count again: the fifth real one still pauses', async () => {
   await setup(async ({ ctx, main, script }) => {
     const r = daily(ctx, main)
@@ -217,15 +252,19 @@ test('a routine paused after errors is back on once "Run now" works, and until t
 
 test('a routine the owner or Stop all paused stays paused after a good "Run now"', async () => {
   await setup(async ({ ctx, main, script }) => {
-    const byHand = daily(ctx, main), halted = daily(ctx, main), again = daily(ctx, main)
+    const byHand = daily(ctx, main), halted = daily(ctx, main), again = daily(ctx, main), tried = daily(ctx, main)
     script(nope)
     for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(again.id)
     ctx.scheduler.update(again.id, { paused: false }) // the owner resumed it, then thought better of it
     ctx.scheduler.update(again.id, { paused: true })
     ctx.scheduler.update(byHand.id, { paused: true })
     ctx.scheduler.update(halted.id, { paused: true, pausedBy: 'halt' })
+    ctx.scheduler.update(tried.id, { paused: true }) // to work on it: "Run now" until it is right
+    for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(tried.id, undefined, { manual: true })
+    assert.deepEqual([row(ctx, tried.id).state, row(ctx, tried.id).pausedBy, row(ctx, tried.id).errStreak], ['paused', undefined, 0], 'failing by hand does not make it an automatic pause')
+    assert.doesNotMatch(items(ctx).find((i) => i.id.includes(tried.id))!.summary, /[Pp]aused/)
     script(() => '')
-    for (const r of [byHand, halted, again]) {
+    for (const r of [byHand, halted, again, tried]) {
       await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
       assert.deepEqual([row(ctx, r.id).lastResult?.outcome, row(ctx, r.id).state, row(ctx, r.id).nextRunAt], ['quiet', 'paused', null])
     }
@@ -237,6 +276,7 @@ test('a routine an older version left paused after an outage comes back too, als
   await setup(async ({ ctx, main, script }) => {
     const r = daily(ctx, main)
     ctx.scheduler.put({ ...row(ctx, r.id), state: 'paused', errStreak: 5, lastResult: { at: 1, outcome: 'error', text: 'Paused after repeated errors' } })
+    migrateRoutines(ctx) // the first start of this version
     script(() => { throw new ConfigError('No model is connected.') })
     await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
     assert.equal(row(ctx, r.id).state, 'paused')
@@ -244,6 +284,107 @@ test('a routine an older version left paused after an outage comes back too, als
     await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
     assert.equal(row(ctx, r.id).state, 'active')
     assert.ok(row(ctx, r.id).nextRunAt)
+  })
+})
+
+test('a routine the owner paused in an older version stays paused, however often "Run now" failed there', async () => {
+  await setup(async ({ ctx, main }) => {
+    const r = daily(ctx, main)
+    ctx.scheduler.put({ ...row(ctx, r.id), state: 'paused', errStreak: 6, lastResult: { at: 1, outcome: 'error', text: 'nope' } })
+    migrateRoutines(ctx)
+    await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    assert.deepEqual([row(ctx, r.id).lastResult?.outcome, row(ctx, r.id).state], ['quiet', 'paused'])
+  })
+})
+
+// ---- while errors keep a routine off, a card says so, however its last "Run now" ended ----
+
+const OFF = /Paused after repeated errors\./
+const broken = async (ctx: Ctx, main: string, script: (f: () => string) => void, name = 'Brief') => {
+  const r = ctx.scheduler.create(main, { name, prompt: 'brief me', cron: '0 9 * * *' })
+  script(nope)
+  for (let i = 0; i < 5; i++) await ctx.triggers.fireRoutine(r.id)
+  assert.match(items(ctx)[0]!.summary, OFF)
+  return r
+}
+
+for (const [name, how, title] of [
+  ['fails on an outage', () => { throw blip() }, 'Brief did not run: the model could not be reached'],
+  ['fails again', nope, 'Brief did not run: it failed'],
+  ['runs into a spent plan', () => { throw new PlanStop('Claude plan limit reached.') }, 'Brief did not run: the Claude plan is out'],
+] as [string, () => never, string][]) {
+  test(`"Run now" on the card of a routine that errors paused ${name}: the new card still says it is paused`, async () => {
+    await setup(async ({ ctx, main, script }) => {
+      const r = await broken(ctx, main, script)
+      script(how)
+      await runNow(ctx, r.id)
+      assert.deepEqual([row(ctx, r.id).state, row(ctx, r.id).nextRunAt], ['paused', null])
+      assert.deepEqual(items(ctx).map((i) => i.title), [title])
+      assert.match(items(ctx)[0]!.summary, OFF)
+      assert.doesNotMatch(items(ctx)[0]!.summary, /again by itself/)
+    })
+  })
+}
+
+test('"Run now" on that card, then Stop, or while Tabs is stopped: a card still says it is paused, with no push', async () => {
+  await setup(async ({ ctx, main, script, pushes }) => {
+    const r = await broken(ctx, main, script)
+    const n = pushes.length
+    let release: (() => void) | undefined
+    const real = ctx.loop.runIsolated
+    ctx.loop.runIsolated = ((o: { onStopped: () => void }) => new Promise<string>((res) => { release = () => { o.onStopped(); res('') } })) as never
+    assert.equal(await ctx.inbox.act(items(ctx)[0]!.id, 'run', { owner: true }), true)
+    await waitFor(() => !!release)
+    assert.equal(items(ctx).length, 0, 'none while it runs')
+    release!()
+    await waitFor(() => items(ctx).length > 0)
+    const says = () => { assert.deepEqual([items(ctx).map((i) => i.title), row(ctx, r.id).state], [['Brief is still paused'], 'paused']); assert.match(items(ctx)[0]!.summary, OFF) }
+    says()
+    ctx.settings.setHalted(true)
+    await runNow(ctx, r.id)
+    await waitFor(() => items(ctx).length > 0)
+    says()
+    ctx.settings.setHalted(false)
+    assert.equal(pushes.length, n, 'the owner is at the app')
+    // Stopped from the Routines page: the card is still there, so there is no second one.
+    release = undefined
+    ctx.scheduler.runNow(r.id)
+    await waitFor(() => !!release)
+    release!()
+    await waitFor(() => !ctx.triggers.busy(r.id))
+    says()
+    ctx.loop.runIsolated = real
+    await ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    assert.deepEqual(items(ctx).map((i) => [i.title, i.summary]), [['Brief did not run: it failed', 'nope Paused after repeated errors.']], 'a real failure takes its place')
+    script(() => '')
+    await runNow(ctx, r.id)
+    assert.deepEqual([row(ctx, r.id).state, items(ctx).length], ['active', 0])
+  })
+})
+
+test('a card several routines share names the one that is paused, also once the others are off it', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const off = await broken(ctx, main, script)
+    const on = ctx.scheduler.create(main, { name: 'Digest', prompt: 'digest', cron: '0 9 * * *' })
+    script(() => { throw blip() })
+    await runNow(ctx, off.id)
+    await ctx.triggers.fireRoutine(on.id)
+    assert.match(items(ctx)[0]!.title, /^2 routines did not run/)
+    assert.match(items(ctx)[0]!.summary, /Paused after repeated errors: Brief\./)
+    script(() => '')
+    await ctx.triggers.fireRoutine(on.id)
+    assert.deepEqual(items(ctx).map((i) => i.summary), ['Still waiting: Brief. Paused after repeated errors.'])
+  })
+})
+
+test('"Run now" that ends with an approval nobody answered did not do its work: the routine stays paused', async () => {
+  await setup(async ({ ctx, main, script }) => {
+    const r = await broken(ctx, main, script)
+    ctx.loop.runIsolated = (async (o: { onExpired: (l: string[]) => void }) => { o.onExpired(['send the mail']); return '' }) as never
+    await runNow(ctx, r.id)
+    assert.equal(row(ctx, r.id).state, 'paused')
+    assert.deepEqual(items(ctx).map((i) => i.title), ['Brief did not run: nobody answered an approval in time'])
+    assert.match(items(ctx)[0]!.summary, OFF)
   })
 })
 

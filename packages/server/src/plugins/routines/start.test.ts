@@ -17,6 +17,7 @@ import { DEFAULT_CONFIG, saveConfig, sessions } from '../claude-code/store.js'
 import { createCrew } from '../crew/store.js'
 import { holdOf } from './hold.js'
 import { listRuns } from './runs.js'
+import type { Stored } from './triggers.js'
 
 const cards = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:'))
 const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
@@ -119,6 +120,33 @@ test('a busy session is no news, unless the run was for an event or a one-off', 
   assert.equal(cards(w.ctx).length, 0)
   await w.fire(w.task({ destination: 'continue', sessionId }, { kind: 'once', at: Date.now() + 60_000 }))
   assert.equal(cards(w.ctx)[0]!.title, 'Nightly did not run: its session is busy')
+}))
+
+test('a gate script that let the run go is no event: a busy session is still no news', () => world(async (w) => {
+  w.ctx.settings.put({ routineGateScripts: true }, 'owner')
+  await w.fire(w.task())
+  const id = w.task({ destination: 'continue', sessionId: sessions(w.ctx).list()[0]!.id })
+  w.ctx.scheduler.update(id, { gate: 'echo "gate-message: 3 new commits"' })
+  await w.fire(id)
+  await w.fire(id)
+  assert.deepEqual(listRuns(w.ctx, id).map((r) => r.status), ['skipped', 'queued'])
+  assert.deepEqual([cards(w.ctx).length, w.pushes.length], [0, 0])
+}))
+
+test('a coding task that errors paused is back on once "Run now" starts it; one the owner paused is not', () => world(async (w) => {
+  const auto = w.task(), byHand = w.task()
+  const row = (id: string) => w.ctx.scheduler.get(id) as Stored
+  w.ctx.scheduler.put({ ...row(auto), state: 'paused', pausedBy: 'errors', errStreak: 5 }) // it was a plain routine when the errors paused it, and was then pointed at a project
+  w.ctx.scheduler.update(byHand, { paused: true })
+  w.project(false)
+  await w.ctx.triggers.fireRoutine(auto, undefined, { manual: true })
+  assert.equal(row(auto).state, 'paused')
+  assert.match(cards(w.ctx)[0]!.summary, /Paused after repeated errors\./)
+  w.project(true)
+  for (const id of [auto, byHand]) await w.ctx.triggers.fireRoutine(id, undefined, { manual: true })
+  assert.deepEqual([row(auto).state, row(auto).pausedBy, row(auto).errStreak, cards(w.ctx).length], ['active', undefined, 0, 0])
+  assert.ok(row(auto).nextRunAt)
+  assert.deepEqual([row(byHand).lastResult?.outcome, row(byHand).state, row(byHand).nextRunAt], ['reported', 'paused', null])
 }))
 
 test('a crew routine whose message cannot be sent: one card and one push, gone at the next good one', async () => {

@@ -15,6 +15,7 @@ import {
 import { CtxWeakMap } from '../../rawctx.js'
 import { rememberSecret } from '../../redact.js'
 import { noteModels } from '../../providers/registry.js'
+import { noLocalServer } from '../../providers/wire.js'
 
 interface Saved { url: string; enc?: string; last4?: string; models?: string[] }
 const saved = (ctx: Ctx): Saved => {
@@ -115,7 +116,7 @@ export const localChatReady = (ctx: Ctx): boolean => forced.has(ctx) ? !!forced.
 export function activeBase(ctx: Ctx): string {
   const id = (pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime')) ?? 'openai-compat') as RuntimeId
   const b = baseFor(id, endpointOf(ctx))
-  if (!b) throw new Error('No local model server is running')
+  if (!b) throw noLocalServer()
   return b
 }
 
