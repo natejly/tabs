@@ -105,7 +105,7 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
     const sec = byName(ctx, name!)
     if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in Settings > Coding.`)
     if (sec.source === 'op') throw new HttpError(409, `${v.key} uses a 1Password entry. Save its value as a local vault secret to use it here.`)
-    out = fieldsOf(ctx, sec)[fieldKey(sec, field)]!
+    return fieldsOf(ctx, sec)[fieldKey(sec, field)]! // fieldsOf hides what is secret in it, and not a login's username: that is ordinary text
   }
   rememberSecret(out) // log lines and transcripts hide it from here on
   return out

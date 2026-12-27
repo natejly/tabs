@@ -167,7 +167,9 @@ private struct FileActions: ViewModifier {
         do {
             let f = try await api.file(id)
             let data: Data
-            if let b = f.blobId { data = try await api.blob(b, name: f.name) } else { data = Data((f.text ?? "").utf8) }
+            if let b = f.blobId { data = try await api.blob(b, name: f.name) }
+            else if (f.text ?? "").isEmpty, (f.size ?? 0) > 0 { data = try await api.folderFile(id) } // its empty text is not the file
+            else { data = Data((f.text ?? "").utf8) }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))

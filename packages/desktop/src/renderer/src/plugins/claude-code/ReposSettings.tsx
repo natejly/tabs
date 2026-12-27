@@ -143,8 +143,9 @@ export function EngineSetupList({ config, save, error }: { config: CodeConfig; s
   const terminal = SESSION_TERMINALS.find((x) => x.value === (config.interactive ? 'live' : 'headless'))!
   return (
     <>
+      {/* `save` runs its callback after a round trip, when React has already put the select back: read the pick first. */}
       <SettingRow label={t('Session terminal')} desc={terminal.hint}>
-        {(id) => <select id={id} value={terminal.value} onChange={(e) => void save((c) => ({ ...c, interactive: e.target.value === 'live' }))}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
+        {(id) => <select id={id} value={terminal.value} onChange={(e) => { const interactive = e.target.value === 'live'; void save((c) => ({ ...c, interactive })) }}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
       </SettingRow>
       <SettingRow label={t('Codex tools')} desc={config.codexGlobalSetup ? t('Your own Codex plugins are not covered by approval cards.') : t('No plugins, apps or MCP servers: approval cards do not cover them.')}>
         {(id) => <select id={id} value={config.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => (e.target.value === 'global'
@@ -155,7 +156,7 @@ export function EngineSetupList({ config, save, error }: { config: CodeConfig; s
         {(id) => <SavedText id={id} className="mono" value={config.cliPath ?? ''} placeholder={t('Auto-detect')} onSave={(v) => void save(withText('cliPath', v))} />}
       </SettingRow>
       <SettingRow label={t('Default Bot for sessions')} desc={t('Hosts the sessions you start here.')}>
-        {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => void save((c) => ({ ...c, defaultAgentId: e.target.value || undefined }))}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+        {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => { const defaultAgentId = e.target.value || undefined; void save((c) => ({ ...c, defaultAgentId })) }}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </SettingRow>
       {error && <Banner kind="error">{error}</Banner>}
     </>

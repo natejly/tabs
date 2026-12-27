@@ -137,6 +137,23 @@ export async function waitFor(cond: () => boolean, ms = 20000): Promise<void> {
   }
 }
 
+/** Processes of this machine, read from /proc (Linux). */
+interface Proc { pid: number; state: string; parent: number; session: number }
+export const procs = (): Proc[] => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((d) => {
+  try {
+    const f = fs.readFileSync(`/proc/${d}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')
+    return [{ pid: Number(d), state: f[0]!, parent: Number(f[1]), session: Number(f[3]) }]
+  } catch { return [] }
+})
+export const alive = (pids: number[]) => procs().filter((p) => pids.includes(p.pid) && p.state !== 'Z').map((p) => p.pid)
+/** Everything a job started: its session, and children that opened a session of their own. */
+export const family = (pid: number): number[] => {
+  const all = procs(), ours = new Set([pid])
+  for (let n = 0; n !== ours.size; ) { n = ours.size; for (const p of all) if (p.session === pid || ours.has(p.parent)) ours.add(p.pid) }
+  return [...ours]
+}
+export const reap = (pids: number[]) => { for (const p of alive(pids)) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
+
 /** Puts an online macOS daemon on the bridge, so `mac`'s local-exec slot is available (no frames are answered). */
 export function addMac(ctx: Ctx, id = 'm1'): void {
   ctx.bridge.hello(id, { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })

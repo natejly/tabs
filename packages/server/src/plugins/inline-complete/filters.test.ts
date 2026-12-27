@@ -27,6 +27,7 @@ test('parity: the copied secret rules equal the coding plugin ones', () => {
   // ours is a superset: the home folder list also counts, which the coding plugin checks elsewhere
   assert.equal(isSecretPath('Library/Application Support/Google/x'), true)
   assert.equal(isSecretPath('/Users/me/.cursor/mcp.json'), true)
+  assert.equal(isSecretPath('/home/me/.grok/auth.json'), true)
 })
 
 test('a file inside a .env folder is secret', () => {
@@ -93,6 +94,15 @@ test('a vault scrub of older text reaches the prompt; the suffix is scrubbed too
     assert.ok(!r.fake.seen[0]!.prompt.includes('VAULTVALUE'))
     assert.ok(!(r.fake.seen[0]!.suffix ?? '').includes('VAULTVALUE'))
   } finally { r.cleanup() }
+})
+
+test('a saved value that the pattern pass would cut in two is hidden whole', () => {
+  const saved = 'long-first-part"rd-tail'
+  const ctx = { vault: { scrubAll: (x: string) => x.split(saved).join(HIDDEN) } } as never
+  const text = `password=${saved}\n${'y'.repeat(200)}\n`
+  const out = runFilters(ctx, { prefix: text, suffix: text, neverIn: '' })
+  assert.equal(out.drop, undefined)
+  for (const part of [out.prefix, out.suffix]) assert.ok(!part.includes('rd-tail'), part.slice(0, 80))
 })
 
 test('order: the path checks come first and nothing in the body can switch a filter off', () => {

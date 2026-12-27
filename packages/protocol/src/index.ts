@@ -104,7 +104,7 @@ export interface PlanWindow { kind: string; label?: string; percent?: number; re
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[]; /** While the plan is in use. */ modelList?: ClaudeModelList }
 /** Where the Claude models a picker offers came from. */
-export interface ClaudeModelList { /** How many Claude Code itself names; 0 = it has not said. */ listed: number; /** How many the app adds, because Claude Code does not name them. */ builtIn: number; /** When Claude Code last answered (ms). */ at?: number; /** The last time it was asked it did not answer: this is the list from `at`. */ failed?: true }
+export interface ClaudeModelList { /** How many Claude Code itself names; 0 = it has not said. */ listed: number; /** How many the app adds, because Claude Code does not name them. */ builtIn: number; /** When Claude Code last answered (ms). */ at?: number; /** The last time it was asked it did not answer: this is the list from `at`. */ failed?: true; /** The name of the model that runs while the main model is the default (DEFAULT_MODEL), because Claude Code is too old to name the default itself. */ defaultRuns?: string }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
 export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
@@ -1094,6 +1094,10 @@ export interface Task {
   logBytes?: number
   /** When the log last grew. */
   logAt?: number
+  /** A stop was asked for and the Bot's computer has not confirmed it: the job may still be running, so `status` still says so. */
+  stoppingAt?: number
+  /** The last try to stop it got no confirmation. The server keeps trying. */
+  stopFailedAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
   /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
@@ -1137,8 +1141,8 @@ export interface Routine {
   code?: RoutineCode
   /** Shell command run before each timed run; the run starts only if it exits 0 within 60 s. Needs the `routineGateScripts` setting. */
   gate?: string
-  /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
-  pausedBy?: 'halt'
+  /** Who paused it, when that was not the owner or a Bot. 'halt': Stop all, so Resume can offer exactly those back (E29). 'errors': five errors in a row, so a good "Run now" switches it back on. Cleared by any owner pause/resume. */
+  pausedBy?: 'halt' | 'errors'
   agentId: string
   name: string
   prompt: string
@@ -3881,8 +3885,10 @@ export interface MeetingsDesktopApi {
     onFrame(cb: (f: SckFrame) => void): () => void
     onError(cb: (message: string) => void): () => void
   }
-  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
-  setRecording(on: boolean): Promise<void>
+  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. `true` comes before the microphone opens, `false` once every track is released; a paused meeting still holds the microphone. */
+  setRecording(state: boolean | 'paused'): Promise<void>
+  /** "Stop and close": end the meeting now. Main keeps the window open until setRecording(false). */
+  onStop(cb: () => void): () => void
   /** Main window: the assist overlay window and its global shortcuts. */
   overlay: {
     toggle(): Promise<void>
@@ -3946,6 +3952,7 @@ export * from './stageOpen.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
 export * from './secretRef.js'
+export * from './secretPaths.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
 /** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */

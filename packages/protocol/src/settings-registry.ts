@@ -217,6 +217,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
   e('labs.mcp-gateway', 'MCP gateway', 'labs', { scope: 'mac', kw: ['mcp', 'gateway', 'oauth', 'token', 'loopback', 'labs', 'agents'] }),
   e('labs.agent-mcp', 'Let agents suggest MCP servers', 'labs', { scope: 'mac', kw: ['mcp', 'agent', 'add server', 'approve', 'labs', 'coding'], was: ['Let agents propose MCP servers'] }),
+  e('labs.screenagent', 'Screen agent', 'labs', { kw: ['screenagent', 'screen agent', 'computer use', 'screen', 'bot computer', 'click', 'labs', 'agent'] }),
   // Tools (MCP servers for coding sessions)
   e('tools.share', 'Share with coding sessions', 'connections', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'], was: ['Share MCP servers with coding sessions'] }),
   e('tools.servers', 'Coding session servers', 'connections', { scope: 'mac', kw: ['mcp', 'add server', 'approve', 'secret', 'variable', 'env', 'oauth', 'sign in'], was: ['MCP servers for coding sessions'] }),
@@ -233,7 +234,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.view.google', 'Google accounts', 'connections', { g: 'detail', cond: true, kw: ['gmail', 'calendar', 'oauth'], was: ['Google Workspace'] }),
   e('apps.view.imessage', 'Messages', 'connections', { g: 'detail', cond: true, kw: ['imessage', 'recipients'] }),
   e('apps.view.meetings', 'Meetings', 'connections', { g: 'detail', cond: true, kw: ['briefings', 'before meetings', 'meeting cards', 'notes', 'overlay', 'microphone', 'shortcuts'], was: ['Briefings'] }),
-  e('apps.view.vault', 'Secrets', 'safety', { g: 'detail', cond: true, kw: ['vault', 'passwords', '1password'] }),
+  e('apps.view.vault', 'Secrets', 'safety', { g: 'detail', cond: true, kw: ['vault', 'passwords', '1password', 'import logins', 'csv', 'bitwarden', 'lastpass'] }),
 
   // Devices
   e('devices.paired', 'Paired devices', 'backends', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone', 'Add a phone'] }),
@@ -328,6 +329,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Memory
   e('memory.search', 'Search memories', 'bot/memory', { scope: 'mac', cond: true }),
+  e('memory.import', 'Import from another assistant', 'bot/memory', { scope: 'bot', cond: true, kw: ['import memories', 'paste', 'chatgpt', 'migrate'] }),
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
   e('memory.shared', 'Shared with every Bot', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),

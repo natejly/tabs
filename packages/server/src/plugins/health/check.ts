@@ -7,8 +7,10 @@ import { resolveClaudeCli } from '../claude-code/cli.js'
 import { repoNames } from '../claude-code/repos.js'
 import { sessions as codeSessions } from '../claude-code/store.js'
 import { accounts, invalidId, needsGrant, permsOf } from '../google/client.js'
-import { backupStale } from '../backup/index.js'
+import { backupStale, leftOutWhy } from '../backup/index.js'
 import { hasModelRoute } from '../onboarding/models.js'
+import { lastBackupProblem } from '../../db.js'
+import { copyDate } from './restored.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
@@ -58,11 +60,16 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const model = ctx.settings.globalModel()
   // Pasted API keys are gone: the routes are the Claude plan, ChatGPT, a local server, Cursor and Grok; the fix names them all.
   if (!hasModelRoute(ctx)) out.push({ id: 'model', title: 'No model is connected', summary: `Fix: turn on the Claude plan, sign in with ChatGPT, start a local model server, or turn on Cursor or Grok in ${SETTINGS_PATHS.connect}. The current model is ${model || 'not set'}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
+  const copy = copyFinding(ctx)
+  if (copy) out.unshift(copy)
   // No Mac row: it has nowhere useful to send the owner (pairing happens in the Tabs app itself), and every row on the card needs a button.
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.`, go: { label: 'Open Settings', navigate: 'settings:general' } })
   if (backupStale(ctx)) out.push({ id: 'backup-stale', title: 'Backups have stopped working', summary: 'No backup has finished in over twice the set interval. Fix: open Backups in Settings and check the last run.', go: { label: 'Open Settings', navigate: 'settings:general' } })
+  const left = leftOutWhy(ctx)
+  // No count or names: they change from run to run, and every new text is told again. No button: NAVIGATE does not reach that page.
+  if (left.length) out.push({ id: 'backup-left-out', parts: left, title: 'Backups leave some files out', summary: `The last one has no copy of ${left.map((w) => (w === 'large' ? 'files over 2 GB' : 'files it could not read')).join(' or ')}. Fix: see which in ${SETTINGS_PATHS.backups}, and copy them yourself.` })
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
   for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see ${SETTINGS_PATHS.recentErrors}.`, go: { label: 'Open errors', navigate: 'settings:advanced/server' } })
@@ -80,6 +87,22 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in ${SETTINGS_PATHS.stopAll}.`, go: { label: 'Open Safety', navigate: 'settings:safety' } })
   }
   return out
+}
+
+/**
+ * The daily copy of the database: damage in it, or no new copy. No button: the way back is outside the app. It names the background service because a server that
+ * is still running keeps the moved file open, and what it saves there is gone at its next start. Short: the Bot gets 300 characters of title and text.
+ */
+function copyFinding(ctx: Ctx): Finding | undefined {
+  const p = lastBackupProblem(ctx.db), root = ctx.cfg.dataRoot
+  if (!p) return
+  const newest = p.backupAt ? `Newest good copy: ${copyDate(ctx, p.backupAt)}.` : p.unchecked ? 'No good copy was found, but some could not be checked.' : 'There is no good copy.'
+  const disk = `Fix: check that the disk with ${root} works. Tabs tries again every hour.`
+  if (!p.damaged) return { id: 'db-copy', parts: ['failed'], title: 'The daily copy of the database failed', summary: `"${p.error.slice(0, 80)}". ${newest} ${disk}` }
+  return {
+    id: 'db-copy', parts: ['damaged'], title: 'The database may be damaged',
+    summary: `Its daily copy failed a check. ${newest} ${p.backupAt ? `Fix: to use it, quit Tabs and its background service, move ${root}/server.db elsewhere and start Tabs again. Anything newer is lost.` : p.unchecked ? disk : `Fix: restore an earlier backup in ${SETTINGS_PATHS.safety}, if you have one.`}`,
+  }
 }
 
 /** Armed heartbeats and active routines whose Bot's model refuses unattended turns. Reminders never call the model. Cheap: no probing. */
@@ -178,10 +201,11 @@ export function watchResume(ctx: Ctx, run: () => void, delayMs: number): () => v
   return () => { off(); clearTimeout(timer) }
 }
 
-/** Re-run the full check (it spawns probes, and publishHealth replaces the whole item) only when the disk band changes. Not gated on halted. */
+/** Re-run the full check (it spawns probes, and publishHealth replaces the whole item) only when the disk band or the daily copy's finding changes. Not gated on halted. */
 export function watchDisk(ctx: Ctx, run: () => void, everyMs: number): () => void {
-  let known = diskBand(ctx)
-  const t = setInterval(() => { const b = diskBand(ctx); if (b !== known) { known = b; run() } }, everyMs)
+  const now = () => `${diskBand(ctx)} ${copyFinding(ctx)?.parts}`
+  let known = now()
+  const t = setInterval(() => { const b = now(); if (b !== known) { known = b; run() } }, everyMs)
   t.unref()
   return () => clearInterval(t)
 }
