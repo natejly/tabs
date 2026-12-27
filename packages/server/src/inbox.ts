@@ -18,8 +18,9 @@ const CONNECT = /^connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?$/
 const SETTINGS = /^settings:([a-z/]+)(?:#([A-Za-z0-9._-]+))?$/
 const isPage = (p: string | undefined): boolean => !!p && Object.hasOwn(SETTINGS_PAGE_LABELS, p)
 
-/** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded), or open a real Settings page, optionally at a row that is on one. */
+/** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded), the Bot's own list (`settings:bots`), or a real Settings page, optionally at a row that is on one. */
 export function navigable(to: string): boolean {
+  if (to === 'settings:bots') return true // on no Settings page: the app opens it in the Bot editor
   const at = SETTINGS.exec(to)
   return at ? isPage(at[1]) && (at[2] === undefined || isPage(settingsEntry(at[2])?.section)) : CONNECT.test(to)
 }
