@@ -21,7 +21,19 @@ Redirect words (`2>&1`, `>&2`, `&>f`, `>f`) in front of a command are dropped be
 
 ## Approved Bot computer commands
 
-A command the owner approves runs on this computer outside the sandbox, with the owner's git and gh sign-in (`botcomputer/approved.ts`). Its git asks only the owner's own sign-in helpers. Hooks, aliases, helper programs and connection settings that the Bot's repositories set are off, and a push goes to a web or ssh address or to a repository on this computer that the owner allowed as a clone source. Because hooks are off, a repository that uses Git LFS needs `git lfs push` before the push. What the command itself starts (a script, `npm`) is not limited, and the card does not show where a remote's name leads.
+A command the owner approves runs on this computer outside the sandbox, with the owner's git and gh sign-in (`botcomputer/approved.ts`). Just before it starts, the server reads the git settings of the Bot's repositories that the command can come to. Git then gets these instead of what those repositories set:
+
+- Hooks and aliases are off, and so are helper programs: filters, diff and merge tools, editors, pagers, signing.
+- Connection settings are git's defaults, or the owner's own: proxies, fixed addresses for a server, redirects, certificates and TLS, extra headers, cookies, and handing on a Kerberos sign-in.
+- Only the owner's own sign-in helpers are asked.
+
+**Which repositories.** The one the command starts in, those in folders it names, and every repository inside them: a submodule (checked out or not), a folder with its own `.git`, a worktree, and what a link leads to in the Bot's home. A command that is not plain (see below) gets the whole home. Git looks for a repository in the Bot's home only, not in the folders around it.
+
+**When nothing runs.** The command is refused, with the reason, when there are more than 100,000 folders or 200 repositories to check, when a folder or a repository's settings cannot be read, when a repository works in a folder outside the Bot's computer, or when a repository has a setting that git does not let another value replace. Those are included settings files, the program that answers a push or a fetch at the other end, `imap.*`, `sendemail.*`, and `credential.*` settings other than the helper, the user name and `useHttpPath`. `ws_pr_open` follows the same rules when it is approved.
+
+**Where a push can go.** To a web or ssh address, or to a repository on this computer that the owner allowed as a clone source. A fetch and a pull follow the same rule. For a repository on this computer, git itself is asked for the final address of each push, fetch and pull, with the settings the command gets, and that has to be the allowed path itself. This works in a plain command: `cd`, the usual git commands that stay in the repository (`add`, `commit`, `status`, `switch` and so on), `gh pr`, `gh issue` and `gh run`, and programs that only read, such as `ls`, with no variables, patterns, groups, background commands or output to a file. A push without a remote's name cannot follow a change of branch in the same command. In any other command git uses no repository on this computer as a remote, and the result says to ask for the push on its own. A pull from a repository on this computer does not go on to submodules.
+
+**What to know.** Because hooks are off, a repository that uses Git LFS needs `git lfs push` before the push. What the command itself starts (a script, `npm`) is not limited, and the card does not show where a remote's name leads.
 
 ## Taint gates in the Bot computer tools
 
