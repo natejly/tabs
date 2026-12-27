@@ -95,6 +95,15 @@ test('a vault scrub of older text reaches the prompt; the suffix is scrubbed too
   } finally { r.cleanup() }
 })
 
+test('a saved value that the pattern pass would cut in two is hidden whole', () => {
+  const saved = 'long-first-part"rd-tail'
+  const ctx = { vault: { scrubAll: (x: string) => x.split(saved).join(HIDDEN) } } as never
+  const text = `password=${saved}\n${'y'.repeat(200)}\n`
+  const out = runFilters(ctx, { prefix: text, suffix: text, neverIn: '' })
+  assert.equal(out.drop, undefined)
+  for (const part of [out.prefix, out.suffix]) assert.ok(!part.includes('rd-tail'), part.slice(0, 80))
+})
+
 test('order: the path checks come first and nothing in the body can switch a filter off', () => {
   const calls: string[] = []
   const ctx = { vault: { scrubAll: (x: string) => { calls.push('vault'); return x } } } as never

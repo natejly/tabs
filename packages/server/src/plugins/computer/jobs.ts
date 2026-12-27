@@ -3,7 +3,7 @@ import { cap } from '../../util.js'
 import { taint } from '../files/tools.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
-const state = (t: Task): string => (t.status !== 'running' ? t.status : t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running')
+const state = (t: Task): string => (t.status !== 'running' ? t.status : t.stopFailedAt ? 'stop not confirmed, may still be running' : t.stoppingAt ? 'stopping' : t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running')
 const line = (t: Task): string =>
   `${t.id} | ${t.kind}${t.worker ? ` (worker ${t.worker})` : ''} | ${t.title} | ${state(t)} | started ${new Date(t.startedAt).toISOString()}${t.status !== 'running' ? ` | exit ${t.exitCode ?? 'n/a'}` : ''}`
 
@@ -64,7 +64,8 @@ export const jobTools: ToolDef[] = [
       if (!t) throw new Error(`job_stop failed because there is no job "${i.id}" of yours. Call job_status to list them.`)
       if (t.kind !== 'shell' && t.kind !== 'build') throw new Error(`job_stop failed because ${t.id} is a ${t.kind} job, not a shell job. ${t.kind === 'subagent' ? 'Use task {stop: true, worker}.' : 'Use its own stop tool.'}`)
       if (t.status !== 'running') return `Job ${t.id} already ${t.status}; nothing to stop.`
-      return c.ctx.tasks.cancel(t.id) ? `Stopped job ${t.id}.` : `Job ${t.id} could not be stopped.`
+      if (!c.ctx.tasks.cancel(t.id)) return `Job ${t.id} could not be stopped.`
+      return (await c.ctx.tasks.stopped(t.id)) ? `Stopped job ${t.id}.` : `Asked job ${t.id} to stop, but that is not confirmed yet: it may still be running. Check it with job_status.`
     },
   },
 ]
