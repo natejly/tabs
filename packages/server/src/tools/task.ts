@@ -1,4 +1,4 @@
-import { fillMsg, msgOf } from '@boathouse/protocol'
+import { fillMsg, msgOf } from '@tabs/protocol'
 import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'

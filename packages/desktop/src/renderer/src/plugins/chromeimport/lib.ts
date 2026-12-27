@@ -1,4 +1,4 @@
-import { isSensitiveSite, type ChromeExpiry, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeOrigin } from '@boathouse/protocol'
+import { isSensitiveSite, type ChromeExpiry, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeOrigin } from '@tabs/protocol'
 import { formatRelative } from '../../lib/format'
 
 /** The pure side of the "Import from Chrome" flow: what the pickers list, what the preview says, and the fixed copy. */

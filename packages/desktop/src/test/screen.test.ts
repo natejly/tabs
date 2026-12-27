@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DisplayResponse } from '@boathouse/protocol'
+import type { DisplayResponse } from '@tabs/protocol'
 import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, escapeTarget, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, grantScreen, screenShown, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/plugins/computer/screen'
 
 const run = (events: ControlEvent[]) => {

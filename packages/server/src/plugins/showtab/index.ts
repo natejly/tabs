@@ -1,4 +1,4 @@
-import { STAGE_LAYOUTS } from '@boathouse/protocol'
+import { STAGE_LAYOUTS } from '@tabs/protocol'
 import { S, type ToolDef } from '../../tools/types.js'
 import { find as findCanvas } from '../canvas/tools.js'
 import { pickSession } from '../claude-code/intent.js'

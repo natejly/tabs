@@ -1,4 +1,4 @@
-# Ambition in Boathouse
+# Ambition in Tabs
 
 Source: Felix Rieseberg, "How to be more ambitious: a tutorial for humans with models". The framework has three axes:
 

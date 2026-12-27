@@ -1,4 +1,4 @@
-import type { BrowserClientMsg, BrowserServerMsg } from '@boathouse/protocol'
+import type { BrowserClientMsg, BrowserServerMsg } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { getConnection } from '../api'
 import { bearerProtocol, wsUrl } from '../plugins/computer/screen'

@@ -1,4 +1,4 @@
-import { MATE_COLORS, mateFor } from '@boathouse/protocol'
+import { MATE_COLORS, mateFor } from '@tabs/protocol'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { api, errText } from '../../api'
 import { useAppOptional } from '../../context'

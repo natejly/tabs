@@ -1,4 +1,4 @@
-import type { CursorStatus } from '@boathouse/protocol'
+import type { CursorStatus } from '@tabs/protocol'
 import { req } from '../../api'
 
 // cursor-cli plugin routes (owner auth). Kept beside the feature instead of in api.ts.

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { ACCENTS, THEMES } from '@boathouse/protocol'
+import { ACCENTS, THEMES } from '@tabs/protocol'
 import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { call } from '../chatfix'

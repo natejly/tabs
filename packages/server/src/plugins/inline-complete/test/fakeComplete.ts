@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import type { Completion, CompletionRequest } from '../../../claude.js'
 import type { Ctx } from '../../../ctx.js'
 import { FakeClaude, makeCtx } from '../../../testutil.js'

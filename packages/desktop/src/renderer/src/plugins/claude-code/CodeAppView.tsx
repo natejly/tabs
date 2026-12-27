@@ -1,4 +1,4 @@
-import type { AppRow, CodeSummary } from '@boathouse/protocol'
+import type { AppRow, CodeSummary } from '@tabs/protocol'
 import { useApp } from '../../context'
 import { Button } from '../../ui/index'
 import { t } from '../../../../shared/i18n'

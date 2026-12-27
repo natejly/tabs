@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** Extension points of the coding tab. Later PRs register here instead of editing the tab shell. */
 export interface TabCtx { session: CodeSession; /** Marks the view's tab as holding unsaved edits (closing it then asks). Absent where the view is not a tab. */ setDirty?(dirty: boolean): void }

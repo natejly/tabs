@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { statusOf } from '../status'
 
 /** The Active section's chip: what the session is doing now, in four words. */

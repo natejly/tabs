@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
 import { on } from '../lib/bus'

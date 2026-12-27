@@ -1,4 +1,4 @@
-import { contrast } from '@boathouse/protocol'
+import { contrast } from '@tabs/protocol'
 
 /** Fill for graphite / multicolour / unknown system accents; white text on it is 5.0:1. */
 export const TABS_BLUE = '#0b6cdb'

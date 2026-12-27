@@ -1,4 +1,4 @@
-import type { WorkflowRunView, WorkflowsView } from '@boathouse/protocol'
+import type { WorkflowRunView, WorkflowsView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
 import { Chat } from '../../components/Chat'

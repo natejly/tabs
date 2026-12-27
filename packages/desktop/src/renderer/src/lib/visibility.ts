@@ -1,5 +1,5 @@
 import { finishedBlocks } from './composerPrefs'
-import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type Settings, type TurnStats } from '@boathouse/protocol'
+import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type Settings, type TurnStats } from '@tabs/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'

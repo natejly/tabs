@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** One coding engine as the picker's provider list shows it: its sign-in state comes from the New tab's engine check (`ready` = installed, on and signed in; `hint` says what is missing). */
 export interface PickerEngine { id: string; label: string; ready: boolean; hint?: string; models: { id: string; label: string }[] }

@@ -1,4 +1,4 @@
-import type { MentionChip } from '@boathouse/protocol'
+import type { MentionChip } from '@tabs/protocol'
 
 export interface Named { id: string; name: string }
 

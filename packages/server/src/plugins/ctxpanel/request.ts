@@ -1,8 +1,8 @@
-import type { ExactRequest } from '@boathouse/protocol'
+import type { ExactRequest } from '@tabs/protocol'
 import type { TurnRequest } from '../../claude.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { PROVIDER_IDS, SECRET_ENV_NAME } from '@boathouse/protocol'
+import { PROVIDER_IDS, SECRET_ENV_NAME } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 

@@ -1,4 +1,4 @@
-import type { RecommendedItem, RecommendedResponse } from '@boathouse/protocol'
+import type { RecommendedItem, RecommendedResponse } from '@tabs/protocol'
 import type { Rec } from './catalog.js'
 
 export interface Env {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import type { Entry, PendingApproval } from '@boathouse/protocol'
+import type { Entry, PendingApproval } from '@tabs/protocol'
 import { ApprovalTracker, SinceCursor, UNAUTH_BACKOFF_MS, isFreshEntry, jittered, reconnectDelayMs, runEventsLoop, watchOnline } from './eventsLogic'
 
 const serve = (h: (q: IncomingMessage, r: ServerResponse) => void): Promise<{ url: string; srv: Server }> =>

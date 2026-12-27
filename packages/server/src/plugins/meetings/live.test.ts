@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Meeting, MeetingLive, MeetingNotesView } from '@boathouse/protocol'
+import type { Meeting, MeetingLive, MeetingNotesView } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import type { Transcriber } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

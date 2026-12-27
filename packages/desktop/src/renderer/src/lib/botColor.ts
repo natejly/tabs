@@ -1,4 +1,4 @@
-import { contrast, MATE_COLORS, mateFor, THEMES, type MateColor } from '@boathouse/protocol'
+import { contrast, MATE_COLORS, mateFor, THEMES, type MateColor } from '@tabs/protocol'
 import { BLACK, INK_0, WHITE } from './artColors'
 
 /*

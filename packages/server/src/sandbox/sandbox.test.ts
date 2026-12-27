@@ -447,7 +447,7 @@ print(json.dumps(res))`))
 })
 
 test('toolchain lookup includes the install dirs a Finder-launched app lacks from PATH', () => {
-  const old = process.env.PATH, oldB = process.env.BOATHOUSE_BIN_DIRS
-  process.env.PATH = '/usr/bin:/bin'; process.env.BOATHOUSE_BIN_DIRS = '/opt/homebrew/bin'
-  try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = oldB }
+  const old = process.env.PATH, oldB = process.env.TABS_BIN_DIRS
+  process.env.PATH = '/usr/bin:/bin'; process.env.TABS_BIN_DIRS = '/opt/homebrew/bin'
+  try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.TABS_BIN_DIRS; else process.env.TABS_BIN_DIRS = oldB }
 })

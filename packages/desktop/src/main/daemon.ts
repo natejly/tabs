@@ -1,5 +1,5 @@
-import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServer, DaemonServersIpcMessage } from '@boathouse/protocol'
-import { redact } from '@boathouse/protocol/redact'
+import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServer, DaemonServersIpcMessage } from '@tabs/protocol'
+import { redact } from '@tabs/protocol/redact'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -73,7 +73,7 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   if (lifecycle.isQuitting) throw new Error('quitting') // a workspace switch relaunches while this was minting: no daemon for the old server
   writeSupervisor()
   const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id, servers }
-  const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: 'Tabs', BOATHOUSE_DATA_ROOT: dataRoot() }
+  const env = { ...scrubEnv(process.env), TABS_SERVER_URL: serverUrl(), TABS_HOST_APP: 'Tabs', TABS_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = { pid: child.pid, kill: () => child.kill(), post: (m) => child.postMessage(m) }

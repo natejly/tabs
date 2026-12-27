@@ -1,4 +1,4 @@
-import type { PlanWindow, UsageLimitAccount, UsageLimitsResponse, UsageResetCredits } from '@boathouse/protocol'
+import type { PlanWindow, UsageLimitAccount, UsageLimitsResponse, UsageResetCredits } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { claudeStatus } from '../claude-plan/status.js'
 import { codexStatus } from '../codex-cli/status.js'

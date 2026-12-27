@@ -1,4 +1,4 @@
-import type { UpcomingMeeting } from '@boathouse/protocol'
+import type { UpcomingMeeting } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'

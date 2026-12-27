@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { getDraft, resetDraftsCache, setDraft } from '../renderer/src/lib/composerDrafts'
 import { sessionDraftKey } from '../renderer/src/plugins/claude-code/tab/draftKey'
 import { friendlyModel, modelLabel, pendingSummary } from '../renderer/src/plugins/claude-code/tab/labels'

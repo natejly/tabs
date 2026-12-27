@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import { addrKey, buildOmni, completion, matchSplit, MAX_ROWS, textScore, type OmniInput } from '../renderer/src/lib/omniSuggest'
 
 const site = (url: string, title: string, kind: OwnerSite['kind'] = 'visited', visits = 1): OwnerSite => ({ kind, title, url, at: 1, visits })

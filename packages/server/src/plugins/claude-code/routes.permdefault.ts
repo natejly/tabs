@@ -1,4 +1,4 @@
-import { CODE_DEFAULT_MODES } from '@boathouse/protocol'
+import { CODE_DEFAULT_MODES } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

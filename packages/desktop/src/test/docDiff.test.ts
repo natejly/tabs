@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { contrast, THEMES } from '@boathouse/protocol'
+import { contrast, THEMES } from '@tabs/protocol'
 import { agentSteps, capHunks, mark, revLabel, stepFrom } from '../renderer/src/lib/docDiff'
 
 const rows = [{ version: 5, author: 'agent', by: 'Ada' }, { version: 4, author: 'owner' }, { version: 3, author: 'agent' }, { version: 1, author: 'agent' }]

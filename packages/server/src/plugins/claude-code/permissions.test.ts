@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-cfg-'))
-import { CLI_VIA } from '@boathouse/protocol'
+import { CLI_VIA } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import { noteChild } from './delegate.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'

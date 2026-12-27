@@ -39,7 +39,7 @@ Read+draft vs Full for Gmail is enforced only by the tool gate. The UI says this
 - **Upgrade:** when you raise a level past what has been granted, the new level is saved and the account shows
   "Grant access in Google". That button reruns sign-in for this account (login_hint) with the larger scope set.
   Until you finish it, tool calls at that level fail with a message telling you to grant access.
-- **Downgrade:** takes effect at once in the tool gate, which means Boathouse stops using the broader scopes.
+- **Downgrade:** takes effect at once in the tool gate, which means Tabs stops using the broader scopes.
   Google cannot revoke single scopes from a grant, so the token keeps them until the account is removed or
   signed in again. The row shows a hint for this; we don't revoke automatically.
 
@@ -90,7 +90,7 @@ There's no new collection.
 
 Each account row gets:
 - An Access section with one `<select>` per service, offering only that service's levels.
-- A note under Gmail: "Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it."
+- A note under Gmail: "Read+draft cannot send; Google's grant still allows sending, Tabs blocks it."
 - A "Grant access in Google" button when the levels need scopes that aren't granted.
 - A multi-select of Bots that may use this account.
 

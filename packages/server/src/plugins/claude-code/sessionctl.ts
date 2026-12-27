@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Query } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_CC_MODES, type CodeCcMode, type CodeControl, type CodeControlRes } from '@boathouse/protocol'
+import { CODE_CC_MODES, type CodeCcMode, type CodeControl, type CodeControlRes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { capsFor, discoverLive } from './caps.js'

@@ -27,4 +27,4 @@ export function agentForDigit(key: string, ids: string[]): string | undefined {
 }
 
 // The user-facing list (CHEAT_SHEET, cheatText) lives in protocol so the server's shortcuts skill reads the same one.
-export { CHEAT_SHEET, cheatText } from '@boathouse/protocol'
+export { CHEAT_SHEET, cheatText } from '@tabs/protocol'

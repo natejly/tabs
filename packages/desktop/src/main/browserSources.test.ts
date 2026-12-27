@@ -29,7 +29,7 @@ describe('browserSources', () => {
   })
   it('finds installed browsers and keeps real roots out of e2e', () => {
     assert.deepEqual(installedSources('/h', (p) => p === '/h/Library/Application Support/BraveSoftware/Brave-Browser', 'darwin').map((s) => s.id), ['brave'])
-    assert.equal(sourceRoot('brave', undefined, { BOATHOUSE_E2E: '1', TMPDIR: '/t' } as never), '/t/boathouse-e2e-no-brave')
+    assert.equal(sourceRoot('brave', undefined, { TABS_E2E: '1', TMPDIR: '/t' } as never), '/t/tabs-e2e-no-brave')
     assert.equal(sourceRoot('chrome', '/fixture', {} as never), '/fixture')
   })
 })

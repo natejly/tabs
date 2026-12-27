@@ -1,4 +1,4 @@
-import type { RecoveryItem } from '@boathouse/protocol'
+import type { RecoveryItem } from '@tabs/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 

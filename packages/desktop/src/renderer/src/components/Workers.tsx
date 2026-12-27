@@ -1,4 +1,4 @@
-import { taskWhere, WHERE_LABEL, type Task } from '@boathouse/protocol'
+import { taskWhere, WHERE_LABEL, type Task } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'

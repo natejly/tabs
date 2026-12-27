@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { BotFile, Canvas, LibraryDocument } from '@boathouse/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { blobSize, readBlob, stageBuffer, discardStaged } from '../../uploads/blobs.js'
 import { textKindOf } from '../../uploads/detect.js'

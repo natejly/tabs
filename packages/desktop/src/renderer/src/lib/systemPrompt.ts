@@ -1,4 +1,4 @@
-import type { SystemPromptResponse } from '@boathouse/protocol'
+import type { SystemPromptResponse } from '@tabs/protocol'
 
 type Block = SystemPromptResponse['blocks'][number]
 const isConnection = (b: Block) => /^(Not connected:|Enabled but not connected yet)/.test(b.text)

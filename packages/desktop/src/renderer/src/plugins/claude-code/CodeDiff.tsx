@@ -1,4 +1,4 @@
-import type { CodeDiffFile, CodeSession } from '@boathouse/protocol'
+import type { CodeDiffFile, CodeSession } from '@tabs/protocol'
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../../api'
 import { Icon } from '../../components/icons'

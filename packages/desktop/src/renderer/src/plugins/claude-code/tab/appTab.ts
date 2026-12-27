@@ -1,5 +1,5 @@
 import { openItem, stageGet } from '../../../lib/stage'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** An MCP App view from a session's own MCP server as its own Stage tab beside the session: ref `app:<session>:<view ref>`, a `codeview`. */
 export const appRef = (sessionId: string, ref: string): string => `app:${sessionId}:${ref}`

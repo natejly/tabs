@@ -1,6 +1,6 @@
 import os from 'node:os'
 import { query as sdkQuery, type AgentInfo, type McpServerStatus, type ModelInfo, type Options, type Query, type SDKUserMessage, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeCaps } from '@boathouse/protocol'
+import type { CodeCaps } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { profileEnv } from './profiles.js'

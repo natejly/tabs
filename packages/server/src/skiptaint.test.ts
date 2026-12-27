@@ -1,7 +1,7 @@
 // Skip permissions waives the danger list, tainted or not (#1151); only the floors (sends as the owner, payments, saved secrets) still ask.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RequestFrame } from '@boathouse/protocol'
+import type { RequestFrame } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { FETCHES_OUTSIDE } from './destructive.js'

@@ -1,4 +1,4 @@
-import { normalizeTags } from '@boathouse/protocol'
+import { normalizeTags } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { liveRec } from './runner.js'

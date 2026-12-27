@@ -1,5 +1,5 @@
 // Vault helpers moved to plugins/vault/lib (P3d). approvalOf stays here: it decides which approval buttons show, which is kernel gate UI.
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 
 export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   touchid: a.strength === 'touchid',

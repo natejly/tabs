@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
 import { deniedCommand, deniedPath } from '../../../../daemon/src/deny.js'
 import type { PolicyInput } from './policy.js'
 

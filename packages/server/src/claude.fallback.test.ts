@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { guardTiming, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
-import { REVIEWER_MODEL } from '@boathouse/protocol'
+import { REVIEWER_MODEL } from '@tabs/protocol'
 import { FakeClaude, makeCtx, text } from './testutil.js'
 
 guardTiming.retryMs = 1

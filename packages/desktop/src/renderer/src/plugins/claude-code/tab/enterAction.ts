@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { enterSends } from '../../../lib/composerPrefs'
 
 /** What Enter does in a coding box: a newline, the owner's default send, or (⌘/Ctrl held on top of what sending needs) the opposite follow-up. */

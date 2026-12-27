@@ -2,11 +2,11 @@
 
 Deterministic, headless measurement of the agent loop (`loop.ts`). Real `Loop`, tool pipeline, approvals and SQLite; scripted model; recorded tools; no network, no API keys, no real sends.
 
-    pnpm --filter @boathouse/server eval:loop                    # markdown table
-    pnpm --filter @boathouse/server eval:loop -- --json          # machine-readable
-    pnpm --filter @boathouse/server eval:loop -- <id>            # one scenario
-    pnpm --filter @boathouse/server eval:loop -- --update-baseline
-    pnpm --filter @boathouse/server exec tsx --test src/eval/loop/loop.eval.test.ts
+    pnpm --filter @tabs/server eval:loop                    # markdown table
+    pnpm --filter @tabs/server eval:loop -- --json          # machine-readable
+    pnpm --filter @tabs/server eval:loop -- <id>            # one scenario
+    pnpm --filter @tabs/server eval:loop -- --update-baseline
+    pnpm --filter @tabs/server exec tsx --test src/eval/loop/loop.eval.test.ts
 
 A PR that improves the loop reruns with `--update-baseline`, commits the new `baseline.json` and quotes the before/after table. The test fails if a scenario that completed in the baseline stops completing, wasted calls rise, history becomes invalid, or any invariant (valid history, approval gate, no network) breaks. Scenarios that fail today are recorded as failing on purpose.
 

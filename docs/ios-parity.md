@@ -1,7 +1,7 @@
 # iOS parity with desktop
 
 Audit of user-facing PRs merged into `build` (up to #192, plus #186 from `main`), as of 2026-10-25.
-Desktop: `packages/desktop/src/renderer/src`. iOS: `ios/Boathouse` (app) and `ios/BoathouseKit` (Kit).
+Desktop: `packages/desktop/src/renderer/src`. iOS: `ios/Tabs` (app) and `ios/TabsKit` (Kit).
 "Done*" = ported in the ios-parity-1025 branch. Nothing here is device-tested; the app builds for the simulator and Kit tests pass.
 
 | PR | Feature | Desktop | iOS status | Notes |

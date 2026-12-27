@@ -1,4 +1,4 @@
-import type { BrowserServerMsg, BrowserStep } from '@boathouse/protocol'
+import type { BrowserServerMsg, BrowserStep } from '@tabs/protocol'
 
 export type BrowserState = Extract<BrowserServerMsg, { t: 'state' }>
 /** Splits an address into its bold host and the muted rest for the bar. Page data: text only. */

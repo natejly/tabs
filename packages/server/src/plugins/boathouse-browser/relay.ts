@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { BOT_SAFE_ID, NAVIGATING_METHODS, RELAY_METHODS, type RelayReply, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, NAVIGATING_METHODS, RELAY_METHODS, type RelayReply, type RelayRequest } from '@tabs/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
 import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
@@ -186,7 +186,7 @@ export class Relay {
 const per = new CtxWeakMap<Relay>()
 export const relayOf = (ctx: Ctx): Relay => per.get(ctx) ?? per.set(ctx, new Relay(ctx)).get(ctx)!
 
-/** A Bot's browser on the owner's desktop: every CDP call goes over the relay to a real Boathouse tab. */
+/** A Bot's browser on the owner's desktop: every CDP call goes over the relay to a real Tabs tab. */
 export function launchDesktop(ctx: Ctx, agentId: string): Launched & { desktop: true } {
   const r = relayOf(ctx)
   const cdp: CdpClient = { send: (m, p, sid) => r.call(agentId, m, p as Record<string, unknown> | undefined, sid), close() {} }

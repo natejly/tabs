@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { ChaosServer, waitUntil } from './harness.js'
 
-// A server booted with BOATHOUSE_FAKE_PROVIDER=1 (every e2e and chaos run, with the owner's real HOME) must start no container runtime, no claude and no network call, even with a session on file.
+// A server booted with TABS_FAKE_PROVIDER=1 (every e2e and chaos run, with the owner's real HOME) must start no container runtime, no claude and no network call, even with a session on file.
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'seal-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
@@ -16,7 +16,7 @@ function sealed(extra: Record<string, string> = {}) {
   execFileSync('mkdir', ['-p', decoy, home]); writeFileSync(log, '')
   for (const b of ['colima', 'claude', 'docker', 'container', 'limactl', 'zsh', 'llama-server', 'pmset']) { writeFileSync(join(decoy, b), `#!/bin/sh\necho "decoy $0 $*" >> "${log}"\nexit 1\n`); chmodSync(join(decoy, b), 0o755) }
   const guard = fileURLToPath(new URL('./sealguard.mjs', import.meta.url))
-  return { log, env: { NODE_TEST_CONTEXT: '', HOME: home, PATH: `${decoy}:${process.env.PATH}`, BOATHOUSE_BIN_DIRS: decoy, NODE_OPTIONS: `--import ${guard}`, SEAL_LOG: log, SEAL_DECOY: decoy, ...extra } }
+  return { log, env: { NODE_TEST_CONTEXT: '', HOME: home, PATH: `${decoy}:${process.env.PATH}`, TABS_BIN_DIRS: decoy, NODE_OPTIONS: `--import ${guard}`, SEAL_LOG: log, SEAL_DECOY: decoy, ...extra } }
 }
 
 test('a fake-provider server with a Claude Code session on file starts no runtime, claude or network in 12 s, and a restart posts one notice and no model turn', { timeout: 120_000 }, async () => {
@@ -91,12 +91,12 @@ test('a sealed box tool call goes through an approval card, fails plainly after 
   } finally { await s.cleanup() }
 })
 
-test('offline() is on only for BOATHOUSE_FAKE_PROVIDER=1, so production is unchanged', async () => {
+test('offline() is on only for TABS_FAKE_PROVIDER=1, so production is unchanged', async () => {
   const { offline } = await import('../offline.js')
-  const was = process.env.BOATHOUSE_FAKE_PROVIDER
+  const was = process.env.TABS_FAKE_PROVIDER
   try {
-    delete process.env.BOATHOUSE_FAKE_PROVIDER; assert.equal(offline(), false)
-    process.env.BOATHOUSE_FAKE_PROVIDER = '0'; assert.equal(offline(), false)
-    process.env.BOATHOUSE_FAKE_PROVIDER = '1'; assert.equal(offline(), true)
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = was }
+    delete process.env.TABS_FAKE_PROVIDER; assert.equal(offline(), false)
+    process.env.TABS_FAKE_PROVIDER = '0'; assert.equal(offline(), false)
+    process.env.TABS_FAKE_PROVIDER = '1'; assert.equal(offline(), true)
+  } finally { if (was === undefined) delete process.env.TABS_FAKE_PROVIDER; else process.env.TABS_FAKE_PROVIDER = was }
 })

@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../../api'
 import { useAppOptional } from '../../context'

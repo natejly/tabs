@@ -1,4 +1,4 @@
-import { CODE_TASK_LIST_TOOLS, codeChecklist, codeTodoSummary, codeTodosFrom, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type CodeTodo, type EntryBody } from '@boathouse/protocol'
+import { CODE_TASK_LIST_TOOLS, codeChecklist, codeTodoSummary, codeTodosFrom, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type CodeTodo, type EntryBody } from '@tabs/protocol'
 import type { StatusKind } from '../status'
 import { isStatusNote, visible } from './clean'
 

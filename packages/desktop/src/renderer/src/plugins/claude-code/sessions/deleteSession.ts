@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { req } from '../../../api'
 import { dropDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from '../tab/draftKey'

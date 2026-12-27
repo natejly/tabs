@@ -1,4 +1,4 @@
-import type { Agent, ContextKind, ContextOverride, ContextResponse, ContextSource } from '@boathouse/protocol'
+import type { Agent, ContextKind, ContextOverride, ContextResponse, ContextSource } from '@tabs/protocol'
 import type { Msg } from './claude.js'
 import { loadedTools } from './toolsearch.js'
 import { agentForTurn } from './turnhooks.js'

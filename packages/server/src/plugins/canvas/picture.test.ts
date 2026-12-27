@@ -15,7 +15,7 @@ test('canvas picture: PNG of the asked version through the renderer, cached; 404
   const m = makeCtx(new FakeClaude([]))
   const kit = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-')), 'kit.js')
   fs.writeFileSync(kit, '/*kit*/')
-  const was = process.env.BOATHOUSE_CANVAS_KIT
+  const was = process.env.TABS_CANVAS_KIT
   const pages: { html: string; width: number; dark: boolean }[] = []
   try {
     const { ctx } = m
@@ -25,10 +25,10 @@ test('canvas picture: PNG of the asked version through the renderer, cached; 404
     const cv = canvases(ctx).put({ id: 'p1', agentId: ctx.agents.ensureMain().id, title: 'T', version: 1, format: 'tsx', html: tsx, createdAt: 1, updatedAt: 1 })
     setPictureRenderer(async (html, o) => (pages.push({ html, ...o }), PNG))
 
-    delete process.env.BOATHOUSE_CANVAS_KIT
+    delete process.env.TABS_CANVAS_KIT
     assert.equal((await get('/api/canvases/p1/picture?v=1&width=300')).status, 404, 'a tsx page needs the kit')
 
-    process.env.BOATHOUSE_CANVAS_KIT = kit
+    process.env.TABS_CANVAS_KIT = kit
     const ok = await get('/api/canvases/p1/picture?v=1')
     assert.equal(ok.status, 200)
     assert.equal(ok.headers.get('content-type'), 'image/png')
@@ -54,7 +54,7 @@ test('canvas picture: PNG of the asked version through the renderer, cached; 404
     assert.equal((await get('/api/canvases/p1/picture?v=2&width=500')).status, 404, 'no renderer')
   } finally {
     setPictureRenderer()
-    if (was === undefined) delete process.env.BOATHOUSE_CANVAS_KIT; else process.env.BOATHOUSE_CANVAS_KIT = was
+    if (was === undefined) delete process.env.TABS_CANVAS_KIT; else process.env.TABS_CANVAS_KIT = was
     m.cleanup()
   }
 })

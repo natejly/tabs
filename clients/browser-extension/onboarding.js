@@ -9,14 +9,14 @@ $('allow').onclick = async () => {
   $('allow').disabled = true;
   say('');
   try {
-    if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on. Click Allow to try again.');
+    if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Tabs needs access to all sites to work in your tabs. Nothing was turned on. Click Allow to try again.');
     try {
       await ctl({ type: 'control:pair' });
-      say('Boathouse can now use Chrome. You can close this tab.', 'ok');
+      say('Tabs can now use Chrome. You can close this tab.', 'ok');
     } catch (e) {
       if (!/isn't running/.test(e.message)) throw e;
-      await ctl({ type: 'control:enable' }); // pairs by itself once Boathouse opens
-      say('Allowed. Boathouse is not running yet; it will connect automatically when you open it. You can close this tab.', 'ok');
+      await ctl({ type: 'control:enable' }); // pairs by itself once Tabs opens
+      say('Allowed. Tabs is not running yet; it will connect automatically when you open it. You can close this tab.', 'ok');
     }
     $('allow').hidden = true;
   } catch (e) {

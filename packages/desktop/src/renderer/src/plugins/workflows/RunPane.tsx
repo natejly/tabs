@@ -1,4 +1,4 @@
-import { FULL_ACCESS_WARNING, type StepMode, type WorkflowJournalEntry, type WorkflowRunRow, type WorkflowRunView } from '@boathouse/protocol'
+import { FULL_ACCESS_WARNING, type StepMode, type WorkflowJournalEntry, type WorkflowRunRow, type WorkflowRunView } from '@tabs/protocol'
 import { useState } from 'react'
 import { askConfirm, Button, Select } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'

@@ -1,5 +1,5 @@
 import { afterFresh } from '../../transcript.js'
-import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { wakeRuns } from '../../errors.js'

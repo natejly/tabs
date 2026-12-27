@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Boathouse",
+  "name": "Tabs",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAg2kNQMv28ePydQwHVy67oxckmLyAqB9HpbROVMjatb7i+emJE0Oh2BF57w98NrungsmFg5dmtF2+LowhWINUpbM6auktr7Zdci8RT47VymZk3/pu2A4Rn4LpR8Ujnhjwtxj7zVNwyjlALD7bvTqmEQoYU545dRjKSMPFqcJXFKrqQJibLYT7PAqV6mCYjMuHtoZxeheqzeYD6fXZBFeGaWI8lL6ewRAbnYfH94UmfsHJstwLvMuDMQ7xCx3x4GMY5hutess4UOWNLdqVXYQ+307WnZdrvFxKcGa4MSvEuq/q70rK2I5E8/GZXbTCsbNrVdzdSzMjqDFL4rxNrJDPzwIDAQAB",
   "version": "0.4.3",
   "permissions": [
@@ -32,7 +32,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Boathouse",
+    "default_title": "Tabs",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png",
@@ -59,7 +59,7 @@
         "default": "Ctrl+I",
         "mac": "Command+I"
       },
-      "description": "Open the Boathouse side panel"
+      "description": "Open the Tabs side panel"
     }
   }
 }

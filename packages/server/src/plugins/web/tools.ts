@@ -155,7 +155,7 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
       const req = lib.request(
         u,
         {
-          method: 'GET', timeout: 15_000, headers: { 'user-agent': 'Boathouse/1 (+web_fetch)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
+          method: 'GET', timeout: 15_000, headers: { 'user-agent': 'Tabs/1 (+web_fetch)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
           lookup: ((_h: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) => (opts?.all ? cb(null, [pinned]) : cb(null, pinned.address, pinned.family))) as never,
         },
         (r) => {

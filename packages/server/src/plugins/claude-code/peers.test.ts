@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 import { scopeAllows } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import plugin from './index.js'

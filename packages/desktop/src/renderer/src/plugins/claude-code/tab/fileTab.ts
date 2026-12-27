@@ -1,5 +1,5 @@
 import { openItem, stageGet } from '../../../lib/stage'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 
 /** A file as its own Stage tab beside the session: ref `file:<session>:<path>` (a `codeview`). */
 export const fileRef = (sessionId: string, path: string): string => `file:${sessionId}:${path}`

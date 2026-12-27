@@ -1,5 +1,5 @@
 import os from 'node:os'
-import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeMachinesRes, type Platform } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeMachinesRes, type Platform } from '@tabs/protocol'
 import { machineCanSpawn, SPAWN_UNSUPPORTED } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

@@ -1,6 +1,6 @@
 // A Bot's setup as a file: what is written, and the strict reader for a file somebody else may have made.
-import { AMBITION_LEVELS, BADGE_CHOICES, BLADE_PATTERNS, BOT_FILE_MAX, cleanAvatar, CODE_ENGINES, CODE_RUNS_ON, CORE_PLUGIN, ROLE_MAX, type Agent, type AmbitionLevel, type BotFileLeftOut } from '@boathouse/protocol'
-import { HIDDEN_ID, redact, redactDeep, redactSecrets } from '@boathouse/protocol/redact'
+import { AMBITION_LEVELS, BADGE_CHOICES, BLADE_PATTERNS, BOT_FILE_MAX, cleanAvatar, CODE_ENGINES, CODE_RUNS_ON, CORE_PLUGIN, ROLE_MAX, type Agent, type AmbitionLevel, type BotFileLeftOut } from '@tabs/protocol'
+import { HIDDEN_ID, redact, redactDeep, redactSecrets } from '@tabs/protocol/redact'
 import { z } from 'zod'
 import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, OverlaySettings } from '@tabs/protocol'
 
 const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
 
@@ -15,7 +15,7 @@ let windowShown = true
 sub('desktop:windowShown', (on: unknown) => { windowShown = on !== false })
 
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.BOATHOUSE_LOWFX },
+  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.TABS_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.TABS_LOWFX },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   onReconnect: (cb) => sub('workspace:reconnect', cb),

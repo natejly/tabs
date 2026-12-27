@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { ReactNode } from 'react'
 
 type ArtifactBody = Extract<Entry['body'], { kind: 'artifact' }>

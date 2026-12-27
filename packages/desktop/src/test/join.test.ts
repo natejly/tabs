@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Backend } from '@boathouse/protocol'
+import type { Backend } from '@tabs/protocol'
 import { encodeJoin, mintJoinBundle, parseJoin } from '../main/join'
 
 const be = (id: string, name: string, url: string, kind: 'local' | 'remote' = 'remote'): Backend => ({ id, name, url, token: kind === 'local' ? '' : `tok-${id}`, kind, pairedAt: 0, lastUsedAt: 0 })

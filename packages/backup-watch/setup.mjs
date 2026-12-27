@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prints the commands that put the backup watch on your own Cloudflare account. It runs none of them and changes nothing.
-//   pnpm --filter @boathouse/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
+//   pnpm --filter @tabs/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -8,7 +8,7 @@ export const NAME = 'tabs-backup-watch'
 export const CONFIG_FILE = 'wrangler.local.json'
 const here = fileURLToPath(new URL('.', import.meta.url))
 const rules = JSON.parse(readFileSync(new URL('./src/rules.json', import.meta.url), 'utf8'))
-const USAGE = `Usage: pnpm --filter @boathouse/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
+const USAGE = `Usage: pnpm --filter @tabs/backup-watch run setup --bucket=<bucket name> --expected-gb=<size>
 Prints the commands to run. README.md says how to work out the size.`
 
 export function parseArgs(argv) {

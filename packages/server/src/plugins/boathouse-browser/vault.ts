@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { HIDDEN } from '@boathouse/protocol'
+import { HIDDEN } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { openV, sealV } from '../vault/secure.js'
 

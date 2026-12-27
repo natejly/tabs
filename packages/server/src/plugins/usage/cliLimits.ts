@@ -1,4 +1,4 @@
-import type { PlanWindow } from '@boathouse/protocol'
+import type { PlanWindow } from '@tabs/protocol'
 
 const UNIT_MS: Record<string, number> = { m: 60_000, min: 60_000, h: 3_600_000, hr: 3_600_000, hour: 3_600_000, d: 86_400_000, day: 86_400_000, w: 604_800_000, week: 604_800_000 }
 /** "3d 4h", "2 hours", "45 min" -> ms (0 when nothing parses). */

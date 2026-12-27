@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { deflateSync } from 'node:zlib'
-import { CODE_PAGE_BYTES } from '@boathouse/protocol'
+import { CODE_PAGE_BYTES } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { findBrowser } from '../boathouse-browser/binary.js'
 import { launcher } from '../boathouse-browser/session.js'
@@ -204,10 +204,10 @@ test('html_preview in a real browser: the picture draws and every request is ref
 
 test('html_preview in a real browser: a frame in the page has WebRTC, and still no name is looked up', { skip: browser ? false : 'no Chromium here' }, async () => {
   // The browser's own network log says what it asked the resolver: a TURN server's name could carry data out in the lookup, before any connection.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-net-')), log = path.join(dir, 'net.json'), bin = path.join(dir, 'browser'), had = process.env.BOATHOUSE_BROWSER_BIN
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-net-')), log = path.join(dir, 'net.json'), bin = path.join(dir, 'browser'), had = process.env.TABS_BROWSER_BIN
   fs.writeFileSync(bin, `#!/bin/sh\nexec "${findBrowser()}" --log-net-log="${log}" --net-log-capture-mode=Everything "$@"\n`, { mode: 0o755 })
   try {
-    process.env.BOATHOUSE_BROWSER_BIN = bin
+    process.env.TABS_BROWSER_BIN = bin
     const r = await renderHtml(`<!doctype html><iframe id="f" srcdoc="<p>x</p>"></iframe><script>onload=async()=>{const c=new f.contentWindow.RTCPeerConnection({iceServers:[{urls:'turn:turn-name.invalid:3478?transport=tcp',username:'a',credential:'b'}]});c.createDataChannel('x');await c.setLocalDescription();console.error('asked')}</script>`, { width: 400, dark: false, settle: 2500 })
     assert.deepEqual(r.lines, ['error: asked'])
     // One event to a line, after a first line of constants; the end differs with how the browser quit.
@@ -219,7 +219,7 @@ test('html_preview in a real browser: a frame in the page has WebRTC, and still 
     assert.ok(seen.some((t) => t.startsWith('HTTP_TRANSACTION')), 'it did try the server, through the proxy that refuses all')
     assert.deepEqual(seen.filter((t) => /^(DNS|HOST_RESOLVER)_/.test(t)), [])
   } finally {
-    if (had === undefined) delete process.env.BOATHOUSE_BROWSER_BIN; else process.env.BOATHOUSE_BROWSER_BIN = had
+    if (had === undefined) delete process.env.TABS_BROWSER_BIN; else process.env.TABS_BROWSER_BIN = had
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

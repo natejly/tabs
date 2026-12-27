@@ -1,4 +1,4 @@
-import type { SitePermKind } from '@boathouse/protocol'
+import type { SitePermKind } from '@tabs/protocol'
 // Words for a site permission, shared by main (tests) and the renderer (the prompt, Settings).
 export const KIND_LABEL: Record<SitePermKind, string> = { camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard' }
 const USE: Partial<Record<SitePermKind, string>> = { camera: 'camera', microphone: 'microphone', geolocation: 'location' }

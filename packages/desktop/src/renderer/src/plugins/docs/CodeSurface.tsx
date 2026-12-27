@@ -1,4 +1,4 @@
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../../lib/fieldExtensions'
 import { createPortal } from 'react-dom'

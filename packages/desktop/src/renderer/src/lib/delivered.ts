@@ -1,5 +1,5 @@
 import type { IconName } from '../components/icons'
-import type { BotFile, FromServer } from '@boathouse/protocol'
+import type { BotFile, FromServer } from '@tabs/protocol'
 import { api } from '../api'
 
 /** Icon per Bot file kind (shared by the Delivered card and the Files lists). */

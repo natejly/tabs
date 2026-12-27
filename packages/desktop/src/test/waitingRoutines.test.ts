@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PendingApproval } from '@boathouse/protocol'
+import type { PendingApproval } from '@tabs/protocol'
 import { emptyCopy, waitingItems } from '../renderer/src/plugins/waiting/waiting'
 import { finishedToast, runLine, runSince, type RoutineRun } from '../renderer/src/plugins/routines/runs'
 

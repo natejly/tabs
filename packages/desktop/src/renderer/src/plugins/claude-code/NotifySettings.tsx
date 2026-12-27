@@ -1,4 +1,4 @@
-import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, codeNotifyHow, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, codeNotifyMode, type CodeNotifyMode } from '@boathouse/protocol'
+import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, codeNotifyHow, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, codeNotifyMode, type CodeNotifyMode } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'

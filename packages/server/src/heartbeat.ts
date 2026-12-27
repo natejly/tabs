@@ -1,4 +1,4 @@
-import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type Entry } from '@tabs/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { triage } from './decisions.js'

@@ -1,5 +1,5 @@
 import { InfoBar } from './InfoBar'
-import type { OwnerLoginInfo } from '@boathouse/protocol'
+import type { OwnerLoginInfo } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import type { GoogleSignIn } from '../../../shared/googleSignin'
 import { Button } from '../ui'

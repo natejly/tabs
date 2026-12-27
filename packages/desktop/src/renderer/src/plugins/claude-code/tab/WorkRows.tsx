@@ -1,5 +1,5 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
-// The work log, drawn with Boathouse's tokens and icons. See THIRD_PARTY_NOTICES.md.
+// The work log, drawn with Tabs' tokens and icons. See THIRD_PARTY_NOTICES.md.
 import { pendingSummary } from './labels'
 import { subagentModel } from './subagentModel'
 import { ProviderLogo } from '../../../components/ProviderLogo'

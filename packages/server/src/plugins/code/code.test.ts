@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
@@ -461,7 +461,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 // ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
-  const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
+  const image = process.env.TABS_BOX_IMAGE ?? 'node:20-bookworm'
   const box = createDockerBox(image, { lazyStart: true })
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }

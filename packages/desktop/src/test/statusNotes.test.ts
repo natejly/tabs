@@ -1,7 +1,7 @@
 // System status (restart, crash, failure, offline wait, a restart's relay) is a notice and a notification, never a chat row.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CODE_NOTE_KINDS, codeNoteAllowed, codeNoteText, type CodeEvent } from '@boathouse/protocol'
+import { CODE_NOTE_KINDS, codeNoteAllowed, codeNoteText, type CodeEvent } from '@tabs/protocol'
 import { validCodeNote } from '../main/logic'
 import { isStatusNote } from '../renderer/src/plugins/claude-code/tab/clean'
 import { buildRows } from '../renderer/src/plugins/claude-code/tab/model'

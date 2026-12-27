@@ -1,4 +1,4 @@
-import { speechSpeed, NATURAL_WPM, toSpeakable } from '@boathouse/protocol'
+import { speechSpeed, NATURAL_WPM, toSpeakable } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { isQuota, unreachable, upstreamError, TranscriptionError } from '../transcription/errors.js'
 import { getOpenAiKey } from '../transcription/key.js'

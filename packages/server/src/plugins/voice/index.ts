@@ -1,5 +1,5 @@
 import { bodyLimit } from 'hono/body-limit'
-import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@tabs/protocol'
 import { denyNonApp, denyNonOwner } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { SlotError } from '../../slots.js'
@@ -132,7 +132,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
         if (b.text.length > MAX_SPEAK_CHARS) return c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413)
         if (typeof b.voice !== 'string' || !OPENAI_VOICES.includes(b.voice)) return c.json({ error: 'bad_voice', message: 'Unknown voice.' }, 400)
-        if (process.env.BOATHOUSE_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
+        if (process.env.TABS_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
         if (!allowSpeak()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const t0 = Date.now()
         try {
@@ -168,7 +168,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       app.use('/api/voice/transcribe', (c, next) => (denyNonOwner(c) ? others : own)(c, next))
       app.post('/api/voice/transcribe', async (c) => {
         const no = denyNonApp(c); if (no) return no
-        if (process.env.BOATHOUSE_VOICE_MOCK === '1') { ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true }); return c.json({ text: 'mocked transcript' }) }
+        if (process.env.TABS_VOICE_MOCK === '1') { ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true }); return c.json({ text: 'mocked transcript' }) }
         const mime = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!TYPES.includes(mime)) return c.json({ error: 'unsupported', message: 'Unsupported audio type.' }, 415)
         const partial = c.req.query('partial') === '1'

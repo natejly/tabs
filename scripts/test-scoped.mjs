@@ -56,7 +56,7 @@ for (const f of changed) {
 const watch = 'packages/backup-watch'
 if (touched.some((f) => f.startsWith(`${watch}/`)) && existsSync(join(watch, 'src'))) for (const t of readdirSync(join(watch, 'src'))) if (t.endsWith('.test.ts')) add(watch, join('src', t))
 if (['packages/protocol/src/display.ts', 'packages/desktop/src/renderer/src/lib/statusClock.ts', 'packages/desktop/src/renderer/src/lib/typing.ts', 'clients/browser-extension/display.js'].some((f) => changed.has(f))) add('packages/protocol', 'src/displayWeb.test.ts')
-if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
+if (changed.has('ios/TabsKit/Sources/TabsKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
 const scriptTests = []
 if (changed.has('pnpm-lock.yaml')) scriptTests.push('scripts/audit.test.mjs', 'scripts/node-gyp-headers.test.mjs') // offline: an updated package must not leave its audit exception behind, or break the packaging tools' node-gyp

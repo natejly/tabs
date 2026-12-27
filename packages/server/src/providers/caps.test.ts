@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { ModelInfo } from '@boathouse/protocol'
+import type { ModelInfo } from '@tabs/protocol'
 import { contextWindow } from '../context.js'
 import { capsInfo, capsOf, DEFAULT_WINDOW, LOCAL_DEFAULT_WINDOW, providerCaps } from './caps.js'
 import { OPENAI_MODELS } from './models.js'

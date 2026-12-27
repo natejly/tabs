@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
-import { CHUNKED_TRANSFER, type RequestFrame, type ResponseFrame, type UcHelloRequest } from '@boathouse/protocol'
+import { CHUNKED_TRANSFER, type RequestFrame, type ResponseFrame, type UcHelloRequest } from '@tabs/protocol'
 import { Bridge, OFFLINE_MESSAGE } from './bridge.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 

@@ -1,4 +1,4 @@
-import { canHide, HIDDEN, knownSecrets } from '@boathouse/protocol/redact'
+import { canHide, HIDDEN, knownSecrets } from '@tabs/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
 import { byName, fieldKey, fieldList, fieldsOf, hiddenOf, hintsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
