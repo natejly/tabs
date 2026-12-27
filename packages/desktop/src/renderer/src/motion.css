@@ -63,7 +63,8 @@ html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --vi
 
 /* View change: fade the surface, not the chrome. */
 .chat, .page, .setup-shell { animation: view-in var(--dur-window) var(--ease-out); }
-[data-shown] { animation: none !important; } /* it was on screen when its view was hidden (KeepAlive's markShown lists what has an entrance), so it is already there; the attribute never clears, so nothing replays */
+[data-shown]:not(.shimmer) { animation: none !important; } /* it was on screen when its view was hidden (KeepAlive's markShown lists what has an entrance), so it is already there; the attribute never clears, so nothing replays */
+.status-flip.shimmer[data-shown] { animation-name: none, shimmer-text; } /* the flip is over, the sweep of a status that is still current goes on */
 
 /* Overlays. Scale stays on the container. */
 .modal-backdrop, .ui-scrim { animation: view-in var(--dur-snap) var(--ease-out); }
@@ -173,7 +174,7 @@ html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0
 
 /* Unfocused window: keep one-shot entrance animations running (styles.css pauses every animation under html.blurred, for idle CPU).
    The selectors are the ones whose keyframes start at opacity 0; a paused entrance left new chats, new messages and newly shown tabs blank until the window got focus.
-   A new entrance that starts at opacity 0 goes here too: src/test/motionCss.test.ts fails without it. */
+   A new entrance that starts at opacity 0 goes here too: src/test/motionCss.test.ts fails without it. [data-sileo-header-inner] is a toast's title: the library's own stylesheet animates it. */
 html.blurred :is(
   .chat, .page, .fullview, .viewer-state, .setup-shell, .settings-modal,
   .stage-item:not(.kept, .pane-empty),
@@ -188,7 +189,8 @@ html.blurred :is(
   .ql-scrim, .ql-panel[data-at], .ql-stage > *,
   .bs-tab[data-fresh], .bs-ico :is(.favicon, .favicon-tile), .bs-aud, .bs-rec, .tl-avatar.pop svg, .bw-ring,
   .ab-drop, .web-find, .wtb-reload svg, .ab .wtb-zoom, .ab .wtb-popup, .wtb-more-update,
-  .canvas-tools, .canvas-zoom, .canvas-chip, .canvas-point-pop
+  .canvas-tools, .canvas-zoom, .canvas-chip, .canvas-point-pop,
+  [data-sileo-header-inner]
 ),
 html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::before,
 html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::after {

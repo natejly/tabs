@@ -1,11 +1,11 @@
-const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
-/** "You landed here": marks a row for a moment. Again on the same row starts it over, and the first timer cannot cut the second mark short. Under Reduce Motion the class draws a still outline (styles.css). */
+const unmark = new WeakMap<Element, () => void>()
+/** "You landed here": marks a row for a moment. A row has one mark: another one, whatever its class, takes the old one off with its timer and starts over. Under Reduce Motion the class draws a still outline (styles.css). */
 export function flashRow(el: HTMLElement, cls = 'entry-flash', ms = 2200): void {
-  clearTimeout(timers.get(el))
-  el.classList.remove(cls)
+  unmark.get(el)?.()
   void el.offsetWidth // restarts the animation
   el.classList.add(cls)
-  timers.set(el, setTimeout(() => el.classList.remove(cls), ms))
+  const timer = setTimeout(() => el.classList.remove(cls), ms)
+  unmark.set(el, () => { clearTimeout(timer); el.classList.remove(cls) })
 }
 
 /** Scroll to a task, routine, memory, or message once its view has mounted. */

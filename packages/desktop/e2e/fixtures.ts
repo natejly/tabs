@@ -194,6 +194,12 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         },
       })
       await mainWindow(app)
+      // A window shown without taking the focus (BOATHOUSE_NO_FOCUS, a CI desktop) is still the one under test: its page hears that it is in front on every load, or html.blurred would pause the motion the specs watch. A real focus or blur still says otherwise.
+      await app.evaluate(({ app: electronApp, BrowserWindow }) => {
+        const front = (w: Electron.BrowserWindow) => { w.webContents.on('did-finish-load', () => w.webContents.send('desktop:windowKey', true)); w.webContents.send('desktop:windowKey', true) }
+        BrowserWindow.getAllWindows().forEach(front)
+        electronApp.on('browser-window-created', (_e, w) => front(w))
+      })
       await app.evaluate(({ BrowserWindow, app: electronApp }, [w, h, quiet]) => {
         const win = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!
         win.setMinimumSize(300, 300)

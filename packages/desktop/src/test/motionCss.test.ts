@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENTERS } from '../renderer/src/components/KeepAlive'
 
 const ROOT = fileURLToPath(new URL('../renderer/src', import.meta.url))
 const files = (readdirSync(ROOT, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).map((f) => join(ROOT, f))
@@ -66,7 +67,12 @@ function covers(list: string, sel: string): boolean {
   return true
 }
 
-const all = files.flatMap((f) => rulesOf(readFileSync(f, 'utf8'), relative(ROOT, f)))
+const all = [
+  ...files.flatMap((f) => rulesOf(readFileSync(f, 'utf8'), relative(ROOT, f))),
+  ...rulesOf(readFileSync(fileURLToPath(import.meta.resolve('sileo/styles.css')), 'utf8'), 'sileo/styles.css'), // the toasts: a library's entrance waits for focus like any other
+]
+/** What html.blurred lets run: every entrance that starts invisible (the test below keeps it whole). */
+const running = all.filter((r) => r.sel.includes('html.blurred') && /animation-play-state:\s*running/.test(r.body)).flatMap((r) => selectors(r.sel)).map((s) => s.replace(/^html\.blurred\s+/, ''))
 /** Keyframes that begin with the element invisible and end with it showing: paused on their first frame, the element is simply missing. */
 function hidesAtStart(body: string): boolean {
   const steps = [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ keys: m[1]!.split(',').map((k) => k.trim().replace('from', '0%').replace('to', '100%')), opacity: /(?:^|;)\s*opacity:\s*([^;]+)/.exec(m[2]!)?.[1]?.trim() }))
@@ -87,11 +93,10 @@ test('covers: the matcher sees the list the way a browser does', () => {
 
 test('a window without focus: nothing that fades in stays invisible (html.blurred pauses every animation but these)', () => {
   const frames = new Map(all.filter((r) => /^@keyframes /.test(r.sel)).map((r) => [r.sel.split(' ')[1]!, r.body]))
-  const running = all.filter((r) => r.sel.includes('html.blurred') && /animation-play-state:\s*running/.test(r.body)).flatMap((r) => selectors(r.sel)).map((s) => s.replace(/^html\.blurred\s+/, ''))
   assert.ok(running.length > 40, 'the exception list was found')
   const missing = new Set<string>(), checked = new Set<string>()
   for (const r of all) {
-    if (r.sel.startsWith('@') || /prefers-reduced-motion/.test(r.at) || /data-motion-off/.test(r.sel)) continue
+    if (r.sel.startsWith('@') || /prefers-reduced-motion:\s*reduce/.test(r.at) || /data-motion-off/.test(r.sel)) continue
     for (const [, value] of r.body.matchAll(/(?:^|;)\s*animation(?:-name)?:\s*([^;]+)/g)) {
       const names = split(value!, /,/).filter((a) => !/\binfinite\b/.test(a)).flatMap((a) => a.split(/\s+/)).filter((n) => frames.has(n) && hidesAtStart(frames.get(n)!))
       if (!names.length) continue
@@ -100,4 +105,23 @@ test('a window without focus: nothing that fades in stays invisible (html.blurre
   }
   assert.ok(checked.size > 40, `found the entrances (${checked.size})`)
   assert.deepEqual([...missing], [], 'add these selectors to the html.blurred list in motion.css')
+})
+
+/** Entrances that `ENTERS` may leave out: what a hidden view cannot replay. */
+const NOT_IN_A_KEPT_VIEW: Record<string, string> = {
+  '.settings-modal, .modal-backdrop, .palette, .ui-scrim, .ui-tip, .sel-bar, .selection-quote': 'over the app, not in a view',
+  '.splash-over, .fullview, .dock-btn, .rail-tile.enter, .bw-ring, [data-sileo-header-inner]': 'beside the views: the shell, a window of its own, the sidebar, the layer of the Bot pages, the toasts',
+  '.bs-tab, .bs-ico :is(.favicon, .favicon-tile), .bs-aud, .bs-rec': 'the tab strip sits in the window row, which stays up',
+  '.ui-pop, .ui-dialog, .thread-menu, .ctx-pop, .bar-pop, .dock-pop': 'popovers and dialogs unmount when they close',
+  '.transcript-col > .enter > *': 'the class comes off as the chat hides (noteArrive)',
+  '.entry-leave': 'on its way out, dropped by a timer',
+  '.greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .thread-peek': 'nothing draws these now',
+}
+test('a view that comes back: everything in it with an entrance is marked as shown (display:none restarts them all)', () => {
+  const marked = selectors(ENTERS), exempt = Object.keys(NOT_IN_A_KEPT_VIEW).flatMap(selectors)
+  const missing = running.filter((s) => !/::(before|after)$/.test(s) && ![...marked, ...exempt].some((l) => covers(l, s)))
+  assert.deepEqual(missing, [], 'add these selectors to ENTERS in KeepAlive.tsx')
+  const starting = all.filter((r) => r.at.includes('@starting-style') && !r.at.includes('prefers-reduced-motion')).flatMap((r) => selectors(r.sel).map((s) => s.replace(/^html\S*\s+/, '')))
+  assert.ok(starting.length > 5, 'found the @starting-style rules')
+  assert.deepEqual(starting.filter((s) => !exempt.some((l) => covers(l, s)) && !(s.endsWith(':not([data-shown])') && marked.some((l) => covers(l, s)))), [], 'add these to ENTERS, and :not([data-shown]) to the rule')
 })

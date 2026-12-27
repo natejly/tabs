@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
+import { keepLast } from '../shared/keepLast'
 import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
 
 const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
@@ -27,7 +28,7 @@ const api: DesktopApi = {
   onA11y: (cb) => sub('desktop:a11y', cb),
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   onSystemLook: (cb) => sub('desktop:systemLook', cb),
-  onWindowKey: (cb) => sub('desktop:windowKey', cb),
+  onWindowKey: keepLast<boolean>((fn) => sub('desktop:windowKey', fn)), // main sends it as the page loads, before the app listens, and a language change mounts the app again
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
   updates: { status: () => ipcRenderer.invoke('desktop:updateStatus'), check: () => ipcRenderer.invoke('desktop:updateCheck'), download: () => ipcRenderer.invoke('desktop:updateDownload'), install: () => ipcRenderer.invoke('desktop:updateInstall'), onStatus: (cb) => sub('desktop:updateStatus', cb) },

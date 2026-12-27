@@ -28,3 +28,18 @@ test('flashRow: rows are timed apart, and a caller picks its own mark and length
   assert.deepEqual([...a.cls], ['entry-flash'])
   assert.equal(b.cls.size, 0)
 })
+
+test('flashRow: a second kind of mark on the same row replaces the first, and neither stays', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [one, two] of [['entry-flash', 'msg-flash'], ['msg-flash', 'entry-flash']] as const) {
+    const { cls, el } = row()
+    flashRow(el, one, 2200)
+    t.mock.timers.tick(1000)
+    flashRow(el, two, 1200)
+    assert.deepEqual([...cls], [two])
+    t.mock.timers.tick(1100)
+    assert.deepEqual([...cls], [two], 'the first timer does not cut it short')
+    t.mock.timers.tick(5000)
+    assert.equal(cls.size, 0)
+  }
+})

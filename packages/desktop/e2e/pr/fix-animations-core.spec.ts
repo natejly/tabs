@@ -85,9 +85,9 @@ test('the dim behind a dialog: there at once by keyboard, 160ms by pointer', asy
   expect(click.every((s) => s.name === 'view-in' && s.duration === '0.16s' && s.opacity === '0'), JSON.stringify(click)).toBe(true)
 })
 
-test('a click into a web page does not pause the app; with another app in front, what arrives still shows', async ({ page, env }) => {
+test('a click into a web page does not pause the app, not even the first one after a start; with another app in front, what arrives still shows', async ({ page, env }) => {
   const paused = () => page.locator('html').evaluate((e) => e.classList.contains('blurred'))
-  await windowKey(env, true)
+  // Nothing is sent by hand here: main said it as the page loaded (fixtures.ts keeps that answer "in front"), before the app was there to listen.
   // a focused <webview> takes document.hasFocus() away while the window is still the key one
   await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')) })
   expect(await paused(), 'a page has the focus, the window is still in front').toBe(false)
@@ -109,6 +109,17 @@ test('a click into a web page does not pause the app; with another app in front,
   await expect.poll(paused).toBe(false)
 })
 
+test('a toast that comes while another app is in front can be read', async ({ page, env }) => {
+  await windowKey(env, false)
+  await expect(page.locator('html')).toHaveClass(/blurred/)
+  await env.app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('desktop:codeToast', { target: 's-away', text: 'Survey map finished' }) })
+  // the toast library's own styles fade its title in
+  const title = page.locator('[data-sileo-toast]', { hasText: 'Survey map finished' }).locator('[data-sileo-header-inner][data-layer="current"]')
+  await expect(title).toHaveCSS('opacity', '1', { timeout: 2000 })
+  await expect(title).toHaveCSS('filter', 'blur(0px)')
+  await windowKey(env, true)
+})
+
 test('coming back to a chat replays nothing: replies, an open tool group, a waiting card, the plan, a queued message', async ({ page, env }) => {
   test.setTimeout(120_000)
   const me = await botId(env, 'Bot 12'), other = await botId(env, 'Bot 01')
@@ -122,6 +133,12 @@ test('coming back to a chat replays nothing: replies, an open tool group, a wait
   await expect(chat.in('.sp-dock')).toBeVisible()
   await api(env, '/api/sendPrompt', 'POST', { agentId: me, text: 'later please', queue: true, messageId: crypto.randomUUID() })
   await expect(chat.in('.queued-actions').first()).toBeVisible()
+  // what a coding session, a busy Bot and a viewer draw: markup, so no engine has to be running
+  await page.evaluate(() => {
+    const b = document.createElement('div'); b.id = 'kept-probe'
+    b.innerHTML = '<div class="ct-partial"><div class="md"><p>one</p><p>two</p></div></div><div class="stream-dots">...</div><div class="viewer-state">Empty</div><span class="tl-avatar pop"><svg></svg></span><div class="activity-line shimmer status-flip">Reading</div>'
+    ;[...document.querySelectorAll('.chat')].find((c) => c.checkVisibility())!.append(b)
+  })
   await page.waitForTimeout(500)
   await pick(page, other)
   await expect(chat.box).toHaveAttribute('placeholder', /^Message Bot 01/)
@@ -131,9 +148,11 @@ test('coming back to a chat replays nothing: replies, an open tool group, a wait
   await expect(chat.in('.sp-dock')).toBeVisible()
   const moving = await page.evaluate(() => document.getAnimations().flatMap((a) => {
     const el = (a.effect as KeyframeEffect).target as Element, what = (a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty
-    return el.closest('.chat') && a.effect!.getTiming().iterations !== Infinity && /^(msg-rise|card-rise|row-in|rise-in|view-in|fade|opacity|translate)$/.test(what) ? [`${what} on .${el.className}`] : []
+    return el.closest('.chat') && a.effect!.getTiming().iterations !== Infinity && /^(msg-rise|card-rise|row-in|rise-in|view-in|fade|stream-dots-in|tl-pop|status-flip|opacity|translate)$/.test(what) ? [`${what} on .${el.className}`] : []
   }))
   expect(moving).toEqual([])
+  expect(await page.locator('#kept-probe .shimmer').evaluate((e) => e.getAnimations().map((a) => (a as CSSAnimation).animationName)), 'a status that is still current keeps its sweep').toEqual(['shimmer-text'])
+  await page.evaluate(() => document.getElementById('kept-probe')!.remove())
   await expect(chat.in('.approval.pending')).toHaveCSS('opacity', '1')
 })
 
@@ -305,6 +324,25 @@ test('Reduce Motion: a message you jump to still gets a visible mark', async ({ 
   await page.evaluate(() => document.documentElement.setAttribute('data-motion-off', ''))
   for (const c of ['entry-flash', 'msg-flash', 'set-hit']) expect((await probe(page, `<p class="${c}">x</p>`, 'p')).outline, c).toBe('3px solid')
   await page.evaluate(() => document.documentElement.removeAttribute('data-motion-off'))
+})
+
+test('a quote and then a step onto the same message leave no mark behind', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await openChat(page, env, 'Bot 16')
+  const chat = shownChat(page), replies = chat.in('.assistant')
+  await say(page, 'mark me twice'); await expect(replies.last()).toBeVisible({ timeout: 30_000 })
+  const id = (await chat.in('[data-nav-msg]').first().getAttribute('id'))!, row = page.locator(`[id="${id}"]`), had = await replies.count()
+  await api(env, '/api/sendPrompt', 'POST', { agentId: await botId(env, 'Bot 16'), text: 'about that one', messageId: crypto.randomUUID(), replyTo: id.replace(/^entry-/, '') })
+  await expect(replies).toHaveCount(had + 1, { timeout: 30_000 })
+  await page.waitForTimeout(800)
+  for (let i = 0; i < 5; i++) await chat.box.press('Alt+ArrowUp') // up to the first message, where one more step stays
+  await expect(row).toHaveClass(/msg-flash/)
+  await expect(row).not.toHaveClass(/-flash/, { timeout: 4000 })
+  await chat.in('.quote-line').last().dispatchEvent('click')
+  await expect(row).toHaveClass(/entry-flash/)
+  await chat.box.press('Alt+ArrowUp')
+  await expect(row).toHaveClass(/msg-flash/)
+  await expect(row).not.toHaveClass(/-flash/, { timeout: 4000 })
 })
 
 test('folds and toasts leave faster than they come, and a toast is no slower than 300ms', async ({ page }) => {
