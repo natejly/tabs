@@ -7,7 +7,7 @@
 #   3. On the server:  sudo ./hosted/setup.sh --release <release folder> --key release-key.pub
 #
 # Do not run it on a computer you use for anything else: it takes over the firewall, the accounts and SSH.
-# Every step looks before it changes anything, so it is safe to run again after a stop.
+# Every step looks before it changes anything, so it is safe to run again after a stop. Once a release is installed, a later run needs no options.
 set -Eeuo pipefail
 
 UBUNTU=24.04
@@ -31,7 +31,7 @@ UNITS=/etc/systemd/system
 OPT=/opt/tabs
 LOG=/var/log/tabs-setup.log
 DRY='' RELEASE='' KEY='' WORK_GB=40 NOT_FRESH='' FILES_ONLY=''
-STEP=0 STEPS=13 CHANGED='' TODO=() TMP=''
+STEP=0 STEPS=13 NEW_UNITS=() TODO=() TMP=''
 
 # ---- output, questions and changes ----
 
@@ -52,7 +52,6 @@ put() {
   new=$(mktemp "$TMP/put.XXXXXX")
   cat >"$new"
   if cmp -s "$new" "$path" 2>/dev/null && [ "$(stat -c '%a %U:%G' "$path")" = "${mode#0} $owner" ]; then return 0; fi
-  CHANGED=1
   if [ -n "$DRY" ]; then
     printf '  = %s (%s, %s)\n' "$path" "$mode" "$owner"
     sed 's/^/    | /' "$new"
@@ -97,8 +96,15 @@ remember() { # <name> <value>
 # The one place that calls Tailscale, so a test can stand in for it.
 ts() { tailscale "$@"; }
 
-# As the coding account, with nothing of root's.
-as_work() { tabs-server as tabs-work "$@"; }
+# outdated <unit> <file...>: the unit runs, and started before one of these files changed. "put" keeps the date of a file it leaves alone.
+# Not a variable that put sets: put mostly runs in a pipe, where that is lost.
+outdated() {
+  local since f
+  systemctl is-active --quiet "$1" || return 1
+  since=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$1"); shift
+  for f; do [ "$(stat -c %Y "$f")" -le "${since#@}" ] || return 0; done
+  return 1
+}
 
 # ---- checks before anything changes ----
 
@@ -176,6 +182,12 @@ apt_source() {
   printf 'deb [arch=amd64 signed-by=%s] %s\n' "$ring" "$repo" | put 0644 root:root "/etc/apt/sources.list.d/$name.list"
 }
 
+# How packages update by themselves.
+update_files() {
+  copy 0644 root:root /etc/apt/apt.conf.d/52tabs "$HERE/apt.conf"
+  copy 0644 root:root /etc/needrestart/conf.d/tabs.conf "$HERE/needrestart.conf"
+}
+
 step_packages() {
   step 'Updates and packages (a few minutes)'
   apt_get update
@@ -183,8 +195,7 @@ step_packages() {
   apt_source tailscale https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg "$TAILSCALE_KEY" 'https://pkgs.tailscale.com/stable/ubuntu noble main'
   # Only for the first install. Chrome's package then sets up its own source and keeps that key up to date: Google replaces its signing keys, and a copy of ours would stop the updates one day.
   dpkg -s google-chrome-stable >/dev/null 2>&1 || apt_source google-chrome https://dl.google.com/linux/linux_signing_key.pub "$CHROME_KEY" 'https://dl.google.com/linux/chrome/deb/ stable main'
-  copy 0644 root:root /etc/apt/apt.conf.d/52tabs "$HERE/apt.conf"
-  copy 0644 root:root /etc/needrestart/conf.d/tabs.conf "$HERE/needrestart.conf"
+  update_files
   apt_get update
   apt_get full-upgrade
   # Chrome is Google's own package: Ubuntu's Chromium is a snap, which cannot run in the server's sandbox.
@@ -192,7 +203,7 @@ step_packages() {
   if [ -e /etc/apt/sources.list.d/google-chrome.sources ] && [ -e /etc/apt/sources.list.d/google-chrome.list ]; then run rm /etc/apt/sources.list.d/google-chrome.list; fi
 }
 
-# Everything this folder puts on the server. A new unit or script needs no change here: a unit with an [Install] part is turned on.
+# The scripts, rules and units of this folder. A new one needs no change here: start_units turns on every unit with an [Install] part.
 install_files() {
   local f
   folder 0755 root:root "$LIB"
@@ -203,8 +214,26 @@ install_files() {
   for f in accounts guard; do copy 0644 root:root "$ETC/firewall/$f.nft" "$HERE/$f.nft"; done
   # Nobody, until step 5 asks.
   [ -e "$ETC/firewall/devices.nft" ] || put 0644 root:root "$ETC/firewall/devices.nft" </dev/null
-  for f in "$HERE"/units/*; do copy 0644 root:root "$UNITS/${f##*/}" "$f"; done
+  for f in "$HERE"/units/*; do
+    f=${f##*/}
+    grep -qs '^\[Install\]' "$UNITS/$f" || NEW_UNITS+=("$f")
+    copy 0644 root:root "$UNITS/$f" "$HERE/units/$f"
+  done
   run systemctl daemon-reload
+}
+
+# start_units <unit...>: turns on those that start by themselves. A template (@) is turned on by name, where it is used.
+start_units() {
+  local f
+  for f; do
+    case $f in *@.*) continue ;; esac
+    if grep -q '^\[Install\]' "$HERE/units/$f"; then run systemctl enable --quiet --now "$f"; fi
+  done
+}
+
+sandbox_profile() {
+  copy 0644 root:root /etc/apparmor.d/tabs-bwrap "$HERE/bwrap.apparmor"
+  run apparmor_parser -r /etc/apparmor.d/tabs-bwrap
 }
 
 account() { # <name> <home>
@@ -215,11 +244,23 @@ account() { # <name> <home>
   fi
 }
 
-# The keys that may sign in as tabs-admin: the ones you came in with. Options in front of a key (some images add a "use another account" message) are left out.
+# The keys that may sign in as tabs-admin: the ones you came in with. tabs-admin has sudo, so a key that is turned off or limited there does not come along.
 login_keys() {
-  local home
+  local home line limits keys='' limited=''
+  local form='^((([^"[:space:]]|"([^"\]|\\.)*")+)[[:space:]]+)?((ssh-(ed25519|rsa)|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9@.-]+)[[:space:]]+[A-Za-z0-9+/]+=*([[:space:]].*)?)$'
+  # The one limit that does not count: cloud images put this message before your own key on the account you should not use.
+  local elsewhere="^(no-[A-Za-z0-9-]+,)*command=\"echo 'Please login as the user ([^\"\\]|\\\\.)*\"\$"
   home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
-  grep -hoE '(ssh-(ed25519|rsa)|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/]+=*( .*)?$' "$home/.ssh/authorized_keys" 2>/dev/null | sort -u || true
+  while read -r line; do
+    [[ $line != '#'* && ${line%$'\r'} =~ $form ]] || continue
+    limits=${BASH_REMATCH[2]} line=${BASH_REMATCH[5]}
+    if [ -z "$limits" ] || [[ $limits =~ $elsewhere ]]; then keys+=$line$'\n'; else limited+=$line$'\n'; fi
+  done < <(cat "$home/.ssh/authorized_keys" 2>/dev/null; echo)
+  printf %s "$keys" | sort -u
+  if [ -n "$limited" ]; then
+    say "  Left out, because ~/.ssh/authorized_keys limits what these keys may do. To use one here, remove the limits in front of it:"
+    ssh-keygen -lf - <<<"$limited" | sed 's/^/    /' || true
+  fi >&2
 }
 
 admin_account() {
@@ -294,8 +335,7 @@ RULES
   run systemctl enable --quiet tabs-firewall@accounts.service
   run systemctl reload-or-restart tabs-firewall@accounts.service
 
-  copy 0644 root:root /etc/apparmor.d/tabs-bwrap "$HERE/bwrap.apparmor"
-  run apparmor_parser -r /etc/apparmor.d/tabs-bwrap
+  sandbox_profile
   run tabs-server check-sandbox || die "a sandbox does not start inside the server's service, and Bots would then have none. Nothing private is on this server yet; do not go on."
 }
 
@@ -305,7 +345,8 @@ step_tools() {
   step 'Coding tools, in the coding account'
   say "  Node $NODE_VERSION, pnpm $PNPM_VERSION, Claude Code $CLAUDE_VERSION, Codex $CODEX_VERSION"
   if [ -n "$DRY" ]; then say '  + as tabs-work: fetch Node, check its SHA-256, unpack it in ~/.local, npm install the other three there'; return; fi
-  as_work bash -s "$NODE_VERSION" "$NODE_SHA256" "@anthropic-ai/claude-code@$CLAUDE_VERSION" "@openai/codex@$CODEX_VERSION" "pnpm@$PNPM_VERSION" <<'TOOLS'
+  # Through cat, so npm, which the account may have replaced since the last run, does not hold this terminal.
+  tabs-server work bash -s "$NODE_VERSION" "$NODE_SHA256" "@anthropic-ai/claude-code@$CLAUDE_VERSION" "@openai/codex@$CODEX_VERSION" "pnpm@$PNPM_VERSION" <<'TOOLS' 2>&1 | cat
 set -euo pipefail
 version=$1 sum=$2; shift 2
 mkdir -p ~/.local/bin ~/.boathouse
@@ -329,12 +370,12 @@ done
 [ ${#missing[@]} = 0 ] || npm install --global --no-audit --no-fund --loglevel=error "${missing[@]}"
 TOOLS
   local t
-  for t in node pnpm claude codex; do as_work "$t" --version >/dev/null || die "$t does not start in the coding account."; done
+  for t in node pnpm claude codex; do tabs-server check-work "$t" --version || die "$t does not start in the coding account."; done
 }
 
 step_tailnet() {
   step 'Tailscale'
-  local address login mine='' answer line
+  local address who login='' tag='' mine='' answer line
   address=$(ts ip -4 2>/dev/null | head -n 1 || true)
   # No DNS or routes from the tailnet, and no Tailscale SSH: a stolen Tailscale sign-in would then be root here.
   if [ -n "$address" ]; then
@@ -347,14 +388,20 @@ step_tailnet() {
   if [ -z "$DRY" ]; then [ -n "$address" ] || die 'Tailscale has no address. Run this again when it is connected.'; else address=${address:-100.x.y.z}; fi
   say "  This server is $address on your tailnet."
 
-  login=$(ts status --json 2>/dev/null | python3 -I -c 'import json, sys; s = json.load(sys.stdin); print(s["User"][str(s["Self"]["UserID"])]["LoginName"])' 2>/dev/null || true)
+  # A tagged computer belongs to its tag: the account Tailscale names for it is a placeholder, not you.
+  who=$(ts status --json 2>/dev/null | python3 -I -c 'import json, sys; s = json.load(sys.stdin); t = s["Self"].get("Tags"); print("tag " + " ".join(t) if t else "login " + s["User"][str(s["Self"]["UserID"])]["LoginName"])' 2>/dev/null || true)
+  case $who in tag\ *) tag=${who#tag } ;; login\ *) login=${who#login } ;; esac
   say
-  say '  Paste this into https://login.tailscale.com/admin/acls, then tag this server "tag:tabs" on the Machines page.'
-  say '  On a tailnet someone else runs, that person does this. The tag also stops the server from dropping off when its key expires.'
-  say
-  # Letters, digits and what an address uses only: the name goes into sed and onto the screen.
-  if [[ ! $login =~ ^[A-Za-z0-9@._+-]+$ ]]; then login=you@example.com; fi
-  sed "s/OWNER/$login/g; s/^/    /" "$HERE/tailnet-policy.hujson"
+  if [[ " $tag " == *' tag:tabs '* ]]; then
+    say '  It has the tag "tag:tabs", so the policy is in place already. Leave it as it is.'
+  else
+    say '  Paste this into https://login.tailscale.com/admin/acls, then tag this server "tag:tabs" on the Machines page.'
+    say '  On a tailnet someone else runs, that person does this. The tag also stops the server from dropping off when its key expires.'
+    say
+    # Letters, digits and what an address uses only: the name goes into sed and onto the screen.
+    if [[ ! $login =~ ^[A-Za-z0-9@._+-]+$ ]]; then login=you@example.com; fi
+    sed "s/OWNER/$login/g; s/^/    /" "$HERE/tailnet-policy.hujson"
+  fi
   say
 
   answer=$(saved DEVICES)
@@ -408,6 +455,10 @@ PY
 step_release() {
   step 'The Tabs release'
   local version to inner f
+  if [ -z "$RELEASE$KEY" ] && [ -e "$OPT/current" ]; then
+    say "  $(basename "$(readlink -f "$OPT/current")") is installed."
+    return
+  fi
   if [ -z "$RELEASE" ] || [ -z "$KEY" ]; then
     [ -n "$DRY" ] || die 'give the release and its key: --release <folder> --key release-key.pub'
     say '  + check the release against its key, unpack it in /opt/tabs/releases/<version>, point /opt/tabs/current at it'
@@ -476,7 +527,6 @@ have_data() { if [ -e /var/lib/tabs/data/server.db ]; then echo 1; fi; }
 
 step_start() {
   step 'The data folder and the first start'
-  CHANGED=''
   server_env "$(have_data)" | put 0640 root:tabs "$ETC/server.env"
   if [ -n "$DRY" ]; then
     say '  + tabs-server init (as tabs): the empty data folder, the server key and the backup passphrase'
@@ -488,7 +538,10 @@ step_start() {
     tabs-server init
     server_env "$(have_data)" | put 0640 root:tabs "$ETC/server.env"
   fi
-  if [ -n "$CHANGED" ] && systemctl is-active --quiet tabs-server.service; then systemctl restart tabs-server.service; fi
+  if outdated tabs-server.service "$ETC/server.env" "$UNITS/tabs-server.service"; then
+    say '  Its settings changed, so the server restarts. It first waits for running turns, up to 10 minutes.'
+    systemctl restart tabs-server.service
+  fi
   systemctl enable --quiet --now tabs-server.service
   local i
   for ((i = 0; i < 150; i++)); do
@@ -592,19 +645,21 @@ step_pair() {
     run systemctl enable --now tabs-worker.service
     say '  + tabs-server pair --owner, then tabs-server pair --phone'
   else
-    if as_work test -s /home/tabs-work/.boathouse/daemon-servers.json; then
+    if tabs-server as tabs-work test -s /home/tabs-work/.boathouse/daemon-servers.json; then
       say '  The coding account is paired.'
     elif ! has_command pair || [ ! -f "$join" ]; then
       later 'this release cannot pair the coding account, so coding sessions do not run yet'
     elif out=$(tabs-server pair --runner --bind --yes --label 'Coding account' 2>&1); then
       code=$(sed -n 's/^ *Code: *\([0-9][0-9]*\) *$/\1/p' <<<"$out")
       # It ends with 3 when it saved the server and started nothing, which is what is wanted: systemd starts it.
-      as_work "$release/node/bin/node" "$join" join http://127.0.0.1:4000 "$code" --no-start >"$TMP/join" 2>&1 || true
-      as_work test -s /home/tabs-work/.boathouse/daemon-servers.json || { cat "$TMP/join" >&2; die 'the coding account could not pair.'; }
+      tabs-server work "$release/node/bin/node" "$join" join http://127.0.0.1:4000 "$code" --no-start </dev/null >"$TMP/join" 2>&1 || true
+      tabs-server as tabs-work test -s /home/tabs-work/.boathouse/daemon-servers.json || { cat "$TMP/join" >&2; die 'the coding account could not pair.'; }
       say '  The coding account is paired.'
     else
       later "the coding account is not paired: $(head -n 1 <<<"$out")"
     fi
+    # Sessions run on while it restarts.
+    if outdated tabs-worker.service "$UNITS/tabs-worker.service"; then systemctl restart tabs-worker.service; fi
     systemctl enable --quiet --now tabs-worker.service
     if has_command pair; then
       say '  A code works once, for 5 minutes. Have Tabs open on your computer.'
@@ -615,12 +670,8 @@ step_pair() {
     fi
   fi
   # Everything else that starts by itself: the health check, the nightly restart, and what later releases add.
-  local f
-  for f in "$HERE"/units/*; do
-    f=${f##*/}
-    case $f in *@.*) continue ;; esac
-    if grep -q '^\[Install\]' "$HERE/units/$f"; then run systemctl enable --quiet --now "$f"; fi
-  done
+  local units=("$HERE"/units/*)
+  start_units "${units[@]##*/}"
 }
 
 step_doctor() {
@@ -635,6 +686,7 @@ step_doctor() {
 }
 
 main() {
+  local u
   while [ $# -gt 0 ]; do
     case $1 in
       --dry-run) DRY=1 ;;
@@ -643,7 +695,7 @@ main() {
       --release) RELEASE=${2:?--release needs a folder}; shift ;;
       --key) KEY=${2:?--key needs a file}; shift ;;
       --work-disk) WORK_GB=${2:?--work-disk needs a number of GB}; shift ;;
-      -h | --help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; say 'Options: --dry-run (print every change, make none), --work-disk <GB> (default 40), --not-fresh, --files (only put this folder'"'"'s files in place, after an update)'; return ;;
+      -h | --help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; say 'Options: --dry-run (print every change, make none), --work-disk <GB> (default 40), --not-fresh, --files (after an update: only put this folder'"'"'s files in place and turn on what is new)'; return ;;
       *) die "unknown option $1. See --help." ;;
     esac
     shift
@@ -658,9 +710,16 @@ main() {
 
   if [ -n "$FILES_ONLY" ]; then
     [ -n "$DRY" ] || [ -e "$ETC/setup.env" ] || die 'this server was not set up yet. Run setup.sh without --files.'
+    update_files
     install_files
+    sandbox_profile
     run systemctl reload-or-restart tabs-firewall@accounts.service
     if systemctl is-enabled --quiet tabs-firewall@guard.service 2>/dev/null; then run systemctl reload-or-restart tabs-firewall@guard.service; fi
+    # Only what this server did not have: a service that somebody turned off stays off.
+    start_units "${NEW_UNITS[@]}"
+    for u in tabs-server.service tabs-worker.service; do
+      if [ -z "$DRY" ] && outdated "$u" "$UNITS/$u"; then say "$u still runs with its old settings. The new ones apply after: sudo systemctl restart $u"; fi
+    done
     return
   fi
 

@@ -29,9 +29,10 @@ def tailnet(text):
 peers = [p for p in (status.get("Peer") or {}).values() if p.get("TailscaleIPs")]
 args = sys.argv[1:]
 if args == ["--mine"]:
-    me = (status.get("Self") or {}).get("UserID")
+    self = status.get("Self") or {}
     for p in peers:
-        if p.get("UserID") == me:
+        # A tagged computer belongs to a placeholder account, which every other tagged one shares: that says nothing about the owner.
+        if not self.get("Tags") and p.get("UserID") == self.get("UserID"):
             print(name(p), p["TailscaleIPs"][0])
     raise SystemExit
 if not args:

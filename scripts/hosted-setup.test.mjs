@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createHmac } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -87,11 +87,6 @@ test('Tailscale takes no DNS, routes or SSH, and no key is asked for', () => {
   assert.doesNotMatch(read('setup.sh'), /auth-?key/i)
 })
 
-test('a release command runs as the server\'s account unless it is one of the few that need root', () => {
-  const root = /ROOT_COMMANDS='([^']*)'/.exec(read('tabs-server'))[1].trim().split(' ')
-  assert.deepEqual(root.sort(), ['boot', 'import', 'new-owner-token', 'restore', 'rollback', 'update'])
-})
-
 test('every script parses', { skip: linux }, () => {
   for (const f of scripts) execFileSync('bash', ['-n', join(dir, f)])
 })
@@ -105,6 +100,198 @@ test('systemd accepts every unit', { skip: linux || (!has('systemd-analyze', '--
   const ours = r.stderr.split('\n').filter((l) => /tabs-/.test(l))
   assert.deepEqual(ours, [])
   assert.equal(r.status, 0, r.stderr)
+})
+
+// ---- tabs-server, with root and systemd played by stand-ins ----
+
+/** A copy of tabs-server whose folders are in the test's own, with a release and the coding account's programs. `run` returns what it printed and which programs it started. */
+function control(name) {
+  const d = folder(name), bin = folder(`${name}/bin`), home = folder(`${name}/work`), log = join(d, 'log')
+  for (const f of ['units', 'etc', 'current/node/bin', 'current/host', 'tabs', 'work/.local/bin']) mkdirSync(join(d, f), { recursive: true })
+  const here = (text) => text.replaceAll('/opt/tabs/current', `${d}/current`).replaceAll('/etc/tabs', `${d}/etc`).replaceAll('/etc/systemd/system', `${d}/units`).replaceAll('/home/tabs-work', home)
+  writeFileSync(join(d, 'units/tabs-worker.service'), here(read('units/tabs-worker.service')))
+  writeFileSync(join(d, 'etc/server.env'), read('setup.sh').match(/^PORT=4000$[^]*?(?=^ENV$)/m)[0].replaceAll('$OPT', '/opt/tabs'))
+  writeFileSync(join(d, 'tabs-server'), here(read('tabs-server')), { mode: 0o755 })
+  stub(bin, 'id', 'echo 0')
+  stub(bin, 'getent', `echo "$2:x:990:990::${d}/$([ "$2" = tabs ] && echo tabs || echo work):/usr/sbin/nologin"`)
+  stub(bin, 'systemctl', 'exit 0')
+  stub(bin, 'setpriv', `echo "setpriv $*" >> ${log}; while [ "$1" != env ]; do shift; done; exec "$@"`)
+  // Like the real one, it looks the program up on its own PATH, starts it with the unit's environment, and puts a value in place of "$NAME" unless told not to.
+  stub(bin, 'systemd-run', `echo "systemd-run $*" >> ${log}
+env=() dollar=1
+while [ "$1" != -- ]; do case $1 in --property=Environment=*) env+=("\${1#--property=Environment=}") ;; --expand-environment=no) dollar= ;; esac; shift; done; shift
+command -v "$1" >/dev/null || { echo "Failed to find executable $1: No such file or directory" >&2; exit 1; }
+[ -z "$dollar" ] || set -- "\${@//\$/}"
+exec env -i "\${env[@]}" "$@"`)
+  stub(join(d, 'current/node/bin'), 'node', `echo "node $*" >> ${log}`)
+  for (const t of ['claude', 'ls']) stub(join(home, '.local/bin'), t, `echo "the account's own ${t}: $*"`)
+  const run = (...args) => {
+    rmSync(log, { force: true })
+    const r = spawnSync('bash', [join(d, 'tabs-server'), ...args], { encoding: 'utf8', input: '', env: { PATH: `${bin}:${process.env.PATH}`, SECRET_OF_ROOT: '1' } })
+    return { status: r.status, out: r.stdout + r.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
+  }
+  return { dir: d, home, run }
+}
+
+test('a release command runs as the server\'s account, except the few that need root', { skip: linux }, () => {
+  const t = control('release-commands'), root = ['boot', 'import', 'new-owner-token', 'restore', 'rollback', 'update']
+  for (const c of [...root, 'init', 'pair', 'sheet']) writeFileSync(join(t.dir, `current/host/${c}.mjs`), '')
+  const script = (c) => `${t.dir}/current/host/${c}.mjs`
+  for (const c of root) assert.deepEqual(t.run(c, 'x').calls, [`node ${script(c)}${c === 'boot' ? '' : ' x'}`], c)
+  for (const c of ['init', 'pair', 'sheet']) {
+    const { calls } = t.run(c, 'x')
+    assert.equal(calls.length, 2, c)
+    assert.match(calls[0], /^setpriv --reuid tabs --regid tabs --init-groups --no-new-privs --inh-caps=-all --bounding-set=-all env -i /, c)
+    assert.doesNotMatch(calls[0], /SECRET_OF_ROOT/)
+    assert.equal(calls[1], `node ${script(c)} x`)
+  }
+  assert.match(t.run('nothing').out, /no command "nothing"/)
+  assert.match(t.run('../../x').out, /not a command/)
+})
+
+test('work finds the coding account\'s own programs, under the limits of its service', { skip: linux }, () => {
+  const t = control('work')
+  const r = t.run('work', 'claude', 'auth', 'login')
+  assert.deepEqual([r.status, r.out], [0, "the account's own claude: auth login\n"])
+  const given = r.calls[0].split(' ')
+  for (const l of ['--uid=tabs-work', '--property=NoNewPrivileges=yes', '--property=ProtectSystem=strict', '--property=MemoryMax=60%', '--property=InaccessiblePaths=/var/lib/tabs']) assert.ok(given.includes(l), l)
+  for (const d of ['/tmp', '/var/tmp', '/dev/shm']) assert.ok(given.some((g) => g.startsWith(`--property=TemporaryFileSystem=${d}:`)), d)
+  assert.equal(t.run('work', 'sh', '-c', 'x=kept; echo "$x"; exit 7').out, 'kept\n')
+  assert.equal(t.run('work', 'sh', '-c', 'exit 7').status, 7)
+  assert.equal(t.run('work', 'no-such-program').status, 127)
+  writeFileSync(join(t.dir, 'units/tabs-worker.service'), '[Service]\nUser=tabs-work\n')
+  const none = t.run('work', 'claude')
+  assert.deepEqual([none.status, none.calls], [1, []], 'never without limits')
+})
+
+test('a check of the coding account\'s programs gets no terminal and a minute; "as" never starts one of them', { skip: linux }, () => {
+  const t = control('check-work')
+  const [call] = t.run('check-work', 'claude', '--version').calls
+  assert.match(call, /--property=RuntimeMaxSec=60 .*--property=MemoryMax=/)
+  assert.doesNotMatch(call, / --(pty|pipe) /)
+  // It has its own "ls" in ~/.local/bin.
+  const as = t.run('as', 'tabs-work', 'ls', '-d', '/')
+  assert.deepEqual([as.status, as.out], [0, '/\n'])
+})
+
+/** Runs a script of this folder with every command that would look at or change this computer replaced. Returns what it printed, and the calls to `tabs-server` and the others. */
+function pretend(name, script, stubs = {}) {
+  const bin = folder(`${name}/pretend`), log = join(box, name, 'calls')
+  rmSync(log, { force: true })
+  for (const c of [...CHANGES, 'loginctl', 'mountpoint', 'mkdir', 'apt-config', 'sleep', ...Object.keys(stubs)]) stub(bin, c, `echo "${c} $*" >> ${log}\n${stubs[c] ?? 'exit 0'}`)
+  const r = spawnSync('bash', ['-c', script, 'x', join(dir, 'setup.sh')], { encoding: 'utf8', input: '', env: { ...process.env, SUDO_USER: '', PATH: `${bin}:${process.env.PATH}` } })
+  return { status: r.status, out: r.stdout + r.stderr, stdout: r.stdout, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
+}
+/** The names of the programs in these calls that `as tabs-work` starts. */
+const asWork = (calls) => [...new Set(calls.map((c) => /^tabs-server as tabs-work (\S+)/.exec(c)?.[1]).filter(Boolean))]
+
+test('doctor and setup start what the coding account can replace only under its limits', { skip: linux }, () => {
+  const d = pretend('doctor', `bash ${join(dir, 'doctor.sh')}`)
+  for (const c of ['node --version', 'pnpm --version', 'claude --version', 'codex --version', 'claude auth status', 'codex login status']) assert.ok(d.calls.includes(`tabs-server check-work ${c}`), c)
+  assert.deepEqual(asWork(d.calls).sort(), ['loginctl', 'ls', 'python3'], 'Ubuntu\'s own')
+  const s = pretend('tools', 'source "$1"; TMP=/nowhere; step_tools')
+  assert.equal(s.status, 0, s.out)
+  assert.deepEqual(s.calls.map((c) => c.split(' ').slice(0, 3).join(' ')), ['tabs-server work bash', ...['node', 'pnpm', 'claude', 'codex'].map((c) => `tabs-server check-work ${c}`)])
+  assert.match(code(read('setup.sh')), /tabs-server work "\$release\/node\/bin\/node" "\$join" join/)
+})
+
+test('doctor names a timer that a later release brought and nobody turned on', { skip: linux }, () => {
+  const d = folder('later'), units = folder('later/units')
+  for (const [f, install] of [['tabs-later.timer', '[Install]\n'], ['tabs-firewall-undo.timer', '']]) writeFileSync(join(units, f), `[Timer]\nOnActiveSec=1h\n${install}`)
+  writeFileSync(join(d, 'doctor.sh'), read('doctor.sh').replaceAll('/etc/systemd/system', units))
+  const r = pretend('later', `bash ${join(d, 'doctor.sh')}`, { systemctl: 'case $* in *later*) exit 3 ;; esac' })
+  assert.match(r.out, /^FAIL  tabs-later\.timer runs$/m)
+  assert.match(r.out, /^ok    tabs-health\.timer runs$/m)
+  assert.doesNotMatch(r.out, /tabs-firewall-undo\.timer runs/)
+})
+
+// ---- a second run of setup ----
+
+/** setup.sh with its folders in the test's own, where it really writes: as the person who runs the test, who cannot give a file to root. */
+const second = (d) => `source "$1"; ETC=${d}/etc UNITS=${d}/units OPT=${d}/opt LIB=${d}/lib TMP=$(mktemp -d ${d}/tmp.XXXX); command -p mkdir -p $ETC $UNITS $OPT $LIB
+have_data() { echo 1; }; has_command() { true; }
+folder() { mkdir -p "$3"; }; install() { command -p install -D -m "$3" "\${@: -2}"; }; mv() { command -p mv "$@"; }; mkdir() { command -p mkdir "$@"; }
+`
+
+test('a setting that a second run changes takes effect: the server restarts, and only then', { skip: linux }, () => {
+  const d = folder('restart-second')
+  const start = (since) => pretend('restart-second', `${second(d)}step_start`, { systemctl: `case $* in *ActiveEnterTimestamp*) echo @${since} ;; esac` }).calls.filter((c) => /systemctl restart/.test(c))
+  const now = Math.round(Date.now() / 1000)
+  mkdirSync(join(d, 'units'), { recursive: true })
+  const unitFile = join(d, 'units/tabs-server.service')
+  writeFileSync(unitFile, ''); utimesSync(unitFile, now - 9000, now - 9000)
+  assert.deepEqual(start(now - 5000), ['systemctl restart tabs-server.service'], 'started before server.env was written')
+  assert.match(readFileSync(join(d, 'etc/server.env'), 'utf8'), /^BOATHOUSE_EXEC=strict$/m)
+  assert.deepEqual(start(now + 1000), [], 'started after it')
+  utimesSync(unitFile, now + 2000, now + 2000)
+  assert.deepEqual(start(now + 1000), ['systemctl restart tabs-server.service'], 'its service changed')
+})
+
+test('a second run without a release goes on with the one that is installed', { skip: linux }, () => {
+  const d = folder('second-release')
+  const go = (more = '') => pretend('second-release', `${second(d)}${more}step_release; echo went on`)
+  const none = go()
+  assert.equal(none.status, 1)
+  assert.match(none.out, /give the release and its key/)
+  mkdirSync(join(d, 'opt/releases/1.2.3'), { recursive: true })
+  symlinkSync(join(d, 'opt/releases/1.2.3'), join(d, 'opt/current'))
+  const r = go()
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /1\.2\.3 is installed\.\nwent on/)
+  assert.match(go('RELEASE=/x; ').out, /give the release and its key/, 'half of the two is a mistake, not a second run')
+})
+
+test('--files puts every file in place, and turns on what is new and nothing that was turned off', { skip: linux }, () => {
+  const d = folder('files'), from = folder('files/from')
+  cpSync(dir, from, { recursive: true })
+  for (const f of ['units', 'etc']) mkdirSync(join(d, f), { recursive: true })
+  writeFileSync(join(d, 'etc/setup.env'), '')
+  for (const u of units) writeFileSync(join(d, 'units', u), read(`units/${u}`))
+  // One is new, one is new and does not start by itself, and one had no [Install] part before.
+  writeFileSync(join(from, 'units/tabs-later.timer'), '[Timer]\nOnActiveSec=1h\n[Install]\nWantedBy=timers.target\n')
+  writeFileSync(join(from, 'units/tabs-later.service'), '[Service]\nExecStart=/usr/bin/true\n')
+  writeFileSync(join(d, 'units/tabs-nightly.timer'), '[Timer]\nOnCalendar=04:30\n')
+  const r = pretend('files', `${second(d)}HERE=${from}; copy() { echo "copy $3"; case $3 in "$UNITS"/*) command cp "$4" "$3" ;; esac; }; main --files`, { id: 'echo 0', systemctl: 'case $* in *ActiveEnterTimestamp*) echo @0 ;; esac' })
+  assert.equal(r.status, 0, r.out)
+  assert.deepEqual(r.calls.filter((c) => /systemctl enable/.test(c)).sort(), ['systemctl enable --quiet --now tabs-later.timer', 'systemctl enable --quiet --now tabs-nightly.timer'])
+  assert.ok(r.calls.indexOf('systemctl daemon-reload') < r.calls.indexOf('systemctl enable --quiet --now tabs-later.timer'))
+  for (const f of ['/etc/apt/apt.conf.d/52tabs', '/etc/needrestart/conf.d/tabs.conf', '/etc/apparmor.d/tabs-bwrap', '/usr/local/sbin/tabs-server']) assert.ok(r.out.includes(`copy ${f}\n`), f)
+  assert.ok(r.calls.includes('apparmor_parser -r /etc/apparmor.d/tabs-bwrap'))
+  assert.match(r.out, /tabs-server\.service still runs with its old settings/)
+})
+
+test('only keys that are in force and without limits become keys of tabs-admin', { skip: linux || (!has('bash', '-c', 'command -v ssh-keygen') && 'no ssh-keygen here') }, () => {
+  const d = folder('keys'), home = folder('keys/home/.ssh')
+  const key = (n) => { execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', n, '-f', join(d, n)]); return readFileSync(join(d, `${n}.pub`), 'utf8').trim() }
+  const [plain, cloud, stolen, old, robot, home2, ca] = ['laptop', 'cloud', 'stolen', 'old', 'backup-robot', 'from-home', 'authority'].map(key)
+  writeFileSync(join(home, 'authorized_keys'), [
+    '', `  ${plain}`,
+    `no-port-forwarding,no-agent-forwarding,no-X11-forwarding,command="echo 'Please login as the user \\"ubuntu\\" rather than the user \\"root\\".';echo;sleep 10;exit 142" ${cloud}\r`,
+    `# removed, laptop was stolen: ${stolen}`, `#${old}`, `# ${old}`,
+    `restrict,from="10.1.1.1",command="/usr/bin/backup \\"a b\\"" ${robot}`, `from="198.51.100.1" ${home2}`, `cert-authority ${ca}`,
+  ].join('\n'))
+  const r = pretend('keys', 'source "$1"; login_keys 2>/dev/null', { getent: `echo "root:x:0:0:root:${d}/home:/bin/bash"` })
+  assert.deepEqual(r.stdout.trim().split('\n'), [plain, cloud].sort())
+  const told = pretend('keys', 'source "$1"; login_keys 2>&1 >/dev/null', { getent: `echo "root:x:0:0:root:${d}/home:/bin/bash"` }).stdout
+  for (const n of ['backup-robot', 'from-home', 'authority']) assert.match(told, new RegExp(` ${n} \\(ED25519\\)`), n)
+  assert.doesNotMatch(told, /stolen|old|laptop/)
+})
+
+test('once the server is tagged, setup does not print a policy with the wrong owner', { skip: linux }, () => {
+  const d = folder('tagged')
+  const status = (self, login) => ({ Self: { UserID: 5, ...self }, User: { 5: { LoginName: login } }, Peer: { a: { HostName: 'other-server', UserID: 5, TailscaleIPs: ['100.64.0.5'] } } })
+  const go = (s) => { writeFileSync(join(d, 's.json'), JSON.stringify(s)); return pretend('tagged', `${second(d)}remember() { :; }; ts() { case $1 in ip) echo 100.64.0.1 ;; status) cat ${d}/s.json ;; esac; }; ANSWER=; ask() { ANSWER=\${2:-all}; echo "asked, offering: $2"; }; step_tailnet`) }
+  const mine = go(status({}, 'owner@example.com'))
+  assert.equal(mine.status, 0, mine.out)
+  assert.match(mine.out, /"src": \["owner@example\.com"\]/)
+  assert.match(mine.out, /offering: 100\.64\.0\.5/)
+  const tagged = go(status({ Tags: ['tag:tabs'] }, 'tagged-devices'))
+  assert.equal(tagged.status, 0, tagged.out)
+  assert.doesNotMatch(tagged.out, /tagged-devices|Paste this|other-server/)
+  assert.match(tagged.out, /policy is in place already/)
+  const other = go(status({ Tags: ['tag:web'] }, 'tagged-devices')).out
+  assert.match(other, /"src": \["you@example\.com"\]/)
+  assert.doesNotMatch(other, /tagged-devices/)
 })
 
 // ---- a dry run ----

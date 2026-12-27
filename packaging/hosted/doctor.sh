@@ -14,7 +14,7 @@ part() { printf '\n%s\n' "$1"; }
 # test_it <what should be true> <what to do if not> <command...>
 test_it() { local what=$1 fix=$2; shift 2; if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what" "$fix"; fi; }
 not() { ! "$@"; }
-as() { tabs-server as "$@"; }
+as() { tabs-server as "$@"; } # only what root owns
 ts() { tailscale "$@"; }
 # connects <account> <host> <port>
 connects() { as "$1" python3 -I -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 4).close()' "$2" "$3"; }
@@ -82,7 +82,11 @@ test_it 'every package source answered in the last 3 days' 'sudo apt-get update 
 test_it 'security updates install by themselves' 'sudo systemctl enable --now apt-daily-upgrade.timer' systemctl is-enabled --quiet apt-daily-upgrade.timer
 
 part 'Tabs'
-for u in tabs-server.service tabs-health.timer tabs-nightly.timer; do test_it "$u runs" "journalctl -u $u" systemctl is-active --quiet "$u"; done
+# The three that must be here, and every other timer that starts by itself, such as one of a later release.
+timers=$(cd /etc/systemd/system && grep -l '^\[Install\]' tabs-*.timer 2>/dev/null)
+for u in $(printf '%s\n' tabs-server.service tabs-health.timer tabs-nightly.timer "$timers" | awk '!seen[$0]++'); do
+  test_it "$u runs" "sudo systemctl enable --now $u; then: journalctl -u $u" systemctl is-active --quiet "$u"
+done
 line=$(as tabs "$LIB/health.sh" --show)
 case $line in ok*) ok "the server answers and is itself: ${line#ok }" ;; *) bad "the server is not well: ${line#* }" 'sudo tabs-server logs' ;; esac
 test_it 'an empty data folder stops the server instead of starting over' 'run setup.sh again' grep -qx BOATHOUSE_REQUIRE_DATA=1 "$ETC/server.env"
@@ -100,9 +104,10 @@ fi
 
 part 'Coding'
 test_it 'coding sessions can run (tabs-worker.service)' 'journalctl -u tabs-worker; it stays off until it is paired, which setup.sh does' systemctl is-active --quiet tabs-worker.service
-for t in node pnpm claude codex; do test_it "$t is installed" 'run setup.sh again' as tabs-work "$t" --version; done
-test_it 'Claude Code is signed in' 'sudo tabs-server work claude auth login' as tabs-work claude auth status
-test_it 'Codex is signed in' 'sudo tabs-server work codex login --device-auth' as tabs-work codex login status
+# The account can replace these programs, so they run inside its limits.
+for t in node pnpm claude codex; do test_it "$t is installed" 'run setup.sh again' tabs-server check-work "$t" --version; done
+test_it 'Claude Code is signed in' 'sudo tabs-server work claude auth login' tabs-server check-work claude auth status
+test_it 'Codex is signed in' 'sudo tabs-server work codex login --device-auth' tabs-server check-work codex login status
 
 printf '\n%s\n' "$FAILED failed, $UNKNOWN could not be checked."
 [ "$FAILED" = 0 ]
