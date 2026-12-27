@@ -81,7 +81,7 @@ function Duplicate({ agent }: { agent: Agent }) {
             {info.routines.map((r) => <Checkbox key={r.id} checked={routines.has(r.id)} onChange={(on) => setRoutines((s) => toggled(s, r.id, on))} label={[r.name, triggerChip(r), ...(r.paused ? [t('Paused')] : [])].join(' · ')} />)}
           </fieldset>
         )}
-        {info && info.skipped.length > 0 && <p className="hint">{t('These routines stay with {name} only: {routines}. A webhook has its own address, and some routines belong to something only this Bot has, such as a canvas it keeps updated.', { name: agent.name, routines: names(info.skipped) })}</p>}
+        {info && info.skipped.length > 0 && <p className="hint">{t('These routines stay with {name} only: {routines}. A webhook has its own address, and some routines belong to something only this Bot has, such as a canvas it keeps updated or a coding session.', { name: agent.name, routines: names(info.skipped) })}</p>}
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>
     </Modal>
@@ -229,7 +229,8 @@ function Review({ text, view }: Loaded) {
     }>
       <form id="bot-import" className="stack botfile" onSubmit={(e) => void submit(e)}>
         <p>{t('Nothing is created yet. Read what the file holds: whoever wrote it decides what this Bot tries to do.')}</p>
-        <p className="hint">{t('The new Bot starts in Ask first, so it asks you before it changes or sends anything. It has no logins, chats or memories.')}</p>
+        <p>{t('Like every Bot, it can open web pages, and read and add to what your Bots know about you (your name, people, preferences and other shared memories), without asking you. Only import a file from someone you trust.')}</p>
+        <p className="hint">{t('For everything else it starts in Ask first: it asks you before it changes or sends anything. It cannot message your other Bots until you allow that in its settings. It starts with no logins, chats or memories of its own.')}</p>
         {view.cleaned && <Banner kind="warn">{t('This file had hidden characters in its text. They were taken out; what you see is what the Bot gets.')}</Banner>}
         <Field label={t('Name')}>{(id) => <><input id={id} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />{taken && <span className="hint">{t('You already have a Bot with this name.')}</span>}</>}</Field>
         <Facts view={view} />

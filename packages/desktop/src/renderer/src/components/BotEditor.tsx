@@ -140,9 +140,9 @@ function BotPermissionMode({ agent, onSaved }: { agent: { id: string; autonomy?:
 }
 
 /** Per-Bot standing approvals and apps. Saves at once. */
-function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[] }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[]; pauseBotMessages?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
   const [err, setErr] = useState<string | null>(null)
-  const run = (patch: { allowTools?: string[] }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const run = (patch: { allowTools?: string[]; pauseBotMessages?: boolean }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
   const tools = agent.allowTools ?? []
   return (
     <>
@@ -157,6 +157,10 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
           </div>
         ))}
       </fieldset>
+      <div className="row gap">
+        <span className="grow stack"><span className="item-title">{t('Message other Bots')}</span><span className="hint">{t("Lets this Bot message your other Bots or ask them for something. They answer with their own permissions, which can be looser than this Bot's.")}</span></span>
+        <Switch checked={!agent.pauseBotMessages} onChange={(on) => void run({ pauseBotMessages: !on })} label={t('Message other Bots')} />
+      </div>
       <BotApps agentId={agent.id} />
     </>
   )

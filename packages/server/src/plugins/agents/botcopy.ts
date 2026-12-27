@@ -1,5 +1,5 @@
 // Duplicate a Bot, save its setup to a file, make a new Bot from a file. The owner's own device only.
-import { autonomyPatch, BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, stepOfAutonomy, SURFACES, type Agent, type AgentInput, type Autonomy, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor, type Mode, type Surface } from '@boathouse/protocol'
+import { autonomyPatch, BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, stepOfAutonomy, SURFACES, type Agent, type AgentInput, type Autonomy, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor, type Mode, type RoutineCode, type Surface } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { proactivityOf } from '../../agents.js'
@@ -13,8 +13,11 @@ import { errMsg, HttpError } from '../../util.js'
 import { checkTrigger, type Stored } from '../routines/triggers.js'
 import { botName, isChoice, readBotFile, writeBotFile, type BotFile } from './botfile.js'
 
-/** A new Bot asks before every write or send until the owner says otherwise, in this chat and later ones. */
-const ASK_FIRST: AgentInput = { ...chatStepPatch('ask'), lasting: true }
+/**
+ * A Bot whose instructions somebody else wrote asks before every write or send until the owner says otherwise, in this chat and later ones. It cannot message or ask
+ * another Bot either: that one acts at its own level, so "Ask first" would hold only for what the new Bot does itself.
+ */
+const ASK_FIRST: AgentInput = { ...chatStepPatch('ask'), lasting: true, pauseBotMessages: true }
 
 const botOf = (ctx: Ctx, id: string): Agent => {
   const a = ctx.agents.get(id)
@@ -79,6 +82,9 @@ function limitsOf(ctx: Ctx, a: Agent): { level?: Autonomy; modes: NonNullable<Ag
   return { ...(level ? { level } : {}), modes: Object.fromEntries(modes) }
 }
 
+/** Not the session it keeps: that conversation is the first Bot's (a `fresh` run wipes it). The first run starts one and remembers it. */
+const ownSession = ({ sessionId: _s, ...code }: RoutineCode): RoutineCode => code
+
 function duplicate(ctx: Ctx, a: Agent, o: { name: string; routines: string[]; heartbeat: boolean }, by: ReturnType<typeof actorOf>): Agent {
   const mine = ctx.scheduler.list(a.id).filter((r) => !r.internal && copyable(ctx, r))
   const picked = [...new Set(o.routines)].map((id) => mine.find((r) => r.id === id) ?? (() => { throw new HttpError(400, 'That routine cannot be copied') })())
@@ -100,7 +106,7 @@ function duplicate(ctx: Ctx, a: Agent, o: { name: string; routines: string[]; he
     for (const r of picked) {
       const n = k.scheduler.create(id, {
         name: r.name, prompt: r.prompt, trigger: r.trigger, timezone: r.timezone, until: r.until, silent: true, ...(r.isolated ? { isolated: true } : {}),
-        ...(r.reminder ? { reminder: r.reminder, reminderUntrusted: r.reminderUntrusted } : {}), ...(r.code ? { code: r.code } : {}), ...(r.gate ? { gate: r.gate } : {}),
+        ...(r.reminder ? { reminder: r.reminder, reminderUntrusted: r.reminderUntrusted } : {}), ...(r.code ? { code: ownSession(r.code) } : {}), ...(r.gate ? { gate: r.gate } : {}),
       }, r.promptBy === 'owner' ? by : undefined) // who wrote the words is copied with them
       if (r.state !== 'active') k.scheduler.put({ ...k.scheduler.get(n.id)!, state: 'paused' })
     }

@@ -13,8 +13,15 @@ import type { Stored } from '../routines/triggers.js'
 
 const VERSION = 1
 
-// eslint-disable-next-line no-control-regex, no-misleading-character-class -- the class is the list of characters to remove
-const HIDDEN = new RegExp('(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}]\\ufe0f?)\\u200d|\\u200d(?!\\p{Extended_Pictographic})|[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180e\\u200b\\u200c\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufeff\\uffa0\\ufff9-\\ufffb]|[\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]', 'gu')
+/**
+ * Every character that draws nothing (Unicode's own list, so new ones count too), controls, line separators, annotation marks and the blank Braille cell. Kept: what draws an emoji,
+ * so a joiner between two of them, one U+FE0F right after one, and the U+FE0F of a keycap.
+ */
+const HIDDEN = new RegExp([
+  '(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}]\\ufe0f?)\\u200d', '\\u200d(?!\\p{Extended_Pictographic})',
+  '(?<!\\p{Extended_Pictographic})(?!(?<=[0-9#*])\\ufe0f\\u20e3)\\ufe0f',
+  '(?![\\u200d\\ufe0f])\\p{Default_Ignorable_Code_Point}', '[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u2800\\ufff9-\\ufffb]',
+].join('|'), 'gu')
 /** Text the owner cannot see must not reach the Bot's prompt: hidden, bidi and control characters out (a joiner inside an emoji stays), CRLF to LF. */
 export const visible = (s: string): string => s.replace(/\r\n?/g, '\n').replace(HIDDEN, '')
 

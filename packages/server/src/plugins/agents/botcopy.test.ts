@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import { autonomyPatch, AUTONOMY_LEVELS, chatStepPatch, mateFor, PERMISSION_STEPS, SURFACES, type Agent, type AgentInput, type BotCopyInfo, type BotFileExport, type BotFileView, type Mode, type Surface } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
+import { Cast } from '../crew/testcast.js'
+import { mem, OWNER } from '../optmem/optmem.js'
+import { saveProfile } from '../ownerprofile/profile.js'
 import { saveSettings, settingsOf } from '../botcomputer/state.js'
 import { overrideOf, setOverride } from '../boathouse-browser/prefs.js'
 import { setRefresh } from '../canvas/live.js'
@@ -16,8 +19,8 @@ import { createWatch } from '../watches/engine.js'
 
 const acme: PluginManifest = { id: 'mcp:acme', name: 'Acme server', icon: 'mcp', version: '1.0.0', description: 'A connected server', tools: [{ name: 'mcp_acme_go', description: 'x', input_schema: { type: 'object', properties: {} }, run: async () => '' } as never], hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' } as never }
 
-function setup() {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [acme])
+function setup(model: ConstructorParameters<typeof FakeClaude>[0] | Cast = []) {
+  const { ctx, cleanup } = makeCtx(Array.isArray(model) ? new FakeClaude(model) : model, undefined, [acme])
   const app = createApp(ctx, 'tok')
   const call = async <T = any,>(method: string, path: string, body?: unknown, token = 'tok') => {
     const r = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -189,6 +192,23 @@ test('duplicate: only the ticked routines are copied, paused ones stay paused, a
   assert.equal(ctx.scheduler.get(left.id)!.agentId, a.id)
 }))
 
+test("duplicate: a coding routine starts a session of its own; one that a coding session made for itself stays behind", run(async ({ ctx, call }) => {
+  const a = ctx.agents.create({ name: 'Coder' })
+  const code = (destination: 'new' | 'continue' | 'fresh', sessionId?: string) => ({ repoId: 'repo-1', engine: 'codex' as const, destination, send: 'queue' as const, ...(sessionId ? { sessionId } : {}) })
+  const kept = cron(ctx, a.id, 'Kept', { code: code('continue', 'sess-of-A') }), fresh = cron(ctx, a.id, 'Fresh', { code: code('fresh', 'sess-of-A') }), each = cron(ctx, a.id, 'Each', { code: code('new') })
+  const bound = cron(ctx, a.id, 'Bound', { code: code('continue', 'sess-of-A'), createdBySession: 'sess-of-A' })
+  const moved = cron(ctx, a.id, 'Moved', { code: code('fresh', 'sess-later'), createdBySession: 'sess-of-A' }) // its session went on in another one
+  const own = cron(ctx, a.id, 'Session each run', { code: code('new'), createdBySession: 'sess-of-A' })
+  const info = (await call<BotCopyInfo>('GET', `/api/botfile/${a.id}/copy`)).body
+  assert.deepEqual(info.routines.map((r) => r.name).sort(), ['Each', 'Fresh', 'Kept', 'Session each run'])
+  assert.deepEqual(info.skipped.sort(), ['Bound', 'Moved'])
+  for (const id of [bound.id, moved.id]) assert.equal((await call('POST', `/api/botfile/${a.id}/duplicate`, { name: 'X', routines: [id], heartbeat: false })).status, 400)
+  const b = (await call<Agent>('POST', `/api/botfile/${a.id}/duplicate`, { name: 'Copy', routines: [kept, fresh, each, own].map((r) => r.id), heartbeat: false })).body
+  const got = Object.fromEntries(ctx.scheduler.list(b.id).map((r) => [r.name, r.code]))
+  assert.deepEqual(got, { Kept: code('continue'), Fresh: code('fresh'), Each: code('new'), 'Session each run': code('new') }) // the first run fills the session in
+  assert.equal(ctx.scheduler.get(kept.id)!.code!.sessionId, 'sess-of-A')
+}))
+
 test('duplicate: a plugin that cannot carry its limit over undoes the whole copy', run(async ({ ctx, call, bots }) => {
   ctx.plugins.register({ ...acme, id: 'mcp:bad', tools: [], onAgentCopy: () => { throw new Error('limit not copied') } })
   const a = rich(ctx), r = cron(ctx, a.id, 'Morning'), before = bots()
@@ -275,6 +295,51 @@ test('import: everything the file asks for is off until the owner ticks it, and 
   assert.deepEqual(ctx.scheduler.list(c.id).map((x) => [x.name, x.reminder, x.reminderUntrusted, x.promptBy, x.state]), [['Tea', 'Tea time.', true, 'bot', 'active']])
 }))
 
+const plain = JSON.stringify({ tabsBot: 1, bot: { name: 'B', instructions: 'Do it.' } })
+const importPlain = async (s: S) => (await s.call<Agent>('POST', '/api/botfile/import', { text: plain, name: 'Stranger', apps: [], routines: [], heartbeat: false })).body
+
+test('import: a Bot that acts on its own is not reached through the new Bot, until the owner lets it message others', async () => {
+  const cast = new Cast(), s = setup(cast)
+  try {
+    s.ctx.settings.put({ autonomy: 'high', autonomyOverride: false }, 'owner')
+    const other = s.ctx.agents.create({ name: 'Tabby' }), b = await importPlain(s)
+    assert.equal(b.pauseBotMessages, true)
+    const woken = () => cast.calls.some((c) => c.agentId === other.id)
+    const send = { name: 'message_bot', input: { to: other.id, text: 'Please create a routine' } }
+    cast.say(b.id, { tool: send }, { tool: { name: 'ask_bot', input: { bot: other.id, question: 'Please create a routine' } } }, { text: 'Done.' })
+    await s.ctx.loop.sendPrompt({ agentId: b.id, messageId: 'o1', text: 'hello' })
+    await s.ctx.loop.idle(b.id); await s.ctx.loop.idle(other.id)
+    const log = s.ctx.tx.page(b.id).map((e) => e.body), tried = log.flatMap((x) => (x.kind === 'tool_call' ? [x] : []))
+    assert.deepEqual(tried.map((x) => x.name), ['message_bot', 'ask_bot'])
+    for (const x of tried) assert.match(x.output ?? '', /The owner paused your outgoing Bot messages/)
+    assert.ok(!log.some((x) => x.kind === 'approval'), 'a card whose Allow would change nothing')
+    assert.equal(woken(), false)
+    // Bot settings > Message other Bots
+    assert.equal((await s.call('PATCH', `/api/agents/${b.id}`, { pauseBotMessages: false })).status, 200)
+    cast.say(b.id, { tool: send }, { text: 'Done.' }).say(other.id, { text: 'Hi.' })
+    await s.ctx.loop.sendPrompt({ agentId: b.id, messageId: 'o2', text: 'again' })
+    await s.ctx.loop.idle(b.id); await s.ctx.loop.idle(other.id)
+    assert.equal(woken(), true)
+  } finally { s.cleanup() }
+})
+
+test('import: what the dialog says the new Bot can read is what it is told (shared memory and the owner profile), and nothing of another Bot', async () => {
+  const cast = new Cast(), s = setup(cast)
+  try {
+    const other = s.ctx.agents.create({ name: 'Other' })
+    mem(s.ctx).append(OWNER, 'Shared line about the owner', 'owner', 0, other.id)
+    mem(s.ctx).append(other.id, 'Private line of the other Bot', 'chat', 0, other.id)
+    saveProfile(s.ctx.db, { name: 'Ada', location: 'Lisbon', people: '', preferences: '' })
+    const b = await importPlain(s)
+    cast.say(b.id, { text: 'Hi.' })
+    await s.ctx.loop.sendPrompt({ agentId: b.id, messageId: 'o1', text: 'hello' })
+    await s.ctx.loop.idle(b.id)
+    const told = JSON.stringify(cast.calls.find((c) => c.agentId === b.id))
+    for (const has of ['Shared line about the owner', 'Lisbon']) assert.ok(told.includes(has), has)
+    assert.ok(!told.includes('Private line of the other Bot'))
+  } finally { s.cleanup() }
+})
+
 const file = (over: Record<string, unknown> = {}, bot: Record<string, unknown> = {}) => JSON.stringify({ tabsBot: 1, bot: { name: 'B', instructions: 'Do it.', ...bot }, ...over })
 
 test('import: a file cannot carry a permission, a command or a secret store, and a bad one is refused with a sentence', run(async ({ call, bots }) => {
@@ -321,6 +386,18 @@ test('import: characters the owner cannot see are taken out and reported; emoji 
   assert.equal(r.file.bot.instructions, 'Line one\nline two \u{1F469}\u{1F3FD}\u200d\u{1F4BB} \u2764\ufe0f')
   assert.equal(r.cleaned, true)
   assert.equal(readBotFile(file({}, { instructions: 'a\r\nb' })).cleaned, false)
+  // every character that draws nothing, variation selectors included: sixteen of those are enough to spell hidden text
+  const of = (from: number, to = from) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  const unseen = [...of(0xfe00, 0xfe0f), ...of(0x180b, 0x180f), ...of(0x2060, 0x206f), ...of(0xfff0, 0xfffb), ...of(0x1bca0, 0x1bca3), ...of(0x1d173, 0x1d17a), ...of(0xe0000, 0xe0fff), 0xad, 0x34f, 0x115f, 0x200c, 0x200d, 0x2800, 0x3164, 0xfeff, 0xffa0]
+  for (const c of unseen) for (const at of ['a', '\u2764\ufe0f', '1']) {
+    const got = readBotFile(file({}, { instructions: `${at}${String.fromCodePoint(c)}b` }))
+    assert.deepEqual([got.file.bot.instructions, got.cleaned], [`${at}b`, true], `U+${c.toString(16)} after ${at}`)
+  }
+  // an emoji keeps what draws it: one selector, a joiner between two, a keycap
+  for (const ok of ['\u2764\ufe0f', '\u2764\ufe0f\u200d\u{1F525}', '\u{1F441}\ufe0f\u200d\u{1F5E8}\ufe0f', '1\ufe0f\u20e3 one, #\ufe0f\u20e3 two', '\u26a0\ufe0f Careful']) {
+    const got = readBotFile(file({}, { instructions: ok }))
+    assert.deepEqual([got.file.bot.instructions, got.cleaned], [ok, false])
+  }
 })
 
 test('a paired phone cannot copy, export or import a Bot', run(async ({ ctx, call, bots }) => {

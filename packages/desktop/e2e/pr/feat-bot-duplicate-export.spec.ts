@@ -84,7 +84,9 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   const d = page.getByRole('dialog', { name: 'Import a Bot' })
   await expect(d.getByLabel('Instructions')).toContainText('Watch the harbor.')
   await expect(d.getByText('Evening log please')).toBeVisible()
-  await expect(d.getByText('starts in Ask first')).toBeVisible()
+  await expect(d.getByText('it starts in Ask first')).toBeVisible()
+  await expect(d.getByText('read and add to what your Bots know about you'), 'shared memory is not "no memories"').toBeVisible()
+  await expect(d.getByText('It cannot message your other Bots until you allow that in its settings.')).toBeVisible()
   expect(await d.getByRole('checkbox').count()).toBeGreaterThan(3)
   for (const box of await d.getByRole('checkbox').all()) await expect(box).not.toBeChecked()
   await expect(d.getByText('You already have a Bot with this name.')).toBeVisible()
@@ -106,6 +108,17 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   expect(made.proactivity.heartbeat.enabled).toBe(false)
   expect(made.autonomyBase ?? made.autonomy).toBe('careful')
   expect(await routinesOf(env, made.id)).toEqual([])
+  // what the dialog points at: off for this Bot, and the owner can turn it on
+  await menu(page, made.id, 'Bot settings')
+  const settings = page.getByTestId('bot-settings')
+  await settings.locator('summary', { hasText: 'More' }).click()
+  const others = settings.getByRole('switch', { name: 'Message other Bots' })
+  await expect(others).not.toBeChecked()
+  await others.scrollIntoViewIfNeeded()
+  await shot(page, 'message-other-bots')
+  await others.click()
+  await expect(others).toBeChecked()
+  await expect.poll(async () => (await named(env, 'Lighthouse two')).pauseBotMessages).toBeFalsy()
 })
 
 test('Export: a value a file cannot hold is named, and the rest can still be saved', async ({ page, env }) => {

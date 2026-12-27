@@ -37,11 +37,14 @@ export function setMuted(ctx: Ctx, from: string, to: string, muted: boolean): st
 }
 export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedList(ctx).map((p) => { const [from, to] = p.split('>'); return { from: from!, to: to! } })
 
+/** Set in Bot settings, on a message's card, or by importing the Bot from a file. */
+export const paused = (ctx: Ctx, bot: string): string | undefined => (ctx.agents.get(bot)?.pauseBotMessages ? 'The owner paused your outgoing Bot messages. They can turn them on in your Bot settings, under More.' : undefined)
+
 /** Why `from` may not send another message right now, else undefined. */
 export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {
   if (ctx.settings.get().halted) return 'Tabs is stopped.'
-  const sender = ctx.agents.get(from)
-  if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
+  const off = paused(ctx, from)
+  if (off) return off
   if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
   if (hop > BOT_MSG.maxHops) return `This chain of Bot messages is already ${BOT_MSG.maxHops} long; do not pass it on. Tell the owner instead.`
   if (!wakeRuns(ctx, to)) return "That Bot's model only runs chats the owner starts, so a message cannot wake it. Tell the owner instead."
