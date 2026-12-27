@@ -8,6 +8,7 @@ const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 export const POLL_MS = 60_000
 export const MAX_PER_POLL = 10
 const EVENT = 'gmail.new_mail'
+const NOT_ALLOWED = 'This Bot may not use that Google account'
 
 export const gmailTriggers: TriggerDef[] = [{
   event: EVENT, label: 'New email', description: 'A new email arrives in Gmail', keyLabel: 'Label (optional)',
@@ -21,14 +22,17 @@ export const gmailTriggers: TriggerDef[] = [{
  * One saved position per account, keyed by account id (the legacy single account's 'main' row works as is): every routine was offered its mail up to there. None while no routine waits for mail here.
  * `behind`: the ids of mail a routine could not take when it came (nothing more can wait for the Claude plan, no computer time or no run of this hour left, stopped while it was read), oldest first.
  * It catches up MAX_PER_POLL at a time and the others do not wait for it. Ids and no position of its own: Google forgets a position after about a week.
+ * `barred`: that mail once its Bot may not use the account any more, and the event (`ref`) that stands for it on the routine's card (`settle`).
  */
-interface Cursor { id: string; historyId?: string; behind?: Record<string, string[]> }
+interface Cursor { id: string; historyId?: string; behind?: Record<string, string[]>; barred?: Record<string, { ref: string; ids: string[] }> }
 export const cursors = (ctx: Ctx) => ctx.store<Cursor>('google_gmail_cursor')
-const save = (ctx: Ctx, { id, historyId, behind = {} }: Cursor): void => {
-  const some = Object.keys(behind).length > 0
-  if (historyId || some) cursors(ctx).put({ id, ...(historyId ? { historyId } : {}), ...(some ? { behind } : {}) })
+const save = (ctx: Ctx, { id, historyId, behind = {}, barred = {} }: Cursor): void => {
+  const c = { id, ...(historyId ? { historyId } : {}), ...(Object.keys(behind).length ? { behind } : {}), ...(Object.keys(barred).length ? { barred } : {}) }
+  if (Object.keys(c).length > 1) cursors(ctx).put(c)
   else cursors(ctx).del(id)
 }
+/** For an account that is removed. What a routine is still owed of it stays until its card has said so (`settle`). */
+export const dropPosition = (ctx: Ctx, id: string): void => save(ctx, { ...cursors(ctx).get(id), id, historyId: undefined })
 
 const forMail = (r: Routine): boolean => r.trigger.kind === 'plugin' && r.trigger.pluginId === 'google' && r.trigger.event === EVENT
 const mailRoutines = (ctx: Ctx): Routine[] => ctx.scheduler.list().filter((r) => r.state === 'active' && forMail(r))
@@ -57,8 +61,34 @@ export const watched = (ctx: Ctx): Set<string> => new Set(mailRoutines(ctx).flat
 /** `behind` without the routines that are gone or no longer wait for this account. A paused one keeps what came while it was on, and gets it when it is back. */
 const owed = (ctx: Ctx, c?: Cursor): Record<string, string[]> => Object.fromEntries(Object.entries(c?.behind ?? {}).filter(([id]) => {
   const r = ctx.scheduler.get(id)
-  return r && r.state !== 'done' && forMail(r) && accountsOf(ctx, r).includes(c!.id)
+  return r && r.state !== 'done' && forMail(r) && [undefined, c!.id].includes(splitKey(keyOf(r)).account)
 }))
+
+/**
+ * A Bot may lose an account while a routine is still owed mail of it. That mail is not read then: the routine's card says how much it is.
+ * If the Bot has the account again before the owner acts on that card, it is owed as before. After that ("Run now" has run, or it was dismissed) it is let go.
+ */
+function settle(ctx: Ctx, c: Cursor): Pick<Cursor, 'behind' | 'barred'> {
+  const mine = ctx.triggers.forPlugin('google'), behind = owed(ctx, c), barred = { ...c.barred }
+  const may = (r?: Routine): boolean => !!r && forMail(r) && accountsOf(ctx, r).includes(c.id)
+  for (const [id, { ref, ids }] of Object.entries(barred)) {
+    const state = ctx.triggers.eventState(id, ref)
+    if (state === 'running' || (state === 'held' && !may(ctx.scheduler.get(id)))) continue
+    if (state === 'held') {
+      behind[id] = [...new Set([...ids, ...(behind[id] ?? [])])]
+      mine.retold(id, ref, () => null)
+    }
+    delete barred[id]
+  }
+  for (const [id, ids] of Object.entries(behind)) {
+    const r = ctx.scheduler.get(id)!, email = accounts(ctx).get(c.id)?.email
+    if (r.state !== 'active' || may(r) || barred[id]) continue
+    const n = `${splitKey(keyOf(r)).label ? 'up to ' : ''}${ids.length} email${ids.length === 1 ? '' : 's'}` // labels are not looked up any more
+    barred[id] = { ids, ref: mine.barred(id, { account: email ?? c.id, note: `${n} this Bot may not read` }, NOT_ALLOWED, email ? `${n} in ${email}` : n) }
+    delete behind[id]
+  }
+  return { behind, barred }
+}
 
 type Added = { message?: { id: string; labelIds?: string[] } }
 /** The bare address of a From header (`Name <addr>` or `addr`), lower-cased. */
@@ -91,6 +121,16 @@ async function mailSince(ctx: Ctx, a: Account, from: string): Promise<{ mail: Ma
   return { mail, latest }
 }
 
+const short = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+/** Whoever sent it wrote this: a long name must not take the address out. */
+const sender = (from: string): string => (from.length > 200 ? `${short(from, 100)} <${short(senderAddr(from), 100)}>` : from)
+/** The first of these that fit in one event, at least one: what is cut off there would count as told. */
+const fitting = <T>(ctx: Ctx, a: Account, messages: T[]): T[] => {
+  let n = messages.length
+  while (n > 1 && !ctx.triggers.forPlugin('google').fits({ account: a.email, messages: messages.slice(0, n), note: `and ${1e6} more` })) n--
+  return messages.slice(0, n)
+}
+
 /** What a routine is told of each mail (never the body). Not the owner's own, and not one deleted since. */
 async function details(ctx: Ctx, a: Account, mail: Mail[]): Promise<{ id: string; labels: string[] }[]> {
   const out = []
@@ -103,7 +143,7 @@ async function details(ctx: Ctx, a: Account, mail: Mail[]): Promise<{ id: string
     if (!full) continue
     const from = hdr(full, 'from')
     if (senderAddr(from) === a.email.toLowerCase()) continue // the owner's own mail
-    out.push({ account: a.email, id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: (full.labelIds ?? m.labelIds ?? []) as string[] })
+    out.push({ account: a.email, id: m.id, threadId: full.threadId, from: sender(from), subject: short(hdr(full, 'subject'), 200), snippet: String(full.snippet ?? '').slice(0, 300), labels: (full.labelIds ?? m.labelIds ?? []) as string[] })
   }
   return out
 }
@@ -115,15 +155,16 @@ async function details(ctx: Ctx, a: Account, mail: Mail[]): Promise<{ id: string
 async function pollAccount(ctx: Ctx, a: Account, signal?: AbortSignal): Promise<number> {
   const mine = ctx.triggers.forPlugin('google')
   const cur = cursors(ctx).get(a.id), behind = owed(ctx, cur)
+  const put = (historyId?: string): void => save(ctx, { ...cur, id: a.id, historyId, behind })
   if (!cur?.historyId) {
     const p = await g(ctx, `${GMAIL}/profile`, {}, a.id)
-    if (p.historyId) save(ctx, { id: a.id, historyId: String(p.historyId), behind })
+    if (p.historyId) put(String(p.historyId))
     return 0
   }
   const here = mine.routines(EVENT).filter((r) => accountsOf(ctx, r).includes(a.id))
   const late = here.filter((r) => behind[r.id])
   /** Stop all, a pause or a lost permission may come while mail is read. What was read is then still owed. */
-  const on = (id: string): boolean => !signal?.aborted && mine.routines(EVENT).some((r) => r.id === id)
+  const on = (id: string): boolean => !signal?.aborted && mine.routines(EVENT).some((r) => r.id === id && accountsOf(ctx, r).includes(a.id))
   /** Offers these to the routines `to` takes and returns the ones that could not take them. A Bot not allowed to use this account is never woken by its mail. */
   const offer = (messages: { id: string; labels: string[] }[], to: (routineId: string) => boolean, more = 0): string[] => {
     if (!messages.length || signal?.aborted) return []
@@ -132,26 +173,27 @@ async function pollAccount(ctx: Ctx, a: Account, signal?: AbortSignal): Promise<
   }
 
   const now = await mailSince(ctx, a, cur.historyId)
-  if (!now) { save(ctx, { id: a.id, behind }); return 0 } // the saved position expired: start again from now
+  if (!now) { put(); return 0 } // the saved position expired: start again from now
   // One event per poll carrying up to MAX_PER_POLL messages: a routine runs one at a time, so a burst must not be split into dropped events.
-  const messages = late.length < here.length ? await details(ctx, a, now.mail.slice(0, MAX_PER_POLL)) : []
+  const first = late.length < here.length ? await details(ctx, a, now.mail.slice(0, MAX_PER_POLL)) : [], messages = fitting(ctx, a, first)
   let n = messages.length
   // The position moves only after the fetches, in the same step as the offer. Whoever does not have this mail then is owed all of it.
   const off = here.filter((r) => !on(r.id))
   const refused = offer(messages, (x) => !behind[x], now.mail.length - MAX_PER_POLL)
   if (now.mail.length) for (const id of new Set([...late, ...off].map((r) => r.id).concat(refused))) behind[id] = [...new Set([...(behind[id] ?? []), ...now.mail.map((m) => m.id)])]
-  save(ctx, { id: a.id, historyId: now.latest, behind })
+  if (first.length > n) for (const r of here) behind[r.id] ??= first.slice(n).map((m) => m.id) // told next, not cut off
+  put(now.latest)
 
   // These had to wait, often for hours: every mail of that time is theirs, not a number of how many more there were.
   for (const r of late) {
     if (!on(r.id) || !mine.room(r.id)) continue
     const batch = behind[r.id]!.slice(0, MAX_PER_POLL), { label } = splitKey(keyOf(r))
-    const messages = (await details(ctx, a, batch.map((id) => ({ id })))).filter((m) => !label || m.labels.includes(label))
+    const all = (await details(ctx, a, batch.map((id) => ({ id })))).filter((m) => !label || m.labels.includes(label)), messages = fitting(ctx, a, all)
     n += messages.length
     if (!on(r.id) || offer(messages, (x) => x === r.id).length) continue // the same again next poll
-    behind[r.id] = behind[r.id]!.slice(batch.length)
+    behind[r.id] = behind[r.id]!.slice(all.length > messages.length ? batch.indexOf(all[messages.length]!.id) : batch.length)
     if (!behind[r.id]!.length) delete behind[r.id] // with the others again
-    save(ctx, { id: a.id, historyId: now.latest, behind })
+    put(now.latest)
   }
   return n
 }
@@ -174,10 +216,7 @@ export const gmailJob = {
   id: 'gmail-trigger', every: POLL_MS,
   async run(ctx: Ctx, signal: AbortSignal): Promise<void> {
     const w = watched(ctx)
-    for (const c of cursors(ctx).list()) {
-      const behind = owed(ctx, c)
-      if (!w.has(c.id) && (c.historyId || !Object.keys(behind).length)) save(ctx, { id: c.id, behind })
-    }
+    for (const c of cursors(ctx).list()) save(ctx, { id: c.id, historyId: w.has(c.id) ? c.historyId : undefined, ...settle(ctx, c) })
     if (!w.size) return
     await pollGmail(ctx, w, signal)
   },
@@ -191,7 +230,7 @@ export function mailNow(ctx: Ctx, { routineId, texts }: { routineId: string; tex
     const email = /^\{"account":("(?:[^"\\]|\\.)*")/.exec(text)?.[1] // the text may be cut to size, so it cannot be parsed whole
     if (!r || !email) continue // a calendar event
     const a = allowedFor(ctx, r.agentId).find((x) => x.email === JSON.parse(email))
-    if (!a) out[ref] = { problem: 'This Bot may not use that Google account' }
+    if (!a) out[ref] = { problem: NOT_ALLOWED }
     else if (permsOf(a).gmail === 'off') out[ref] = { problem: 'Gmail is off for that Google account' }
   }
   return out

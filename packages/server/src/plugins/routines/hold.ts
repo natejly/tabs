@@ -6,7 +6,7 @@ import type { Why } from './failures.js'
  * What a routine still owes the owner: the events of runs that have not succeeded yet, the time a plan-limit skip runs again,
  * and the gate script's state. Kept apart from the routine row, which every run rewrites.
  */
-export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The card that stands for it. None while it is on its way (or it was kept before cards knew their events). */ why?: Why; /** A run of it may already have sent or changed something. */ acted?: boolean }
+export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The card that stands for it. None while it is on its way (or it was kept before cards knew their events). */ why?: Why; /** A run of it may already have sent or changed something. */ acted?: boolean; /** It stands for more than is kept here, which only its card tells of (`barred` in triggers.ts): how much, in words. */ more?: string }
 export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; /** The run at `resumeAt` is owed even with no event for it: the owner asked for it. */ bare?: boolean; gateState?: string }
 
 export const HELD_MAX = 20
@@ -26,10 +26,10 @@ const edit = (ctx: Ctx, routineId: string, agentId: string, f: (h: Hold) => Hold
 /** Only these run by themselves at a plan reset. Any other card leaves it to the owner. */
 export const promised = (e: Held): boolean => !e.why || e.why === 'plan'
 
-/** At most HELD_MAX of each kind: events that wait for the owner never push out ones that still run, or the other way round. */
+/** At most HELD_MAX of each kind: events that wait for the owner never push out ones that still run, or the other way round. One that stands for `more` pushes out none, and stays. */
 const fit = (events: Held[]): Held[] => {
-  const keep = new Set([true, false].flatMap((k) => events.filter((e) => promised(e) === k).slice(-HELD_MAX)))
-  return events.filter((e) => keep.has(e))
+  const keep = new Set([true, false].flatMap((k) => events.filter((e) => !e.more && promised(e) === k).slice(-HELD_MAX)))
+  return events.filter((e) => e.more || keep.has(e))
 }
 
 /** Keep an event until a run of it succeeds. The same event again (or a newer one of its group) takes the older one's place. */

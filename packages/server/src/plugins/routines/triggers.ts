@@ -355,7 +355,8 @@ export class Triggers {
   }
   /** What the owner has taken back since the event came stops it. It goes on a card, whose "Run now" is their yes to it. */
   private barred(r: Stored, problem: string, refs?: string[]): void {
-    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', /[.!?]$/.test(problem) ? problem : `${problem}.`, { refs })
+    const more = (holdOf(this.ctx, r.id)?.events ?? []).flatMap((e) => (e.more && (e.why === 'needs' || refs?.includes(e.ref)) ? [e.more] : [])).join(', ')
+    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', `${problem}${/[.!?]$/.test(problem) ? '' : '.'}${more && ` Still waiting: ${more}. They run if it may have them again before you press a button here.`}`, { refs })
     this.logSkip(r, `Skipped: ${problem}`)
   }
   private change(r: Stored, ref: string, is: { payload: unknown; until?: number } | null): void {
@@ -440,16 +441,25 @@ export class Triggers {
     const h = holdOf(this.ctx, id)
     return h?.resumeAt != null ? h.events.filter(promised) : []
   }
-  /** No room for one more that waits: it would push out one that still has to run. */
-  private full = (id: string): boolean => this.waiting(id).length >= HELD_MAX
+  /** No room for one more: it would push out one that still has to run, be that at the plan's reset, in the queue or in the run going on now. */
+  private full = (id: string): boolean => (holdOf(this.ctx, id)?.events.filter(promised).length ?? 0) >= HELD_MAX
   /** Would an event given now be kept until its run? Not when too many wait, or when the runs of this hour are used up. */
   private room = (id: string): boolean => !this.full(id) && !this.spent(id)
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
     return {
       fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string, routineId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe),
-      /** Would this routine take one more event from `fire` now? False = too many wait, or it ran too often in the last hour, so there is no need to fetch one for it. */
-      room: this.room,
+      /** Is this payload whole in a run's text? A longer one is cut. */
+      fits: (payload: unknown): boolean => JSON.stringify(payload).length <= PAYLOAD_MAX,
+      /** Would this routine take one more event from `fire` now, and still have all it holds if every run failed? False = too many wait or are on its cards, or it ran too often in the last hour: what the plugin keeps for it is safer there. */
+      room: (routineId: string): boolean => (holdOf(this.ctx, routineId)?.events.length ?? 0) < HELD_MAX && !this.spent(routineId),
+      /** What the plugin still kept for this routine is no longer for its Bot (`problem`): a card says so, and how much it is (`more`, such as "25 emails"). Returns the event that stands for it there, for `eventState` and `retold`. "Run now" gives the run `payload`. */
+      barred: (routineId: string, payload: unknown, problem: string, more: string): string => {
+        const r = this.ctx.scheduler.get(routineId) as Stored
+        const ref = keepEvent(this.ctx, r.id, r.agentId, { label: pluginId, text: asText(payload), why: 'needs', more })
+        this.barred(r, problem, [ref])
+        return ref
+      },
       /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
       routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
       /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. `ref`: the plugin's own name for it, new for each start, for `willRun` and `eventsNow`. */

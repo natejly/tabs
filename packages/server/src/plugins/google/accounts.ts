@@ -7,7 +7,7 @@ import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, needsGrant, OFFERED, PALETTE, type Perms, permsOf, SERVICES, type Level, type Service, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
 import { calendars, calPrefs, dropCalendars } from './calendar.js'
-import { cursors } from './gmail-trigger.js'
+import { dropPosition } from './gmail-trigger.js'
 import { clearOutbox } from './outbox.js'
 import { drafts } from './widgets.js'
 
@@ -90,7 +90,7 @@ export async function removeAccount(ctx: Ctx, a: Account): Promise<void> {
   forget(ctx, a.id)
   clearOutbox(ctx, a.id)
   drafts(ctx).list().filter((d) => (d.accountId ?? 'main') === a.id).forEach((d) => drafts(ctx).del(d.id))
-  cursors(ctx).del(a.id)
+  dropPosition(ctx, a.id)
   calPrefs(ctx).list().filter((p) => p.id.startsWith(`${a.id}:`)).forEach((p) => calPrefs(ctx).del(p.id))
   dropCalendars(ctx, a.id)
   for (const p of prefs(ctx).list()) {
