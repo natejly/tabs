@@ -19,7 +19,7 @@ class Win extends EventEmitter {
   isFullScreen() { return false }
   setFullScreen() {}
   hide() { this.visible = false }
-  showInactive() { this.visible = true }
+  showInactive() { this.visible = true; this.emit('show') }
   close() {
     const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
     this.emit('close', e)
@@ -129,7 +129,8 @@ test('a chat window opened again while it finishes stays open', async (t) => {
   await settle()
   await call(chat, 'meetings:setRecording', false)
   await settle()
-  chat.visible = true
+  chat.showInactive()
+  chat.visible = false // minimized, or the app hidden (Command+H): macOS then calls it not visible
   t.mock.timers.tick(20_000)
   assert.equal(chat.dead, false)
   m.stop()

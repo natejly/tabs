@@ -86,7 +86,8 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
         hideWindow(win)
         // Unsaved edits make the page refuse to close, then or at a Quit: out of sight it would hold both back and nobody would know why. No focus: by then the owner is typing elsewhere.
         wc.once('will-prevent-unload', () => win.showInactive())
-        setTimeout(() => { if (!win.isDestroyed() && !win.isVisible()) win.close() }, FLUSH_MS).unref()
+        const last = setTimeout(() => { if (!win.isDestroyed() && !win.isVisible()) win.close() }, FLUSH_MS).unref()
+        win.once('show', () => clearTimeout(last)) // for good: macOS calls a minimized or hidden window not visible, and it may be that again by then
       })
     })
   }

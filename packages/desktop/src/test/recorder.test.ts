@@ -173,6 +173,22 @@ test('a stop while the meeting is still starting: the microphone goes off at onc
   assert.deepEqual([recorder.getSnapshot().phase, recorder.getSnapshot().error], ['idle', null])
 })
 
+test('Cancel while the meeting is still starting: no meeting goes on behind the closed dialog', async () => {
+  log.length = 0
+  const server = signal()
+  hold = server.on
+  try {
+    recorder.openDialog({ title: '' })
+    const started = recorder.start(opts)
+    await settle()
+    recorder.closeDialog()
+    server.go()
+    await started
+    assert.deepEqual(log, ['recording true', 'mic off', 'recording false', 'end'])
+    assert.deepEqual([recorder.getSnapshot().phase, recorder.getSnapshot().error, recorder.getSnapshot().dialog], ['idle', null, null])
+  } finally { hold = null; await recorder.stop() }
+})
+
 test('a stop while the microphone question is open: a yes that comes later starts no meeting', async () => {
   log.length = 0
   const yes = signal()

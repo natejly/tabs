@@ -146,7 +146,8 @@ export const recorder = {
   /** The app shell tells the recorder how to open panes (it lives outside React). */
   attach(h: Host) { host = h; return () => { if (host === h) host = null } },
   openDialog(init: DialogInit) { set({ dialog: init }) },
-  closeDialog() { set({ dialog: null }) },
+  /** Cancel. A meeting that is still starting does not go on out of sight. */
+  closeDialog() { void cancelStart?.(); set({ dialog: null }) },
   setNotes(text: string) {
     set({ notes: text })
     notesSave.change(text)
