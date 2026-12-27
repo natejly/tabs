@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { countsOf, followLog, kindName, newestOf, waitingLine, type WorkItem, type WorkKind } from '../lib/backgroundWork'
+import { countsOf, followLog, kindName, newestOf, stopOf, waitingLine, type WorkItem, type WorkKind } from '../lib/backgroundWork'
 import { askConfirm, Button, Popover, Tip, useNow } from '../ui'
 import { Icon, type IconName } from './icons'
 import { useViewActive } from './KeepAlive'
@@ -8,24 +8,24 @@ import { elapsed } from './Workers'
 import './backgroundwork.css'
 
 const ICON: Record<WorkKind, IconName> = { agent: 'asterisk', command: 'terminal', monitor: 'eye', workflow: 'redo', task: 'tasks' }
-/** A stop that was taken but ended nothing by then is reported as one that did not work. */
+/** A stop that was taken but ended nothing by then is reported as one that did not work, unless its source says how it goes (WorkItem.stop). */
 export const STOP_WAIT_MS = 10_000
 
-type Stop = 'stopping' | 'failed'
-/** Stops in flight, by item. One is over when its item leaves the list, never when the request is answered: "Stopping" stays until the work has really ended. */
+type Own = 'stopping' | 'failed'
+/** Stops in flight, by item. One is over when its item leaves the list, never when the request is answered: "Stopping" stays until the work has really ended. An item whose source reports the stop is left to the source. */
 function useStops(items: readonly WorkItem[], onStop: (id: string) => Promise<unknown>) {
-  const [state, setState] = useState<Record<string, Stop>>({})
+  const [state, setState] = useState<Record<string, Own>>({})
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const live = useRef(items)
   live.current = items
-  const ids = items.map((i) => i.id).join('\n')
+  const own = items.filter((i) => i.stop !== 'stopping').map((i) => i.id).join('\n')
   useEffect(() => {
-    const on = new Set(live.current.map((i) => i.id))
+    const on = new Set(live.current.filter((i) => i.stop !== 'stopping').map((i) => i.id))
     for (const [id, tm] of timers.current) if (!on.has(id)) { clearTimeout(tm); timers.current.delete(id) }
     setState((s) => (Object.keys(s).every((id) => on.has(id)) ? s : Object.fromEntries(Object.entries(s).filter(([id]) => on.has(id)))))
-  }, [ids])
+  }, [own])
   useEffect(() => () => { for (const tm of timers.current.values()) clearTimeout(tm) }, [])
-  const mark = (id: string, v: Stop) => { if (live.current.some((i) => i.id === id)) setState((s) => ({ ...s, [id]: v })) }
+  const mark = (id: string, v: Own) => { if (live.current.some((i) => i.id === id)) setState((s) => ({ ...s, [id]: v })) }
   const stop = (id: string) => {
     const failed = () => { clearTimeout(timers.current.get(id)); timers.current.delete(id); mark(id, 'failed') }
     clearTimeout(timers.current.get(id))
@@ -33,7 +33,7 @@ function useStops(items: readonly WorkItem[], onStop: (id: string) => Promise<un
     timers.current.set(id, setTimeout(failed, STOP_WAIT_MS))
     onStop(id).catch(failed)
   }
-  return { state, stop, running: () => live.current }
+  return { stateOf: (i: WorkItem) => stopOf(i, state[i.id]), stop, running: () => live.current }
 }
 
 /** Said to a screen reader once the counts have held still for a moment, so eight subagents starting are one sentence and a ticking clock none. */
@@ -63,7 +63,7 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
   const row = useRef<HTMLDivElement>(null)
   const home = useRef<HTMLDivElement>(null)
   const inside = useRef(false)
-  const { state, stop, running } = useStops(items, onStop)
+  const { stateOf, stop, running } = useStops(items, onStop)
   const line = waitingLine(items)
   const said = useSettled(line)
   const n = items.length
@@ -77,9 +77,9 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
     inside.current = false
   }, [n])
   const newest = newestOf(items)
-  const failed = items.filter((i) => state[i.id] === 'failed')
+  const failed = items.filter((i) => stateOf(i) === 'failed'), unsure = items.filter((i) => stateOf(i) === 'unconfirmed')
   const can = items.filter((i) => !i.fixed)
-  const left = can.filter((i) => state[i.id] !== 'stopping')
+  const left = can.filter((i) => stateOf(i) !== 'stopping')
   const ending = can.length > 0 && !left.length
   const stopAll = async () => {
     if (!left.length) return
@@ -97,6 +97,8 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
           <span className="bgwork-what tnum" aria-hidden="true" data-testid="bgwork-what">{line}</span>
           {failed.length
             ? <span className="bgwork-now failed" role="alert" data-testid="bgwork-failed">{failed.length === 1 ? t('Could not stop {name}', { name: failed[0]!.label }) : t('Could not stop {what}', { what: countsOf(failed) })}</span>
+            : unsure.length
+            ? <span className="bgwork-now failed" role="alert" data-testid="bgwork-failed">{t('May still be running: {what}', { what: unsure.length === 1 ? unsure[0]!.label : countsOf(unsure) })}</span>
             : <span className="bgwork-now" data-testid="bgwork-now">{newest?.label}</span>}
           <Button variant="ghost" size="sm" className="bgwork-more" data-testid="bgwork-details" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{t('Details')}</Button>
           <Button variant="ghost" size="sm" className="bgwork-stop" data-testid="bgwork-stop" aria-label={ending ? t('Stopping') : t('Stop all background work')} aria-disabled={ending || undefined} disabled={!can.length} onClick={() => void stopAll()}>{ending ? t('Stopping') : t('Stop')}</Button>
@@ -104,20 +106,20 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
       )}
       {open && n > 0 && (
         <Popover ref={list} anchor={row} side="top" sameWidth onClose={() => setOpen(false)} role="dialog" label={t('Background work')} className="bgwork-list">
-          <List items={items} state={state} onStop={stop} onOpen={onOpen && ((i) => { setOpen(false); onOpen(i) })} onShow={onShow && ((i) => { setOpen(false); onShow(i) })} log={log} />
+          <List items={items} stateOf={stateOf} onStop={stop} onOpen={onOpen && ((i) => { setOpen(false); onOpen(i) })} onShow={onShow && ((i) => { setOpen(false); onShow(i) })} log={log} />
         </Popover>
       )}
     </div>
   )
 }
 
-function List({ items, state, onStop, onOpen, onShow, log }: Omit<BackgroundWorkProps, 'onStop'> & { state: Record<string, Stop>; onStop: (id: string) => void }) {
+function List({ items, stateOf, onStop, onOpen, onShow, log }: Omit<BackgroundWorkProps, 'onStop'> & { stateOf: (i: WorkItem) => ReturnType<typeof stopOf>; onStop: (id: string) => void }) {
   const now = useNow(1000, items.some((i) => i.startedAt))
   const [logId, setLogId] = useState<string | null>(null)
   return (
     <ul>
       {items.map((i) => {
-        const st = state[i.id]
+        const st = stateOf(i)
         return (
           <li key={i.id} data-testid="bgwork-item" data-kind={i.kind}>
             <div className="bgwork-item">
@@ -125,7 +127,7 @@ function List({ items, state, onStop, onOpen, onShow, log }: Omit<BackgroundWork
               {i.opens && onOpen
                 ? <Tip label={i.label} whenCut><Button variant="ghost" size="sm" className="bgwork-name" data-testid="bgwork-open" onClick={() => onOpen(i)}>{i.label}</Button></Tip>
                 : <Tip label={i.label} whenCut><span className="bgwork-name truncate">{i.label}</span></Tip>}
-              {st === 'failed' && <span className="bgwork-bad">{t('Could not stop')}</span>}
+              {(st === 'failed' || st === 'unconfirmed') && <span className="bgwork-bad">{st === 'failed' ? t('Could not stop') : t('May still be running')}</span>}
               <span className="bgwork-kind">{kindName(i.kind)}</span>
               {i.note && <span className="bgwork-note truncate">{i.note}</span>}
               {i.startedAt !== undefined && <span className="bgwork-time tnum">{elapsed(i.startedAt, now)}</span>}

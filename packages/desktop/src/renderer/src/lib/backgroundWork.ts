@@ -17,7 +17,12 @@ export interface WorkItem {
   opens?: boolean
   /** It has a place in the transcript to jump to. */
   shows?: boolean
+  /** How a stop of it is going, from a source that keeps track: under way, or not confirmed (it may still be running, and can be asked again). Any window reads it, and so does a reload. */
+  stop?: 'stopping' | 'unconfirmed'
 }
+/** A stop as the row shows it. `own`: what this row knows of its last press; it counts until the source has a word on that stop. */
+export const stopOf = (item: Pick<WorkItem, 'stop'>, own?: 'stopping' | 'failed'): 'stopping' | 'unconfirmed' | 'failed' | undefined =>
+  item.stop === 'stopping' || own === 'stopping' ? 'stopping' : item.stop ?? own
 
 const ORDER: readonly WorkKind[] = ['agent', 'command', 'monitor', 'workflow', 'task']
 const counted = (k: WorkKind, n: number): string =>

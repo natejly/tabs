@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { CodeEvent, CodeTask, Task } from '@boathouse/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup as html } from 'react-dom/server'
-import { countsOf, followLog, newestOf, oneLine, waitingLine, type WorkKind } from '../renderer/src/lib/backgroundWork'
+import { countsOf, followLog, newestOf, oneLine, stopOf, waitingLine, type WorkKind } from '../renderer/src/lib/backgroundWork'
 import { runsOf, workerItems, workerRuns } from '../renderer/src/plugins/workers/items'
 import { callOf, backgroundItems, workKind } from '../renderer/src/plugins/claude-code/tab/backgroundItems'
 
@@ -90,6 +90,17 @@ test('a follow-up queued behind a worker is the same worker: one item, and a sto
   assert.deepEqual(workerItems(runs, { model: () => 'Sonnet 5.5' }), [{ id: 'w1', kind: 'agent', label: 'and then this', startedAt: 1, note: 'Stalled \u00b7 Sonnet 5.5', opens: true }])
   assert.deepEqual(runsOf(runs, 'w1').map((r) => r.id), ['w1', 'w2'])
 })
+test('a stop is read off the job itself: under way, then not confirmed, in any window and after a reload', () => {
+  const stop = (o: Partial<Task>) => workerItems([job('sh', { kind: 'shell', ...o })])[0]!.stop
+  assert.equal(stop({}), undefined)
+  assert.equal(stop({ stoppingAt: 5 }), 'stopping')
+  assert.equal(stop({ stoppingAt: 5, stopFailedAt: 6 }), 'unconfirmed')
+  // `own`: what this row knows of its last press
+  assert.equal(stopOf({ stop: 'stopping' }, 'failed'), 'stopping', 'ten seconds are over, but the server is still at it')
+  assert.equal(stopOf({ stop: 'unconfirmed' }, 'stopping'), 'stopping', 'pressed again')
+  assert.equal(stopOf({ stop: 'unconfirmed' }, 'failed'), 'unconfirmed')
+  assert.deepEqual([stopOf({}, 'stopping'), stopOf({}, 'failed'), stopOf({})], ['stopping', 'failed', undefined], 'work that reports no stop: the press and the clock')
+})
 
 test('an open log follows the output: read again after each answer, a miss keeps what is shown, and closing it ends the reads', async (ctx) => {
   ctx.mock.timers.enable({ apis: ['setTimeout'] })
@@ -125,4 +136,12 @@ test('the row: mark, counts, the newest description, Details and Stop; empty it 
   assert.match(none, /role="status"/); assert.doesNotMatch(none, /bgwork-row|Stop|Details/)
   const fixed = html(createElement(BackgroundWork, { onStop: stop, items: [{ id: 'a', kind: 'agent', label: 'x', fixed: true }] }))
   assert.match(fixed, /data-testid="bgwork-stop"[^>]*disabled=""/)
+  // a stop the server reports, with nothing pressed in this window
+  const stopped = (...s: Partial<Task>[]) => html(createElement(BackgroundWork, { onStop: stop, items: workerItems(s.map((o, i) => job(`npm run dev ${i + 1}`, { kind: 'shell', startedAt: i, ...o }))) }))
+  const going = stopped({ stoppingAt: 5 })
+  assert.match(going, /Waiting on 1 command/); assert.match(going, /data-testid="bgwork-stop"[^>]*aria-disabled="true"[^>]*>.*Stopping</); assert.doesNotMatch(going, /bgwork-failed/)
+  const unsure = stopped({ stoppingAt: 5, stopFailedAt: 6 })
+  assert.match(unsure, /data-testid="bgwork-failed">May still be running: npm run dev 1</); assert.doesNotMatch(unsure, /aria-disabled="true"/); assert.match(unsure, />Stop</)
+  assert.match(stopped({ stoppingAt: 5, stopFailedAt: 6 }, { stoppingAt: 5, stopFailedAt: 6 }), /May still be running: 2 commands</)
+  assert.match(stopped({ stoppingAt: 5 }, {}), />Stop</, 'one of two is being stopped: the other still can be')
 })

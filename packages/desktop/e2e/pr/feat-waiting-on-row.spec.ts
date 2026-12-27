@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, openBotChat, setMainSize, SHOWN_CHAT, shownChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, setMainSize, SHOWN_CHAT, shownChat, stubApi, test } from '../fixtures'
 import { openSessionTab } from '../stage'
 
 // The "Waiting on ..." row above the message box: a coding session's (real server and routes, fake engine: "agents N", "commands N", "monitors N", "workflow N", "stuck commands N", "fgcommand") and a Bot chat's (scripted background workers).
@@ -222,6 +222,53 @@ test('a Bot chat: its background workers in the same row, one place only; stop o
     await expect(box).toHaveValue('a draft')
     await expect.poll(top).toBe(y)
   } finally { writeFileSync(env.fakeScript, before) }
+})
+
+test('a Bot chat: a stop its computer has not confirmed reads the same here, after a reload and in Details, however long it takes', async ({ page, env }, info) => {
+  const bot = (await call(env, 'POST', '/api/agents', { name: 'Waiting Box Bot' })).body.id as string
+  // no container runs here: the job is stubbed, and what the server would say about it comes over the app's own event stream
+  let job: Record<string, unknown> = { id: 'box-job', agentId: bot, kind: 'shell', title: 'npm run dev', status: 'running', where: 'box', pid: 4242, startedAt: Date.now() - 90_000 }, stops = 0
+  await stubApi(page, /^\/api\/tasks(\/box-job\/cancel)?$/, ({ method }) => (method === 'POST' ? (stops++, { json: { cancelled: true } }) : { json: [job] }))
+  await page.addInitScript(() => { const Real = window.EventSource, all: EventSource[] = ((window as any).__streams = []); window.EventSource = class extends Real { constructor(u: string | URL, o?: EventSourceInit) { super(u, o); all.push(this) } } })
+  const say = async (over: Record<string, unknown>) => { job = { ...job, ...over }; await page.evaluate((d) => { for (const s of (window as any).__streams) if (s.readyState === 1) s.dispatchEvent(new MessageEvent('task', { data: d })) }, JSON.stringify(job)) }
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Waiting Box Bot')
+  const row = page.locator(SHOWN_CHAT).getByTestId('bgwork-row'), stop = row.getByTestId('bgwork-stop'), failed = row.getByTestId('bgwork-failed'), item = page.getByTestId('bgwork-item')
+  await expect(row).toContainText('Waiting on 1 command')
+  await expect(stop).toHaveText('Stop')
+
+  await stop.click()
+  await expect(stop).toHaveText('Stopping')
+  await say({ stoppingAt: Date.now() })
+  await page.waitForTimeout(11_000) // past the row's own patience (10 s): the server is still at it
+  await expect(stop).toHaveText('Stopping')
+  await expect(stop).toHaveAttribute('aria-disabled', 'true')
+  await expect(failed).toHaveCount(0)
+
+  await say({ stopFailedAt: Date.now() })
+  await expect(failed).toHaveText('May still be running: npm run dev')
+  await expect(stop).toHaveText('Stop')
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Waiting Box Bot')
+  await expect(failed).toHaveText('May still be running: npm run dev')
+  await shot(page, 'bot-unconfirmed', info.project.name)
+  await row.getByRole('button', { name: 'Details' }).click()
+  await expect(item).toContainText('May still be running')
+  await shot(page, 'bot-unconfirmed-details', info.project.name)
+
+  await item.getByTestId('bgwork-item-stop').click() // ask again: the server tries now
+  await expect(item.getByTestId('bgwork-item-stop')).toHaveText('Stopping')
+  await expect(item).not.toContainText('May still be running')
+  expect(stops).toBe(2)
+  await say({ stopFailedAt: undefined })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Waiting Box Bot')
+  await expect(stop, 'a stop under way is one after a reload too').toHaveText('Stopping')
+  await say({ stoppingAt: undefined, status: 'cancelled' })
+  await expect(row).toHaveCount(0)
 })
 
 test('Dev mode: an open worker log follows the output', async ({ page, env }, info) => {

@@ -1,7 +1,7 @@
 import type { Task } from '@boathouse/protocol'
 import { t } from '../../../../shared/i18n'
 import { oneLine, type WorkItem, type WorkKind } from '../../lib/backgroundWork'
-import { workerState } from '../../lib/tasks'
+import { stopState, workerState } from '../../lib/tasks'
 
 const KIND: Partial<Record<Task['kind'], WorkKind>> = { subagent: 'agent', shell: 'command', build: 'command' }
 /** A follow-up queues behind the run it continues, so a worker is one item however many runs it has waiting. */
@@ -16,8 +16,8 @@ export const runsOf = (runs: readonly Task[], id: string): Task[] => runs.filter
 
 export function workerItems(runs: readonly Task[], o: { /** A run's model as the owner reads it. */ model?: (id: string) => string; dev?: boolean } = {}): WorkItem[] {
   return [...new Set(runs.map(worker))].map((id): WorkItem => {
-    const all = runsOf(runs, id), first = all[0]!, last = all.at(-1)!, state = workerState(first)
+    const all = runsOf(runs, id), first = all[0]!, last = all.at(-1)!, state = workerState(first), stop = stopState(first)
     const note = [state === 'stalled' ? t('Stalled') : state === 'needs you' ? t('Needs you') : state === 'idle' ? t('Idle') : '', last.model && o.model ? o.model(last.model) : '', o.dev && first.pid ? t('pid {n}', { n: first.pid }) : ''].filter(Boolean).join(' \u00b7 ')
-    return { id, kind: KIND[first.kind] ?? 'task', label: oneLine(last.title), startedAt: first.startedAt, ...(note ? { note } : {}), ...(first.kind === 'subagent' ? { opens: true } : {}) }
+    return { id, kind: KIND[first.kind] ?? 'task', label: oneLine(last.title), startedAt: first.startedAt, ...(note ? { note } : {}), ...(first.kind === 'subagent' ? { opens: true } : {}), ...(stop ? { stop: stop === 'stopping' ? stop : 'unconfirmed' } : {}) }
   }).sort((a, b) => a.startedAt! - b.startedAt!)
 }

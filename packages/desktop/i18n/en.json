@@ -2302,6 +2302,7 @@
   "Maximize": "Maximize",
   "May not be a memory": "May not be a memory",
   "May still be running": "May still be running",
+  "May still be running: {what}": "May still be running: {what}",
   "Maybe": "Maybe",
   "Me": "Me",
   "Me + Them": "Me + Them",
