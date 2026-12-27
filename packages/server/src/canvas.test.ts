@@ -4,10 +4,12 @@ import type { Canvas, CanvasVersion } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { applyOps, CANVAS_GUIDE, canvasTools, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { createFile } from './plugins/files/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
+import { putBlob } from './uploads/blobs.js'
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -270,6 +272,16 @@ test('embedImages stops where the page would pass its limit, however often one p
   assert.deepEqual([r.embedded, r.missing], [2, ['a.png']])
   assert.ok(r.html.length <= 9000)
 })
+
+test('html_render embeds one 12 MiB picture, and tells the Bot only the limit it has: the whole page', () => withCtx(async ({ ctx, a }) => {
+  const photo = Buffer.alloc(12 * 1_048_576, 7)
+  createFile(ctx, a, 'images/photo.png', '', 'owner', undefined, undefined, { kind: 'image', blobId: putBlob(ctx.cfg.dataRoot, photo), size: photo.length, mediaType: 'image/png' })
+  const out = await call(ctx, a, 'html_render', { title: 'P', html: '<img src="images/photo.png">' })
+  assert.match(out, /, 1 picture embedded\./)
+  assert.ok(ctx.store<Canvas>('canvases').get(/page (\S+) /.exec(out)![1]!)!.html.includes(photo.toString('base64')))
+  const sizes = canvasTools.find((t) => t.name === 'html_render')!.description.match(/\d+ Mi?B[^,;.)]*/g)
+  assert.deepEqual(sizes, [`${MAX_RENDER / 1_048_576} MiB page`])
+}))
 
 test('embedImages reads every way markup names a picture, and leaves what is not a name alone', () => {
   const D = 'data:image/png;base64,cGlj'

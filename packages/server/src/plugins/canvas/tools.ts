@@ -70,7 +70,7 @@ const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSession
 export const canvasTools: ToolDef[] = [
   {
     name: 'html_render',
-    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (10 MiB each, 25 MiB page); remote images and network requests are blocked, so embed data inline. Theme it with var(--bh-fg), --bh-bg, --bh-mute, --bh-line, --bh-accent, --bh-soft, --bh-chart-1..8; no page background, fluid width, no outer card or 100vh. A click may call tabs.draft(text) to quote a line into the owner\'s message box (unsent). Returns its id; change it with canvas_edit.',
+    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (25 MiB page); remote images and network requests are blocked, so embed data inline. Theme it with var(--bh-fg), --bh-bg, --bh-mute, --bh-line, --bh-accent, --bh-soft, --bh-chart-1..8; no page background, fluid width, no outer card or 100vh. A click may call tabs.draft(text) to quote a line into the owner\'s message box (unsent). Returns its id; change it with canvas_edit.',
     properties: { title: S('Page title'), html: S('The full HTML document') },
     required: ['title', 'html'],
     auditRedact: ['html'],
