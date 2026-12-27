@@ -1,4 +1,4 @@
-import type { CodeMediaRef } from '@boathouse/protocol'
+import type { CodeMediaRef } from '@tabs/protocol'
 import { useContext, useEffect, useState, type DragEvent } from 'react'
 import { FindTarget } from './FindTarget'
 import { errText } from '../../../api'

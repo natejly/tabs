@@ -1,5 +1,5 @@
 // Ratchet: no new one-offs where a primitive exists. Per-file ceilings for raw <button> and hand-rolled outside-press listeners in components, and a frozen list of -pop / -menu CSS classes.
-// Counts may only go down. When you migrate a file, run `UPDATE_UI_RATCHET=1 pnpm --filter @boathouse/desktop test` (or this one file) to lower the baseline in uiRatchet.baseline.json.
+// Counts may only go down. When you migrate a file, run `UPDATE_UI_RATCHET=1 pnpm --filter @tabs/desktop test` (or this one file) to lower the baseline in uiRatchet.baseline.json.
 // Use Button, Menu, Popover, Dialog, Tooltip from `ui` instead (docs/ui/REFERENCE.md).
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'

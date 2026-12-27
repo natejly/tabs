@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { globalShortcut, ipcMain, Notification, powerMonitor, shell } from 'electron'
 import { nativeNote } from './notify'
-import type { DictationPrefs } from '@boathouse/protocol'
+import type { DictationPrefs } from '@tabs/protocol'
 import { dictationDesktop } from '../renderer/src/plugins/dictation'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import type { IpcHandle } from './ipc'
@@ -37,7 +37,7 @@ const stopGraceful = (c: ChildProcess) => {
 
 export function dictationMainPlugin(d: { handle: IpcHandle }): DesktopPlugin {
   // Not on Windows/Linux, and not in e2e: nothing registers, nothing spawns.
-  const live = process.platform === 'darwin' && process.env.BOATHOUSE_E2E !== '1'
+  const live = process.platform === 'darwin' && process.env.TABS_E2E !== '1'
   let actBins: ReturnType<typeof bundleBins> | null = null
   const toast = (text: string) => { if (Notification.isSupported()) nativeNote({ title: 'Tabs', body: text, silent: true }).show() }
   const ctl = createDictationController({

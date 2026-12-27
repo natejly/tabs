@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, type AvatarSpec } from '@boathouse/protocol'
+import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, type AvatarSpec } from '@tabs/protocol'
 import { PebbleShape } from '../renderer/src/components/Pebble'
 
 const none: AvatarSpec = { glyph: 'none', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'blue' } }

@@ -1,4 +1,4 @@
-import type { CloudState } from '@boathouse/protocol'
+import type { CloudState } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -27,7 +27,7 @@ function setupCommand(ctx: Ctx): string {
   const all = accounts(ctx).list()
   const email = all.length === 1 && SHELL_EMAIL.test(all[0]!.email) ? all[0]!.email : 'YOUR_GOOGLE_EMAIL'
   const id = creds(ctx)?.id
-  return `pnpm --filter @boathouse/cloud run setup --email=${email} --client=${id && /^[\w.-]+$/.test(id) ? id : 'YOUR_GOOGLE_CLIENT_ID'}`
+  return `pnpm --filter @tabs/cloud run setup --email=${email} --client=${id && /^[\w.-]+$/.test(id) ? id : 'YOUR_GOOGLE_CLIENT_ID'}`
 }
 
 async function view(ctx: Ctx): Promise<CloudState> {

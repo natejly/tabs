@@ -1,8 +1,8 @@
-import type { ChromeCookie } from '@boathouse/protocol'
+import type { ChromeCookie } from '@tabs/protocol'
 import type { CdpClient } from '../../slots.js'
 
-export { hostMatches } from '@boathouse/protocol'
-import { hostMatches } from '@boathouse/protocol'
+export { hostMatches } from '@tabs/protocol'
+import { hostMatches } from '@tabs/protocol'
 
 interface Live { name: string; domain: string; path: string; secure?: boolean }
 const live = async (cdp: CdpClient): Promise<Live[]> => ((await cdp.send('Storage.getCookies', {})) as { cookies?: Live[] }).cookies ?? []

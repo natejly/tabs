@@ -1,4 +1,4 @@
-import { isElevatedMode, MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES, type Crew, type MissionStep, type StepEffect, type StepMode, type StepReturnType } from '@boathouse/protocol'
+import { isElevatedMode, MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES, type Crew, type MissionStep, type StepEffect, type StepMode, type StepReturnType } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 
 const clip = (s: unknown, n: number): string => (typeof s === 'string' ? s.trim() : '').slice(0, n)

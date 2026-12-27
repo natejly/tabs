@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import { promisify } from 'node:util'
-import type { HostLoad } from '@boathouse/protocol'
+import type { HostLoad } from '@tabs/protocol'
 
 const run = promisify(execFile)
 const GB = 1024 ** 3

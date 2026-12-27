@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { spawnServer } from '../serverProc'
 
-// Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER, which echoes each message it is sent as "Fake session got: ..."). No window: the goal path is the server's.
+// Real server and routes, fake engine (TABS_FAKE_PROVIDER, which echoes each message it is sent as "Fake session got: ..."). No window: the goal path is the server's.
 // A /goal reaches the engine exactly once, as its own command: through a double send, an interrupt, a server restart and a resume. The transcript shows it once, as one note.
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -21,7 +21,7 @@ const api = async (method: string, path: string, body?: unknown) => {
   return r.json() as Promise<any>
 }
 const start = async () => {
-  server = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake' })
+  server = spawnServer(serverDir, { PORT: String(port), TABS_E2E_CLEANUP: root, TABS_DATA_ROOT: join(root, 'data'), TABS_FAKE_PROVIDER: '1', TABS_CODE_MEM_LEVEL: '100', ANTHROPIC_API_KEY: 'sk-ant-fake' })
   for (let i = 0; ; i++) {
     if (i > 120) throw new Error('server did not start')
     try { if ((await fetch(`${url()}/health`)).ok) break } catch { /* not yet */ }
@@ -42,7 +42,7 @@ const count = (xs: string[], re: RegExp) => xs.filter((t) => re.test(t)).length
 
 test.beforeAll(async ({}, info) => {
   test.skip(info.project.name !== 'large-dark', 'one run is enough: this spec owns its server')
-  root = mkdtempSync(join(tmpdir(), 'boathouse-goal-'))
+  root = mkdtempSync(join(tmpdir(), 'tabs-goal-'))
   mkdirSync(join(root, 'data'), { recursive: true })
   port = await freePort()
   await start()

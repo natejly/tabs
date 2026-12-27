@@ -1,9 +1,10 @@
-import type { ComputerCode, LocalComputer, LocalServing } from '@boathouse/protocol'
+import type { ComputerCode, LocalComputer, LocalServing } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { rich } from '../../lib/i18nRich'
 
 const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'no-tailscale': 'Tailscale is not installed on this computer.',
@@ -50,7 +51,7 @@ export function ServeComputers({ again = 0 }: { again?: number }) {
   )
 }
 
-const STUCK_MS = 45_000 // paired but no connection this long: point at `boathouse-daemon status` on that computer
+const STUCK_MS = 45_000 // paired but no connection this long: point at `tabs-daemon status` on that computer
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /**
@@ -110,7 +111,9 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {expired && <Banner kind="warn">{t('This code expired before a computer used it. Get a new code.')}</Banner>}
         {!connected && (
           <>
-            <p className="hint">{t('First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with')} <span className="mono">{t('pnpm install')}</span> {t('done. In that folder, run')} <span className="mono">{t('./bin/boathouse-daemon install-cli')}</span> {t('once.')}</p>
+            <p className="hint">{t('First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with')} <span className="mono">{t('pnpm install')}</span> {t('done. In that folder, run')} <span className="mono">{t('./bin/tabs-daemon install-cli')}</span> {t('once.')}</p>
+            {/* A copy from before the rename has only the old command; the current one keeps it too, so this works either way. */}
+            <p className="hint">{rich('If that computer does not find <c>tabs-daemon</c>, it was set up under the old name: use <c>boathouse-daemon</c> instead.', { c: (x) => <span className="mono">{x}</span> })}</p>
             <p className="hint">{t('The code gives that computer full control of this server, like you. Only use it on a computer you own.')}</p>
           </>
         )}
@@ -139,7 +142,7 @@ function JoinStatus({ joined, now }: { joined: (LocalComputer & { at: number }) 
   if (!joined) return <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for the other computer…')}</div>
   if (joined.online) return <div className="pair-status" role="status"><span className="dot ok" aria-hidden /> <span><strong>{joined.label}</strong> {t('is connected. It can now run tools for this server.')}</span></div>
   if (now - joined.at > STUCK_MS) return (
-    <Banner kind="warn"><strong>{joined.label}</strong> {t('paired but has not connected. On that computer,')} <span className="mono">{t('boathouse-daemon status')}</span> {t('says why.')}</Banner>
+    <Banner kind="warn"><strong>{joined.label}</strong> {t('paired but has not connected. On that computer,')} <span className="mono">{t('tabs-daemon status')}</span> {t('says why.')}</Banner>
   )
   return <div className="pair-status" role="status"><Spinner label={t('Connecting')} /> <span><strong>{joined.label}</strong> {t('paired. Waiting for it to connect…')}</span></div>
 }

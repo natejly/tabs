@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openSessionTab } from '../stage'
 
-// Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER). "agents N" makes the fake launch N background subagents (Agent call, "Async agent launched" result, task_started with tool_use_id);
+// Real server and routes, fake engine (TABS_FAKE_PROVIDER). "agents N" makes the fake launch N background subagents (Agent call, "Async agent launched" result, task_started with tool_use_id);
 // "finish agent K" sends the task_notification. The "Waiting on ..." row must follow the real start/end signals, settle when the process is ended, and stay clear after a resume.
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-agents-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {

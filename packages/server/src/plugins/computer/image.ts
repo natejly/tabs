@@ -1,13 +1,13 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { BoxImageInfo } from '@boathouse/protocol'
+import type { BoxImageInfo } from '@tabs/protocol'
 import { DISPLAY_BOX_IMAGE } from './docker.js'
 import { exec, type Exec } from './runtime.js'
 
 /** The box image's Dockerfile folder: staged beside the app's resources when packaged, the source tree otherwise. */
 export const boxContext = (env: NodeJS.ProcessEnv = process.env, here: string = import.meta.dirname): string =>
-  env.BOATHOUSE_RESOURCES ? path.join(env.BOATHOUSE_RESOURCES, 'docker/box-display') : path.resolve(here, '../../../docker/box-display')
+  env.TABS_RESOURCES ? path.join(env.TABS_RESOURCES, 'docker/box-display') : path.resolve(here, '../../../docker/box-display')
 
 // Apple's builder names the platform inside the bracket: `#18 [linux/arm64 13/14] RUN`.
 const STEP = /(?:^Step |\[(?:[^\]]*\s)?)(\d+)\/(\d+)\]?/

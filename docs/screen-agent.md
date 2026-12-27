@@ -91,7 +91,7 @@ Nothing new is exposed. A phone or another computer reaches this server the way 
 - `loop.turnread.test.ts`: `TurnState.read`, the list of the owner's messages a turn has read, which is how the tool finds the command, and `TurnState.round`, which tells calls of one reply from later ones.
 - `plugins/computer/ordinary-turn.test.ts`: what the `computer` tool judges, shows and sends in a turn without a run. It passes on the code from before this plugin too.
 - `packages/desktop/e2e/pr/freefall-driven-bot-computer-c7b3.spec.ts`: the Labs switch, the slash command and the run card.
-- `live.apple.test.ts`, opt-in on a Mac with Apple containers: `BOATHOUSE_LIVE_SCREENAGENT=1` runs a typed command on a real Bot computer with a scripted planner (no model usage). `BOATHOUSE_LIVE_SCREENAGENT_MODEL=1` adds a run planned by the owner's signed-in Claude, which spends plan usage. There is no such test for Docker.
+- `live.apple.test.ts`, opt-in on a Mac with Apple containers: `TABS_LIVE_SCREENAGENT=1` runs a typed command on a real Bot computer with a scripted planner (no model usage). `TABS_LIVE_SCREENAGENT_MODEL=1` adds a run planned by the owner's signed-in Claude, which spends plan usage. There is no such test for Docker.
 
 ## Known limits
 

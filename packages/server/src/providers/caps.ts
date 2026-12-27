@@ -1,5 +1,5 @@
-import { isLocalRun } from '@boathouse/protocol'
-import type { AnyProviderId, ModelCapsInfo } from '@boathouse/protocol'
+import { isLocalRun } from '@tabs/protocol'
+import type { AnyProviderId, ModelCapsInfo } from '@tabs/protocol'
 import { OPENAI_MODELS, priceOf, splitModel } from './models.js'
 import { listedModel, overrideOf } from './registry.js'
 

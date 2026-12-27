@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { contrast, MATE_COLORS, plainAct } from '@boathouse/protocol'
+import { contrast, MATE_COLORS, plainAct } from '@tabs/protocol'
 import { contrastOn } from '../renderer/src/lib/botColor'
 import { CHEAT_SHEET } from '../renderer/src/lib/shortcuts'
 import { CODE_KEYS } from '../renderer/src/plugins/claude-code/tab/keys'

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { createAudit } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath } from './deny.js'
 import { scrubEnv } from './env.js'
@@ -54,7 +54,7 @@ test('deniedCommand negatives', () => {
 test('scrubEnv strips secrets, keeps the rest', () => {
   const out = scrubEnv({
     ANTHROPIC_API_KEY: 'a', CLAUDE_KEY: 'b', GITHUB_TOKEN: 'c', AWS_SECRET_ACCESS_KEY: 'd', OPENAI_API_KEY: 'e',
-    BOATHOUSE_UC_CREDENTIAL: 'f', MY_PASSWORD: 'g', PATH: '/bin', HOME: '/h', LANG: 'en_US.UTF-8',
+    TABS_UC_CREDENTIAL: 'f', MY_PASSWORD: 'g', PATH: '/bin', HOME: '/h', LANG: 'en_US.UTF-8',
   })
   assert.deepEqual(Object.keys(out).sort(), ['HOME', 'LANG', 'PATH'])
 })
@@ -124,21 +124,21 @@ test('flipping halted cancels a running sleep within ~2 s', async () => {
   assert.ok(exit && exit.type === 'control' && exit.signal === 'SIGKILL')
 })
 
-test('spawned shell has BOATHOUSE_AGENT=1 and none of the secrets', async () => {
+test('spawned shell has TABS_AGENT=1 and none of the secrets', async () => {
   settings.halted = false
   const saved = { ...process.env }
   Object.assign(process.env, {
     ANTHROPIC_API_KEY: 'sk-ant-LEAK', GITHUB_TOKEN: 'ghp_LEAK', AWS_SECRET_ACCESS_KEY: 'aws_LEAK',
-    OPENAI_API_KEY: 'sk-LEAK', BOATHOUSE_UC_CREDENTIAL: 'uc_LEAK', MY_PASSWORD: 'pw_LEAK', CLAUDE_KEY: 'ck_LEAK',
+    OPENAI_API_KEY: 'sk-LEAK', TABS_UC_CREDENTIAL: 'uc_LEAK', MY_PASSWORD: 'pw_LEAK', CLAUDE_KEY: 'ck_LEAK',
   })
   try {
     const { frames, ex } = setup()
     await ex.handle(exec('e', 'env'))
     const text = out(frames)
-    assert.match(text, /^BOATHOUSE_AGENT=1$/m)
+    assert.match(text, /^TABS_AGENT=1$/m)
     assert.match(text, /^PATH=/m)
     assert.doesNotMatch(text, /LEAK/)
-    for (const k of ['ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'OPENAI_API_KEY', 'BOATHOUSE_UC_CREDENTIAL', 'MY_PASSWORD', 'CLAUDE_KEY'])
+    for (const k of ['ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'OPENAI_API_KEY', 'TABS_UC_CREDENTIAL', 'MY_PASSWORD', 'CLAUDE_KEY'])
       assert.doesNotMatch(text, new RegExp(`^${k}=`, 'm'))
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
@@ -148,7 +148,7 @@ test('spawned shell has BOATHOUSE_AGENT=1 and none of the secrets', async () => 
 
 test('audit log is 0600 and holds no command text, upload content or credential', async () => {
   settings.halted = false
-  process.env.BOATHOUSE_UC_CREDENTIAL = 'uc_SECRETVALUE'
+  process.env.TABS_UC_CREDENTIAL = 'uc_SECRETVALUE'
   try {
     const { frames, ex, auditFile } = setup()
     await ex.handle(exec('a1', 'echo UNIQUECMDTEXT_12345'))
@@ -160,7 +160,7 @@ test('audit log is 0600 and holds no command text, upload content or credential'
     assert.ok(log.includes('"requestId":"a1"') && log.includes('"ev":"exit"'))
     for (const s of ['UNIQUECMDTEXT', 'UNIQUEUPLOADBODY', body, 'SECRETVALUE'])
       assert.ok(!log.includes(s), s)
-  } finally { delete process.env.BOATHOUSE_UC_CREDENTIAL }
+  } finally { delete process.env.TABS_UC_CREDENTIAL }
 })
 
 test('exec with a shell the daemon lacks is refused; shell zsh runs as before', async () => {

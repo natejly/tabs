@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { BLADE_COLORS, bubblePair, bubbleTone, contrast, oklab } from '@boathouse/protocol'
+import { BLADE_COLORS, bubblePair, bubbleTone, contrast, oklab } from '@tabs/protocol'
 
 const hexes = [...Object.values(BLADE_COLORS), '#000000', '#ffffff', '#ffff00', '#0000ff']
 for (let i = 0; i < 200; i++) hexes.push('#' + [(i * 37) % 256, (i * 91 + 13) % 256, (i * 151 + 7) % 256].map((v) => v.toString(16).padStart(2, '0')).join(''))

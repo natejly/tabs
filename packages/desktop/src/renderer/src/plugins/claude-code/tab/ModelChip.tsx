@@ -1,4 +1,4 @@
-import { engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEngineOption, type CodeSession } from '@tabs/protocol'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'

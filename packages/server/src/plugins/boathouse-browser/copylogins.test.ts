@@ -3,12 +3,12 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import WebSocket from 'ws'
-import type { ChromeCookie, ChromeGrant, RelayReply, RelayRequest } from '@boathouse/protocol'
+import type { ChromeCookie, ChromeGrant, RelayReply, RelayRequest } from '@tabs/protocol'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { fillOrigin, fillSignIn } from './autofill.js'
 import { copiedLogins, copyLogins, signOutEverywhere, signOutSite } from './copy.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { setOverride } from './prefs.js'
 import { relayOf, relayOpts, relayUpgrades } from './relay.js'
 import * as B from './session.js'
@@ -26,7 +26,7 @@ const ck = (host: string, name = 'sid', value = SESSION): ChromeCookie => ({ hos
 
 /** A server-side browser that is just a cookie jar, plus a fake app (computer) with its own jar, both recording every command. */
 async function mk() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const jar: { name: string; domain: string; path: string; value: string; expires?: number; secure?: boolean }[] = []
@@ -159,7 +159,7 @@ test('sign out: cookies, sealed copy, vault rows and every app jar go for that s
 })
 
 test('an archived Bot is signed out once: the login is not listed or counted again while its browser never starts', async () => {
-  const t = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser]) // no app connected and no browser running
+  const t = makeCtx(new FakeClaude([]), undefined, [tabsBrowser]) // no app connected and no browser running
   cleanups.push(t.cleanup)
   const ada = t.ctx.agents.create({ name: 'Ada' }).id
   t.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g-ada', agentId: ada, site: 'example.org', importedAt: 1, cookieCount: 1, status: 'active', machine: 'your Mac', source: 'copied' })
@@ -223,7 +223,7 @@ test('no-leak: the server fills the form, and neither the page snapshot, the pag
   const { state } = pageSession(t)
   const c = { ctx: t.ctx, t: { agent: t.bot }, turn: {} as any, signal: new AbortController().signal, attach() {} } as any
   const run = (input: Record<string, unknown>) => browserTool.run({ _allowed: true, ...input }, c).catch((e: Error) => `ERR ${e.message}`)
-  const scrub = (text: string) => boathouseBrowser.scrubToolResult!(t.ctx, t.bot, 'boathouse_browser', text)
+  const scrub = (text: string) => tabsBrowser.scrubToolResult!(t.ctx, t.bot, 'boathouse_browser', text)
   const outputs: string[] = []
   outputs.push(scrub(String(await run({ action: 'read_page' }))))
   assert.deepEqual(state.filledWith, [PASSWORD], 'the engine filled the field once')

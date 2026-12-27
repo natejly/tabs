@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Bookmark } from '@boathouse/protocol'
+import type { Bookmark } from '@tabs/protocol'
 import { BAR_ITEM, bookmarksSubmenu, withBookmarks } from '../main/bookmarksMenuLogic'
 
 const b = (id: string, o: Partial<Bookmark> = {}): Bookmark => ({ id, kind: 'url', parent: 'bar', title: id, url: `https://${id}.com/`, pos: 0, at: 1, ...o })

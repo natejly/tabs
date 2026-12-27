@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { siteOfUrl } from '../../../../shared/webUrl'
 import { errText } from '../../api'

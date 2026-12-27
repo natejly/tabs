@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
+import type { Entry, EntryBody, TurnStats } from '@tabs/protocol'
 import { NO_ROOM } from '../main/saveStream'
 import { isSettledCard, decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle, toolCalls, toolCallsPatch, zenPatch } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'

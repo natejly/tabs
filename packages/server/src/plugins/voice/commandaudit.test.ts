@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Hono } from 'hono'
-import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { makeVoice } from './index.js'
 

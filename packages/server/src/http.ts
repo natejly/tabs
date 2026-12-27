@@ -4,8 +4,8 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, MESSAGE_FILES, MESSAGE_IMAGES, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
-import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, MESSAGE_FILES, MESSAGE_IMAGES, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@tabs/protocol'
+import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@tabs/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -14,7 +14,7 @@ import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
 import { ownerSeen } from './ownerseen.js'
 import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -252,7 +252,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
         for (const e of replay.entries) sendEntry(e, true)
         while (!stream.aborted) {
-          await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
+          await stream.sleep(Number(process.env.TABS_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
           if (stream.aborted || (principal.kind !== 'owner' || (principal.via && principal.via !== CLI_VIA)) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
           if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
         }

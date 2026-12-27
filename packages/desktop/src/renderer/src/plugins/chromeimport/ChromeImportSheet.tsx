@@ -1,5 +1,5 @@
-import { SEARCH_ENGINES, SETTINGS_PATHS } from '@boathouse/protocol'
-import type { BrowserSourceId, OwnerCounts, OwnerPeek, OwnerProfile, OwnerRunResult, OwnerSource, OwnerWant } from '@boathouse/protocol'
+import { SEARCH_ENGINES, SETTINGS_PATHS } from '@tabs/protocol'
+import type { BrowserSourceId, OwnerCounts, OwnerPeek, OwnerProfile, OwnerRunResult, OwnerSource, OwnerWant } from '@tabs/protocol'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
 import { notifyError, useApp } from '../../context'
@@ -11,7 +11,7 @@ import { t, tn } from '../../../../shared/i18n'
 import './chromeimport.css'
 
 /**
- * "Bring your Chrome into Boathouse": profile, what to bring, progress, then counts. The import runs in desktop main (window.desktop.chromeOwner);
+ * "Bring your Chrome into Tabs": profile, what to bring, progress, then counts. The import runs in desktop main (window.desktop.chromeOwner);
  * nothing here sees a password or cookie value, and nothing talks to a Bot or a model. `onOpenFavorites` fires from the done state's "Open my favorites".
  */
 export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline = false }: { onClose(): void; onImported?(c: OwnerCounts): void; onOpenFavorites?(): void; /** First-run step: the same body in the page instead of a Modal. Skip and Continue both call `onClose`. */ inline?: boolean }) {

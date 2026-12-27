@@ -1,4 +1,4 @@
-import { SNOOZE_FOREVER, type CodeSession } from '@boathouse/protocol'
+import { SNOOZE_FOREVER, type CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { procEnv } from './procs.js'

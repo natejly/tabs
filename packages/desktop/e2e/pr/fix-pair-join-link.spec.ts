@@ -27,7 +27,7 @@ test('Add a computer shows a copyable join link and the command for the same cod
   const link = (await app.locator('.cmd-box code').textContent())!
   expect(link).toMatch(/^boathouse:\/\/join\?v=1&n=[A-Za-z0-9_-]+$/)
   const nodes = JSON.parse(Buffer.from(new URL(link).searchParams.get('n')!, 'base64url').toString('utf8')) as { url: string; code: string }[]
-  await expect(term.locator('.cmd-box code')).toHaveText(`boathouse-daemon join ${nodes[0]!.url} ${nodes[0]!.code}`)
+  await expect(term.locator('.cmd-box code')).toHaveText(`tabs-daemon join ${nodes[0]!.url} ${nodes[0]!.code}`)
   await expect(app.getByText('Settings > Serving > Pair another computer')).toBeVisible()
   await app.getByRole('button', { name: 'Copy' }).click()
   await expect(app.getByRole('button', { name: 'Copied' })).toBeVisible()

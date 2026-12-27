@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { Readable, Writable } from 'node:stream'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
-import type { AuthorizedBy, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { AuthorizedBy, RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { OFFLINE_MESSAGE, SPAWN_UNSUPPORTED, machineCanSpawn, type Bridge } from './bridge.js'
 import { uid } from './util.js'
 

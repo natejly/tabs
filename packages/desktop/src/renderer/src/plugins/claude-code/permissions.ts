@@ -1,4 +1,4 @@
-import type { CodePermissions } from '@boathouse/protocol'
+import type { CodePermissions } from '@tabs/protocol'
 import { msg } from '../../../../shared/i18n'
 
 export const MODES: { value: CodePermissions['mode']; label: string; hint: string }[] = [

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { Agent, BotFile } from '@boathouse/protocol'
+import type { Agent, BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { forgetItem } from '../core/ctxindex.js'

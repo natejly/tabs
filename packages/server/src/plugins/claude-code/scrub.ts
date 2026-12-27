@@ -2,7 +2,7 @@
  * Extra scrubbing for text that leaves the machine as model input (the commit-message suggestion and the review guide), on top of redactSecrets: shapes it misses.
  * Deliberately blunt: a false hit costs a word of context, a miss leaks a secret.
  */
-import { URL_CREDS } from '@boathouse/protocol/redact'
+import { URL_CREDS } from '@tabs/protocol/redact'
 
 const HIDDEN = '[redacted]'
 export const LINE_CAP = 1000

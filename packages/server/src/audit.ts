@@ -2,7 +2,7 @@ import { log } from './log.js';
 import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AuditEvent } from '@boathouse/protocol'
+import type { AuditEvent } from '@tabs/protocol'
 import { currentVia } from './actor.js'
 import type { DB } from './db.js'
 import { redactSecrets } from './redact.js'

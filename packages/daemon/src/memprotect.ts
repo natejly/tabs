@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 export const PROTECT_OOM_ADJ = -900
 
-export { deprioritize } from '@boathouse/protocol/priority'
+export { deprioritize } from '@tabs/protocol/priority'
 
 export interface ProtectTarget { unit: string; adj: number }
 export const dropInPath = (unit: string) => `/etc/systemd/system/${unit}.d/boathouse-oom.conf`

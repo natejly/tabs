@@ -1,4 +1,4 @@
-import { OP_REF, parseSecretRef, SECRET_PROVIDER_KIND, SECRET_PROVIDER_NAME, type SecretCheckResult, type SecretProviderBody, type SecretProviderMode, type SecretProviderView } from '@boathouse/protocol'
+import { OP_REF, parseSecretRef, SECRET_PROVIDER_KIND, SECRET_PROVIDER_NAME, type SecretCheckResult, type SecretProviderBody, type SecretProviderMode, type SecretProviderView } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'

@@ -1,4 +1,4 @@
-import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@boathouse/protocol'
+import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@tabs/protocol'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { aimSettings, landOn, onAim, takeAim } from '../lib/botSettings'
 import { formatRelative } from '../lib/format'

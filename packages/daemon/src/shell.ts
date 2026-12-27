@@ -25,7 +25,7 @@ export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: 
     cwd: o.cwd,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...scrubEnv(process.env), BOATHOUSE_AGENT: '1' },
+    env: { ...scrubEnv(process.env), TABS_AGENT: '1', BOATHOUSE_AGENT: '1' /* the owner's shell profile may test the old name */ },
   })
   let timedOut = false
   if (child.pid) live.add(child.pid)

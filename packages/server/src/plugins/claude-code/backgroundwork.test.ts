@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeTask } from '@boathouse/protocol'
+import type { CodeTask } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { fgStarted, Gate, init, installFake, newRec, setup, toolResult, toolUse, type Step } from './fakesdk.js'

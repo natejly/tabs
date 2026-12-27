@@ -1,9 +1,9 @@
 import type { ImportResult } from './components/onboarding/sections/projectsLogic'
-import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
+import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@tabs/protocol'
+import type { HostPressure, IntegrationsResponse, QuietHours } from '@tabs/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
@@ -11,11 +11,11 @@ import type { MemoryImportPreview } from './plugins/memory/importText'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
-} from '@boathouse/protocol'
-import type { Bookmark, BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+} from '@tabs/protocol'
+import type { Bookmark, BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@tabs/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@tabs/protocol'
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
@@ -55,7 +55,7 @@ export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number; perms?: GooglePerms; needsGrant?: boolean }
 /** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
 export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | 'builtin' | null; clientId?: string }
-/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
+/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Tabs reads (the owner's override, else Google's own flag) */
 export interface GoogleCalendar { id: string; name: string; color?: string; googleSelected: boolean; included: boolean }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
@@ -253,8 +253,8 @@ export const api = {
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
-  threadTags: (id: string, sid: string, tags: string[]) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
-  threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
+  threadTags: (id: string, sid: string, tags: string[]) => req<import('@tabs/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
+  threads: (id: string) => req<import('@tabs/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
@@ -640,7 +640,7 @@ export const api = {
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string, models?: string[]) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}), ...(models ? { models } : {}) }),
   // owner-defined OpenAI-compatible providers
-  /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
+  /** What Tabs believes about a model (context window, vision, ...), after the owner's overrides. */
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   /** Capabilities of every usable model in the connected lists (the picker's chips). */
   providerCaps: () => req<ModelCapsInfo[]>('GET', '/api/providers/caps'),

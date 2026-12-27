@@ -1,4 +1,4 @@
-import type { AppleSttEvent } from '@boathouse/protocol'
+import type { AppleSttEvent } from '@tabs/protocol'
 
 /** One stdin frame: kind byte, little-endian u32 length, payload. */
 export function sttFrame(kind: 'S' | 'A' | 'C' | 'D' | 'M', payload?: Uint8Array): Uint8Array {

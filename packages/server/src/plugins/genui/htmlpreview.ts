@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { THEMES } from '@boathouse/protocol'
+import { THEMES } from '@tabs/protocol'
 import { withRenderCsp } from '../../uploads/sandboxRender.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { CdpEvent } from '../boathouse-browser/session.js'

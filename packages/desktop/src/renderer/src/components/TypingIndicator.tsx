@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AvatarSpec } from '@boathouse/protocol'
+import type { Agent, AgentStatus, AvatarSpec } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppOptional } from '../context'
 import { botStyleOf } from '../lib/botColor'

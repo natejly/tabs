@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { OWNER_HOLD_MS } from '@boathouse/protocol'
+import { OWNER_HOLD_MS } from '@tabs/protocol'
 import { controlFor, epochOf, ownerInput, softHeld, take } from './control.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 import { relayOf } from './relay.js'
 import { webFetchTool } from '../web/tools.js'
 import * as B from './session.js'
@@ -169,7 +169,7 @@ test('soft hold: owner input between the first check and the dispatch refuses th
 
 test('soft hold: owner input keeps the Bot\'s browser from the idle sweep and the cap', async () => {
   const { ctx } = setup()
-  boathouseBrowser.start!(ctx)
+  tabsBrowser.start!(ctx)
   const s = B.browsersOf(ctx).sessions.get(bot)!
   s.lastUsed = Date.now() - 3_600_000
   relayOf(ctx).onOwnerInput!(bot, 'tA')

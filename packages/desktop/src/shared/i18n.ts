@@ -1,4 +1,4 @@
-import { UI_LANGUAGES, type UiLanguage } from '@boathouse/protocol'
+import { UI_LANGUAGES, type UiLanguage } from '@tabs/protocol'
 import { forPlatform } from './platformWords'
 
 /**

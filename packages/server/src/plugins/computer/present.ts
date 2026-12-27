@@ -1,4 +1,4 @@
-import type { Presentation } from '@boathouse/protocol'
+import type { Presentation } from '@tabs/protocol'
 import type { ToolDef } from '../../tools/types.js'
 
 // ponytail: small table on the first word; anything chained, piped or unknown gets no summary rather than a misleading one.

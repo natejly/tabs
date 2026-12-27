@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
+import { IN_USE_EXIT, lockHolder } from '@tabs/protocol/datalock'
 import { freePort, waitUntil } from './chaos/harness.js'
 import { answers, boot, folder, sleep, waited } from './datalock.helper.js'
 

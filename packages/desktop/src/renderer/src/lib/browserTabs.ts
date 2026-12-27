@@ -1,4 +1,4 @@
-import type { BrowserStep } from '@boathouse/protocol'
+import type { BrowserStep } from '@tabs/protocol'
 import { PINNED_PANELS, type StageItem } from './stage'
 import { sanitizeGroup, type SplitGroup } from './splitGrid'
 

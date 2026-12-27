@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, codeChecklist, codeChecklistCalls, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, codeChecklist, codeChecklistCalls, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'

@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { BrowserClientMsg, BrowserServerMsg } from '@boathouse/protocol'
+import type { BrowserClientMsg, BrowserServerMsg } from '@tabs/protocol'
 import type { CdpEvent, Session } from './session.js'
 
 /**

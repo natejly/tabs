@@ -1,4 +1,4 @@
-import type { InboxPublish } from '@boathouse/protocol'
+import type { InboxPublish } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'

@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
-import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { sqliteRows } from '@boathouse/protocol/linuxbrowser'
+import { deriveKey } from '@tabs/protocol/chromecrypto'
+import { sqliteRows } from '@tabs/protocol/linuxbrowser'
 import { favoriteTitle, siteName, tabSite } from '../shared/siteName'
 import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, topSites, forgetVisit, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
@@ -65,7 +65,7 @@ test('profiles: Local State names, emails, only real profile folders', () => {
 
 test('reader: decrypts cookies, passwords, bookmarks, history from fixture files and filters', async () => {
   const root = fixture()
-  const ours = () => readdirSync(tmpdir()).filter((n) => n.startsWith('boathouse-owner-chrome-'))
+  const ours = () => readdirSync(tmpdir()).filter((n) => n.startsWith('tabs-owner-chrome-'))
   const before = new Set(ours()) // another run (or a crashed one) may have left its own copy in the shared temp dir
   let asked = 0
   const steps: string[] = []
@@ -219,13 +219,13 @@ test('homeSites: first bookmarks and the latest distinct pages; nothing imported
   assert.deepEqual(r.recent.map((x) => x.url), ['https://b.test/', 'https://a.test/']) // newest first, the bookmarked address is not repeated
 })
 
-test('under BOATHOUSE_E2E=1 the real Chrome folder is never used: no override means an empty temp root, an override wins', () => {
+test('under TABS_E2E=1 the real Chrome folder is never used: no override means an empty temp root, an override wins', () => {
   const real = join(process.env.HOME ?? '/', 'Library', 'Application Support', 'Google', 'Chrome')
-  const e2e = resolveChromeRoot({ BOATHOUSE_E2E: '1' })
+  const e2e = resolveChromeRoot({ TABS_E2E: '1' })
   assert.ok(e2e && e2e !== real && e2e.startsWith(tmpdir()))
   assert.deepEqual(readProfiles(e2e).map((p) => p.dir), ['Default']) // the built-in empty fallback, not a real profile list
   assert.equal(readProfiles(e2e)[0]?.email, undefined)
-  assert.equal(resolveChromeRoot({ BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: '/fixture' }), '/fixture')
+  assert.equal(resolveChromeRoot({ TABS_E2E: '1', TABS_CHROME_ROOT: '/fixture' }), '/fixture')
   assert.equal(resolveChromeRoot({}), undefined)
 })
 

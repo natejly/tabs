@@ -1,5 +1,5 @@
 // The Bookmarks menu of the menu bar (Chrome's): Bookmark Manager, this tab, all tabs, the bar toggle, then the bar's bookmarks (folders as submenus) and Other Bookmarks. Pure: no electron imports.
-import type { Bookmark } from '@boathouse/protocol'
+import type { Bookmark } from '@tabs/protocol'
 import { menuTree, type MenuNode } from '../shared/bookmarks'
 import type { MenuTpl } from './menuLogic'
 import { msg } from '../shared/i18n'

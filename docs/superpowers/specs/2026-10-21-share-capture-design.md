@@ -4,7 +4,7 @@ Date: 2026-10-21. Branch: `share-capture` (off `build`).
 
 ## Why
 
-Nate wants to send things to Boathouse from anywhere on his Mac, without opening the app: the page he's reading, a selection, a link, a file in Finder.
+Nate wants to send things to Tabs from anywhere on his Mac, without opening the app: the page he's reading, a selection, a link, a file in Finder.
 
 ## Pieces
 
@@ -71,20 +71,20 @@ Bad input returns 400.
   - `host_permissions`: `http://localhost:4000/*`, `http://127.0.0.1:4000/*`, plus `optional_host_permissions` `https://*.ts.net/*`, requested when a Tailscale URL is saved.
 - **Options page:** server URL (select: `http://localhost:4000` or a custom Tailscale URL field), pairing token field, and a "Test connection" button.
 - **Popup:** shows "Send page" and "Send selection", an optional note box, and a status line.
-- **Context menus:** "Send page to Boathouse", "Send selection to Boathouse", "Send link to Boathouse".
+- **Context menus:** "Send page to Tabs", "Send selection to Tabs", "Send link to Tabs".
 - **Readable text:** `chrome.scripting.executeScript` on the active tab. It returns `document.title`, the selection and the readable text: `innerText` of `article`, then `main`, then `body`, collapsed whitespace, capped at 1 MB. Readability isn't vendored; add it if extraction quality turns out poor.
 - All fetches happen in the service worker. The token lives in `chrome.storage.local`.
-- **Safari:** `xcrun safari-web-extension-converter clients/browser-extension --macos-only --app-name "Boathouse Capture"`, then build and run it once in Xcode (signing to run locally). After that, enable it in Safari › Settings › Extensions (with "Allow unsigned extensions" in Develop if needed). The code uses only APIs Safari supports.
+- **Safari:** `xcrun safari-web-extension-converter clients/browser-extension --macos-only --app-name "Tabs Capture"`, then build and run it once in Xcode (signing to run locally). After that, enable it in Safari › Settings › Extensions (with "Allow unsigned extensions" in Develop if needed). The code uses only APIs Safari supports.
 
 ## macOS Quick Action
 
-- `clients/macos/boathouse-capture`: a POSIX sh plus `curl` script. It reads the URL and token from `~/.boathouse-capture` (two lines: `BOATHOUSE_URL=`, `BOATHOUSE_CAPTURE_TOKEN=`, file mode 600).
+- `clients/macos/boathouse-capture`: a POSIX sh plus `curl` script. It reads the URL and token from `~/.boathouse-capture` (two lines: `TABS_URL=`, `TABS_CAPTURE_TOKEN=`, file mode 600).
   - With file args, it posts each file as multipart.
   - With stdin, it posts text, with `kind=link` when the text is a single URL.
 - `clients/macos/install.sh`:
   - Copies the script to `~/.local/bin`.
   - Writes the config file, prompting for the token.
-  - Generates two Automator Quick Actions in `~/Library/Services/`: "Send to Boathouse" for text, and "Send Files to Boathouse" for files and folders in Finder. Each workflow is a "Run Shell Script" action calling the script.
+  - Generates two Automator Quick Actions in `~/Library/Services/`: "Send to Tabs" for text, and "Send Files to Tabs" for files and folders in Finder. Each workflow is a "Run Shell Script" action calling the script.
   - Shows a notification on success through `osascript`.
 - A real Share-sheet extension (app extension) needs an Xcode app target and signing. Deferred, and the Quick Action covers the same need.
 

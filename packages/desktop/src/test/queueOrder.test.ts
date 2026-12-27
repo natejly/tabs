@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { chatOrder, queuedLast } from '../renderer/src/lib/queueOrder'
 
 const um = (id: string, seq: number, queued?: boolean, deliveredSeq?: number, updatedSeq = seq) => ({ entryId: id, seq, updatedSeq, body: { kind: 'user_message', queued, deliveredSeq } }) as unknown as Entry

@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, Entry } from '@boathouse/protocol'
-import type { BoxResponse } from '@boathouse/protocol'
+import type { BotFile, Entry } from '@tabs/protocol'
+import type { BoxResponse } from '@tabs/protocol'
 import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -19,7 +19,7 @@ import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
-process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
+process.env.TABS_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
   assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')

@@ -1,4 +1,4 @@
-import type { Presentation } from '@boathouse/protocol'
+import type { Presentation } from '@tabs/protocol'
 import type { ToolDef } from '../../tools/types.js'
 import { urlItem } from '../web/present.js'
 import { PLACEHOLDER } from './resolve.js'

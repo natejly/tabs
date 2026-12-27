@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { NATIVE_ENGINES, type NativeEngine, type NativeListing, type NativeSession, type NativeTranscript } from '@boathouse/protocol'
+import { NATIVE_ENGINES, type NativeEngine, type NativeListing, type NativeSession, type NativeTranscript } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import { engineFor } from './engines.js'
@@ -21,7 +21,7 @@ const engineOk = (ctx: Ctx, e: NativeEngine): boolean => {
 }
 export const isNativeEngine = (v: unknown): v is NativeEngine => NATIVE_ENGINES.includes(v as NativeEngine)
 
-/** A native session another Boathouse record already continues (by the id it was adopted from, or the id its first resume forked to), keyed `engine:id` in lower case (a disk may spell an id in any case). */
+/** A native session another Tabs record already continues (by the id it was adopted from, or the id its first resume forked to), keyed `engine:id` in lower case (a disk may spell an id in any case). */
 const adoptedMap = (ctx: Ctx): Map<string, string> => {
   const m = new Map<string, string>()
   for (const s of sessions(ctx).list()) {
@@ -34,7 +34,7 @@ const adoptedMap = (ctx: Ctx): Map<string, string> => {
 }
 const RECENT_MS = 120_000
 
-/** The owner's own CLI sessions for an approved repo (its folder and its worktrees), each marked when a Boathouse session already resumes it, or when it was written to in the last two minutes. */
+/** The owner's own CLI sessions for an approved repo (its folder and its worktrees), each marked when a Tabs session already resumes it, or when it was written to in the last two minutes. */
 export async function listFor(ctx: Ctx, repoQuery: string, limit?: number): Promise<NativeListing> {
   const repo = matchRepo(ctx, repoQuery)
   if (!repo) throw new HttpError(404, 'No such approved repo. Approve the folder first.')
@@ -48,7 +48,7 @@ export async function listFor(ctx: Ctx, repoQuery: string, limit?: number): Prom
 const TERMINAL_MS = 10 * 60_000
 export interface TerminalRow { engine: NativeEngine; id: string; cwd: string; branch?: string; updatedAt: number; /** A `claude` process is running it now. */ running: boolean; /** The approved repo it is in; none = an unapproved folder (handing it over asks the owner to approve it). */ repo?: { id: string; label: string }; title: string }
 
-/** CLI sessions outside Boathouse that are not imported: running `claude` processes (any folder, however idle) and approved-repo transcripts written to in the last minutes. */
+/** CLI sessions outside Tabs that are not imported: running `claude` processes (any folder, however idle) and approved-repo transcripts written to in the last minutes. */
 export async function terminalSessions(ctx: Ctx, skipRoots: number[] = shellPids(ctx)): Promise<TerminalRow[]> {
   const have = adoptedMap(ctx), now = clock.now(), rows = new Map<string, TerminalRow>()
   const add = async (s: NativeSession, running: boolean): Promise<void> => {
@@ -74,7 +74,7 @@ export async function terminalSessions(ctx: Ctx, skipRoots: number[] = shellPids
   return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-/** Every Claude Code session on this computer, in any folder: the owner resumes any of them (an unapproved folder is approved by that click). `adopted` is the Boathouse session already continuing it. */
+/** Every Claude Code session on this computer, in any folder: the owner resumes any of them (an unapproved folder is approved by that click). `adopted` is the Tabs session already continuing it. */
 export async function allSessions(ctx: Ctx): Promise<(TerminalRow & { adopted?: string; messages: number })[]> {
   const have = adoptedMap(ctx)
   const out: (TerminalRow & { adopted?: string; messages: number })[] = []
@@ -123,7 +123,7 @@ const SEED = 60
 const inflight = new Map<string, Promise<{ session: Rec; already: boolean; warning?: string }>>()
 
 /**
- * Adopt: a Boathouse session record that continues a native session, in its worktree or the repo. Nothing runs here: the first message (or Resume) does, and that first
+ * Adopt: a Tabs session record that continues a native session, in its worktree or the repo. Nothing runs here: the first message (or Resume) does, and that first
  * resume FORKS the native session (a new id), so the owner's original history is never appended to and a terminal still running it is never raced.
  * Owner paths only (the route and the card's action); the caller names the Bot the session belongs to. The owner alone has it (`bots: []`): no Bot can message it until the owner hands it to one.
  * Imported text is untrusted: the record is tainted (its shell commands always ask, Skip permissions or not), the history is stored as data with a sender the server sets
@@ -160,7 +160,7 @@ async function adoptNow(ctx: Ctx, o: AdoptOpts): Promise<{ session: Rec; already
   const within = cwd === real(repo.path) || cwd.startsWith(real(repo.path) + path.sep)
   if (!hit && !within) throw new HttpError(400, 'That session ran outside this repo.')
   const where = fs.existsSync(cwd) ? (hit?.path ?? cwd) : repo.path // a folder that has since gone: continue in the repo
-  const live = !o.keep && o.engine === 'claude-code' && process.env.BOATHOUSE_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
+  const live = !o.keep && o.engine === 'claude-code' && process.env.TABS_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
   const running = live || (!o.keep && (await runningIds(ctx).catch(() => new Set<string>())).has(id.toLowerCase()))
   const warning = running || clock.now() - t.session.updatedAt < RECENT_MS ? 'This session is running, or was active a moment ago, in a terminal. The Bot continues a copy (a fork): the original is not touched, your terminal will not see the Bot\'s messages and the Bot will not see what you type there.' : undefined
   const now = clock.now()

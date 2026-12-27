@@ -1,4 +1,4 @@
-import type { LibraryItem } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
 import { canDragOut, prepareDragOut, startDragOut } from '../lib/fileDragOut'
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { FILE_MIME, packDrag, unpackDrag } from '../lib/filetree'

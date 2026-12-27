@@ -1,4 +1,4 @@
-import { deprioritize } from '@boathouse/protocol/priority'
+import { deprioritize } from '@tabs/protocol/priority'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import { StringDecoder } from 'node:string_decoder'

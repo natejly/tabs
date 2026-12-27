@@ -1,4 +1,4 @@
-import { ACT_ON_OWN_CONFIRMATION_COPY, modeNeedsConfirm, type CodeMode } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, modeNeedsConfirm, type CodeMode } from '@tabs/protocol'
 import { askConfirm } from '../ui'
 import { CODE_SKIP_CONFIRM_COPY } from './composerMode'
 

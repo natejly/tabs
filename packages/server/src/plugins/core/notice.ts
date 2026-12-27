@@ -1,4 +1,4 @@
-import type { CardModel, InboxAction, InboxItem } from '@boathouse/protocol'
+import type { CardModel, InboxAction, InboxItem } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction, WidgetType } from '../types.js'
 

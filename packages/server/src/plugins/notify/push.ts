@@ -4,7 +4,7 @@ import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
 import { recordError } from '../../errors.js'
 import { redact } from '../../redact.js'
-import { stripNoReply } from '@boathouse/protocol'
+import { stripNoReply } from '@tabs/protocol'
 import { due, heldPushes, hold, isQuiet } from './quiet.js'
 import { CtxWeakMap, CtxWeakSet } from '../../rawctx.js'
 

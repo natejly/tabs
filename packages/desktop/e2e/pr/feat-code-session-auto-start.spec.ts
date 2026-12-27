@@ -6,7 +6,7 @@ import { deleteBotsItCreates, expect, openBotChat, test, SHOWN_CHAT } from '../f
 import { shotPath } from '../shot'
 import { openNewTab, showChat } from '../stage'
 
-// Fake provider + fake SDK (BOATHOUSE_FAKE_PROVIDER): no real claude, no model call. Temp git repos only.
+// Fake provider + fake SDK (TABS_FAKE_PROVIDER): no real claude, no model call. Temp git repos only.
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-auto-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', ['-C', d, ...a]); return d }
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })

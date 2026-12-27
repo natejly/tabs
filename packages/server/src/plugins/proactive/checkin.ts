@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'

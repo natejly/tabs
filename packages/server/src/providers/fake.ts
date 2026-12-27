@@ -10,9 +10,9 @@ const lastUserText = (ms: Msg[]): string => {
 
 type FlowRound = { /** Wait first, streaming nothing (a tool running, a model call opening). */ pauseMs?: number; /** A thinking block streamed over `ms`. */ think?: { text: string; ms: number }; /** A text block streamed over `ms` in ~100ms chunks. */ say?: { text: string; ms: number }; /** Ends the round with this tool call (omit to end the turn). */ tool?: string; input?: Record<string, unknown> }
 type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: with `steps`, the text said after the last step (default Done.). */ final?: string; /** Test only: scripted model rounds that stream thinking, text and a tool call in order (round i = assistant messages since the prompt), to exercise the typing indicator. Replaces `tool`/`input`. */ flow?: FlowRound[]; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
-/** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
+/** TABS_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
-  const f = process.env.BOATHOUSE_FAKE_SCRIPT
+  const f = process.env.TABS_FAKE_SCRIPT
   if (!f) return []
   const j = JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, ScriptEntry> | ScriptEntry[]
   return Object.entries(j)
@@ -29,7 +29,7 @@ const msg = (req: { model: string }, content: unknown[], stop_reason: string, ou
     usage: { input_tokens: 10, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   }) as unknown as BetaMessage
 
-/** Offline stand-in for the model (BOATHOUSE_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
+/** Offline stand-in for the model (TABS_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
 export function createFakeClaude(): ClaudeClient {
   // Stands in for the Claude plan client's gate: claude-cli models run owner chats only, like the real one (claude-plan/client.ts).
   const runs = (model: string, source: string) => !(model.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(source))
@@ -122,7 +122,7 @@ export function createFakeClaude(): ClaudeClient {
   }
 }
 
-/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when BOATHOUSE_FAKE_PROVIDER=1. */
+/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when TABS_FAKE_PROVIDER=1. */
 export function fakeModels(p: string): { id: string; label: string; hint?: string }[] {
   const real = p === 'anthropic' ? [{ id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5' }, { id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'anthropic:claude-haiku-5-5', label: 'Claude Haiku 5.5' }] : []
   return [...real, ...Array.from({ length: 30 }, (_, i) => ({ id: `${p}:fake-model-${String(i + 1).padStart(2, '0')}`, label: `${p} fake model ${i + 1}, with a rather long descriptive name`, hint: i % 3 ? 'long context' : undefined }))]

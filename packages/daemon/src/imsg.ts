@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ImsgError, ImsgMsg, ImsgOp, ImsgPerson, ImsgStatus, ImsgThread } from '@boathouse/protocol'
+import type { ImsgError, ImsgMsg, ImsgOp, ImsgPerson, ImsgStatus, ImsgThread } from '@tabs/protocol'
 import { decodeAttributedBody } from './attributed-body.js'
 
 export type Runner = (bin: string, args: string[], o: { timeoutMs: number }) => Promise<{ code: number; stdout: string; stderr: string }>
@@ -117,7 +117,7 @@ export function createImsg(o: ImsgOpts = {}) {
   const run = o.run ?? defaultRunner
   const platform = o.platform ?? process.platform
   const home = o.home ?? homedir()
-  const hostApp = o.hostApp ?? process.env['BOATHOUSE_HOST_APP'] ?? 'Tabs'
+  const hostApp = o.hostApp ?? process.env['TABS_HOST_APP'] ?? 'Tabs'
   const chatDb = join(home, 'Library', 'Messages', 'chat.db')
   const abRoot = join(home, 'Library', 'Application Support', 'AddressBook')
 

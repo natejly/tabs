@@ -1,4 +1,4 @@
-import type { PlanWindow } from '@boathouse/protocol'
+import type { PlanWindow } from '@tabs/protocol'
 import { dateClock } from './timeFormat'
 
 /** Status tone for a used share: normal, warning from 75%, danger from 90%. */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { CHATGPT_WORKSPACE_LIMIT_LINE, isChatGptWorkspaceLimit } from '@boathouse/protocol'
+import { CHATGPT_WORKSPACE_LIMIT_LINE, isChatGptWorkspaceLimit } from '@tabs/protocol'
 import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,14 +35,14 @@ import { addAside, imageRow, isCompact } from './extras.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
-/** Boathouse's own browser server (the name browsermcp.ts gives it). */
+/** Tabs' own browser server (the name browsermcp.ts gives it). */
 const BROWSER_SERVER = 'boathouse'
 const MCP_APPROVAL = 'mcp_tool_call_approval'
 /** What a free-text question's two card options say; picking one as it is means no answer. */
 const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
 /** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
-/** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
+/** Under the profile .git is read-only and the network is off: Tabs (the Git tab) commits, pushes and opens the PR, not Codex. */
 /**
  * Codex is the one engine with a developer note for an owner-started session, although owner sessions are otherwise plain (Claude Code gets no prompt changes, the owner asked for that).
  * Its sandbox makes .git read-only, so without this a plain "commit this" fails with a confusing permission error; the note sends the owner to /commit and /pr, which Tabs runs itself.
@@ -427,7 +427,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const dropped = new Set<string>() // approved servers Codex refused, left out on the retry
     let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
-      // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
+      // Tabs' own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
       const bs = away ? undefined : options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
       const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
       oursOn = !!bh

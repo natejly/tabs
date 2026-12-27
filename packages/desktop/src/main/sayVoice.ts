@@ -1,5 +1,5 @@
 // This Mac's voice for Talk mode: macOS `say`, rendered to WAV so the page can play it. Pure (no electron imports) so tests can use fakes.
-import { NATURAL_WPM, toSpeakable } from '@boathouse/protocol'
+import { NATURAL_WPM, toSpeakable } from '@tabs/protocol'
 
 // ---- local speech (macOS `say`) ----
 export const SAY_PATH = '/usr/bin/say'

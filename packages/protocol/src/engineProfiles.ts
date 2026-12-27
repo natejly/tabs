@@ -1,6 +1,6 @@
 /**
  * Several accounts per coding engine ("a work and a personal Claude login"). A profile is an owner-managed name plus a private config folder under the server's data root; the CLI keeps
- * its own sign-in there and Boathouse never reads it. The built-in Default profile is the CLI's normal location and is never stored.
+ * its own sign-in there and Tabs never reads it. The built-in Default profile is the CLI's normal location and is never stored.
  * Only the engines whose CLI or SDK can be pointed at a folder have profiles: Claude Code (CLAUDE_CONFIG_DIR), Codex (CODEX_HOME).
  */
 export const PROFILE_ENGINES = ['claude-code', 'codex'] as const

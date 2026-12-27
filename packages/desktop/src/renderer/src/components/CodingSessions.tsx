@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import { Icon } from './icons'
 import { SessionPageMark } from './PageMark'
 import { useHeavySessions } from './HostPressure'

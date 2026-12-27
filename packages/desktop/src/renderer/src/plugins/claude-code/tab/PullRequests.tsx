@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeSession } from '@tabs/protocol'
 import { useState } from 'react'
 import { errText } from '../../../api'
 import { Button, Switch } from '../../../ui'

@@ -4,7 +4,7 @@ import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { BUILTIN } from './builtin.js'
 import { kvSet } from '../db.js'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 
 test('a stale disabledPlugins entry for an always-on plugin shows on in the Apps page, with the same counts as a clean list', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))

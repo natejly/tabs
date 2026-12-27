@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChromeCookie, ChromeImportResult } from '@boathouse/protocol'
+import type { ChromeCookie, ChromeImportResult } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { boxName, createDockerBox, dockerCli } from '../computer/docker.js'
@@ -8,12 +8,12 @@ import { createDockerDisplay } from '../computer/docker-display.js'
 import { boxBrowserFor as browserFor } from '../computer/browser.js'
 import { liveFor } from './cookies.js'
 
-// Needs a running Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:4 pnpm test
+// Needs a running Docker and the display image: TABS_DOCKER_TESTS=1 TABS_BOX_IMAGE=boathouse-box-display:4 pnpm test
 // Fixture cookies on made-up domains only; the Bot's real Chromium is the only thing that sees them.
-const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:4'
+const IMAGE = process.env.TABS_BOX_IMAGE ?? 'boathouse-box-display:4'
 const ck = (host: string, name: string, over: Partial<ChromeCookie> = {}): ChromeCookie => ({ host, name, value: `fixture-${name}`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: Math.floor(Date.now() / 1000) + 86_400, ...over })
 
-test('real box browser: fixture cookies are injected over CDP, read back by CDP, replaced on re-import, and removed by revoke', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
+test('real box browser: fixture cookies are injected over CDP, read back by CDP, replaced on re-import, and removed by revoke', { skip: !process.env.TABS_DOCKER_TESTS, timeout: 300_000 }, async () => {
   const box = createDockerBox(IMAGE, { lazyStart: true })
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
   Object.assign(box, { display, pipe: display.openPipe })
@@ -61,7 +61,7 @@ test('real box browser: fixture cookies are injected over CDP, read back by CDP,
   }
 })
 
-test('real box: Default/Cookies is a link into RAM, no regular cookie file is on disk, and the RAM file holds the DB after a setCookies', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
+test('real box: Default/Cookies is a link into RAM, no regular cookie file is on disk, and the RAM file holds the DB after a setCookies', { skip: !process.env.TABS_DOCKER_TESTS, timeout: 300_000 }, async () => {
   const box = createDockerBox(IMAGE, { lazyStart: true })
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
   Object.assign(box, { display, pipe: display.openPipe })

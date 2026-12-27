@@ -1,4 +1,4 @@
-import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@boathouse/protocol'
+import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../api'
 import { Button, Select, Switch } from '../ui'

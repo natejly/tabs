@@ -1,5 +1,5 @@
 // The meeting recorder: one singleton store (useSyncExternalStore-compatible) that runs a meeting end to end.
-import type { Meeting, MeetingHint, MeetingNoteBullet, MeetingSegment, MeetingSpeaker, MeetingSuggestion } from '@boathouse/protocol'
+import type { Meeting, MeetingHint, MeetingNoteBullet, MeetingSegment, MeetingSpeaker, MeetingSuggestion } from '@tabs/protocol'
 import { api, errText } from '../../../api'
 import type { PanelItem } from '../../../lib/panel'
 import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources, type Pick, type Source } from './captureSlot'

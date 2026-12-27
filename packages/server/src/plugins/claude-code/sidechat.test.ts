@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { canMergeBack, FOLDER_GONE, type CodeEvent } from '@boathouse/protocol'
+import { canMergeBack, FOLDER_GONE, type CodeEvent } from '@tabs/protocol'
 import '../../testutil.js' // loads the plugin in its usual order (its modules import each other)
 import type { Ctx } from '../../ctx.js'
 import { carryTranscript, folderProblem, lastReply, sideSeed } from './sidechat.js'

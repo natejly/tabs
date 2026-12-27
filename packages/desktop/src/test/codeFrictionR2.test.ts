@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import { visibleEntry } from '../renderer/src/lib/visibility'
 import { final } from '../renderer/src/plugins/claude-code/tab/CommitSheet'
 

@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { SettingRow } from '../../pages/settingRow'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
@@ -50,7 +50,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.`, warnings: r.warnings }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with TABS_DATA_ROOT pointed at that folder.`, warnings: r.warnings }); setPick(null) }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (

@@ -36,7 +36,7 @@ export function createPopOuts(deps: { onDock(item: PopItem): void }) {
     // A chat, session or tab window runs the whole app, so it wears the main window's chrome (material, theme background, traffic lights); a viewer keeps the system title bar (NM-021).
     const w = new BrowserWindow({ ...b, minWidth: POP_MIN.width, minHeight: POP_MIN.height, title: item.title, ...(app ? baseWindowOptions() : viewerWindowOptions()) })
     followLook(w, app)
-    w.once('ready-to-show', () => { if (process.env.BOATHOUSE_NO_FOCUS) w.showInactive(); else w.show() })
+    w.once('ready-to-show', () => { if (process.env.TABS_NO_FOCUS) w.showInactive(); else w.show() })
     w.on('page-title-updated', (e) => e.preventDefault()) // keep the item's title, not the app's
     let t: ReturnType<typeof setTimeout> | undefined
     const later = () => { clearTimeout(t); t = setTimeout(() => { if (!w.isDestroyed()) save(key, w) }, SAVE_MS) }

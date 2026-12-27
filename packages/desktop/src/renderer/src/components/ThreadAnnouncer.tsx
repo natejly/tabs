@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { nextAnnouncement, publishThreadStatus, snapshotOf, type SrLevel, type SrMemory, type SrStatus } from '../lib/screenReader'
 

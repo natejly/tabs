@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@tabs/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

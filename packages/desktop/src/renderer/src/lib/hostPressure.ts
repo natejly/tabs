@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { HostPressure, MachinePressure } from '@boathouse/protocol'
+import type { HostPressure, MachinePressure } from '@tabs/protocol'
 import { api } from '../api'
 import { useViewActive } from '../components/KeepAlive'
 

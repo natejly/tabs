@@ -11,7 +11,7 @@ import { showChat } from '../stage'
 import { shotPath } from '../shot'
 
 // Bots browse only in the app (their own webview tab in the Stage); the Chrome extension is gone. 127.0.0.1 fixtures and the FIXTURE Chrome root
-// (BOATHOUSE_CHROME_ROOT, never the real Chrome or Keychain). Before any import a Bot's tab is simply signed out; a site's sign-in reaches one Bot only
+// (TABS_CHROME_ROOT, never the real Chrome or Keychain). Before any import a Bot's tab is simply signed out; a site's sign-in reaches one Bot only
 // through the per-Bot, per-site share (Hand to <Bot>), never by copying the owner's cookies wholesale.
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')

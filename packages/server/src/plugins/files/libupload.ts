@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { libraryUploadError } from '@boathouse/protocol'
+import { libraryUploadError } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { commitBlob, readRange, type Staged } from '../../uploads/blobs.js'
 import { byExt, checkZip, cleanName, CODE_EXT, extOf } from '../../uploads/detect.js'

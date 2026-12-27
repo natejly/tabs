@@ -1,4 +1,4 @@
-import { CODE_LOCAL_MACHINE, isSnoozed, type CodeSession } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE, isSnoozed, type CodeSession } from '@tabs/protocol'
 import type { BoxSession } from '../../../lib/openBox'
 import { at } from './model'
 import { isUnread, sessionPill } from './pills'

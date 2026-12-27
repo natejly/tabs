@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
+import { SETTINGS_REGISTRY, settingsEntry } from '@tabs/protocol'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 

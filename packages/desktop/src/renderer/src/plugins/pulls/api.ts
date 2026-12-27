@@ -1,4 +1,4 @@
-import type { CodeDiffFile, CodeReviewRes } from '@boathouse/protocol'
+import type { CodeDiffFile, CodeReviewRes } from '@tabs/protocol'
 import { req } from '../../api'
 import type { Row, StateFilter } from './model'
 

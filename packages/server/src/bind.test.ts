@@ -30,5 +30,5 @@ test('a second server on a taken port gets EADDRINUSE, and the text says what to
   const err = await new Promise<NodeJS.ErrnoException>((r) => { b.once('error', r); b.listen(port, '127.0.0.1') })
   a.close()
   assert.equal(err.code, 'EADDRINUSE')
-  assert.match(busyPortText(port), new RegExp(`Port ${port} is already in use.*PORT and BOATHOUSE_DATA_ROOT`))
+  assert.match(busyPortText(port), new RegExp(`Port ${port} is already in use.*PORT and TABS_DATA_ROOT`))
 })

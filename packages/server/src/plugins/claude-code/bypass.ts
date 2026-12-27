@@ -1,4 +1,4 @@
-import { CODE_BYPASS_MODE } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { config, type Rec } from './store.js'
 

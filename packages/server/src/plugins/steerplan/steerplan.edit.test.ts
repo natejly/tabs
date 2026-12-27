@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { clearCheckpoint, effectsOf, loadCheckpoint, saveCheckpoint, stepsFrom } from '../../checkpoint.js'
 import { createApp } from '../../http.js'
 import type { TurnRequest } from '../../claude.js'

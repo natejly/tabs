@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import type { StageItem } from '../renderer/src/lib/stage'
 import { pickActive, rememberActive, resetBrowserTabs } from '../renderer/src/lib/browserTabs'
 import { browserStatesNow, markDone, markFinished, resetBrowserStates } from '../renderer/src/lib/browserStates'
