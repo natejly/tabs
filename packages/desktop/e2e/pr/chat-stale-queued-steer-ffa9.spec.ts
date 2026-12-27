@@ -1,4 +1,5 @@
-import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 
 // A steer acknowledgement (steerack) is not the Bot's answer: it sits under the still-waiting steer, which keeps saying it waits, and it makes no other reply look out of order. Send now on a message
 // nothing holds any more is quiet. No row-wide time tooltip over the bubbles.
@@ -52,5 +53,30 @@ test.describe('stale queued steer', () => {
     await page.waitForTimeout(500)
     await expect(waiting.locator('.bubble.user.queued')).toHaveCount(0) // not brought back, as a refused one would be
     await expect(page.getByText('That message is no longer waiting')).toHaveCount(0)
+  })
+
+  test('two pages of a working Bot, its current tab not known yet: only the newest page card says Driving', async ({ page, env }) => {
+    const before = readFileSync(env.fakeScript, 'utf8')
+    writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'ffa9-slow': { match: 'ffa9 slow', steps: [{ tool: 'calendar_list', input: {}, holdMs: 40_000 }], final: 'ffa9 done' } }))
+    const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const post = (path: string, body: object) => fetch(env.url + path, { method: 'POST', headers: h, body: JSON.stringify(body) })
+    const id = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]).find((a) => a.name === 'Bot 09')!.id
+    const tell = (channel: string, m: object) => env.app.evaluate(({ BrowserWindow }, a) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send(a.channel, a.m) }, { channel, m })
+    try {
+      await openBotChat(page, 'Bot 09')
+      await post('/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'ffa9 slow go' })
+      await expect(page.locator('.presence')).toBeVisible()
+      const card = (key: string) => page.locator(`[data-testid="page-card"][data-page="${key}"]`)
+      await tell('botweb:open', { key: 'ffa9old', agentId: id, url: `${env.url}/old` })
+      await expect(card('ffa9old')).toHaveAttribute('data-state', 'driving')
+      await tell('botweb:open', { key: 'ffa9new', agentId: id, url: `${env.url}/new` })
+      await expect(card('ffa9new')).toHaveAttribute('data-state', 'driving')
+      await expect(card('ffa9old')).not.toHaveAttribute('data-state', 'driving')
+      await expect(page.locator('[data-testid="page-card"][data-state="driving"]')).toHaveCount(1)
+    } finally {
+      writeFileSync(env.fakeScript, before)
+      await post('/api/interrupt', { agentId: id })
+      for (const key of ['ffa9old', 'ffa9new']) await tell('botweb:close', { key })
+    }
   })
 })
