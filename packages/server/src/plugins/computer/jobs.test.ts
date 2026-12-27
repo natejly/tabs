@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FakeBox, FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { recover } from '../../ctx.js'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ExecOpts, Sandbox } from '../../slots.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
+import { upsert } from '../vault/store.js'
 import { createDockerBox, type DockerFn } from './docker.js'
 import { jobTools } from './jobs.js'
 import { boxTools } from './tools.js'
@@ -148,4 +150,30 @@ test('a stopped command the computer did not confirm gone becomes a job being st
     }
     assert.deepEqual(box.sent.filter((c) => /^S=4242\n/.test(c.command)).length, 2)
   } finally { s.cleanup() }
+})
+
+test('on a server that has started (so with the vault installed), only a command that holds a saved secret is kept out of the background and off the screen, and listed without its text when it could not be confirmed stopped', async () => {
+  const how = [{ background: true }, { show: true }, {}]
+  const inputs = ['npm run build', 'npm run build -- {{vault:gh}}'].flatMap((command) => how.map((h) => ({ command, ...h })))
+  const box = new FakeBox(), ran: string[] = []
+  box.exec = async (_a: string, command: string, o?: ExecOpts) => {
+    ran.push(command)
+    o?.onStopFailed?.({ pid: 4242, logPath: '/tmp/bh-0123456789abcdef0123.log' })
+    return { output: /^S=4242\n/.test(command) ? 'GONE\n' : '4242\n', exitCode: 0 }
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([...inputs.map((input, i) => [toolUse(`t${i}`, 'box_shell', input)]), [text('ok')]]), box)
+  try {
+    const main = ctx.agents.ensureMain()
+    await recover(ctx)
+    ctx.agents.update(main.id, { plugins: [...new Set([...(ctx.agents.get(main.id)!.plugins ?? []), 'vault'])] })
+    upsert(ctx, { name: 'gh', kind: 'api_key', value: 'ghp_SuperSecretValue1234567890', tools: ['box_shell'], useWithoutAsking: true })
+    void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' }).catch(() => {})
+    const cards = () => ctx.tx.page(main.id, undefined, 200).flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
+    await waitFor(() => cards().filter((c) => c.status !== 'running').length === inputs.length)
+    assert.deepEqual(cards().map((c) => c.status), ['done', 'done', 'done', 'error', 'error', 'done'], JSON.stringify(cards()))
+    assert.match(String(cards()[3]!.output), /cannot be used in a background command/)
+    assert.match(String(cards()[4]!.output), /cannot be used with show/)
+    assert.deepEqual(ctx.tasks.list().map((t) => t.title).sort(), ['a command with a saved secret', 'npm run build', 'npm run build', 'npm run build'])
+    assert.ok(ran.some((c) => c.endsWith('ghp_SuperSecretValue1234567890')))
+  } finally { cleanup() }
 })

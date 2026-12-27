@@ -10,12 +10,16 @@ import { CUT_FILE, LINE_PROPS, READ_LESS, readRaw, refuseCutCopy } from '../../t
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
-/** `show`: run `command` with its output also tee'd into an xterm ('Bot shell') on the screen. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
+const SHOW_LOG = 'LOG=/tmp/box-shell.log'
+/** `show`: opens the terminal window ('Bot shell') that follows the log, unless one is open. Runs as a command of its own: Stop ends all that a command started, and the owner still wants to read what it printed. */
+const SHOW_WINDOW = `${SHOW_LOG}; : >>"$LOG"
+pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup sh -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t "Bot shell" -e tail -n 200 -F "$1" || exec xterm -T "Bot shell" -fa Monospace -fs 10 -bg "#1e1e1e" -fg "#dddddd" -e tail -n 200 -F "$1"' sh "$LOG" >/dev/null 2>&1 &)`
+
+/** `show`: run `command` with its output also tee'd into the log that window follows. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
 export function showWrap(command: string): string {
   const b64 = Buffer.from(command).toString('base64')
   return [
-    'LOG=/tmp/box-shell.log',
-    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup sh -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t "Bot shell" -e tail -n 200 -F "$1" || exec xterm -T "Bot shell" -fa Monospace -fs 10 -bg "#1e1e1e" -fg "#dddddd" -e tail -n 200 -F "$1"' sh "$LOG" >/dev/null 2>&1 &)`,
+    SHOW_LOG,
     `C=$(printf %s '${b64}' | base64 -d)`,
     'printf \'\\n$ %s\\n\' "$(printf %s "$C" | head -n1)" >>"$LOG"',
     'set -o pipefail; bash -c "$C" 2>&1 | tee -a "$LOG"',
@@ -83,7 +87,12 @@ export const boxTools: ToolDef[] = [
           .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, {
+      const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+      if (i.show === true) {
+        await box.exec(c.t.agent.id, SHOW_WINDOW, { timeoutSec: 10, signal: c.signal })
+        c.signal.throwIfAborted() // stopped while the window opened
+      }
+      const r = await box.exec(c.t.agent.id, i.show === true ? showWrap(command) : command, {
         timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail,
         // The card already says it was stopped. From here it is a job being stopped: listed, the owner told once, and tried again until it is gone. A saved secret stays out of the title.
         onStopFailed: (job) => void c.ctx.tasks.cancel(c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), c.vaultAllows ? 'a command with a saved secret' : command.slice(0, 80), undefined, { ...bind(), ...job, watchPid: true, stoppingAt: Date.now() }).task.id),
