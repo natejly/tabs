@@ -15,6 +15,7 @@ import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { ALL_TOOLS, TOOL_CHOICES, applyToolChoices } from '../lib/recommendTools'
 import './editor-fidelity.css'
 import { OverlapDialog } from './OverlapDialog'
+import { PluginPanels } from './PluginSurfaces'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
@@ -387,6 +388,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
             {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder={t('Keep my inbox tidy and draft replies')} onChange={(e) => setDesc(e.target.value)} />}
           </Field>
           <span className="hint">{t('Start from a template, or describe the job. Tabs suggests a name, role and look, and checks whether a Bot already does this.')}</span>
+          <PluginPanels slot="new-bot" />
           {err && <div className="error-text" role="alert">{err}</div>}
         </form>
       </Modal>

@@ -31,7 +31,7 @@ export const triggerLabels = (plugins: PluginInfo[]): Record<string, string> =>
   Object.fromEntries(plugins.flatMap((p) => (p.triggers ?? []).map((t) => [`${p.id}.${t.event}`, t.label] as const)))
 
 /** The short chip: `Weekdays at 9:00 AM`, `Once · Tue 3:00 PM`, `Webhook`, `New email`. */
-export function triggerChip(r: Routine, labels: Record<string, string> = {}): string {
+export function triggerChip(r: Pick<Routine, 'trigger'>, labels: Record<string, string> = {}): string {
   const t = r.trigger
   if (t.kind === 'cron') return humanCron(t.cron) ?? 'Custom schedule'
   if (t.kind === 'once') return `Once · ${when(t.at)}`
