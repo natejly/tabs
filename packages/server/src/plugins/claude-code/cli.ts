@@ -55,7 +55,7 @@ export function resolveClaudeCli(override?: string, deps: Partial<CliDeps> = {})
   const d = { ...defaults, ...deps }
   const o = override?.trim()
   if (o) {
-    if (!path.isAbsolute(o) || !d.ok(o)) throw new Error(`Claude Code CLI not found at ${o}. Fix the CLI path in ${SETTINGS_PATHS.claudeCode} (Dev mode), or clear it.`)
+    if (!path.isAbsolute(o) || !d.ok(o)) throw new Error(`Claude Code CLI not found at ${o}. Fix the CLI path in ${SETTINGS_PATHS.engineSetup}, or clear it.`)
     return o
   }
   const installed = (): string | undefined => {

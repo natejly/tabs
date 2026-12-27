@@ -14,7 +14,7 @@ test('a model price is edited on the Usage page only, and Model details keeps a 
 })
 
 test('Models: connect first, then the defaults; no second background-model picker on the Claude card', () => {
-  assert.match(rr('pages/Settings.tsx'), /cur === 'models' && <><ProvidersSec \/><ModelDefaults save=\{save\} \/><LocalModels \/><\/>/)
+  assert.match(rr('pages/SettingsAdvanced.tsx'), /page=\"models\"[^\n]*order: 10, node: <ProvidersSec \/>[^\n]*order: 20, node: <ModelDefaults save=\{props\.save\} \/>[^\n]*order: 30, node: <LocalModels \/>/)
   assert.doesNotMatch(rr('plugins/claude-plan/ClaudePlan.tsx'), /BackgroundModelFix/)
 })
 

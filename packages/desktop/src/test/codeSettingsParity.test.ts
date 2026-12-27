@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeConfig, CodeSummary } from '@boathouse/protocol'
 import { StaticAppProvider } from '../renderer/src/context'
 import { CodeAppPage, codeAppStatus } from '../renderer/src/plugins/claude-code/CodeAppView'
-import { DENY_RULES_MAX, EngineSetupList, parseDenyRules, PermissionList, ProjectList, putRepo, SESSION_TERMINALS } from '../renderer/src/plugins/claude-code/ReposSettings'
+import { DENY_RULES_MAX, EngineSetupList, parseDenyRules, PermissionList, ProjectList, putRepo, SESSION_TERMINALS, SessionHostList } from '../renderer/src/plugins/claude-code/ReposSettings'
 import { ALERT_STYLES, splitAlert } from '../renderer/src/plugins/claude-code/NotifySettings'
 import { VIEW_PREF_KEYS, onViewSetting, viewSettingChanged } from '../renderer/src/plugins/claude-code/viewPrefs'
 import {
@@ -22,7 +22,7 @@ const CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: false, denyRul
 const SUMMARY = { active: 2, queued: 1, waiting: 1 } as CodeSummary
 
 const save = async () => true
-const rows = (config: CodeConfig) => html(createElement(PermissionList, { config, save })) + html(createElement(EngineSetupList, { config, save }))
+const rows = (config: CodeConfig) => html(createElement(PermissionList, { config, save })) + html(createElement(EngineSetupList, { config, save })) + html(createElement(SessionHostList, { config, save }))
 
 test('the app page is a status line and a link to the Coding page; Dev mode changes only the status line', () => {
   const plain = html(createElement(CodeAppPage, { devMode: false, summary: SUMMARY }))

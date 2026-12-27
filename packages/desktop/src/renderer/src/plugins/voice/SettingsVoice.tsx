@@ -62,14 +62,14 @@ export function VoicePage({ save }: { save: Save }) {
             options={[...(aLocales.length ? [{ value: 'apple', label: t('Apple speech, on this Mac') }] : []), { value: 'local', label: local?.ready ? t('On this computer') : t('On this computer (not set up)'), disabled: !local?.ready && info?.transcriber.chosen !== 'local' }, { value: 'openai', label: info?.transcriber.openaiReady ? 'OpenAI' : t('OpenAI (needs a key)'), disabled: !info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai' }]} />
         </SettingRow>
         {appleOn && aPrefs && (
-          <SettingRow setting="voice.apple-locale" label={t('Apple speech language')} desc={t('Follows the Language row below unless you pick one. The first use of a language downloads Apple\'s model.')}>
-            <Select label={t('Apple speech language')} value={aPrefs.locale} onChange={(v) => void apple?.setSettings({ locale: v }).then(setAPrefs)} options={[{ value: '', label: t('Follow Language') }, ...aLocales.map((l) => ({ value: l, label: l }))]} />
+          <SettingRow setting="voice.apple-locale" label={t('Apple speech language')} desc={t('Follows Spoken language below unless you pick one. The first use of a language downloads Apple\'s model.')}>
+            <Select label={t('Apple speech language')} value={aPrefs.locale} onChange={(v) => void apple?.setSettings({ locale: v }).then(setAPrefs)} options={[{ value: '', label: t('Follow spoken language') }, ...aLocales.map((l) => ({ value: l, label: l }))]} />
             <Button size="sm" disabled={aBusy} onClick={() => { setABusy(true); void apple!.prepare(aPrefs.locale || navigator.language).then((r) => showToast(r.ok ? `Apple speech is ready for ${r.value}.` : 'That language is not available. Pick another.', { id: 'apple-prepare' })).finally(() => setABusy(false)) }}>{aBusy ? t('Preparing') : t('Prepare')}</Button>
           </SettingRow>
         )}
-        <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect hideModel />
-        <SettingRow setting="voice.language" label={t('Language')} desc={t('English-only models always use English.')}>
-          <Select label={t('Language')} value={settings.voiceLanguage} onChange={(v) => void save({ voiceLanguage: v })} options={VOICE_LANGUAGES.map(([value, label]) => ({ value, label }))} />
+        <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
+        <SettingRow setting="voice.language" label={t('Spoken language')} desc={t('English-only models always use English.')}>
+          <Select label={t('Spoken language')} value={settings.voiceLanguage} onChange={(v) => void save({ voiceLanguage: v })} options={VOICE_LANGUAGES.map(([value, label]) => ({ value, label }))} />
         </SettingRow>
       </Sec>
       {talk && (

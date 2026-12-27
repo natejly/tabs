@@ -52,7 +52,7 @@ export function UsageLimits({ again }: { /** Counts presses of the page's Refres
       <ErrorBanner error={error} onRetry={() => void load()} />
       {note && <p className="hint" role="status">{note}</p>}
       {rep?.notices?.map((n) => <p key={n} className="hint">{n}</p>)}
-      {!rep && !error ? <SkeletonList rows={2} /> : rep && rep.accounts.length === 0 ? <EmptyState title={t('No plan limits to show')} desc={t('Sign in under Settings > Models or Coding to see limits here.')} /> : rep?.accounts.map((a) => (
+      {!rep && !error ? <SkeletonList rows={2} /> : rep && rep.accounts.length === 0 ? <EmptyState title={t('No plan limits to show')} desc={t('Sign in under Settings > Models or Coding agents to see limits here.')} /> : rep?.accounts.map((a) => (
         <div key={`${a.provider}:${a.account ?? ''}`} className="stack gap-1" data-testid={`limits-${a.provider}`}>
           <div className="row gap"><strong>{NAMES[a.provider]}</strong>{a.plan && <span className="badge">{a.plan}</span>}{a.account && <span className="muted truncate">{a.account}</span>}{a.source && <span className="badge" title={t('Reported by an outside source')}>{a.source.label}</span>}{a.profile && <span className="badge" title={t('Bound to this engine account')}>{a.profile.replace(/^[^:]+:/, '')}</span>}{a.unverified && devMode && <span className="badge warn" title={t('Not checked against the real service')}>{t('Unverified')}</span>}<span className="grow" /><span className="muted">{t('Checked {v0}', { v0: clock(a.checkedAt, { hour: 'numeric', minute: '2-digit' }) })}</span></div>
           <PlanBars detailed windows={a.windows} />

@@ -1,5 +1,5 @@
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { knownEngine, type CodeEngineId } from '@boathouse/protocol'
+import { SETTINGS_PATHS, knownEngine, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'
@@ -72,7 +72,7 @@ export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }):
   const id = knownEngine(ctx.agents.get(agentId)?.codingEngine) ?? defaultEngine(ctx) ?? 'claude-code'
   if (id === 'claude-code') return id
   const e = engines.get(id)
-  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Coding.`)
+  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in ${SETTINGS_PATHS.codingAgents}.`)
   e.admit(ctx, o) // `remote`: the session will run on another computer, where the CLI is checked instead
   return id
 }

@@ -256,19 +256,26 @@ export function BrowserSettings() {
       <SettingRow setting="general.browser-recording-overlays" label={t('Show keys and clicks in recordings')} desc={t('Password typing is never drawn.')}>
         {(id) => <Switch id={id} checked={settings.browserRecordingOverlays === true} onChange={(on) => void patchSettings({ browserRecordingOverlays: on }).catch(notifyError)} label={t('Show keys and clicks in recordings')} />}
       </SettingRow>
-      <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures for')} desc={t('Older page screenshots are deleted.')}>
-        {(id) => (
-          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
-            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
-          </select>
-        )}
-      </SettingRow>
       </Sec>
       <BotsBrowserMore />
       </MoreBlocks>
       {copying && <CopyLoginsSheet onClose={() => setCopying(null)} onDone={loadCopied} {...(copying === 'new' ? {} : { preset: copying })} />}
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </>
+  )
+}
+
+/** How long screenshots of your own Browser tabs stay (Settings > Backup & storage). */
+export function CapturesRow() {
+  const { settings, patchSettings } = useApp()
+  return (
+    <SettingRow setting="general.browser-artifacts-days" label={t('Keep your page captures for')} desc={t('Older page screenshots are deleted.')}>
+      {(id) => (
+        <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+          {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
+        </select>
+      )}
+    </SettingRow>
   )
 }
 

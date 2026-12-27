@@ -1,4 +1,4 @@
-import type { SearchHit } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, type SearchHit } from '@boathouse/protocol'
 import { panelItemOf } from './library'
 import type { PanelItem } from './panel'
 import { ADVANCED_PAGES, SETTINGS_PAGES, type SettingsPage } from './nav'
@@ -23,14 +23,9 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
   return { to: 'nav', page: 'settings:bots', reveal: `${h.kind}-${h.id}` }
 }
 
-const LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
-  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Plugins', 'advanced/server': 'Server & logs',
-}
-
 /** Every Settings page as a ⌘K command; Dev-only pages need Dev mode. */
 export function settingsEntries(dev: boolean): { id: SettingsPage; label: string }[] {
-  return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${LABELS[id]} settings` }))
+  return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${SETTINGS_PAGE_LABELS[id]} settings` }))
 }
 
 /** ⌘K > "Serving settings…": opens Settings > Serving. */

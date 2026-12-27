@@ -39,14 +39,26 @@ export function LimitRow() {
   )
 }
 
-/** Session behaviour that is rarely changed. */
-export function SessionMoreRows() {
+/** How an open session behaves and what its message box shows. */
+export function InSessionRows() {
   const { settings, patchSettings } = useApp()
   return (
     <>
       <SettingRow label={t('Suggest the next prompt')} setting="models.coding-suggest" desc={t('Tab accepts a guessed next message. Uses your plan.')}>
         {() => <Switch label={t('Suggest the next prompt')} checked={!!settings.codeSuggestPrompt} onChange={(v) => void patchSettings({ codeSuggestPrompt: v })} />}
       </SettingRow>
+      <SettingRow label={t('Effort in the model chip')} setting="models.coding-effort-display" desc={t('Show the effort as a name or as level bars.')}>
+        {(id) => <select id={id} value={settings.codeEffortDisplay} onChange={(e) => void patchSettings({ codeEffortDisplay: e.target.value as 'label' | 'bars' })}><option value="label">{t('Name')}</option><option value="bars">{t('Bars')}</option></select>}
+      </SettingRow>
+    </>
+  )
+}
+
+/** What happens to a session that grows long or moves; rarely changed. */
+export function LongSessionRows() {
+  const { settings, patchSettings } = useApp()
+  return (
+    <>
       <SettingRow label={t('History kept on handoff')} setting="models.coding-handoff" desc={t('How much chat moves to the new session.')}>
         {(id) => <Select id={id} label={t('History kept on handoff')} value={String(settings.codeHandoffTokens)} options={[...new Set([4000, 8000, 16_000, 32_000, 64_000, settings.codeHandoffTokens])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: t('{v0} tokens', { v0: `${Math.round(n / 100) / 10}k` }) }))} onChange={(v) => void patchSettings({ codeHandoffTokens: Number(v) })} />}
       </SettingRow>
@@ -56,23 +68,25 @@ export function SessionMoreRows() {
       <SettingRow label={t('Compact new sessions at')} setting="models.coding-autocompact" desc={t('Off leaves it to Claude Code.')}>
         {(id) => <select id={id} value={settings.codeAutoCompact} onChange={(e) => void patchSettings({ codeAutoCompact: Number(e.target.value) })}><option value={0}>{t('Off')}</option>{[100_000, 200_000, 400_000, 600_000, 800_000, 1_000_000].map((n) => <option key={n} value={n}>{t('{v0} tokens', { v0: n >= 1_000_000 ? '1M' : `${n / 1000}k` })}</option>)}</select>}
       </SettingRow>
-      <SettingRow label={t('Effort in the model chip')} setting="models.coding-effort-display" desc={t('Show the effort as a name or as level bars.')}>
-        {(id) => <select id={id} value={settings.codeEffortDisplay} onChange={(e) => void patchSettings({ codeEffortDisplay: e.target.value as 'label' | 'bars' })}><option value="label">{t('Name')}</option><option value="bars">{t('Bars')}</option></select>}
-      </SettingRow>
-      <SettingRow label={t('Extra coding models')} setting="models.coding-models" desc={t('One model ID per line. Add | and a name to rename it.')}>
-        {(id) => <textarea id={id} rows={3} defaultValue={(settings.codeCustomModels ?? []).join('\n')} placeholder={t('One model id per line')} onBlur={(e) => void patchSettings({ codeCustomModels: [...new Set(e.target.value.split('\n').map((x) => x.trim()).filter(Boolean))] })} />}
-      </SettingRow>
     </>
   )
 }
 
+/** Models the engines do not list themselves. */
+export function ExtraModelsRow() {
+  const { settings, patchSettings } = useApp()
+  return (
+    <SettingRow label={t('Extra coding models')} setting="models.coding-models" desc={t('One model ID per line. Add | and a name to rename it.')}>
+      {(id) => <textarea id={id} rows={3} defaultValue={(settings.codeCustomModels ?? []).join('\n')} placeholder={t('One model id per line')} onBlur={(e) => void patchSettings({ codeCustomModels: [...new Set(e.target.value.split('\n').map((x) => x.trim()).filter(Boolean))] })} />}
+    </SettingRow>
+  )
+}
+
+/** How a terminal closes and reads aloud. Its text size is in Appearance. */
 export function TerminalRows() {
   const { settings, patchSettings } = useApp()
   return (
     <>
-      <SettingRow label={t('Terminal text size')} setting="models.terminal-font-size" desc={t('Size of terminal text in pixels.')}>
-        {(id) => <select id={id} value={settings.terminalFontSize} onChange={(e) => void patchSettings({ terminalFontSize: Number(e.target.value) })}>{Array.from({ length: 13 }, (_, i) => i + 8).map((n) => <option key={n} value={n}>{t('{n} px', { n })}</option>)}</select>}
-      </SettingRow>
       <SettingRow label={t('Confirm closing a terminal')} setting="models.terminal-confirm-close" desc={t('Closing stops what is running and clears its history.')}>
         {() => <Switch label={t('Confirm closing a terminal')} checked={settings.terminalConfirmClose} onChange={(v) => void patchSettings({ terminalConfirmClose: v })} />}
       </SettingRow>

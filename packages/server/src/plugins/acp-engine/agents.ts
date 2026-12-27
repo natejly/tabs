@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
@@ -191,7 +192,7 @@ export function pickAgent(list: ResolvedAgent[], word: string | undefined): Reso
     const hit = on.find(exact) ?? on.find((a) => words(a).includes(w))
     if (hit) return hit
     const off = list.find((a) => exact(a) || words(a).includes(w))
-    return { error: off ? `${off.label} is switched off in Settings > Coding > Other agents.` : `No "${w.slice(0, 40)}" agent is set up. Add it in Settings > Coding > Other agents.` }
+    return { error: off ? `${off.label} is switched off in ${SETTINGS_PATHS.engineSetup}.` : `No "${w.slice(0, 40)}" agent is set up. Add it in ${SETTINGS_PATHS.engineSetup}.` }
   }
-  return on[0] ?? { error: 'No other agent is set up. Add one in Settings > Coding > Other agents.' }
+  return on[0] ?? { error: `No other agent is set up. Add one in ${SETTINGS_PATHS.engineSetup}.` }
 }

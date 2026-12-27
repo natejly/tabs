@@ -157,7 +157,7 @@ test('Waiting for you: the row shows what will run; an ask that was cut can only
 })
 
 test('Meetings: the way back is at the left edge and named after the page; no hint that points at this very page', async ({ page }, info) => {
-  await stubApi(page, /^\/api\/meetings(\/|$)/, ({ path }) => path === '/api/meetings/setup' ? { json: { transcriber: { ready: false, hint: 'Install whisper.cpp in Settings > Connections > Meetings.' }, providers: [], resolved: 'mic' } } : path === '/api/meetings/prefs' ? { json: { summary: true, liveExpand: false, liveAnswers: false, diarize: false, autoAnswer: false, fastSilenceMs: 700, questionCheck: 'off' } } : path === '/api/meetings' ? { json: [] } : undefined)
+  await stubApi(page, /^\/api\/meetings(\/|$)/, ({ path }) => path === '/api/meetings/setup' ? { json: { transcriber: { ready: false, hint: 'Install whisper.cpp in Settings > Voice.' }, providers: [], resolved: 'mic' } } : path === '/api/meetings/prefs' ? { json: { summary: true, liveExpand: false, liveAnswers: false, diarize: false, autoAnswer: false, fastSilenceMs: 700, questionCheck: 'off' } } : path === '/api/meetings' ? { json: [] } : undefined)
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/consentSeen/.test(k)) localStorage.removeItem(k) })
   await reload(page)
   await devOn(page)
@@ -170,7 +170,7 @@ test('Meetings: the way back is at the left edge and named after the page; no hi
   const b = await box(back), title = await box(detail.locator('.page-title'))
   expect(b.width).toBeLessThan(200)
   expect(b.x).toBeLessThanOrEqual(title.x)
-  await expect(detail.getByText(/Settings > Connections > Meetings/)).toHaveCount(0)
+  await expect(detail.getByRole('button', { name: 'Open Voice' }).first()).toBeVisible() // speech is set up there, and only there
   await shot(page, 'meetings', info.project.name)
   await back.click()
   await expect(page.getByRole('region', { name: 'Built-in features', exact: true })).toBeVisible()

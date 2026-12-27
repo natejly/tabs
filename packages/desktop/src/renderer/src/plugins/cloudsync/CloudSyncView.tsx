@@ -87,7 +87,7 @@ function OtherBackups() {
         return (
           <SettingRow key={b.repo} label={t('Backup')} desc={`${when} · ${tn(b.snapshots.length, '{n} snapshot', '{n} snapshots')} · ${sizeText(b.bytes)}`}>
             {done.has(b.repo)
-              ? <Button size="sm" variant="ghost" onClick={() => navigate('settings:safety')}>{t('Open Backups')}</Button>
+              ? <Button size="sm" variant="ghost" onClick={() => navigate('settings:data#apps.view.backup')}>{t('Open Backups')}</Button>
               : <Button size="sm" disabled={!!busy} loading={busy === b.repo} onClick={() => void download(b.repo)}>{t('Download')}</Button>}
           </SettingRow>
         )
@@ -125,7 +125,7 @@ function Connected({ st, setting, act, busy, err }: { st: CloudState; setting?: 
           <Switch label={t('Sync coding sessions')} checked={st.sessions.on} onChange={(v) => void act(() => cloudApi.save({ sessions: v }))} />
         </SettingRow>
         <SettingRow label={t('Copy backups')} desc={st.backup.ready ? status(st.backup) : t('Backups must be on, with a passphrase.')}>
-          {!st.backup.ready && <Button size="sm" variant="ghost" onClick={() => navigate('settings:safety')}>{t('Open Backups')}</Button>}
+          {!st.backup.ready && <Button size="sm" variant="ghost" onClick={() => navigate('settings:data#apps.view.backup')}>{t('Open Backups')}</Button>}
           <Switch label={t('Copy backups')} checked={st.backup.on} disabled={!st.backup.ready && !st.backup.on} onChange={(v) => void act(() => cloudApi.save({ backup: v }))} />
         </SettingRow>
         <SettingRow label={t('Space used')}>

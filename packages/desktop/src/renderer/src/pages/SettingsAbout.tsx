@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
 import { updateLine, useDesktopUpdate } from '../lib/updates'
-import { Button, Select, Switch } from '../ui'
+import { Button, Select } from '../ui'
 import notices from '../../../../../../THIRD_PARTY_NOTICES.md?raw'
 import { filterNotices, parseNotices } from '../lib/notices'
 import { Sec } from './common'
@@ -12,8 +12,6 @@ import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
 
 const NOTICES = parseNotices(notices)
-
-const fmt = (n: number): string => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(0, Math.round(n / 1024))} KB`)
 
 /** The `tabs` launcher: installed or not, on PATH or shadowed, with Install, Remove and Add to PATH. */
 function CliRow() {
@@ -35,28 +33,6 @@ function CliRow() {
         </>
       )}
     </SettingRow>
-  )
-}
-
-/** Settings > Advanced > Storage: free space inside the database file and a button that gives it back (`tabs doctor --fix`), and old tool output. */
-export function DatabaseRows() {
-  const { settings, patchSettings } = useApp()
-  const [s, setS] = useState<Awaited<ReturnType<typeof api.dbStorage>> | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
-  const load = useCallback(() => { void api.dbStorage().then(setS).catch(() => {}) }, [])
-  useEffect(load, [load])
-  if (!s) return null
-  const reclaim = async () => { setBusy(true); setMsg(null); try { const r = await api.dbReclaim(); setMsg(`${fmt(r.reclaimedBytes)} given back.`) } catch (e) { setMsg(errText(e)) } finally { setBusy(false); load() } }
-  return (
-    <>
-    <SettingRow setting="about.database" label={t('Database space')} desc={msg ?? `${fmt(s.bytes)} used, ${fmt(s.reclaimableBytes)} can be freed. Tabs pauses while it does.`}>
-      {() => <Button type="button" disabled={busy || s.reclaimableBytes === 0} onClick={() => void reclaim()}>{busy ? t('Compacting…') : t('Reclaim')}</Button>}
-    </SettingRow>
-    <SettingRow setting="about.old-tools" label={t('Delete old tool calls')} desc={t('After 1 GB, drop tool output from sessions idle 30 days.')}>
-      {() => <Switch label={t('Delete old tool calls')} checked={settings.codeDeleteOldTools} onChange={(v) => void patchSettings({ codeDeleteOldTools: v })} />}
-    </SettingRow>
-    </>
   )
 }
 

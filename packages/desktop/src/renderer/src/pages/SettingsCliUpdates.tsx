@@ -47,11 +47,11 @@ export function CliUpdates() {
       {job && (job.log.length > 0 || !job.done) && (
         <div className="set-row block"><pre className="set-log" aria-live="polite">{job.log.slice(-10).join('\n') || 'Starting…'}</pre>{busy && <Button size="sm" variant="ghost" onClick={() => act(() => api.providerUpdateCancel())}>{t('Cancel')}</Button>}</div>
       )}
-      <SettingRow setting="models.cli-update-checks" label={t('Check for updates')} desc={t('Looks up new versions online. Off sends nothing.')}>
-        <Switch checked={settings.providerUpdateChecks !== false} label={t('Check for updates')} onChange={(v) => void patchSettings({ providerUpdateChecks: v }).then(() => reload(true)).catch(notifyError)} />
+      <SettingRow setting="models.cli-update-checks" label={t('Check for CLI updates')} desc={t('Looks up new versions online. Off sends nothing.')}>
+        <Switch checked={settings.providerUpdateChecks !== false} label={t('Check for CLI updates')} onChange={(v) => void patchSettings({ providerUpdateChecks: v }).then(() => reload(true)).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="models.cli-auto-update" label={t('Update automatically')} desc={t('Installs new versions while no Bot or session is working.')}>
-        <Switch checked={settings.autoUpdateProviders === true} disabled={settings.providerUpdateChecks === false} label={t('Update automatically')} onChange={(v) => void patchSettings({ autoUpdateProviders: v }).catch(notifyError)} />
+      <SettingRow setting="models.cli-auto-update" label={t('Update CLIs automatically')} desc={t('Installs new versions while no Bot or session is working.')}>
+        <Switch checked={settings.autoUpdateProviders === true} disabled={settings.providerUpdateChecks === false} label={t('Update CLIs automatically')} onChange={(v) => void patchSettings({ autoUpdateProviders: v }).catch(notifyError)} />
       </SettingRow>
       <SettingRow setting="general.provider-check" label={t('Refresh sign-in status every')} desc={t('Sign-in, version and models of each coding tool.')}>
         <Select label={t('Refresh sign-in status every')} value={String(settings.providerCheckMinutes ?? 5)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? t('Every minute') : m === 5 ? t('Every 5 minutes (default)') : t('Every {v0} minutes', { v0: m }) }))} onChange={(v) => void patchSettings({ providerCheckMinutes: Number(v) as typeof settings.providerCheckMinutes }).catch(notifyError)} />

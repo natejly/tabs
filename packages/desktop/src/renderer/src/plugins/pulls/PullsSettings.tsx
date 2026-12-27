@@ -43,7 +43,7 @@ export function PullsMoreRows() {
   if (!c) return null
   return (
     <>
-      <SettingRow label={t('Merge method by repository')} desc={t('For one repository. A project override still wins.')} block>
+      <SettingRow setting="pulls.repo-methods" label={t('Merge method by repository')} desc={t('For one repository. A project override still wins.')} block>
         {() => (
           <div className="stack gap-2">
             {Object.keys(c.repoMethods).map((r) => (

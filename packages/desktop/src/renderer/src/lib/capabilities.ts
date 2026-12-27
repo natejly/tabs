@@ -20,6 +20,10 @@ export const optionLabel = (p: Provider): string => (p.available || !p.platforms
 /** Not choosable now; a disabled current selection still renders selected. */
 export const optionDisabled = (p: Provider): boolean => !p.available || p.state === 'error' || p.state === 'needs_connection'
 
+/** The Settings row where a slot's provider is picked (its page comes from the registry, so it cannot go stale). */
+const SLOT_ROW: Partial<Record<SlotId, string>> = { sandbox: 'computer.runtime', browser: 'services.browser', transcriber: 'voice.transcribe-with', 'credential-store': 'services.secrets', 'local-runtime': 'models.local-backend' }
+export const slotRow = (slot: SlotId): string => SLOT_ROW[slot] ?? 'apps.engines'
+
 export const labelOf = (s: CapabilitySlot, id: string | undefined): string | undefined => (id ? (s.providers.find((p) => p.id === id)?.label ?? id) : undefined)
 
 export const autoLabel = (s: CapabilitySlot): string => `Auto (${labelOf(s, s.resolved) ?? s.reason?.split(':')[0] ?? 'none'})`
@@ -28,7 +32,7 @@ export const defaultLabel = (s: CapabilitySlot): string => `Use default (${label
 
 export function confirmText(slot: SlotId, from: string, to: string): string | undefined {
   if (from === to) return undefined
-  if (slot === 'memory') return `Switch memory to ${to}? Existing memories stay in ${from} and come back if you switch back. Nothing is copied. Export first from ${SETTINGS_PATHS.advanced} if you want to move them.`
+  if (slot === 'memory') return `Switch memory to ${to}? Existing memories stay in ${from} and come back if you switch back. Nothing is copied. Export first from ${SETTINGS_PATHS.memoryFiles} if you want to move them.`
   if (slot === 'credential-store') return `Switch secret storage? Existing secrets stay sealed with the key in ${from}. Re-enter API keys and reconnect accounts after switching.`
   if (slot === 'retrieval') return `Switch search to ${to}? Your files and memory are re-indexed with it (keyword search works meanwhile) and ${from}'s index is dropped.`
   return undefined

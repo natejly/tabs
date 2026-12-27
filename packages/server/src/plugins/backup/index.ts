@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import { denyNonOwner } from '../../auth.js'
 import crypto from 'node:crypto'
@@ -129,7 +130,7 @@ export const localBackups = (ctx: Ctx): { enabled: boolean; mode: Mode; repoId?:
 /** The object files a snapshot needs and their size on disk; throws when it cannot be read with this computer's saved key. */
 export async function snapshotNeeds(ctx: Ctx, repoId: string, snapshot: string): Promise<{ object: string; bytes: number }[]> {
   const key = await keysOf(ctx).get(`${repoId}.passphrase`)
-  if (!key) throw new Error('The backup passphrase is not saved on this computer: enter it again in Settings > Backups')
+  if (!key) throw new Error(`The backup passphrase is not saved on this computer: enter it again in ${SETTINGS_PATHS.backups}`)
   return readSnapshot(path.join(localBackups(ctx).dir, repoId), key, snapshot).map((e) => ({ object: e.object, bytes: e.size + 28 }))
 }
 

@@ -95,6 +95,9 @@ export function TypographySection({ save }: { save: Save }) {
       <SettingRow setting="appearance.code-font-family" label={t('Code font')} desc={sep ? t('Fixed-width fonts only.') : t('Used for code and the terminal.')}>
         {(id) => <FontPick id={id} label={t('Code font')} value={s.codeFontFamily ?? ''} mono onChange={(v) => void save({ codeFontFamily: v })} />}
       </SettingRow>
+      <SettingRow setting="models.terminal-font-size" label={t('Terminal text size')} desc={t('Default 12 px.')}>
+        {(id) => <Combobox id={id} label={t('Terminal text size')} value={String(s.terminalFontSize)} options={sizes(8, 20)} onChange={(v) => void save({ terminalFontSize: Number(v) })} />}
+      </SettingRow>
       {sep && (
         <SettingRow setting="appearance.terminal-font-family" label={t('Terminal font')} desc={t('Applies to terminals opened after the change. Fixed-width fonts only.')}>
           {(id) => <FontPick id={id} label={t('Terminal font')} value={s.terminalFontFamily ?? ''} mono onChange={(v) => void save({ terminalFontFamily: v })} />}
@@ -103,9 +106,6 @@ export function TypographySection({ save }: { save: Save }) {
       {isMac() && <SettingRow setting="appearance.font-smoothing" label={t('Smooth text')} desc={t('Off looks bolder on some screens.')}>
         <Switch checked={s.fontSmoothing !== false} label={t('Smooth text')} onChange={(v) => void save({ fontSmoothing: v })} />
       </SettingRow>}
-      <SettingRow setting="appearance.code-word-wrap" label={t('Wrap long code lines')} desc={t('In code, diffs and file previews.')}>
-        <Switch checked={s.codeWordWrap === true} label={t('Wrap long code lines')} onChange={(v) => void save({ codeWordWrap: v })} />
-      </SettingRow>
     </Sec>
   )
 }

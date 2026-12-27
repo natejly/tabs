@@ -108,13 +108,38 @@ function LlamaHint() {
   return <>{l && <span className="hint">{t('llama-server {v0}{path}', { v0: l.version && `b${l.version} · `, path: l.path })}</span>}<SearchModelStatus /></>
 }
 
-/** Picked elsewhere (Voice > Transcribe with, Bot computers run in) or not a service. */
-const OWN_ROW = ['local-runtime', 'transcriber', 'sandbox']
-/** The slots Advanced > Services offers: none whose every choice belongs to another platform. */
-export const serviceSlots = (slots: CapabilitySlot[]) => visibleSlots(slots).filter((s) => !OWN_ROW.includes(s.id) && s.providers.some((p) => p.available))
+/** Picked on the page about what they do (Voice > Transcribe with, Browser, Safety > Secret providers, Bot computers run in), or not a service. */
+const OWN_ROW = ['local-runtime', 'transcriber', 'sandbox', 'browser', 'credential-store']
+const offered = (s: CapabilitySlot) => s.providers.some((p) => p.available) // none whose every choice belongs to another platform
+/** The slots Advanced > Services offers. */
+export const serviceSlots = (slots: CapabilitySlot[]) => visibleSlots(slots).filter((s) => !OWN_ROW.includes(s.id) && offered(s))
 
 /** Which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
 export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
+  return (
+    <Sec title={t('Services')} setting="apps.engines">
+      <p className="hint">{t('Which service does each job. A change takes effect at the next turn.')}</p>
+      <SlotRows slots={serviceSlots(slots)} reload={reload} onError={onError} />
+    </Sec>
+  )
+}
+
+/** One service's row on the page about what it does, instead of in Advanced > Services. */
+export function ServiceRow({ slot, setting, label }: { slot: string; setting: string; label: string }) {
+  const [slots, setSlots] = useState<CapabilitySlot[]>([])
+  const [err, setErr] = useState<unknown>(null)
+  const load = useCallback(() => { api.capabilities().then(setSlots).catch(() => setSlots([])) }, [])
+  useEffect(load, [load])
+  const onError = useCallback((e: unknown) => setErr(e), [])
+  return (
+    <>
+      <SlotRows slots={visibleSlots(slots).filter((s) => s.id === slot && offered(s))} reload={load} onError={onError} setting={setting} label={label} />
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+    </>
+  )
+}
+
+function SlotRows({ slots, reload, onError, setting, label: own }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void; setting?: string; /** Instead of the slot's own name. */ label?: string }) {
   const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
   const set = async (slot: CapabilitySlot, to: string) => {
     setAsk(null)
@@ -126,9 +151,8 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
     return confirmText(slot.id, from, next) ? setAsk({ slot, to }) : set(slot, to)
   }
   return (
-    <Sec title={t('Services')} setting="apps.engines">
-      <p className="hint">{t('Which service does each job. A change takes effect at the next turn.')}</p>
-      {serviceSlots(slots).map((s) => {
+    <>
+      {slots.map((s) => {
         const value = s.global
         const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))
         const pending = ask?.slot.id === s.id ? ask : null
@@ -136,9 +160,9 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
         const hint = shown?.state === 'needs_connection' ? shown.hint : undefined
         return (
           <Fragment key={s.id}>
-            <SettingRow label={s.label} desc={shown?.description}>
+            <SettingRow setting={setting} label={own ?? s.label} desc={shown?.description}>
               {shown && providerPill(shown).label !== 'Ready' && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}
-              <select aria-label={`${s.label} engine`} value={value} onChange={(e) => change(s, e.target.value)}>
+              <select aria-label={own ?? `${s.label} engine`} value={value} onChange={(e) => change(s, e.target.value)}>
                 {s.side !== 'server' && <option value="auto">{autoLabel(s)}</option>}
                 {s.providers.filter((p) => p.available || p.id === value).map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== value}>{optionLabel(p)}</option>)}
               </select>
@@ -153,7 +177,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
           </Fragment>
         )
       })}
-    </Sec>
+    </>
   )
 }
 

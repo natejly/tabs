@@ -6,7 +6,7 @@ import { REC_CURSOR, WHITE } from './artColors'
  * with the cursor and key chips, and a MediaRecorder encodes the canvas (MP4 where Chromium writes H.264, else WebM). The file is saved by main under browser-artifacts.
  * ponytail: frames come from capturePage in a loop, so a heavy page records below the chosen rate; a native screencast would need a second capture path.
  */
-export interface RecOpts { fps: 30 | 60; /** Settings > Keep page captures for. */ keepDays?: number; /** Draw pressed keys and mouse presses (the owner's option; main never sends keys typed in a password field). */ overlays: boolean; /** A Bot recording: always draw its gliding cursor. */ bot?: boolean }
+export interface RecOpts { fps: 30 | 60; /** Settings > Backup & storage > Keep your page captures for. */ keepDays?: number; /** Draw pressed keys and mouse presses (the owner's option; main never sends keys typed in a password field). */ overlays: boolean; /** A Bot recording: always draw its gliding cursor. */ bot?: boolean }
 export interface RecResult { ok: true; path: string; bytes: number; secs: number; truncated: boolean; /** The recording as a file, to attach to a chat. */ file: File }
 interface Run { guest: number; stop(): Promise<RecResult | { ok: false; error: string }>; point(x: number, y: number, press: boolean): void; key(label: string): void; done: Promise<RecResult | { ok: false; error: string }> }
 const runs = new Map<number, Run>()

@@ -20,12 +20,44 @@ import { chatgptState } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
 import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
-import { Sec, type Save } from './common'
+import { Apps } from './Apps'
+import { PageSections } from './blocks'
+import { Sec, type PageProps, type Save } from './common'
+import { ContextPage } from './SettingsContext'
+import { CapabilityEngines, EnginesPage } from './SettingsEngines'
+import { SetupChecklist } from '../components/SetupChecklist'
+import { SystemPromptView } from '../components/SystemPromptView'
 import { t } from '../../../shared/i18n'
 import { applyPreset, HOSTED_PRESETS, parseModelIds, presetFor } from '../lib/hostedPresets'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+/** Settings > Models: the plans Bots use, the models they start from, and models on this computer. */
+export function ModelsPage(props: PageProps) {
+  return <PageSections page="models" {...props} own={[{ order: 10, node: <ProvidersSec /> }, { order: 20, node: <ModelDefaults save={props.save} /> }, { order: 30, node: <LocalModels /> }]} />
+}
+
+/** Settings > Serving: which computers run and reach Tabs. Plugins that keep links to other servers add them under More (place "serving-more"). */
+export function BackendsPage(props: PageProps) {
+  return <PageSections page="backends" {...props} own={[{ order: 10, node: <BackendsSection setting="health.server" /> }, { order: 50, more: true, node: <PluginSettings place="serving-more" /> }]} />
+}
+
+/** Settings > Advanced: which service does a job, and what they need set up. */
+export function AdvancedPage(props: PageProps) {
+  return <PageSections page="advanced" {...props} own={[{ order: 10, node: <CapabilityEngines /> }, { order: 20, node: <Sec title={t('Setup')}><SetupChecklist setting="health.checklist" /></Sec> }]} />
+}
+
+/** Dev mode > Agent tuning. */
+export function TuningPage(props: PageProps) {
+  return <PageSections page="advanced/tuning" {...props} own={[{ order: 10, node: <ContextPage save={props.save} /> }, { order: 20, node: <SystemPromptView /> }, { order: 30, node: <LimitsPage save={props.save} /> }]} />
+}
+
+/** Dev mode > Engines & plugins. An opened plugin takes the whole page. */
+export function EnginesDevPage(props: PageProps) {
+  const [open, setOpen] = useState(false)
+  return <>{!open && <EnginesPage />}<Apps view="engines" onDetail={setOpen} />{!open && <PageSections page="advanced/engines" {...props} own={[{ order: 10, node: <ModelEngines save={props.save} /> }]} />}</>
+}
 
 /** The models every Bot starts from, and how hard they think. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {

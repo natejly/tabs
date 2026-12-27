@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
 import { defaultBadge, pillOf } from '../../lib/apps'
+import { slotRow } from '../../lib/capabilities'
+import { settingsPage } from '../../lib/nav'
 import { connectLabels } from '../../plugins/google/accountsLib'
 import { formatRelative } from '../../lib/format'
 import { skillBlurb } from '../../lib/skillText'
@@ -114,7 +116,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">{t('Engine: {label}', { label: e.label })}</span>
-              {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">{t('Change in {v0}', { v0: SETTINGS_PAGE_LABELS['advanced/engines'] })}</Button>}
+              {devMode && <Button type="button" onClick={() => navigate(`settings:advanced#${slotRow(e.slot)}`)} variant="ghost" size="sm">{t('Change in {v0}', { v0: SETTINGS_PAGE_LABELS[settingsPage(`settings:advanced#${slotRow(e.slot)}`)!] })}</Button>}
             </div>
           ))}
         </>}

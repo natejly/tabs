@@ -5,6 +5,7 @@ import { homedir, hostname } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { normalizePairUrl } from '@boathouse/protocol/joinlink'
 import { runningDaemon, startDaemon, stopDaemon, waitForDaemon, type RunningDaemon } from './control.js'
@@ -191,7 +192,7 @@ async function cmdRemove(f: Flags): Promise<number> {
   const all = loadServers(f.dataRoot)
   const e = /^\d+$/.test(which) ? all[Number(which) - 1] : all.find((x) => urlKey(x.url) === urlKey(normalizePairUrl(which) ?? which))
   if (!e) { err(`No joined server matches "${which}". See: boathouse-daemon list`); return 1 }
-  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (Settings > Server).`); return 1 }
+  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (${SETTINGS_PATHS.serving}).`); return 1 }
   removeServer(f.dataRoot, e.url) // first: the daemon drops the connection within a few seconds
   out(`Removed ${e.url} from ${serversFile(f.dataRoot)}.`)
   try {

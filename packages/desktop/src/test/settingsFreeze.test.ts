@@ -5,7 +5,7 @@ import { SHORTCUTS } from '../renderer/src/lib/shortcuts'
 
 // Changing Settings layout or shortcuts? Update this snapshot deliberately.
 test('Settings layout and shortcut registry are frozen', () => {
-  assert.deepEqual([...SETTINGS_PAGES], ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'])
+  assert.deepEqual([...SETTINGS_PAGES], ['general', 'notifications', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'coding/sessions', 'coding/git', 'coding/view', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'data', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(Object.keys(ALIASES), ['activity', 'health', 'keybindings', 'privacy', 'tools', 'integrations', 'advanced/computer', 'advanced/logs'])
   assert.deepEqual(SHORTCUTS, {

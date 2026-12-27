@@ -53,7 +53,7 @@ test('home 1: Search (the omnibox) is a menu-bar item (File > Open…) with the 
 
 test('home 3: Usage is its own Settings page', () => {
   const s = rr('pages/Settings.tsx')
-  assert.match(s, /cur === 'usage' && <Usage \/>/)
+  assert.match(s, /\busage: Usage,/)
 })
 
 test('home 4: the update badge dot shows only while an update is ready, and Check for Updates… opens the Update dialog', () => {

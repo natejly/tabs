@@ -128,7 +128,7 @@ export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
   const { settings, devMode } = useApp()
   const showTools = toolCalls(settings, 'code') !== 'hidden'
-  const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Chat decides which click)
+  const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Sessions decides which click)
   const target = useContext(FindTarget)
   const ends = p.inner ? NO_ENDS : turnEnds(p.items, !!p.live)
   return <>{p.items.map((it) => {

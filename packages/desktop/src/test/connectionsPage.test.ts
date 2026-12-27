@@ -52,7 +52,8 @@ test('the coding-session server dialog opens only while its section is on screen
 test('an app whose settings moved links to the page that has them now', () => {
   for (const [id, m] of Object.entries(MOVED_APP_VIEWS)) assert.ok(resolvePage(m.page), id)
   assert.equal(MOVED_APP_VIEWS['boathouse-browser']!.page, 'browser')
-  assert.equal(MOVED_APP_VIEWS.notify!.page, 'general')
+  assert.equal(MOVED_APP_VIEWS.notify!.page, 'notifications')
+  assert.equal(MOVED_APP_VIEWS.backup!.page, 'data')
 })
 
 test('Settings search opens the app a Connections row is drawn on', () => {

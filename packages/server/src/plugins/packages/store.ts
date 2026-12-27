@@ -125,7 +125,7 @@ export interface StageInput { files: Files; origin: PackageOrigin; expectedSha25
 /** The one install policy, for stage and install alike: a bad signature always refuses; no signature needs the owner's switch. */
 function gate(ctx: Ctx, sig: SignatureState): void {
   if (sig.state === 'invalid') throw new HttpError(400, `This plugin's signature check failed: ${sig.reason}. It was not installed.`)
-  if (sig.state === 'unsigned' && !ctx.settings.get().allowUnsignedPlugins) throw new HttpError(400, 'This plugin is not signed by Tabs. To install third-party plugins, turn on "Allow unsigned plugins" in ' + SETTINGS_PATHS.engines + '.')
+  if (sig.state === 'unsigned' && !ctx.settings.get().allowUnsignedPlugins) throw new HttpError(400, 'This plugin is not signed by Tabs. To install third-party plugins, turn on "Allow unsigned plugins" in ' + SETTINGS_PATHS.unsignedPlugins + '.')
 }
 
 /** Validate and (when it would change anything) stage a package. Nothing is installed; nothing is written if it is already up to date. */
@@ -170,7 +170,7 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
     if (!intact(ctx, row)) return { state: 'needs_review' }
     const sig = row.signature ? verifySignature(row.signature, row.sha256) : undefined
     if (sig && !sig.ok) return { state: 'error', error: `Signature check failed: ${sig.reason}. Remove and reinstall it.` }
-    if (!sig && !ctx.settings.get().allowUnsignedPlugins) return { state: 'error', error: `Unsigned plugin. Turn on "Allow unsigned plugins" in ${SETTINGS_PATHS.engines} to use it.` }
+    if (!sig && !ctx.settings.get().allowUnsignedPlugins) return { state: 'error', error: `Unsigned plugin. Turn on "Allow unsigned plugins" in ${SETTINGS_PATHS.unsignedPlugins} to use it.` }
     return { state: 'ready' }
   },
   bundle: () => installed(ctx).get(row.id)?.members ?? row.members,

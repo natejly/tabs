@@ -1,13 +1,13 @@
-import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type TranscriptionInfo } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
-import { api, errText, transcriptionInfo } from '../../api'
+import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { audioInputs } from './lib/captureSlot'
 import { prefs } from './lib/prefs'
 import { Sec } from '../../pages/common'
 import { ShortcutField } from '../../pages/ShortcutField'
-import { Field, Switch } from '../../ui'
-import { TranscriberFields } from '../../components/TranscriberFields'
+import { SettingRow } from '../../pages/settingRow'
+import { Button, Field, Switch } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
 const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'autoAnswer'; label: string; hint?: string }[] = [
@@ -22,9 +22,9 @@ const SHORTCUTS: { key: OverlayShortcutKey; label: string }[] = [
   { key: 'toggle', get label() { return t('Show overlay') } }, { key: 'say', get label() { return t('What should I say') } }, { key: 'screen', get label() { return t('Ask about my screen') } },
 ]
 
-/** Settings > General > Meetings. Per device (localStorage), not synced to the server. */
+/** The Meetings app's preferences. Per device (localStorage), not synced to the server. */
 export function MeetingsSettings() {
-  const { agents } = useApp()
+  const { agents, navigate } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [agent, setAgent] = useState(() => prefs.get('meetings.defaultAgent') ?? (bots.find((a) => a.isMain) ?? bots[0])?.id ?? '')
   const [mic, setMic] = useState(prefs.get('meetings.micDevice') ?? '')
@@ -32,9 +32,6 @@ export function MeetingsSettings() {
   const [suggest, setSuggest] = useState(prefs.suggest())
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
   useEffect(() => { void audioInputs().then(setDevices) }, [])
-  const [info, setInfo] = useState<TranscriptionInfo | null>(null)
-  const refresh = useCallback(() => { transcriptionInfo().then(setInfo).catch(() => {}) }, [])
-  useEffect(refresh, [refresh])
   const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
   const [cls, setCls] = useState('')
   useEffect(() => { if (mp.questionCheck === 'local') api.meetingClassifier().then((r) => setCls(r.message)).catch(() => setCls('')); else setCls('') }, [mp.questionCheck])
@@ -65,7 +62,9 @@ export function MeetingsSettings() {
       <Field label={t('Default Bot for meeting notes')}>
         {(id) => <select id={id} value={agent} onChange={(e) => { setAgent(e.target.value); prefs.set('meetings.defaultAgent', e.target.value) }}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </Field>
-      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
+      <SettingRow label={t('Transcription')} desc={t('Meetings use the engine and model picked for voice.')}>
+        <Button size="sm" onClick={() => navigate('settings:voice#voice.transcribe-with')}>{t('Open Voice')}</Button>
+      </SettingRow>
       {SWITCHES.map((s) => (
         <div className="field" key={s.key}>
           <div className="row gap-3">
@@ -125,7 +124,7 @@ export function MeetingsSettings() {
           <Switch checked={suggest} label={t('Suggest taking notes')} onChange={(v) => { setSuggest(v); prefs.setSuggest(v) }} />
         </div>
       </div>
-      <p className="hint desc">{t('Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.')}</p>
+      <p className="hint desc">{t('Audio goes to the transcription engine chosen in Settings > Voice (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.')}</p>
     </Sec>
   )
 }

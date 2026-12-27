@@ -61,8 +61,8 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   // No Mac row: it has nowhere useful to send the owner (pairing happens in the Tabs app itself), and every row on the card needs a button.
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
-  if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.`, go: { label: 'Open Settings', navigate: 'settings:general' } })
-  if (backupStale(ctx)) out.push({ id: 'backup-stale', title: 'Backups have stopped working', summary: 'No backup has finished in over twice the set interval. Fix: open Backups in Settings and check the last run.', go: { label: 'Open Settings', navigate: 'settings:general' } })
+  if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.`, go: { label: 'Open Settings', navigate: 'settings:data' } })
+  if (backupStale(ctx)) out.push({ id: 'backup-stale', title: 'Backups have stopped working', summary: 'No backup has finished in over twice the set interval. Fix: open Backups in Settings and check the last run.', go: { label: 'Open Backups', navigate: 'settings:data#apps.view.backup' } })
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
   for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see ${SETTINGS_PATHS.recentErrors}.`, go: { label: 'Open errors', navigate: 'settings:advanced/server' } })
@@ -96,7 +96,7 @@ function tampered(ctx: Ctx): Finding[] {
   const out: Finding[] = []
   for (const m of ctx.plugins.list()) {
     if (ctx.plugins.status(m).state !== 'needs_review') continue // packages: files off their sha256; MCP servers: tool list changed
-    out.push({ id: `review:${m.id}`, title: `${m.name} changed since you approved it`, summary: `It is switched off until you review it. Fix: open ${SETTINGS_PATHS.apps} and review the changes, or remove it.`, go: { label: 'Open Connections', navigate: 'settings:connections' } })
+    out.push({ id: `review:${m.id}`, title: `${m.name} changed since you approved it`, summary: `It is switched off until you review it. Fix: open ${SETTINGS_PATHS.connections} and review the changes, or remove it.`, go: { label: 'Open Connections', navigate: 'settings:connections' } })
   }
   ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)) // re-pins so a changed folder shows as such
   const seen = flagged.get(ctx) ?? new Set<string>()

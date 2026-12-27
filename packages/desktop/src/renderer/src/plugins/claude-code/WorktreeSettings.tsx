@@ -67,8 +67,8 @@ export function WorktreeRows() {
       <SettingRow setting="coding.worktree-delete" label={t('Delete worktree with its session')} desc={t('Also removes the branch, only when nothing would be lost.')}>
         <Select label={t('Delete worktree with its session')} value={config.deleteWorktreeWithThread ?? 'ask'} options={DELETE_MODES} onChange={(v) => void save((c) => ({ ...c, deleteWorktreeWithThread: v as CodeConfig['deleteWorktreeWithThread'] }))} />
       </SettingRow>
-      <SettingRow setting="coding.cleanup" label={t('Automatic cleanup rules')} desc={t('Remove old worktrees by rule. Never ones with unsaved work.')}>
-        <Switch checked={rules.enabled} label={t('Automatic cleanup rules')} onChange={(v) => void save((c) => ({ ...c, cleanup: { ...(c.cleanup ?? OFF), enabled: v } }))} />
+      <SettingRow setting="coding.cleanup" label={t('Clean up idle worktrees')} desc={t('Remove old worktrees by rule. Never ones with unsaved work.')}>
+        <Switch checked={rules.enabled} label={t('Clean up idle worktrees')} onChange={(v) => void save((c) => ({ ...c, cleanup: { ...(c.cleanup ?? OFF), enabled: v } }))} />
       </SettingRow>
       {rules.enabled && <div><RulesEditor rules={rules} onChange={(r) => void save((c) => ({ ...c, cleanup: r }))} /></div>}
       <CleanNow />
@@ -100,7 +100,7 @@ export function CommitRows() {
   )
 }
 
-/** Branch names, where worktrees go, and storage: rarely changed. */
+/** Branch names and where worktrees go: rarely changed. */
 export function BranchRows() {
   const { config, err, save } = useSavedConfig()
   const { machines } = useCodeMachines()
@@ -153,7 +153,18 @@ export function BranchRows() {
           {config.repos.length === 0 && <span className="hint">{t('Add a project first.')}</span>}
         </div>
       </SettingRow>
-      <SettingRow setting="coding.retention" label={t('Keep captures and logs for')} desc={t('Days before browser captures and old logs are deleted. 0 keeps them.')}>
+      {err && <Banner kind="error">{err}</Banner>}
+    </>
+  )
+}
+
+/** How long the Bots' own files stay (Settings > Backup & storage, with the other "keep for" rows). */
+export function RetentionRow() {
+  const { config, err, save } = useSavedConfig()
+  if (!config) return null
+  return (
+    <>
+      <SettingRow setting="coding.retention" label={t('Keep Bot captures and logs for')} desc={t('Days before browser captures and old logs are deleted. 0 keeps them.')}>
         <div className="row gap">
           <DaysInput label={t('Captures (days)')} value={config.captureRetentionDays} onCommit={(v) => void save((c) => ({ ...c, captureRetentionDays: v }))} />
           <DaysInput label={t('Logs (days)')} value={config.logRetentionDays} onCommit={(v) => void save((c) => ({ ...c, logRetentionDays: v }))} />
@@ -298,8 +309,8 @@ const DIFF_TOGGLES = [
   { setting: 'coding.diff-colorblind', key: 'diffColorblind', get label() { return t('Colour-blind colours in diffs') }, get desc() { return t('Blue and orange instead of green and red.') } },
   { setting: 'coding.file-wrap', key: 'fileWrap', get label() { return t('Wrap lines in files') }, get desc() { return t('Off: a long line scrolls sideways.') } },
 ] as const
-/** What the Diff and file views start with. A change here also drops the choice a view's own toolbar remembered. Stored as the plugin's settings. */
-export function DiffRows() {
+/** The view switches stored as the plugin's settings. A change also drops the choice a view's own toolbar remembered. */
+function useViewSettings() {
   const [vals, setVals] = useState<Record<string, unknown>>({})
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { void api.settings().then((s) => setVals(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
@@ -307,6 +318,12 @@ export function DiffRows() {
     setErr(null)
     try { const s = await api.patchSettings(schemaPatch('claude-code', key, v)); setVals(s.plugins?.['claude-code'] ?? {}); viewSettingChanged(key, v) } catch (e) { setErr(errText(e)) }
   }
+  return { vals, set, err }
+}
+
+/** What the Diff and file views start with. */
+export function DiffRows() {
+  const { vals, set, err } = useViewSettings()
   return (
     <>
       <SettingRow setting="coding.diff-layout" label={t('Diff layout')} desc={t('Split shows old and new side by side when there is room.')}>
@@ -320,6 +337,16 @@ export function DiffRows() {
           <Switch checked={vals[key] === undefined ? key === 'fileWrap' : vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
         </SettingRow>
       ))}
+      {err && <Banner kind="error">{err}</Banner>}
+    </>
+  )
+}
+
+/** Whether a session opens its panels by itself. */
+export function ProactivePanelsRow() {
+  const { vals, set, err } = useViewSettings()
+  return (
+    <>
       <SettingRow setting="coding.proactive-panels" label={t('Open panels automatically')} desc={t('Opens Diff, pull request or subagent panels as they appear.')}>
         <Switch checked={vals.proactivePanels === true} label={t('Open panels automatically')} onChange={(v) => void set('proactivePanels', v)} />
       </SettingRow>

@@ -112,7 +112,8 @@ test('Connections: on the grid of the other pages, one card shape, and a state i
   await page.locator('.settings-body').evaluate((e) => { e.scrollTop = 0 })
   expect(await title('Connected')).toEqual(other)
   await shot(page, theme, 'connections')
-  for (const name of ['Library backup', 'Tabs Cloud', 'Skills']) { const [x, , size] = await title(name); expect([x, size], name).toEqual([other[0], other[2]]) }
+  const onGrid = async (name: string) => { const [x, , size] = await title(name); expect([x, size], name).toEqual([other[0], other[2]]) }
+  await onGrid('Skills')
 
   const kinds = await settings(page).locator('.app-group h3').evaluateAll((hs) => hs.map((h) => Math.round(h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)))
   expect(kinds.length).toBeGreaterThan(1)
@@ -144,11 +145,13 @@ test('Connections: on the grid of the other pages, one card shape, and a state i
   await head.getByRole('button', { name: 'Disconnect' }).click()
   await expect(page.getByRole('alertdialog', { name: 'Disconnect Notion?' }).locator('.ui-btn.danger')).toHaveText('Disconnect')
   await page.keyboard.press('Escape')
+  await openSettingsPage(page, 'data')
+  for (const name of ['Library backup', 'Tabs Cloud']) await onGrid(name)
 })
 
-test('Connections: without a Google account, backup and cloud ask only for that', async ({ page, boot, theme }) => {
+test('Backup & storage: without a Google account, backup and cloud ask only for that', async ({ page, boot, theme }) => {
   await boot()
-  await openSettingsPage(page, 'Connections')
+  await openSettingsPage(page, 'data')
   for (const name of ['Library backup', 'Tabs Cloud']) {
     const region = settings(page).getByRole('region', { name, exact: true })
     await expect(region.getByRole('button')).toHaveText(['Connect account'])
@@ -191,8 +194,15 @@ test('Safety: rows do not jump while they load, the area menus are one width, an
   const before = await y()
   let_go()
   await expect(settings(page).getByText('No secrets yet')).toBeVisible()
-  await expect(settings(page).getByRole('switch', { name: 'Back up my data' })).toBeEnabled()
   expect(Math.abs(await y() - before), 'what is below the late rows stays put').toBeLessThanOrEqual(2)
+  await expect(area.locator('.set-row').first()).toContainText('Commands on this computer')
+  await expect(area.getByRole('button', { name: /reset|default/i })).toHaveCount(0)
+  const widths = await area.locator('select').evaluateAll((ss) => [...new Set(ss.map((s) => Math.round(s.getBoundingClientRect().width)))])
+  expect(widths).toHaveLength(1)
+  await area.scrollIntoViewIfNeeded(); await shot(page, theme, 'safety')
+
+  await openSettingsPage(page, 'data')
+  await expect(settings(page).getByRole('switch', { name: 'Back up my data' })).toBeEnabled()
   await expect(settings(page).getByRole('region', { name: 'Backups' }).locator('input:not([type=checkbox]), select'), 'Backups that are off ask for nothing').toHaveCount(0)
   const backups = settings(page).getByRole('region', { name: 'Backups' }), on = backups.getByRole('switch', { name: 'Back up my data' })
   await on.click() // opens the form; nothing is saved
@@ -200,12 +210,6 @@ test('Safety: rows do not jump while they load, the area menus are one width, an
   await backups.scrollIntoViewIfNeeded(); await shot(page, theme, 'backups-on')
   await on.click()
   await expect(backups.locator('input:not([type=checkbox]), select')).toHaveCount(0)
-
-  await expect(area.locator('.set-row').first()).toContainText('Commands on this computer')
-  await expect(area.getByRole('button', { name: /reset|default/i })).toHaveCount(0)
-  const widths = await area.locator('select').evaluateAll((ss) => [...new Set(ss.map((s) => Math.round(s.getBoundingClientRect().width)))])
-  expect(widths).toHaveLength(1)
-  await area.scrollIntoViewIfNeeded(); await shot(page, theme, 'safety')
 })
 
 test('Models: while the browser is open, the Claude sign-in keeps its buttons on one line, main one last', async ({ page, boot, theme }) => {
