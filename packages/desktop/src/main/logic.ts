@@ -173,6 +173,9 @@ export function pidAlive(pid: number): boolean {
 export const isServerCommand = (cmd: string): boolean =>
   /(^|\s|\/server\/)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Tabs|Boathouse/.test(cmd))
 
+/** Since when the other server says nothing (0: there is none). An upgrade of its database can take minutes: the clock starts again when that is over, so it still has time to come up. */
+export const silentSince = (since: number, upgrading: boolean, now: number): number => (since && upgrading ? now : since)
+
 /** Our server found the data folder in use: what to tell the owner once waiting for the one that has it will not help. It listens on another port, which this app never asks, or it has answered nothing for a minute. Null: keep waiting. */
 export function folderInUse(holder: { pid: number; port: number } | undefined, port: number, waitedMs: number): string | null {
   const who = `Another Tabs server${holder ? ` (process ${holder.pid}, port ${holder.port})` : ''}`

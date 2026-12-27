@@ -5,7 +5,7 @@ import { dataRootId } from '@boathouse/protocol/dataroot'
 import { IN_USE_EXIT, lockHolder } from '@boathouse/protocol/datalock'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, folderInUse, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
+import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -102,8 +102,9 @@ export async function ensureServer(): Promise<void> {
     if (await healthy()) return
     if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
     const holder = inUseSince ? lockHolder(dataRoot()) : undefined
+    inUseSince = silentSince(inUseSince, existsSync(dataFile('upgrade-progress.json')), Date.now())
     if (inUseSince && (!holder || holder.pid !== spawned?.pid)) {
-      const why = folderInUse(holder && pidAlive(holder.pid) ? holder : undefined, localPort(), existsSync(dataFile('upgrade-progress.json')) ? 0 : Date.now() - inUseSince) // it may be upgrading the database, which can take minutes
+      const why = folderInUse(holder && pidAlive(holder.pid) ? holder : undefined, localPort(), Date.now() - inUseSince)
       if (why) throw new Error(why)
     }
     await sleep(400)

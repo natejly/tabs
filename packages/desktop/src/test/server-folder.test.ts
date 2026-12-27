@@ -21,13 +21,25 @@ delete process.env.TSX_TSCONFIG_PATH // this package's, which the server would i
 const app = { isPackaged: false, getAppPath: () => desktopDir, getPath: () => home, on() {} }
 mock.module('electron', { defaultExport: { app }, namedExports: { app } })
 
-const { folderInUse, isServerCommand } = await import('../main/logic')
+const { folderInUse, isServerCommand, silentSince } = await import('../main/logic')
 test('what the owner is told when another server has the folder', () => {
   assert.equal(folderInUse({ pid: 7, port: 4100 }, 4000, 0), 'Another Tabs server (process 7, port 4100) is already using this data folder. Quit it, then open Tabs again.')
   assert.equal(folderInUse({ pid: 7, port: 4000 }, 4000, 59_000), null, 'it may still be starting')
   assert.match(folderInUse({ pid: 7, port: 4000 }, 4000, 61_000)!, /^Another Tabs server \(process 7, port 4000\) is using this data folder but does not answer/)
   assert.equal(folderInUse(undefined, 4000, 0), null)
   assert.match(folderInUse(undefined, 4000, 61_000)!, /^Another Tabs server is using/, 'nobody named')
+})
+test('a server that upgraded its database for a long time still gets its minute to come up', () => {
+  const other = { pid: 7, port: 4000 }
+  let since = 1000
+  for (let now = 1000; now <= 81_000; now += 400) {
+    since = silentSince(since, true, now)
+    assert.equal(folderInUse(other, 4000, now - since), null, 'upgrading')
+  }
+  since = silentSince(since, false, 81_400)
+  assert.equal(folderInUse(other, 4000, 81_400 - since), null, 'the upgrade is over, it is about to listen')
+  assert.match(folderInUse(other, 4000, 142_000 - silentSince(since, false, 142_000))!, /does not answer/)
+  assert.equal(silentSince(0, true, 5000), 0, 'no other server')
 })
 test('the background service of a checkout counts as a server, its daemon does not', () => {
   assert.equal(isServerCommand('/usr/bin/node --import tsx /code/tabs/packages/server/src/main.ts'), true)
