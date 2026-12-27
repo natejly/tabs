@@ -18,7 +18,8 @@ Desktop folder layout (each file optional):
 - `index.ts`: `PluginModule` (`plugins/registry.ts`): `decisionWidgets`, `toolIcons`, `desktop` (a `DesktopPlugin` for `lib/pluginHost.ts`: screens, settings sections, More entry, main-process `ipc`/`shortcuts`/`windows`). Pure data, no React.
 - `widgets.ts(x)`: `renderers` by widget type, optional `reviews` (`widgets/registry.ts`).
 - `settings.tsx`: exports `settingsPages` keyed by Settings page id (`pages/Settings.tsx`).
-- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there). A desktop-only plugin with no server row (avatar, library) mounts by default. The `rail-nav` slot is retired: the rail foot is exactly New Bot, Library and Settings, nothing is drawn there, and registering it logs a Dev mode console warning naming the plugin. Use `shell` for a global host, or a Settings page.
+- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there), `new-bot` (under the first question of New Bot). A desktop-only plugin with no server row (avatar, library) mounts by default. The `rail-nav` slot is retired: the rail foot is exactly New Bot, Library and Settings, nothing is drawn there, and registering it logs a Dev mode console warning naming the plugin. Use `shell` for a global host, or a Settings page.
+- `botmenu.ts`: exports `botMenu(agent)`, rows for the right-click menu of a Bot in the rail (`lib/botMenu.ts`).
 - `app.tsx`: the plugin's app view (`components/apps/views.ts`).
 - `rows.tsx`: `entryRows` for transcript entries (`plugins/rows.ts`).
 
@@ -56,7 +57,7 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `inbox` | Notices: `ctx.inbox.publish` posts a card in the Bot chat. `act` for its inline buttons, `reconcile` run once per boot after `start`. |
 | `connect`, `disconnect`, `connectVia`, `connectFirst`, `account`, `status`, `purge`, `purgeSource` | App connection lifecycle. `status` of `needs_connection` / `error` removes the plugin's tools. |
 | `provides`, `consumes` | Slot implementations offered / slots used (`slots.ts`). Unavailable while a consumed slot has no ready provider. |
-| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `onRoutineRemove`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
+| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentCopy`, `onAgentDelete`, `onRoutineRemove`, `bundle` | Attachments, box, Bot lifecycle, package bundling. `onAgentCopy(ctx, from, to)` carries a plugin's own per-Bot settings to a duplicated Bot (never a login, grant, chat or memory); it is sync, and a throw undoes the copy. |
 | `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
 | `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
 

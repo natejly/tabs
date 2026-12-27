@@ -2,7 +2,7 @@
 
 [Guide](README.md) · Previous: [setup](setup.md) · Next: [permissions](permissions.md)
 
-A **Bot** is an assistant with a name, a face, instructions, memory and files. Each one has one chat. The sidebar shows the Bots as faces; **+** makes a new one (it asks what the Bot is for), and right-click opens Bot settings, Start fresh, Pin, Archive and more. A **crew** is several Bots in one shared room.
+A **Bot** is an assistant with a name, a face, instructions, memory and files. Each one has one chat. The sidebar shows the Bots as faces; **+** makes a new one (it asks what the Bot is for), and right-click opens Bot settings, Start fresh, Duplicate, Export to a file, Pin, Archive and more. New Bot can also import a Bot from a file: you see what the file holds first, and its apps and routines stay off unless you pick them. A **crew** is several Bots in one shared room.
 
 - **Send** with Enter, new line with Shift+Enter. Paste or drop files and images to attach them.
 - **While it works**, Enter steers the running reply and Alt+Enter queues a message for after it. The Stop button (or Ctrl+.) stops it.

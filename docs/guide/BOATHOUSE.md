@@ -4,7 +4,7 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 
 ## Concepts
 
-- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New Bot"). Right-click a Bot tile for Details, Bot settings, Start fresh, Pin, Archive and more.
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New Bot"). Right-click a Bot tile for Details, Bot settings, Start fresh, Duplicate, Export to a file, Pin, Archive and more.
 - **Tabby**: the first Bot in the rail. It is your main Bot and the default place to chat.
 - **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+K (Ctrl+K off the Mac). It opens with the banner "Old thread · read only" and no message box.
 - **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
@@ -21,6 +21,9 @@ Every Bot has a look, so Bots are easy to tell apart in the rail, in chat and in
 
 - **Look**: a shape and a color, or a photo you upload. Change it in the Bot's settings (General), where you can also preview its moods.
 - **New Bot flow**: New Bot first asks "What is this Bot for?" (or pick a template: Inbox, Research, Coding). Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- **Duplicate a Bot**: right-click it, Duplicate. The copy gets its instructions, model, apps, skills, limits and look (in another color) and an empty chat. Its chats, memories, files, logins and anything you allowed it to do without asking are not copied. Its heartbeat and routines are listed and stay off in the copy unless you pick them; a webhook, or a routine an app made, stays with the first Bot.
+- **Export a Bot to a file**: right-click it, Export to a file. The window shows what the file holds before you save it: instructions, role, look, model, coding engine, hours, built-in apps, skill names and scheduled routines. It never holds passwords, logins, tokens, chats or memories, and text that looks like a key is replaced. MCP servers, a photo, tool limits, webhooks and coding routines are left out, and the window names them. Read the text before you share it: Tabs cannot tell which other words are private.
+- **Import a Bot from a file**: New Bot, Import from a file. You see everything in the file first, with the full instructions and routine prompts, and nothing is created until you press Create Bot. The new Bot starts in Ask first. Apps, the heartbeat and routines are off unless you pick them. A model that is not connected here becomes your default, and an app or skill you do not have is left out. A file that tries to set anything else, such as a permission, is refused. A paired phone cannot duplicate, export or import a Bot.
 - Dev mode does not change any of this.
 
 ## Chat basics
@@ -521,7 +524,7 @@ The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent
 
 ## Rail tips
 
-- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), Start fresh, Bot settings, Mark as unread, Archive, Hide from sidebar. A hidden Bot is still in Cmd+K when you type its name; open it and its menu says Show in sidebar.
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), Start fresh, Duplicate, Export to a file, Bot settings, Mark as unread, Archive, Hide from sidebar. A hidden Bot is still in Cmd+K when you type its name; open it and its menu says Show in sidebar.
 
 The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+K (type new), or the Edit command in Cmd+K (type >).
 
