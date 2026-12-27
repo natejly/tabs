@@ -26,7 +26,7 @@ function webProject() {
 
 /** A data folder that has been used before (so there is a key to send), with its server and the app on `port` when asked for. */
 async function computer(theme: string, size: { width: number; height: number }) {
-  const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-port-'))
+  const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-port-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
   const envs = (p: number) => ({ PORT: String(p), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' })
   let server: ChildProcess | undefined, app: Awaited<ReturnType<typeof electron.launch>> | undefined, at = 0
