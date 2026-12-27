@@ -3,7 +3,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { ownerStop, stoppedByOwner } from './botwake.js'
 import { setNotice } from './notice.js'
 import { forgetPeerList, peerById, relayJson } from './peers.js'
-import { sealingRec, stop } from './runner.js'
+import { liveRec, sealingRec, stop } from './runner.js'
 import { sessions, type Rec } from './store.js'
 
 /** Who ended it: the owner (End button, phone Stop) or a Bot (the `code` tool's end action). */
@@ -23,7 +23,7 @@ export function wasOf(ctx: Ctx, s: Pick<Rec, 'id' | 'live' | 'state' | 'sleeping
  * so the resulting state is the same (`stopped`, helpers stopped with it). A sleeping session is closed without waking it. A Bot's end also leaves "Ended by <Bot>" on the session and an audit line.
  */
 export async function endSession(ctx: Ctx, id: string, who: EndBy): Promise<{ was: Was }> {
-  const s = sessions(ctx).get(id)
+  const s = liveRec(ctx, id) ?? sessions(ctx).get(id) // the live one first, as `stop` picks: the late idle of a finished turn can overwrite the stored copy of a session a message has woken since
   if (!s) throw new HttpError(404, 'No such session')
   const was = wasOf(ctx, s)
   if (was === 'ended' && s.state !== 'queued') return { was }

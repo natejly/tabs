@@ -10,7 +10,7 @@ import { endSession } from './endsession.js'
 import { endTargets, runEnd } from './endtool.js'
 import { done, Gate, init, installFake, newRec, say, setup, toolUse } from './fakesdk.js'
 import { discard } from './finish.js'
-import { liveRec, ownerSend, sealingRec, sendHeldNow, startSession, steer, stop, timing } from './runner.js'
+import { liveRec, ownerSend, resume, sealingRec, sendHeldNow, startSession, steer, stop, timing } from './runner.js'
 import { codeBus, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
@@ -117,6 +117,19 @@ for (const who of ['owner', 'bot'] as const) test(`End by the ${who} reaches a B
   await lateIdle()
   assert.equal(x.get().state, 'stopped', 'not overwritten to idle')
   if (who === 'bot') assert.match(x.get().notice?.text ?? '', /^Ended by /)
+}))
+
+for (const who of ['owner', 'bot'] as const) test(`End by the ${who} stops a woken session whose stored copy the old turn's late idle has overwritten`, () => inSeal(async (x) => {
+  if (who === 'owner') await ownerSend(x.ctx, x.id, 'one more thing', false)
+  else await resume(x.ctx, x.id, 'one more thing', true, undefined, { from: 'bot', botId: x.ctx.agents.ensureMain().id }) // words of the owner would put the Bot's End behind a card
+  assert.ok(sealingRec(x.ctx, x.id) && liveRec(x.ctx, x.id), 'woken while the old turn is still being saved')
+  await waitFor(() => x.get().state === 'idle' && !x.get().live, 5000)
+  assert.equal(liveRec(x.ctx, x.id)?.state, 'running', 'the stored copy says it is over while the new turn runs')
+  if (who === 'owner') assert.deepEqual(await endSession(x.ctx, x.id, { by: 'owner' }), { was: 'running' })
+  else assert.match(await botEnd(x, x.id), /^Ended "[^"]*" \(was mid-turn, the turn was cut\)\./)
+  assert.equal(liveRec(x.ctx, x.id), undefined, 'its process is closed')
+  await lateIdle()
+  assert.deepEqual([x.get().state, x.get().live, !!liveRec(x.ctx, x.id)], ['stopped', false, false], 'and it stays stopped')
 }))
 
 test('"end all idle" leaves a session that has just finished to close and report by itself, and calls it mid-turn only once a message has woken it', () => inSeal(async (x) => {
