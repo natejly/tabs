@@ -46,11 +46,28 @@ test('a vendored tarball elsewhere in this repo is fine; a path out of it, an ab
 test('an exception with no readable date does not excuse', () => {
   for (const until of [undefined, 'soon']) assert.equal(evaluate(audit, [{ id: 'GHSA-a', module: 'tar', until }], now).rows[0].status, 'EXPIRED', String(until))
 })
-test('an exception for one version does not excuse another copy', () => {
-  const two = (versions) => ({ advisories: { 1: { ...adv('GHSA-a', 'tar', 'high'), findings: versions.map((version) => ({ version, paths: ['a > b'] })) } } })
-  const allow = [{ id: 'GHSA-a', module: 'tar', version: '1.0.0', until: '2026-12-31' }]
-  assert.equal(evaluate(two(['1.0.0']), allow, now).failing.length, 0)
-  assert.equal(evaluate(two(['1.0.0', '1.2.0']), allow, now).failing.length, 1)
+const copies = (...versions) => ({ advisories: { 1: { ...adv('GHSA-a', 'tar', 'high'), findings: versions.map((version) => ({ version, paths: [`a > tar@${version}`] })) } } })
+const until = '2026-12-31'
+test('an exception for one version does not excuse another copy, and the row names the copy that lacks one', () => {
+  const allow = [{ id: 'GHSA-a', module: 'tar', version: '1.0.0', until }]
+  assert.equal(evaluate(copies('1.0.0'), allow, now).failing.length, 0)
+  const [row] = evaluate(copies('1.0.0', '1.2.0'), allow, now).failing
+  assert.deepEqual([row.status, row.versions, row.path], ['BLOCKING', ['1.2.0'], 'a > tar@1.2.0'])
+})
+test('two installed versions are excused by one exception each, and only while both last', () => {
+  const allow = (end) => [{ id: 'GHSA-a', module: 'tar', version: '1.0.0', until }, { id: 'GHSA-a', module: 'tar', version: '1.2.0', until: end }]
+  assert.equal(evaluate(copies('1.0.0', '1.2.0'), allow(until), now).rows[0].status, 'allowed')
+  const [row] = evaluate(copies('1.0.0', '1.2.0'), allow('2026-10-31'), now).rows
+  assert.deepEqual([row.status, row.versions], ['EXPIRED', ['1.2.0']])
+  assert.equal(evaluate(copies('1.0.0', '1.2.0', '1.3.0'), allow(until), now).rows[0].status, 'BLOCKING')
+})
+test('a renewed exception counts even when the expired one is still listed', () => {
+  const allow = ['2026-10-31', until].map((end) => ({ id: 'GHSA-a', module: 'tar', version: '1.0.0', until: end }))
+  assert.equal(evaluate(copies('1.0.0'), allow, now).rows[0].status, 'allowed')
+})
+test('an advisory that lists no installed copy still blocks', () => {
+  const a = { advisories: { 1: { ...adv('GHSA-a', 'tar', 'high'), findings: [] } } }
+  for (const allow of [[], [{ id: 'GHSA-a', module: 'tar', version: '1.0.0', until }]]) assert.equal(evaluate(a, allow, now).rows[0].status, 'BLOCKING')
 })
 
 const lock = `lockfileVersion: '9.0'
@@ -119,6 +136,7 @@ test('every exception names the version it covers, a reason and an end date', ()
     assert.match(e.until, /^\d{4}-\d{2}-\d{2}$/, e.id)
   }
 })
+// That the dev server answers only the app is tested in packages/desktop/src/test/electron.vite.config.test.ts.
 test('what the vite and app-builder-lib reasons rest on: a local dev server and no AppImage', () => {
   assert.doesNotMatch(read('packages/desktop/electron.vite.config.ts'), /\bhost\s*:/)
   assert.doesNotMatch(read('package.json') + read('packages/desktop/package.json'), /--host\b/)

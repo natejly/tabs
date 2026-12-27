@@ -1,6 +1,6 @@
 // pnpm audit:deps — fails on high/critical advisories not excused in scripts/audit-allow.json (entries expire via `until`), on an exception
 // whose package has moved on, and on floating dependency specs (the `@anthropic-ai/sdk: latest` drift problem). Needs the network and the
-// lockfile, not an install. Runs nightly (full-e2e.yml) and before a release build (release.yml). Usage: node scripts/audit.mjs [audit.json]
+// lockfile, not an install. Runs nightly (dependency-check.yml) and before a release build (release.yml). Usage: node scripts/audit.mjs [audit.json]
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
@@ -15,10 +15,14 @@ const endOf = (e) => new Date(e.until + 'T23:59:59Z')
 export function evaluate(audit, allow, now = new Date()) {
   const rows = Object.values(audit.advisories || {}).filter((a) => BLOCKING.includes(a.severity)).map((a) => {
     const id = a.github_advisory_id
-    // `version` ties the reason to the copy it was written about: another copy in the tree needs its own look
-    const e = allow.find((x) => x.id === id && (!x.module || x.module === a.module_name) && (!x.version || (a.findings || []).every((f) => f.version === x.version)))
-    const expired = e && !(endOf(e) >= now) // an unreadable date counts as expired
-    return { severity: a.severity, module: a.module_name, id, url: a.url, path: a.findings?.[0]?.paths?.[0] || '', status: e && !expired ? 'allowed' : expired ? 'EXPIRED' : 'BLOCKING', reason: e?.reason }
+    const mine = allow.filter((x) => x.id === id && (!x.module || x.module === a.module_name))
+    const live = mine.filter((x) => endOf(x) >= now) // an unreadable date counts as expired
+    // `version` ties the reason to the copy it was written about, so every installed copy needs an exception of its own
+    const lacking = (entries) => (a.findings?.length ? a.findings : [{}]).filter((f) => !entries.some((x) => !x.version || x.version === f.version))
+    const open = lacking(live)
+    const status = !open.length ? 'allowed' : lacking(mine).length ? 'BLOCKING' : 'EXPIRED'
+    const shown = open.length ? open : a.findings ?? []
+    return { severity: a.severity, module: a.module_name, versions: shown.map((f) => f.version).filter(Boolean), id, url: a.url, path: shown[0]?.paths?.[0] || '', status }
   })
   return { rows, failing: rows.filter((r) => r.status !== 'allowed') }
 }
@@ -77,7 +81,7 @@ function main() {
   if (audit.error) { console.error(`Dependencies were NOT checked: ${audit.error}`); process.exit(1) }
   const allow = JSON.parse(read('scripts/audit-allow.json'))
   const { rows, failing } = evaluate(audit, allow)
-  for (const r of rows) console.log(`${r.status.padEnd(8)} ${r.severity.padEnd(8)} ${r.module.padEnd(20)} ${r.id}  ${r.path.slice(-60)}`)
+  for (const r of rows) console.log(`${r.status.padEnd(8)} ${r.severity.padEnd(8)} ${[r.module, r.versions.join(', ')].filter(Boolean).join('@').padEnd(28)} ${r.id}  ${r.path.slice(-60)}`)
   const stale = staleAllow(allow, read('pnpm-lock.yaml'))
   for (const e of stale) console.log(`STALE    ${e.id} ${e.module}${e.version ? `@${e.version}` : ''} is not in the lockfile: remove it from scripts/audit-allow.json`)
   for (const e of expiringAllow(allow)) console.log(`${process.env.GITHUB_ACTIONS ? '::warning::' : 'WARNING  '}${e.id} ${e.module}: the exception ends ${e.until}. Update the package, or check the reason again and give a new date`)
