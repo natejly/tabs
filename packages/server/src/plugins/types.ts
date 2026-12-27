@@ -241,6 +241,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
   notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
+  /** `notes` for a turn that starts because background work ended or stalled (a job, a worker, a coding session: sent with `reportsWork`), whose text is `m.text`. Not for other task turns (the owner's Retry of a job, an app notice). Asked as that turn begins: the result may have waited behind a long turn, so what is true now belongs here, not in the message. Sync; errors are logged. */
+  wakeNotes?(ctx: Ctx, agent: Agent, m: { text: string; t: Target }): { text: string; items?: ManifestItem[] } | undefined
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
@@ -257,7 +259,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner pressed Stop on a running chat. Sync; errors are logged, never fatal. */
   /**
    * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
-   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
+   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it (how things stand when it reads that: `wakeNotes`).
    */
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void

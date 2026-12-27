@@ -1,5 +1,5 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
-import { effectsOf, forgetEffects, ledgerEffects, loadCheckpoint, saveCheckpoint, stepsFrom, type Checkpoint, type DagStep } from '../../checkpoint.js'
+import { effectsOf, forgetEffects, ledgerEffects, loadCheckpoint, openSteps, saveCheckpoint, stepsFrom, type Checkpoint, type DagStep } from '../../checkpoint.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError, uid } from '../../util.js'
@@ -447,6 +447,41 @@ export function takeRevise(ctx: Ctx, agentId: string, tSid: string): string | un
   return card ? `<plan-check>\nThe owner sent a message while your plan was open. If it changes the work, revise the plan before your next step:\n${listingOf(card)}\n${UPDATE}\n</plan-check>` : undefined
 }
 
+/** The steps that are left, for the two notes below: the running ones first, five lines at most, since every line is model input in a long run. */
+const openListing = (card: Card): string => {
+  const left = card.body.todos.filter(isOpen).sort((a, b) => Number(b.status === 'in_progress') - Number(a.status === 'in_progress'))
+  return left.slice(0, 5).map((t) => `${t.id ? `${t.id} ` : ''}[${t.status}] ${t.content.slice(0, 80)}`).join('\n') + (left.length > 5 ? `\n(${left.length - 5} more)` : '')
+}
+
+/** Tool rounds a turn may run with its open plan unchanged before it is asked about it: 6, then 12, then 24. Three asks a turn at most. */
+export const STALE_ROUNDS = 6
+const STALE_ASKS = 3
+const stale = new Map<string, { since: number; sig: string; at: number; asks: number }>()
+/**
+ * Called at every step boundary; one note when the plan went unchanged for too many rounds (the step finished long ago and nobody said so).
+ * It only asks: rounds passing say nothing about what is done, so no status changes here.
+ * Not for a plan the owner stopped, unless a retry or a replan carries it on: then its checkpoint is live again, and the card reads stopped only until the Bot's next todo_write.
+ */
+export function staleCheck(ctx: Ctx, agentId: string, tSid: string, round: number, since: number): string | undefined {
+  const card = livePlan(ctx, agentId, tSid)
+  if (!card || (card.body.stopped && !openSteps(loadCheckpoint(ctx.db, agentId), tSid).length)) return undefined
+  const sig = JSON.stringify([card.entryId, ...card.body.todos.map((t) => [t.id, t.status, t.content])])
+  const s = stale.get(tSid)
+  if (!s || s.since !== since) { stale.set(tSid, { since, sig, at: round, asks: 0 }); return undefined }
+  if (s.sig !== sig) { s.sig = sig; s.at = round; return undefined } // the Bot or the owner just changed it
+  const n = round - s.at
+  if (s.asks >= STALE_ASKS || n < STALE_ROUNDS << s.asks) return undefined
+  s.at = round; s.asks++
+  return `<plan-check>\nYou have run ${n} tool rounds without changing your plan. If a step is really done, update it now; if it is still running, carry on.\n${openListing(card)}\n${UPDATE}\n</plan-check>`
+}
+export const forgetStale = (tSid: string): void => void stale.delete(tSid)
+
+/** Background work ended or stalled while the plan is open: the turn that reads it is reminded of the plan. No status changes. Not for a plan the owner stopped: a job that ends later is no reason to go on with it. */
+export function wakeReminder(ctx: Ctx, agentId: string, tSid: string): string | undefined {
+  const card = livePlan(ctx, agentId, tSid)
+  return card && !card.body.stopped ? `<open-plan>\nYour plan is still open, and this finishes no step by itself. Check it against the plan first.\n${openListing(card)}\n${UPDATE}\n</open-plan>` : undefined
+}
+
 /** worker (or task) id → step id, per plan card. */
 const linkKey = (card: string) => `planlink:${card}`
 const links = (ctx: Ctx, card: string): Record<string, string> => { try { return JSON.parse(kvGet(ctx.db, linkKey(card)) || '{}') } catch { return {} } }
@@ -466,7 +501,7 @@ export function linkTask(ctx: Ctx, task: { agentId: string; sessionId?: string; 
 }
 
 const brief = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160)
-/** The worker ended: its step, if still running, is done (or failed). Returns the line for the Bot's wake message. */
+/** The worker ended: its step, if still running, is done (or failed). Returns the line for the Bot's wake message; the plan itself is listed when that message is read (`wakeNotes`). */
 export function settleTask(ctx: Ctx, task: { agentId: string; sessionId?: string; worker?: string; id: string; kind: string; result?: string }, status: 'done' | 'failed'): string | undefined {
   if (task.kind !== 'subagent') return undefined
   const sid = task.sessionId ?? ctx.agents.get(task.agentId)?.currentSessionId
@@ -479,6 +514,5 @@ export function settleTask(ctx: Ctx, task: { agentId: string; sessionId?: string
     const result = brief(task.result ?? '') || undefined
     commit(ctx, task.agentId, sid, p, p.cp.todos.map((t) => (t.id === id && t.status === 'in_progress' ? { ...t, status: status === 'done' ? 'completed' as const : 'failed' as const, ...(result ? { result } : {}) } : t)))
   } catch { return undefined }
-  const fresh = latestCard(ctx, task.agentId, sid)!
-  return `<plan-update>The worker you started for step ${id} "${step.content.slice(0, 100)}" ${status === 'done' ? 'finished, so the step is marked completed' : 'failed, so the step is marked failed'}. Check its result against the step; if it is not really done, set the step back with todo_write.\n${listingOf(fresh)}\n${UPDATE}\n</plan-update>`
+  return `<plan-update>The worker you started for step ${id} "${step.content.slice(0, 100)}" ${status === 'done' ? 'finished, so the step is marked completed' : 'failed, so the step is marked failed'}. Check its result against the step; if it is not really done, set the step back with todo_write.</plan-update>`
 }

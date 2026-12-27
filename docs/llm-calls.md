@@ -542,7 +542,7 @@ flowchart LR
 Plugin hooks, grouped (names from `plugins/types.ts`):
 
 - Surface: `tools`, `serverTools`, `routes`, `publicRoutes`, `upgrades` (websocket), `widgets`, `library`, `search`, `index`.
-- Prompt: `guide`, `context`, `notes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
+- Prompt: `guide`, `context`, `notes`, `wakeNotes`, `viewMessages`, `turnAgent`, `attachments`, `claimAttachments`.
 - Lifecycle: `migrate`, `start`, `booted`, `purge`, `connect`, `disconnect`, `onAgentCreate`, `onAgentDelete`.
 - Turn events: `turnDone`, `turnEnd`, `onSteer`, `onRequest`, `threads` (a plugin owns a conversation), `inbox`.
 - Storage: `collections` (JSON doc tables) and `schema` (raw `CREATE TABLE`). Boot-time only.
