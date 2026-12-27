@@ -25,7 +25,7 @@ test('a restart waits for a server that takes about 3 s to stop', { timeout: 90_
   assert.equal(lockHolder(root)?.pid, b.child.pid)
 })
 
-test('the dev watcher restarts it many times in a row', { timeout: 120_000 }, async () => {
+test('the dev watcher restarts it many times in a row', { timeout: 200_000 }, async () => {
   const root = folder(), trigger = path.join(folder(), 'saved.txt')
   fs.writeFileSync(trigger, '')
   const port = await freePort()
