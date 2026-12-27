@@ -11,6 +11,8 @@ export interface CliResult {
   stderr: string
   combined: string
   code: number | null
+  /** More came out than was kept: the middle of the output is missing. */
+  cut?: boolean
 }
 
 export interface ComputerBackend {

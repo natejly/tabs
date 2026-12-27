@@ -1745,6 +1745,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 /* vault */
 .vault-row { flex-wrap: wrap; align-items: flex-start; }
 .vault-reveal { padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--surface-2); border: var(--hairline) solid var(--border); overflow-wrap: anywhere; }
+.vault-picks { display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
 .vault-tools { border: 0; padding: 0; margin: 0; }
 .vault-field { display: flex; gap: var(--s-2); }
 /* ---- uploads and rich viewers (all theme tokens: works in light and dark) ---- */
@@ -3193,6 +3194,10 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .inspect-media { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--s-4); }
 .inspect-media video { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); background: var(--black); }
 .inspect-media audio { width: min(480px, 100%); }
+.with-transcript > .inspect-media { flex: none; }
+.with-transcript > .inspect-bar { border: 0; }
+.with-transcript > :is(.banner, .empty-state) { margin: 0 var(--s-3); }
+.inspect-transcript { padding: 0 var(--s-3) var(--s-4); max-width: 72ch; white-space: pre-line; overflow-wrap: anywhere; user-select: text; font-size: var(--t-13); line-height: var(--lh-2); }
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
 

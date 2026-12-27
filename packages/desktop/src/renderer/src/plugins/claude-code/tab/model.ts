@@ -1,4 +1,5 @@
-import { type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { CODE_TASK_LIST_TOOLS, codeChecklist, codeTodoSummary, codeTodosFrom, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type CodeTodo, type EntryBody } from '@boathouse/protocol'
+import type { StatusKind } from '../status'
 import { isStatusNote, visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -254,63 +255,18 @@ export function buildRows(events: CodeEvent[], o: { engine?: string; /** The own
   return rows
 }
 
-/** One checklist item, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). */
-export type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
-export function todosFrom(input: unknown): Todo[] {
-  const a = obj(input).todos
-  if (!Array.isArray(a)) return []
-  return a.slice(0, 50).flatMap((t): Todo[] => {
-    const x = obj(t)
-    const content = str(x.content)
-    return content ? [{ content, status: x.status === 'in_progress' || x.status === 'completed' ? x.status : 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
-  })
-}
-/** Claude Code's task-list tools (they replaced TodoWrite): bookkeeping the checklist shows, so they are not transcript rows. `Task` (a subagent) and TaskOutput/TaskStop (background work) are not among them. */
-export const TASK_LIST_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
-/**
- * The task list built from TaskCreate and TaskUpdate calls in order. A create's id is in its result ("Task #3 created"); until that arrives it is the next number.
- * An update names its task by `taskId`; status `deleted` removes it.
- */
-function taskTodos(events: CodeEvent[], from: number): Todo[] {
-  const items: { id: string; todo: Todo }[] = []
-  const created = new Map<string, { id: string; todo: Todo }>()
-  let n = 0
-  for (let i = from; i < events.length; i++) {
-    const e = events[i]!
-    if (e.kind === 'tool_result') { const it = created.get(e.toolUseId), m = /Task #(\d+)/.exec(e.tail); if (it && m && !e.isError) { it.id = m[1]!; n = Math.max(n, Number(m[1])) } else if (it && e.isError) items.splice(items.indexOf(it), 1); continue }
-    if (e.kind !== 'tool_use' || e.agent) continue
-    const x = obj(e.input)
-    if (e.name === 'TaskCreate') {
-      const content = str(x.subject) ?? str(x.description)
-      if (!content) continue
-      const it = { id: String(++n), todo: { content, status: 'pending' as const, ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) } }
-      items.push(it); created.set(e.id, it)
-    } else if (e.name === 'TaskUpdate') {
-      const at = items.findIndex((it) => it.id === String(x.taskId ?? ''))
-      if (at < 0) continue
-      if (x.status === 'deleted') { items.splice(at, 1); continue }
-      const cur = items[at]!.todo
-      items[at]!.todo = { ...cur, ...(x.status === 'pending' || x.status === 'in_progress' || x.status === 'completed' ? { status: x.status } : {}), ...(str(x.subject) ? { content: str(x.subject)! } : {}), ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }
-    }
-  }
-  return items.slice(0, 50).map((it) => it.todo)
-}
-/** The live checklist: the session's own latest TodoWrite, or the task list it has built since with TaskCreate / TaskUpdate (a subagent's list is its own). */
-export function todosOf(events: CodeEvent[]): Todo[] {
-  let write = -1, task = -1
-  for (let i = events.length - 1; i >= 0 && (write < 0 || task < 0); i--) {
-    const e = events[i]!
-    if (e.kind !== 'tool_use' || e.agent) continue
-    if (write < 0 && e.name === 'TodoWrite') write = i
-    if (task < 0 && (e.name === 'TaskCreate' || e.name === 'TaskUpdate')) task = i
-  }
-  if (task > write) return taskTodos(events, write + 1)
-  return write >= 0 ? todosFrom((events[write] as Extract<CodeEvent, { kind: 'tool_use' }>).input) : []
-}
-/** "2 of 5 done" plus the item in progress, for the checklist's collapsed line. */
-export function todoSummary(todos: Todo[]): { done: number; total: number; current?: string } {
-  const cur = todos.find((t) => t.status === 'in_progress')
-  return { done: todos.filter((t) => t.status === 'completed').length, total: todos.length, ...(cur ? { current: cur.activeForm ?? cur.content } : {}) }
+// The checklist is read in the protocol package: the server reads the same list (the hand-off digest, and what a long log must keep).
+export type Todo = CodeTodo
+export const todosFrom = codeTodosFrom
+export const TASK_LIST_TOOLS = CODE_TASK_LIST_TOOLS
+export const todosOf = codeChecklist
+export const todoSummary = codeTodoSummary
+/** No turn, ask or agent is running, so nothing is working on an item still marked in progress. Asks the header's status, not the stored phase: that one says 'running' for every live session, also between turns. */
+export const todosIdle = (status: StatusKind, agentsUp: number): boolean => agentsUp === 0 && status !== 'running' && status !== 'needs-you' && status !== 'waiting'
+/** What the collapsed line says next to the count: the item in progress (`unfinished` when nothing is working on it), or that all are done. Never "done" for an item the engine left open. */
+export function todoHead(todos: Todo[], idle: boolean): { done: number; total: number; current?: string; unfinished: boolean; allDone: boolean } {
+  const s = todoSummary(todos)
+  return { ...s, unfinished: idle && !!s.current, allDone: s.total > 0 && s.done === s.total }
 }
 
 /** The text of the latest plan an engine proposed (Claude's ExitPlanMode, Codex's plan item). */

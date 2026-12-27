@@ -139,6 +139,8 @@ export interface ToolDef {
   endsTurn?: boolean
   /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
   awaitsOwner?: (output: string) => boolean
+  /** The result is a text that code may change and write back (a file, a canvas). When it is too long to give to a script whole, the call fails and says this (how to read less) instead of leaving out the middle. */
+  noCut?: string
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
   keepImages?: boolean
   /** This tool reports the current state of something (a page, a file). Returns the key of what a call looked at (e.g. the tab); once a newer result for the same key exists, older ones leave the model's history as a short note. `undefined`: not an observation. */
@@ -147,8 +149,8 @@ export interface ToolDef {
   noDeadline?: true
   /** This call only waits on outside work (a coding session, a worker) and returns when the owner speaks (it honors `steerSignal`). Returns the line to show while it waits ("Watching Fix login"), or undefined when this call does not wait. While every call in flight is one, the Bot reads as watching, and an owner message goes straight into the turn without triage. */
   watches?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
-  /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
-  poll?: true
+  /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). A function: only the calls it returns true for (asked before the round runs). */
+  poll?: true | ((input: Record<string, unknown>, c: { ctx: Ctx; t: Target }) => boolean)
   /** Anthropic strict mode is granted to this tool only after every other eager tool has had its turn (it adds optional params past the 24-param budget; keeps older tools strict). */
   strictLast?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */

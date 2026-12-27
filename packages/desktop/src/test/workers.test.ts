@@ -83,11 +83,14 @@ test('workerState: one word per worker, shared by the pane, the Coding tab and D
   assert.equal(workerState(job({ idleAt: 1 })), 'idle')
   assert.equal(workerState(job({ idleAt: 1, waitingAt: 2 })), 'needs you')
   assert.equal(workerState(job({ idleAt: 1, waitingAt: 2, stalledAt: 3 })), 'stalled')
+  assert.equal(workerState(job({ stalledAt: 3, stoppingAt: 4 })), 'stopping')
+  assert.equal(workerState(job({ stoppingAt: 4, stopFailedAt: 5 })), 'may still be running')
+  assert.equal(workerState(job({ status: 'done', stoppingAt: 4 })), 'done')
 })
 
 test('the pane does not call a stalled, idle or waiting worker Running', () => {
   assert.match(html(false, [job()]), /aria-label="Running"/)
-  for (const [over, word] of [[{ stalledAt: 5 }, 'Stalled'], [{ idleAt: 5 }, 'Idle'], [{ waitingAt: 5 }, 'Needs you']] as const) {
+  for (const [over, word] of [[{ stalledAt: 5 }, 'Stalled'], [{ idleAt: 5 }, 'Idle'], [{ waitingAt: 5 }, 'Needs you'], [{ stoppingAt: 5 }, 'Stopping'], [{ stoppingAt: 5, stopFailedAt: 6 }, 'May still be running']] as const) {
     const pane = html(false, [job(over)])
     assert.doesNotMatch(pane, /aria-label="Running"/, word)
     assert.match(pane, new RegExp(word), word)

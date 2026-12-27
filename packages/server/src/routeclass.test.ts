@@ -184,6 +184,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/host-folders': 'owner', // approves a folder outside the workspace for the Files view, read only (hostfolders.ts)
   'DELETE /api/claude-code/host-folders/:rid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
+  'POST /api/claude-plan/models/refresh': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin/code': 'owner',
@@ -279,6 +280,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/steerplan/retry': 'owner',
   'POST /api/steerplan/skip': 'owner',
   'POST /api/vault': 'owner',
+  'POST /api/vault/import': 'owner',
+  'POST /api/vault/import/preview': 'owner',
   'DELETE /api/vault/:id': 'owner',
   'PATCH /api/vault/:id': 'owner',
   'POST /api/vault/:id/reveal': 'owner',
@@ -311,6 +314,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/attachments': 'device',
   'DELETE /api/attachments/:id': 'device',
   'POST /api/attachments/:id/save': 'device',
+  'POST /api/attachments/:id/transcript': 'device', // local speech to text of a file the caller can already read
   'POST /api/botid/append': 'device',
   'POST /api/botid/avatar/:id': 'device',
   'POST /api/botid/suggest': 'device',
@@ -385,6 +389,7 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/memories/:id': 'owner', // L5: a deletion changes what every Bot remembers; restore was already owner-only
   'PATCH /api/memories/:id': 'owner',
   'POST /api/memories/import': 'owner',
+  'POST /api/memories/import/preview': 'owner', // says which lines are already in memory
   'POST /api/memories/restore': 'owner', // Undo of a delete: the line returns with its original source
   'POST /api/routines/restore': 'owner', // Undo of a delete: re-arms the routine with its original creator and trust flags
   'POST /api/onboarding/complete': 'device',
@@ -706,10 +711,10 @@ const PHONE_OWNER: Record<string, string> = {
   'POST /api/approvals/:id/rule': 'no card offers the rule button (ApprovalRules.ui)',
   'GET /api/claude-code/machines': 'only the new-session sheet asks, which WorkView does not open',
   'GET /api/claude-code/browse': 'the same sheet', 'POST /api/claude-code/repos': 'the same sheet', 'GET /api/claude-code/start-engines': 'the same sheet',
-  'POST /api/claude-code/sessions': 'WorkView and PullRequestsView have no start button',
+  'POST /api/claude-code/sessions': 'WorkView and PullRequestsView have no start button, and the one in the Home menu (SidebarView) is off',
   'POST /api/claude-code/sessions/:id/stop': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/pin': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/settle': 'WorkView.sortable',
   'POST /api/claude-code/sessions/:id/unread': 'WorkView.sortable, and opening a session does not mark it read', 'POST /api/claude-code/sessions/:id/snooze': 'WorkView.sortable', 'PATCH /api/claude-code/sessions/:id': 'WorkView.sortable (rename)',
-  'PUT /api/devices/:id/name': 'nothing in the app calls renameDevice',
+  'PUT /api/devices/:id/name': 'DevicesView offers Rename only with full control',
   'PUT /api/agents/:id/chatprefs': 'the model sheet is disabled with a note; /model and /effort say why',
   'PUT /api/plugins/:id/enabled': 'the plugin switches are disabled with a note',
   'POST /api/coding/terminals/:id/input': 'the list says interactive: false, so there is no keyboard', 'POST /api/coding/terminals/:id/resize': 'the same',

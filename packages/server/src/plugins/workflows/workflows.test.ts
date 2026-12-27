@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { dur, Engine, tuning, type AgentSpec, type Host, type Resolver, type WorkflowApi, type WorkflowDef } from './engine.js'
 import { Loader } from './loader.js'
-import { returnsOf } from './agent.js'
+import { makeHost, onTurnDone, returnsOf } from './agent.js'
 
 const saved = { ...tuning }
 const defs = (...list: WorkflowDef[]): Resolver => ({
@@ -225,4 +225,24 @@ test('an agent step keeps whose thread it ran in, after it finished too', async 
     await waitFor(() => status(engine, run.id) === 'done')
     assert.deepEqual(engine.journal(run.id).find((j) => j.name === 'look')!.data, { threadId: 'thread-1', agentId: 'bot-1' })
   } finally { t.cleanup() }
+})
+
+test('a step whose turn ended waits for its background job, but not for one being stopped: that sends no result', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const sent: string[] = [], ac = new AbortController(), bot = ctx.agents.ensureMain()
+  ctx.loop.sendPrompt = async (o) => (sent.push(o.messageId), { dispatched: true, mode: 'queued' } as never)
+  try {
+    let thread = ''
+    const step = makeHost(ctx).runAgent({ id: 'r', workflow: 'w' } as never, 's', { brief: 'x' }, undefined, ac.signal, (t) => (thread = t))
+    await waitFor(() => sent.length === 1)
+    const { task } = ctx.tasks.start(bot.id, 'build', 'npm run build', undefined, { sessionId: thread, where: 'box', watchPid: true, boxAgentId: bot.id })
+    onTurnDone(ctx, { messageId: sent[0] } as never)
+    assert.equal(sent.length, 1)
+    ctx.tasks.cancel(task.id)
+    assert.equal(ctx.tasks.get(task.id)!.status, 'running')
+    onTurnDone(ctx, { messageId: sent[0] } as never)
+    assert.equal(sent.length, 2, 'the step gets its second try')
+    ac.abort()
+    await assert.rejects(step)
+  } finally { cleanup() }
 })
