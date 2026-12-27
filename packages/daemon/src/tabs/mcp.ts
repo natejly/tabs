@@ -1,8 +1,9 @@
 // tabs mcp: where another agent on this computer reaches Tabs.
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { CliError, out, printJson, type Conn, type Global } from './client.js'
 
 export const MCP_USAGE = `tabs mcp url                  the MCP address for Claude Code, Codex or Cursor in your own terminal
-  It answers on the computer that runs Tabs only. Make the token in the app: Settings > Apps > Claude Code > Outside agents.`
+  It answers on the computer that runs Tabs only. Make the token in the app: ${SETTINGS_PATHS.outsideAgents}.`
 
 export const mcpUrl = (serverUrl: string): string => `http://127.0.0.1:${new URL(serverUrl).port || '80'}/mcp`
 

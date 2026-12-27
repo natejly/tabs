@@ -69,4 +69,4 @@ function IssuesSettings() {
   )
 }
 
-export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'coding', order: 52, /* the Coding page puts it inside its own More group */ Page: () => <IssuesSettings /> } }
+export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'coding/git', order: 70, more: true, Page: () => <IssuesSettings /> } }

@@ -132,7 +132,7 @@ const plugin: PluginManifest = {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
     ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
-    pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
+    ctx.boot.afterHold(() => { pending = recoverQuick(ctx) }) // it ends sessions a restart cut off. Local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },
   start: (ctx) => {
     let sweeping = false

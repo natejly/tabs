@@ -40,6 +40,7 @@ export function closeStaleRuns(ctx: Ctx): void {
   // Events still waiting behind a run when the app closed: nothing else would ever start them.
   for (const h of holds(ctx)) {
     const r = ctx.scheduler.get(h.id)
-    if (r && h.events.length && h.resumeAt == null && !carded.has(r.id) && !ctx.inbox.list().some((i) => i.id.startsWith(`routine-fail:${r.id}:`) || i.id.startsWith('routine-fail:all:'))) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
+    const stuck = r?.state === 'active' ? h.events.filter((e) => !e.kept) : h.events // what a stop kept, the start runs
+    if (r && stuck.length && h.resumeAt == null && !carded.has(r.id) && !ctx.inbox.list().some((i) => i.id.startsWith(`routine-fail:${r.id}:`) || i.id.startsWith('routine-fail:all:'))) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
   }
 }

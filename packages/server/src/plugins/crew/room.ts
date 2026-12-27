@@ -28,7 +28,11 @@ function takeRoom(ctx: Ctx, crewId: string, now = Date.now()): boolean {
 }
 
 /** What the room knows about one message posted in it. */
-export interface RoomMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the room's answer goes back when it ends. */ from?: BotFrom; /** Untrusted sources the sending Bot's turn had read: every turn in this room starts tainted. */ taint?: string[] }
+export interface RoomMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the room's answer goes back when it ends. */ from?: BotFrom; /** Untrusted sources the sending Bot's turn had read: every turn in this room starts tainted. */ taint?: string[]; /** Bots that had their turn on it before a restart (`hasRead`): its @mention asks them for nothing more. */ read?: string[] }
+
+const cursorKey = (crew: Crew, id: string): string => `crew-cursor:${crew.threadSessionId}:${id}`
+/** Has this Bot had its turn on this message of the thread? */
+export const hasRead = (ctx: Ctx, crew: Crew, id: string, messageId: string): boolean => Number(kvGet(ctx.db, cursorKey(crew, id)) ?? 0) >= (ctx.tx.get(messageId)?.seq ?? Infinity)
 
 export const roleOf = (a: { role?: string; instructions: string }): string => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').trim().slice(0, 100)
 
@@ -155,13 +159,13 @@ export class Room {
   }
   private live = (): boolean => !this.ac.signal.aborted
 
-  /** Who a message calls on. `@everyone` counts only from the owner; a Bot cannot summon the whole room. */
-  private mention(m: RoomMsg): void {
+  /** Who a message calls on: each gets the next turn, and must answer. `@everyone` counts only from the owner; a Bot cannot summon the whole room. */
+  mention(m: RoomMsg): void {
     const mem = this.members()
     const fromOwner = m.by === 'owner'
     const { ids, everyone } = mentionedIds(m.text, mem, fromOwner ? m.chips : undefined)
     const by = fromOwner ? 'owner' : 'bot'
-    const call = (id: string) => { if (id !== m.by && !(this.forced.get(id) === 'owner')) this.forced.set(id, by) }
+    const call = (id: string) => { if (id !== m.by && !m.read?.includes(id) && !(this.forced.get(id) === 'owner')) this.forced.set(id, by) }
     if (fromOwner && everyone) for (const x of mem) call(x.id)
     for (const id of ids) call(id)
   }
@@ -245,7 +249,7 @@ export class Room {
     const member = ctx.agents.get(id)
     if (!member) return false
     const t: Target = { agent: member, tAgentId: crew.id, tSessionId: crew.threadSessionId, mSessionId: `${crew.threadSessionId}:${id}`, author: id }
-    const key = `crew-cursor:${t.mSessionId}`
+    const key = cursorKey(crew, id)
     const was = Number(kvGet(ctx.db, key) ?? 0)
     const fresh = ctx.tx.after(crew.id, was).filter((e) => e.sessionId === crew.threadSessionId)
     const lines = fresh.flatMap((e) => {
@@ -253,8 +257,10 @@ export class Room {
       const l = this.line(e)
       return l ? [l] : []
     })
-    if (!lines.length && !forced) { kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? was)); return false } // nothing new to read: no model call
-    kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? was))
+    const read = () => kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? was))
+    if (!lines.length && !forced) { read(); return false } // nothing new to read: no model call
+    const stopping = ctx.boot.quiet // the stop may cut this turn off: what it reads counts as read when it is over, so that a message that waits for the next start (driver.ts) is not lost
+    if (!stopping) read()
     // A routine/trigger/task payload this Bot has not yet seen is outside content: the turn that reads it starts tainted, even on the owner's next message.
     for (const e of fresh) if (e.body.kind === 'user_message' && e.body.initiator !== 'user' && !e.body.from) this.taint.add(e.body.initiator)
     // Authority: only a turn that read nothing but the owner's own words acts as the owner's turn. A crewmate's message in view makes it a colleague's request.
@@ -283,6 +289,7 @@ export class Room {
       }
     } catch (e) { ctx.audit.log('crew_turn_failed', id, { crewId: crew.id, error: errMsg(e) }) }
     this.thinking.delete(id)
+    if (stopping && !this.ac.signal.aborted) read()
     const mem = this.members()
     const posted = !this.ac.signal.aborted && !!text && mem.some((m) => m.id === id)
     if (posted) {

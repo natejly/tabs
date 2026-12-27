@@ -24,7 +24,7 @@ test('core owns every Settings page label; plugins only join pages that exist', 
   const plug = pluginBlocks()
   for (const [plugin, pages] of Object.entries(plug)) for (const p of pages) assert.ok((SETTINGS_PAGES as readonly string[]).includes(p), `${plugin} -> ${p}`)
   assert.deepEqual({ memory: plug.memory, computer: plug.computer, devices: plug.devices, routines: plug.routines }, {
-    memory: ['advanced'], computer: ['advanced'], devices: ['backends', 'backends', 'backends', 'advanced/server'], routines: [],
+    memory: ['data', 'advanced/tuning'], computer: ['advanced', 'data'], devices: ['backends', 'backends', 'backends', 'advanced/server'], routines: ['general', 'general', 'general'],
   })
 })
 
@@ -34,5 +34,24 @@ test('old shim paths are gone and Settings has no hardcoded plugin pages', () =>
   }
   const s = read('pages/Settings.tsx')
   for (const n of ['ComputerSettings', 'DevicesPage', 'PhoneAccess', 'Routines', 'ProactiveSec']) assert.equal(s.includes(n), false, n)
-  assert.match(s, /import\.meta\.glob[^)]*plugins\/\*\/settings\.tsx/)
+  assert.doesNotMatch(s, /from '\.\.\/plugins\//) // a plugin's section reaches a page through its settings.tsx only
+  assert.match(read('pages/blocks.tsx'), /import\.meta\.glob[^)]*plugins\/\*\/settings\.tsx/)
+})
+
+test('rows a plugin adds to a named group are drawn: the page has a section that asks for that group', () => {
+  const pages = fs.readdirSync(path.join(R, 'pages')).filter((f) => f.endsWith('.tsx')).map((f) => read(`pages/${f}`)).join('\n')
+  const drawn = new Set([...pages.matchAll(/<GroupRows page="([\w/]+)" group="([\w-]+)"/g)].map((m) => `${m[1]}#${m[2]}`))
+  const asked = fs.readdirSync(path.join(R, 'plugins')).map((d) => path.join('plugins', d, 'settings.tsx')).filter((f) => fs.existsSync(path.join(R, f)))
+    .flatMap((f) => [...read(f).matchAll(/page: '([\w/]+)', group: '([\w-]+)'/g)].map((m) => `${m[1]}#${m[2]}`))
+  assert.ok(asked.length > 3)
+  assert.deepEqual(asked.filter((g) => !drawn.has(g)), [])
+})
+
+test('the Safety page names no coding feature; the coding plugin adds its row to "What Bots can do"', () => {
+  assert.doesNotMatch(read('pages/SettingsSafety.tsx'), /Coding sessions|coding\/sessions|coding\.permission/)
+  assert.match(read('plugins/claude-code/settings.tsx'), /page: 'safety', group: 'bots'[^\n]*row="coding\.permission-act"/)
+})
+
+test('Projects links to the settings one project can override', () => {
+  assert.match(read('plugins/claude-code/settings.tsx'), /page: 'coding\/git'[^\n]*\n[^\n]*setting="coding\.projects">\s*<ReposSettings \/>\s*<SessionsLink [^\n]*row="coding\.scope"/)
 })
