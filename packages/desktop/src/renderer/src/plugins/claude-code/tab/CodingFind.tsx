@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { FindBar } from '../../docs/FindBar'
-import { clearPaint, paint, rangesIn } from '../../../lib/threadFind'
+import { clearPaint, paint, rangesIn, reveal } from '../../../lib/threadFind'
 import { findRows } from './findRows'
 import type { Row } from './model'
+
+/** Until the folds that are opening under `el` have their full height: the box cannot scroll to the end of one before. */
+const opened = (el: Element): Promise<unknown> => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows').map((a) => a.finished.catch(() => undefined)))
 
 /** Find in a coding session (⌘F): matches come from the whole history; `show` pulls a match into the drawn window and opens what folds it, then the visible text is highlighted. */
 export function CodingFind({ rows, root, show, onClose }: { rows: readonly Row[]; root: RefObject<HTMLElement>; show(seq: number | null): void; onClose(): void }) {
@@ -17,14 +20,18 @@ export function CodingFind({ rows, root, show, onClose }: { rows: readonly Row[]
   useEffect(() => {
     if (!q.trim() || seq === undefined || !root.current) { clearPaint(); show(null); return }
     show(seq)
-    const t = setTimeout(() => {
-      const box = root.current
+    let off = false
+    const t = setTimeout(async () => {
+      const box = root.current, el = box?.querySelector(`[data-seq="${seq}"]`)
       if (!box) return
-      const el = box.querySelector(`[data-seq="${seq}"]`)
-      const target = paint(rangesIn(box, q), el ? rangesIn(el, q) : [])
-      ;(target ?? el)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      paint(rangesIn(box, q), el ? rangesIn(el, q) : [])
+      await opened(box)
+      if (off || !el) return
+      const match = rangesIn(el, q)[0]
+      if (match) reveal(match, box)
+      else el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }, 120)
-    return () => clearTimeout(t)
+    return () => { off = true; clearTimeout(t) }
   }, [seq, q, root]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d: 1 | -1) => setIdx((i) => (i + d + matches.length) % matches.length)
   return <FindBar q={q} onQ={setQ} count={matches.length} idx={Math.min(idx, Math.max(0, matches.length - 1))} onStep={step} onClose={onClose} input={input} />
