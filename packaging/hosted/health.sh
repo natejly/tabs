@@ -54,9 +54,10 @@ restart() {
 }
 
 # One line: "<kind> <text>". Kinds: ok, wait, silent, scheduler, fault. The key is read from the data folder here, so it never shows in a process list.
+# With "port" it only looks who holds the port, and says nothing when that is the server or nobody.
 probe() {
-  python3 -I - <<'PY'
-import hashlib, hmac, http.client, json, os, pwd, secrets
+  python3 -I - "$@" <<'PY'
+import hashlib, hmac, http.client, json, os, pwd, secrets, sys
 
 port = int(os.environ.get("PORT") or 4000)
 root = os.environ["BOATHOUSE_DATA_ROOT"]
@@ -90,6 +91,8 @@ for table in ("/proc/net/tcp", "/proc/net/tcp6"):
             except KeyError:
                 who = "number " + row[7]
             say("fault", f"port {port} is held by the account {who}, not by the server")
+if sys.argv[1:] == ["port"]:
+    raise SystemExit
 
 nonce = secrets.token_hex(16)
 try:
@@ -135,6 +138,16 @@ ping() {
   printf 'url = "%s%s"\n' "$HEALTH_PING_URL" "$1" | curl -K - -fsS -m 8 --retry 1 -o /dev/null 2>/dev/null || echo 'The outside health check could not be reached.' >&2
 }
 
+# A server that ends right after its start is "activating" for most of the time (RestartSec) and "active" for the rest. Both look like a start that takes long.
+# systemd counts its own restarts from the last start by hand. More of them than at the check before: it ended by itself since then.
+starting() {
+  local held times
+  times=$(ctl show -p NRestarts --value "$UNIT")
+  [[ $(ctl show -p SubState --value "$UNIT") == auto-restart* ]] || [ "${times:-0}" -gt "$(count restarts)" ] || { echo 'wait it is starting'; return; }
+  held=$(probe port)
+  echo "${held:-fault the server keeps stopping, and is started again each time (${times:-0} so far); \"sudo tabs-server logs\" says why}"
+}
+
 judge() {
   local active since up found name minutes
   read -r found name minutes <<<"$(marker)"
@@ -145,7 +158,7 @@ judge() {
   active=$(ctl show -p ActiveState --value "$UNIT")
   case $active in
     deactivating) echo 'ok it is stopping and waits for running turns'; return ;;
-    activating) echo 'wait it is starting'; return ;;
+    activating) starting; return ;;
     active | reloading) ;;
     *) echo "fault the service is off ($active); it was stopped by hand or could not start"; return ;; # never started from here: a server that was replaced must stay off
   esac
@@ -155,7 +168,7 @@ judge() {
     silent*)
       since=$(ctl show -p ActiveEnterTimestampMonotonic --value "$UNIT")
       up=$(($(cut -d. -f1 /proc/uptime) - ${since:-0} / 1000000))
-      if [ "$up" -lt "$START_GRACE" ]; then echo 'wait it is starting'; return; fi
+      if [ "$up" -lt "$START_GRACE" ]; then starting; return; fi
       ;;
     '') echo 'fault the check itself failed'; return ;;
   esac
@@ -163,9 +176,11 @@ judge() {
 }
 
 check() {
-  local line kind bad fails code=0
+  local line kind restarts bad fails code=0
   mkdir -p "$STATE"
   line=$(judge)
+  restarts=$(ctl show -p NRestarts --value "$UNIT")
+  echo "${restarts:-0}" >"$STATE/restarts"
   kind=${line%% *}
   if [ "$kind" = ok ]; then
     rm -f "$STATE/bad" "$STATE/fails"
