@@ -96,7 +96,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const stem = rel.replace(/(\.[^./]+)?$/, '')
     const ext = rel.slice(stem.length)
     let copy = `${stem} copy${ext}`
-    for (let i = 2; files(ctx).byPath(ref, copy); i++) copy = `${stem} copy ${i}${ext}`
+    for (let i = 2; store.taken(ref, copy); i++) copy = `${stem} copy ${i}${ext}`
     const kind = f.ownerKind ? ('crew' as const) : undefined
     const next = guard(() => {
       if (f.blobId ? store.newer(f.id) : f.kind === 'other' || unread(f)) return store.copy(f.id, copy) // only the file itself has the bytes: no text in the row, or an original older than the file

@@ -167,6 +167,7 @@ export function transferFile(ctx: Ctx, id: string, to: OwnerRef, folder = ''): B
     next = store.move(id, rel)
   } else {
     if (store.count(to) >= caps.files) throw new Error(`At most ${caps.files} files per ${to.shared ? 'crew' : 'Bot'}`)
+    if (store.taken(to, rel)) throw new Error(`"${rel}" already exists`) // said before it has left its owner
     const row: BotFile = { ...f, agentId: to.id }
     if (to.shared) row.ownerKind = 'crew'
     else delete row.ownerKind

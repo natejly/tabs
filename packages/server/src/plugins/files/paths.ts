@@ -146,6 +146,22 @@ export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer
 }
 
 const CHUNK = 1_048_576
+/** Whether such a file holds the same bytes as `ours` (a file of the server's own), at any size, a chunk at a time. */
+export function sameBytes(abs: string, ours: string, root?: string): boolean {
+  const a = openFileSafe(abs, root), b = a && openFileSafe(ours)
+  try {
+    if (!a || !b || a.size !== b.size) return false
+    const x = Buffer.allocUnsafe(Math.min(CHUNK, a.size)), y = Buffer.allocUnsafe(x.length)
+    for (let left = a.size; left > 0;) {
+      const n = fs.readSync(a.fd, x, 0, Math.min(x.length, left), null)
+      if (!n) return false // cut short meanwhile
+      for (let got = 0, k; got < n; got += k) if (!(k = fs.readSync(b.fd, y, got, n - got, null))) return false
+      if (x.compare(y, 0, n, 0, n)) return false
+      left -= n
+    }
+    return true
+  } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
+}
 /** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time. Throws when it cannot be read. */
 export function copyFileSafe(abs: string, dest: string, root: string): void {
   const f = openFileSafe(abs, root)

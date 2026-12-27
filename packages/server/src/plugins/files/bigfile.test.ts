@@ -513,3 +513,125 @@ test('duplicate and move: a stored file whose copy in the folder is newer is cop
   assert.throws(() => files(ctx).move(same.id, 'taken.csv'), /already exists/)
   assert.equal(fs.readFileSync(path.join(dir, 'taken.csv'), 'utf8'), 'x,y\n')
 }))
+
+test('a stored file that is new to the Library wins over one of that name the Bot\'s shell just wrote, and that one is in the Trash', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const mine = Buffer.concat([hello(), Buffer.from('% mine')]), draft = Buffer.concat([hello(), Buffer.from('% draft')]), zip = (s: string) => Buffer.concat([Buffer.from([80, 75, 3, 4, 0]), Buffer.from(s)])
+  const save = async (name: string, bytes: Buffer) => { // an attachment, then "Add to Files"
+    const f = new FormData()
+    f.set('agentId', a); f.set('file', new File([new Uint8Array(bytes)], name))
+    const att = (await (await app.request('/api/attachments', { method: 'POST', headers: A, body: f })).json()) as { id: string }
+    const r = await post(app, `/api/attachments/${att.id}/save`)
+    assert.equal(r.status, 200, await r.clone().text())
+    return (await r.json()) as BotFile
+  }
+  ctx.agents.setStatus(a, 'working') // mid-turn: the folder is not looked at until the turn ends
+  const up = (n: string, b: Buffer) => upload(app, a, n, b), deliver = (n: string, b: Buffer) => storeDelivered(ctx, a, n, b, { source: 'web' })
+  const cases: [string, string, Buffer, Buffer, string, (n: string, b: Buffer) => Promise<BotFile>][] = [
+    ['uploaded.pdf', 'uploaded.pdf', draft, mine, 'unknown-source', up],
+    ['spelled.pdf', 'Spelled.PDF', draft, mine, 'unknown-source', up],
+    ['long.csv', 'long.csv', Buffer.from('a,b\n1,2\n'), csvOf('1'), 'unknown-source', up],
+    ['clip.mp4', 'clip.mp4', mp4('draft'), mp4('mine'), 'unknown-source', up],
+    ['saved.pdf', 'saved.pdf', draft, mine, 'unknown-source', save],
+    ['final.pdf', 'final.pdf', draft, mine, 'web', deliver],
+    ['photos.zip', 'photos.zip', zip('draft'), zip('mine'), 'web', deliver],
+  ]
+  for (const [name, spelled, theirs, bytes, source, store] of cases) {
+    quiet(path.join(dir, spelled), theirs)
+    const row = await store(name, bytes)
+    for (const _ of [1, 2]) {
+      assert.ok((await bytesAt(app, row.id)).equals(bytes), `${name}: what was stored is what opens`)
+      diskFiles(ctx).reconcile(ref, { author: 'bot', source: 'web' }); sweep(ctx) // the turn ends
+      assert.deepEqual([files(ctx).get(row.id)!.version, diskFiles(ctx).stale(row.id)], [1, false], name)
+    }
+    const kept = trashed(ctx, ref).filter((t) => t.path === spelled)
+    assert.ok(kept.length === 1 && kept[0]!.bytes.equals(theirs), `${name}: the other file is in the Trash`)
+    const back = diskFiles(ctx).restore(ref, kept[0]!.tid)
+    assert.equal(back.source, source, name)
+    assert.ok(fs.readFileSync(path.join(dir, back.path!)).equals(theirs))
+    files(ctx).purge(back.id); files(ctx).purge(row.id)
+  }
+  for (const store of [up, deliver]) { // the very same bytes: that file is simply its copy in the folder
+    const name = store === up ? 'same.pdf' : 'Same too.pdf', abs = path.join(dir, name)
+    quiet(abs, mine)
+    const before = mark(abs), had = diskFiles(ctx).trash(ref).length, row = await store(name, mine)
+    diskFiles(ctx).reconcile(ref, { author: 'bot', source: 'web' })
+    assert.deepEqual([mark(abs), diskFiles(ctx).trash(ref).length], [before, had])
+    assert.deepEqual(files(ctx).meta(a).filter((f) => f.path === name).map((f) => [f.id, f.version, f.blobId]), [[row.id, 1, row.blobId]])
+    assert.equal(diskFiles(ctx).stale(row.id), false)
+  }
+}))
+
+test('rename, move and duplicate: a stored file with no copy in the folder never takes a name the folder holds a file under that nobody read yet', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const b = ctx.agents.create({ name: 'Second' }).id, there: OwnerRef = { id: b, shared: false }, theirs = Buffer.concat([hello(), Buffer.from('% theirs')])
+  diskFiles(ctx).ensure(there)
+  for (const id of [a, b]) ctx.agents.setStatus(id, 'working')
+  const up = await upload(app, a, 'report.pdf', hello()), other = filesDir(ctx.cfg.dataRoot, there)
+  for (const n of ['final.pdf', 'report copy.pdf']) quiet(path.join(dir, n), theirs)
+  quiet(path.join(other, 'report.pdf'), theirs)
+  for (const name of ['final.pdf', 'Final.pdf']) {
+    const r = await post(app, `/api/files/${up.id}/rename`, { name })
+    assert.equal(r.status, 400)
+    assert.match(((await r.json()) as { error: string }).error, /already exists/)
+  }
+  const copy = (await (await post(app, `/api/files/${up.id}/duplicate`)).json()) as BotFile
+  assert.equal(copy.path, 'report copy 2.pdf')
+  assert.throws(() => transferFile(ctx, up.id, there), /already exists/)
+  assert.deepEqual([files(ctx).get(up.id)!.agentId, files(ctx).get(up.id)!.path], [a, 'report.pdf'], 'a refused move leaves it where it was')
+  assert.equal(transferFile(ctx, copy.id, there).path, 'report copy 2.pdf')
+  assert.equal(files(ctx).put({ ...files(ctx).get(up.id)!, agentId: b }).path, 'report (moved).pdf')
+  for (const r of [ref, there]) diskFiles(ctx).reconcile(r)
+  for (const id of [up.id, copy.id]) assert.ok((await bytesAt(app, id)).equals(hello()))
+  for (const f of [path.join(dir, 'final.pdf'), path.join(dir, 'report copy.pdf'), path.join(other, 'report.pdf')]) assert.ok(fs.readFileSync(f).equals(theirs), f)
+  assert.deepEqual([ref, there].flatMap((r) => diskFiles(ctx).trash(r)), [])
+  assert.equal(files(ctx).move(up.id, 'Report (Moved).pdf').path, 'Report (Moved).pdf', 'only the case changes: still allowed')
+}))
+
+test('versions: a Word file replaced by one too big to store, which then leaves the folder, is back on its last saved original', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'memo.docx'), up = await upload(app, a, 'memo.docx', docx())
+  const second = docx({ 'docProps/app.xml': '<x/>' })
+  const saved = await app.request(`/api/files/${up.id}/office?baseVersion=${up.version}`, { method: 'PUT', headers: A, body: new Uint8Array(second) })
+  assert.equal(saved.status, 200, await saved.clone().text())
+  const was = files(ctx).get(up.id)!, rows = versions(ctx).list(up.id).map((v) => v.id)
+  for (const how of ['delivered', 'read']) {
+    sparse(abs)
+    if (how === 'delivered') await adoptDelivered(ctx, a, 'memo.docx', { source: 'web' }); else diskFiles(ctx).reconcile(ref)
+    const big = files(ctx).get(up.id)!
+    assert.deepEqual([big.kind, big.blobId], ['other', undefined])
+    fs.rmSync(abs)
+    diskFiles(ctx).reconcile(ref); sweep(ctx)
+    const now = files(ctx).get(up.id)!
+    assert.deepEqual([now.kind, now.blobId, now.size, now.mediaType, now.text, now.path], ['docx', was.blobId, was.size, was.mediaType, was.text, 'memo.docx'], how)
+    assert.ok(now.version > big.version)
+    assert.equal(now.source, 'web', 'a file never gets cleaner')
+    assert.deepEqual(versions(ctx).list(up.id).map((v) => v.id), rows)
+    assert.ok((await bytesAt(app, up.id)).equals(second))
+    diskFiles(ctx).reconcile(ref)
+    assert.equal(files(ctx).get(up.id)!.version, now.version, 'and it stays there')
+  }
+  const r = await post(app, `/api/files/${up.id}/restore`, { version: up.version })
+  assert.equal(r.status, 200, await r.clone().text())
+  sparse(path.join(dir, 'plain.zip')); diskFiles(ctx).reconcile(ref)
+  const forged = path.join(dir, '.history', 'plain.zip') // the box can write there
+  fs.mkdirSync(forged, { recursive: true }); fs.writeFileSync(path.join(forged, 'meta.json'), JSON.stringify({ 1: null, 2: { x: { blobId: '../../secret' } }, 3: { x: { blobId: '0'.repeat(64) } }, 4: 'x' }))
+  fs.rmSync(path.join(dir, 'plain.zip')); diskFiles(ctx).reconcile(ref)
+  assert.equal(files(ctx).byPath(ref, 'plain.zip'), undefined, 'one that never had an original is gone, as before')
+}))
+
+test('a stored PDF over the size that is read whole keeps its original when its copy in the folder is only touched', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'v.pdf'), big = Buffer.alloc(READ_LIMIT + 1_048_577, 7)
+  hello().copy(big)
+  quiet(abs, hello()); await adoptDelivered(ctx, a, 'v.pdf')
+  const up = await upload(app, a, 'v.pdf', big)
+  assert.deepEqual([up.kind, fs.statSync(abs).size], ['pdf', big.length])
+  fs.utimesSync(abs, OLD, OLD)
+  assert.equal(diskFiles(ctx).newer(up.id), false)
+  diskFiles(ctx).reconcile(ref)
+  const now = files(ctx).get(up.id)!
+  assert.deepEqual([now.kind, now.blobId, now.version, diskFiles(ctx).stale(up.id)], ['pdf', up.blobId, up.version, false])
+  const next = Buffer.from(big); next[next.length - 1] = 8 // as long as before, other bytes
+  await upload(app, a, 'v.pdf', next)
+  assert.equal(diskFiles(ctx).trash(ref).length, 0, 'a copy that was only touched is not kept as if it were a change')
+  quiet(abs, big); diskFiles(ctx).reconcile(ref)
+  const changed = files(ctx).get(up.id)!
+  assert.deepEqual([changed.kind, changed.blobId, changed.size], ['other', undefined, big.length], 'a real change is taken')
+}))

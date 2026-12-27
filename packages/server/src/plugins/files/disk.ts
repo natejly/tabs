@@ -5,9 +5,9 @@ import path from 'node:path'
 import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
-import { assertUnder, baseName, BOT_DIR, cleanRel, copyFileSafe, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { assertUnder, baseName, BOT_DIR, cleanRel, copyFileSafe, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, sameBytes, SHARED_DIR, type OwnerRef } from './paths.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { readBlob } from '../../uploads/blobs.js'
+import { blobPath, readBlob } from '../../uploads/blobs.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -207,6 +207,13 @@ export class FileStore {
     return e ? this.row(o!, e) : undefined
   }
   count(ref: OwnerRef): number { return this.peek(ref)?.entries.size ?? 0 }
+  /** That name is not free: a file has it, or the folder holds something there that the index may not know yet. */
+  taken(ref: OwnerRef, rel: string): boolean { const o = this.peek(ref); return !!o && this.inUse(o, cleanRel(rel)) }
+  private inUse(o: Owner, rel: string): boolean { return o.fold.has(foldKey(rel)) || fs.existsSync(path.join(o.files, ...rel.split('/'))) || !!this.holds(o, rel) }
+  /** What the folder holds under that name, however it is spelled there. Undefined for a link, or for a path through a file: neither is ever read as one of ours. */
+  private holds(o: Owner, rel: string): { abs: string; rel: string; st: fs.Stats } | undefined {
+    try { const r = resolveIn(o.files, rel), st = fs.lstatSync(r.abs, { throwIfNoEntry: false }); return st && { ...r, st } } catch { return undefined }
+  }
   /** The absolute path of a disk-backed file (for Reveal in Finder), or the folder for index-only ones. */
   locate(id: string): { dir: string; file?: string } | undefined {
     this.load()
@@ -310,6 +317,7 @@ export class FileStore {
         }
       }
       if (f.blobId && seen) this.keepCopy(o, e, seen)
+      else if (f.blobId && !prev) this.claimName(o, e, f.blobId, f.source)
     }
     if (prev) o.drop(f.id)
     o.add(strip(e))
@@ -317,13 +325,21 @@ export class FileStore {
     o.save()
     return this.row(o, o.entries.get(f.id)!)
   }
+  /** A new blob-backed file whose name the folder already holds a file under that the index does not know yet (a shell wrote it this turn): left there, it would pass for newer content of this one. */
+  private claimName(o: Owner, e: Entry, blobId: string, by?: string): void {
+    const at = this.holds(o, e.path)
+    if (!at?.st.isFile()) return
+    const { h, text } = this.hash(at.abs, at.st, o.files), now = Date.now()
+    if (this.copyIs(o, at.rel, blobId)) Object.assign(e, { path: at.rel, size: at.st.size, mt: at.st.mtimeMs, h })
+    else this.setAside(o, { id: '', path: at.rel, kind: kindOnDisk(at.rel, text), version: 1, createdAt: now, updatedAt: now, author: 'bot' }, by)
+  }
   /** A blob-backed file that also sits on disk (adopted from a folder): a new blob (an Office save, a restore) must replace that copy too, or /blob would serve the old disk bytes as "fresh". */
   private syncCopy(o: Owner, e: Entry, blobId: string, prev: Entry): void {
     const abs = this.fastAbs(o, e.path)
     const bytes = abs ? readBlob(this.ctx.cfg.dataRoot, blobId) : undefined
     if (!abs || !bytes) return
     let st = fs.lstatSync(abs)
-    if (!readFileSafe(abs, READ_MAX)?.equals(bytes)) {
+    if (!this.copyIs(o, e.path, blobId)) {
       if (this.changed(o, prev) && !this.copyIs(o, e.path, prev.blobId!)) { // saved since it was stored: no blob holds it
         const { blobId: _b, pages: _p, sheets: _s, stale: _t, ...rest } = prev
         this.setAside(o, { ...rest, kind: kindOnDisk(e.path, this.hash(abs, st, o.files).text) }, e.source)
@@ -334,8 +350,8 @@ export class FileStore {
     e.mt = st.mtimeMs; e.size = st.size; e.h = sha1(bytes)
   }
   private copyIs(o: Owner, rel: string, blobId: string): boolean {
-    const abs = this.fastAbs(o, rel), have = abs && readFileSafe(abs, READ_MAX)
-    return !!have && !!readBlob(this.ctx.cfg.dataRoot, blobId)?.equals(have)
+    const abs = this.fastAbs(o, rel), blob = abs && blobPath(this.root, blobId)
+    return !!blob && sameBytes(abs, blob, o.files)
   }
   /** The blob was read from the disk copy: record which state of it, and that it has moved on when it has. */
   private keepCopy(o: Owner, e: Entry, seen: Seen): void {
@@ -377,13 +393,13 @@ export class FileStore {
     }
   }
   private moveOnDisk(o: Owner, from: string, to: string): void {
-    const a = this.fastAbs(o, from)
+    const a = this.fastAbs(o, from), there = this.holds(o, to)
+    // A file the index does not know yet, also when this one has no copy to move: it would pass for its newer content. (The same one, or the same name: only the case changes.)
+    if (there && (a ? there.st.ino !== fs.lstatSync(a).ino : foldKey(from) !== foldKey(to))) throw new Error(`"${to}" already exists`)
     if (a) {
       const r = resolveIn(o.files, to, true)
       const dest = path.join(path.dirname(r.abs), baseName(to))
       assertUnder(o.files, path.dirname(dest))
-      const there = a === dest ? undefined : fs.lstatSync(dest, { throwIfNoEntry: false })
-      if (there && there.ino !== fs.lstatSync(a).ino) throw new Error(`"${to}" already exists`) // a file the index does not know yet (the same one: only the case changes)
       if (a !== dest) fs.renameSync(a, dest)
       rmEmptyDirs(o.files, path.dirname(a))
     }
@@ -402,7 +418,7 @@ export class FileStore {
   private relocate(from: Owner, to: Owner, e: Entry): Entry {
     const src = this.fastAbs(from, e.path), was = src ? fs.lstatSync(src) : undefined
     let rel = e.path
-    while (to.fold.has(foldKey(rel)) || src && fs.existsSync(path.join(to.files, ...rel.split('/')))) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
+    while (this.inUse(to, rel)) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
     const source = src ? this.sourceNow(from, e, src) : e.source
     if (src) {
       const dest = resolveIn(to.files, rel, true).abs
@@ -604,8 +620,7 @@ export class FileStore {
     const t = path.join(o.trashDir, tid)
     if (o.entries.has(r.entry.id)) throw new Error('That file is already back')
     let rel = cleanRel(r.entry.path)
-    const taken = (p: string) => o.fold.has(foldKey(p)) || fs.existsSync(path.join(o.files, ...p.split('/')))
-    for (let i = 1; taken(rel); i++) rel = r.entry.path.replace(/(\.[^./]+)?$/, ` (restored${i > 1 ? ` ${i}` : ''})$1`)
+    for (let i = 1; this.inUse(o, rel); i++) rel = r.entry.path.replace(/(\.[^./]+)?$/, ` (restored${i > 1 ? ` ${i}` : ''})$1`)
     const e: Entry = { ...r.entry, path: rel }
     const data = path.join(t, 'data')
     if (fs.lstatSync(data, { throwIfNoEntry: false })?.isFile()) {
@@ -656,6 +671,15 @@ export class FileStore {
     }
     return out
   }
+  /** The newest original the versions of a file hold that is still stored. The box can write `.history`: nothing read from it is taken to be well-formed. */
+  private savedOriginal(o: Owner, rel: string): (VersionBlob & { size: number }) | undefined {
+    const meta = readJson<Record<string, { x?: Record<string, unknown> } | null>>(path.join(o.hist(rel), 'meta.json')) ?? {}
+    for (const n of Object.keys(meta).map(Number).sort((a, b) => b - a)) {
+      const x = blobPart(meta[n]?.x ?? {}), f = x && blobPath(this.root, x.blobId), st = f ? fs.statSync(f, { throwIfNoEntry: false }) : undefined
+      if (x && st) return { ...x, size: st.size }
+    }
+    return undefined
+  }
   /** Blob ids a trashed entry still points at (the blob sweep must keep them). */
   trashedBlobs(): string[] {
     return this.all().flatMap((o) => [...o.trashRecs.values()].map((r) => r.entry.blobId).filter((b): b is string => !!b))
@@ -694,7 +718,7 @@ export class FileStore {
     const now = Date.now(), done = by.done === undefined ? undefined : foldKey(by.done)
     const gone: Entry[] = []
     const seen = new Set<string>()
-    let waiting = false
+    let waiting = false, touched = false
     for (const e of [...o.entries.values()]) {
       if (e.blobId) { // mostly index-only, but a file rewritten on disk under the same name (Claude Code, Finder) must not keep serving the old blob
         const k = foldKey(e.path), d = disk.get(k)
@@ -702,6 +726,7 @@ export class FileStore {
         if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
         if (now - d.st.mtimeMs < SETTLE_MS && k !== done) { waiting = true; continue } // still being written: look again once it is quiet
         const { h } = this.hash(d.abs, d.st, o.files)
+        if (this.copyIs(o, d.rel, e.blobId)) { e.mt = d.st.mtimeMs; e.size = d.st.size; e.h = h; delete e.stale; touched = true; continue } // touched, not changed
         if (d.st.size > READ_MAX) { e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
         else e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
         e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
@@ -751,6 +776,13 @@ export class FileStore {
       out.push({ type: 'created', id: e.id, path: e.path })
     }
     for (const g of gone) { // deleted outside: the last snapshot goes to the trash so it can be restored
+      const kept = g.kind === 'other' ? this.savedOriginal(o, g.path) : undefined
+      if (kept) { // it had taken the place of a stored file too big to be stored itself: back to that one, which like any stored file does not go with its copy in the folder
+        delete g.h; delete g.mt
+        Object.assign(g, kept, { kind: byExt(baseName(g.path))?.fileKind ?? 'other', version: g.version + 1, updatedAt: now, ...(by.source ? { source: by.source } : {}) })
+        out.push({ type: 'edited', id: g.id, path: g.path })
+        continue
+      }
       const latest = path.join(o.hist(g.path), String(g.version))
       const t = path.join(o.trashDir, g.id)
       const snapshot = g.kind === 'other' ? undefined : readFileSafe(latest, MAX_TEXT)
@@ -768,7 +800,7 @@ export class FileStore {
       o.save()
       this.adopted?.(o.ref, out)
       for (const c of out) this.ctx.hub.publish('canvas', c.type === 'deleted' ? { type: 'deleted', id: c.id } : { type: 'updated', id: c.id, version: o.entries.get(c.id)?.version ?? 1 })
-    } else if (fresh.length || gone.length) o.save()
+    } else if (fresh.length || gone.length || touched) o.save()
     if (waiting && !o.settle) { o.settle = setTimeout(() => { o.settle = undefined; try { this.reconcile(o.ref, by) } catch { /* the next watch pass retries */ } }, SETTLE_MS + 100); o.settle.unref() }
     return out
   }
