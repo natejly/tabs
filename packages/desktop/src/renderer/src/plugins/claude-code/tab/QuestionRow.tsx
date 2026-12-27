@@ -1,5 +1,5 @@
 // A question and its answer on one line, opening to the full text, as T3 Code draws them. See THIRD_PARTY_NOTICES.md.
-import { useContext, useEffect, useState, type CSSProperties } from 'react'
+import { useContext, useLayoutEffect, useState, type CSSProperties } from 'react'
 import { Collapse } from '../../../components/entries/Collapse'
 import { Icon } from '../../../components/icons'
 import { clock } from '../../../lib/timeFormat'
@@ -18,7 +18,7 @@ const endOf = (s: AskRow['state']): string => (s === 'waiting' || s === 'open' ?
 export function QuestionRow({ row }: { row: AskRow }) {
   const found = useContext(FindTarget) === row.seq
   const [open, setOpen] = useState(false)
-  useEffect(() => { if (found) setOpen(true) }, [found])
+  useLayoutEffect(() => { if (found) setOpen(true) }, [found])
   const { question, answer } = askLine(row)
   const q = visible(question || t('Question')), end = endOf(row.state), why = askWhy(row)
   return (

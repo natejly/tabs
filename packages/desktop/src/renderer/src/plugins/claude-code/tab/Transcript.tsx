@@ -3,6 +3,7 @@ import { toolCalls } from '../../../lib/visibility'
 import { promptLink } from '../../../lib/osLink'
 import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
+import { reveal } from '../../../lib/threadFind'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../../ui'
 import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
@@ -181,7 +182,6 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const rows = useMemo(() => buildRows(shown, { engine: session.engine, paused: session.queuePaused }), [shown, session.engine, session.queuePaused])
   const known = useMemo(() => [...reportedModels(shown).values()], [shown])
   const [limit, setLimit] = useState(WINDOW)
-  const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const lane = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -204,11 +204,12 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const el = box.current
     return () => { if (el && sessionId && !stick.current) keepScroll(sessionId, el.scrollTop, false, rowInView(el)) }
   }, [sessionId])
-  useLayoutEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length]) // before paint: the window dropping old rows above moves the box (scroll anchoring); pinned at once, that is not the reader
+  const pin = () => { const el = box.current; if (el && stick.current) { pinned.current = performance.now(); el.scrollTop = el.scrollHeight } }
+  useLayoutEffect(pin, [rows.length]) // before paint: the window dropping old rows above moves the box (scroll anchoring); pinned at once, that is not the reader. All the way: a row as tall as the one dropped leaves the lane its height, and the observer below silent
   useEffect(() => { // the running-status row under the transcript shrinks the box, and a live row or a streamed result grows the lane without a new row: keep the foot in view while following
     const el = box.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => { if (stick.current) { pinned.current = performance.now(); el.scrollTop = el.scrollHeight } })
+    const ro = new ResizeObserver(pin)
     ro.observe(el)
     if (lane.current) ro.observe(lane.current)
     return () => ro.disconnect()
@@ -233,13 +234,14 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const findable = useMemo(() => (finding ? foldNotes(rows) : []), [finding, rows]) // what is on screen: a question and its answer are one match, folded notes none
   const withHelpers = useMemo(() => withHelperRows(built, helpers), [built, helpers])
   const all = useMemo(() => (zen && !finding ? zenItems(withoutWork(withHelpers)) : showTools ? (failuresOnly ? withoutWork(withHelpers, true) : withHelpers) : withoutWork(withHelpers)), [withHelpers, showTools, zen, failuresOnly, finding])
+  const at = useMemo(() => (target === null ? -1 : holder(all, target)), [all, target])
+  if (at >= 0 && all.length - at > limit) setLimit(all.length - at) // the find bar's current match is always drawn: widened here, not in an effect, or each new reply takes its row away for a moment
   const list = useMemo(() => all.slice(-limit), [all, limit])
-  useEffect(() => { // the find bar's current match is drawn: widen the window to reach it
-    const at = target === null ? -1 : holder(all, target)
-    if (at >= 0 && all.length - at > limit) { stick.current = false; setLimit(all.length - at) }
-  }, [target, all]) // eslint-disable-line react-hooks/exhaustive-deps
-  const wentUp = useRef(-Infinity) // when find last sent the view up to a match: a smooth scroll's first frames are still at the foot, and must not start following it again
-  const findUp = useCallback(() => { stick.current = false; wentUp.current = performance.now() }, [])
+  const goTo = useCallback((match: Range) => { // where it lands says whether the foot is followed; the scroll event it causes must not read the rows drawn above as a move of the reader's
+    const b = box.current!
+    reveal(match, b)
+    stick.current = b.scrollHeight - b.scrollTop - b.clientHeight <= 1; lastTop.current = b.scrollTop
+  }, [])
   const wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -335,15 +337,15 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   [list, ranges, session, sessionId, hasBot, name, planDone, fresh, hasDiff, diff, known, hasQueued, queuedAct, fg, live, rw, cardBelow])
   return (
     <div className="ct-scroll-wrap" ref={wrap}>
-    {finding && <CodingFind rows={findable} root={box} show={setTarget} onUp={findUp} onClose={() => setFinding(false)} />}
+    {finding && <CodingFind rows={findable} root={box} show={setTarget} goTo={goTo} onClose={() => setFinding(false)} />}
     {sessionId && <ReviewSelection root={box} sid={sessionId} mode="reply" session={session} />}
-    <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight, upIntent = performance.now() - wentUp.current < 300; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40, upIntent }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
+    <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <SideBriefCtx.Provider value={side.brief}>
       <FindTarget.Provider value={target}>
       <RowSession.Provider value={sessionId}>
       <DiffOpen.Provider value={diffOpen}>
       <Resized.Provider value={offFoot}>
-      <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
+      <div className="ct-lane" data-finding={target !== null || undefined} ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">{t('Nothing yet. It starts writing here.')}</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>{t('Show {v0} earlier ({v1} not shown)', { v0: Math.min(WINDOW, all.length - list.length), v1: (all.length - list.length).toLocaleString(localeTag()) })}</Button></div>}
         {drawn}
@@ -351,7 +353,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : t('Send now')}</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} agentId={session.agentId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn.turn} edit={rewindTurn.edit} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
-        <div ref={end} />
+        <div />{/* the lane's gap under the last row */}
       </div>
       </Resized.Provider>
       </DiffOpen.Provider>

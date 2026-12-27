@@ -1,5 +1,5 @@
 // A long prompt from a Bot is one line until opened, as T3 Code shows an agent's. See THIRD_PARTY_NOTICES.md.
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Collapse } from '../../../components/entries/Collapse'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
@@ -15,7 +15,7 @@ export function BotPrompt({ seq, name, text, children }: { seq: number; name: st
   const found = useContext(FindTarget) === seq
   const [open, setOpen] = useState(false)
   const [whole, setWhole] = useState(false) // a match can sit past the part Clipped shows
-  useEffect(() => { if (found) { setOpen(true); setWhole(true) } }, [found])
+  useLayoutEffect(() => { if (found) { setOpen(true); setWhole(true) } }, [found])
   const who = <><span className="badge" data-testid="sender-label">{t('Agent')}</span> <strong>{t('{v0} sent', { v0: name })}</strong></>
   if (!foldsPrompt(text)) return <div className="ct-botsent" data-seq={seq}><p>{who} <Clipped text={text} /></p>{children}</div>
   return (

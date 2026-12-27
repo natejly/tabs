@@ -92,8 +92,16 @@ async function openTab(page: any): Promise<Locator> {
 const shot = async (page: any, name: string, info: any) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png` }) } }
 const color = (l: Locator): Promise<string> => l.evaluate((el) => getComputedStyle(el).color)
 const cut = (l: Locator): Promise<boolean> => l.evaluate((el) => el.scrollWidth > el.clientWidth)
-/** The match find is on, when it is inside the transcript's window; else ''. */
-const matchInView = (scroll: Locator): Promise<string> => scroll.evaluate((el) => { const m = [...((CSS as any).highlights.get('thread-find-current') ?? [])][0] as Range | undefined, r = m?.getBoundingClientRect(), b = el.getBoundingClientRect(); return r && r.top >= b.top && r.bottom <= b.bottom ? String(m) : '' })
+/** The match find is on, when all of it can be seen: inside the transcript's window, and not past the edge of a line, a fold or a box that cuts it off; else ''. */
+const matchInView = (scroll: Locator): Promise<string> => scroll.evaluate((el) => {
+  const m = [...((CSS as any).highlights.get('thread-find-current') ?? [])][0] as Range | undefined, r = m?.getBoundingClientRect()
+  if (!m || !r?.width || !el.contains(m.startContainer)) return ''
+  for (let n = m.startContainer.parentElement; n; n = n === el ? null : n.parentElement) {
+    const b = n.getBoundingClientRect()
+    if ((n === el || getComputedStyle(n).overflow !== 'visible') && (r.top < b.top || r.bottom > b.bottom || r.left < b.left || r.right > b.right)) return ''
+  }
+  return String(m)
+})
 const fromFoot = (scroll: Locator): Promise<number> => scroll.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
 const picked = (page: any): Promise<string> => page.evaluate(() => String(getSelection()))
 
@@ -240,6 +248,78 @@ for (const [what, events, word] of [['at the foot', later, 'reply 20'], ['in a s
   for (let i = 1; i <= 24; i++) await page.evaluate((i: number) => (window as any).replied(`Streamed reply ${i}\n\nand a second paragraph`), i)
   await expect(scroll).toContainText('Streamed reply 24')
   await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+})
+
+// More rows than are drawn at first (300), so the match is in one that is not there yet. Some replies are far taller than one that has not been laid out is taken to be.
+const many = Array.from({ length: 330 }, (_, i): Ev => ({ kind: 'text', text: `Later reply ${i + 1}${'\n\nand another paragraph of it'.repeat(i % 5 ? 1 : 12)}` }))
+const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}: check that what the page says about the tide is still true, then go on to the next one.`)
+const answeredWith = (text: string): Ev[] => [ask('c1', 'Which port stays?'), note('Answered', { id: 'e1', call: 'c1', state: 'answered', questions: ['Which port stays?'], answers: [{ text }] }), result('c1', 'User has answered your questions.')]
+const old: Record<string, Ev[]> = {
+  ...folded,
+  'a Bot prompt taller than the window': [{ kind: 'note', text: `Bot: ${[...lines(60, 'Step'), 'Leave the port in Zanzibar alone.', ...lines(8, 'Then')].join('\n')}`, from: 'bot', botId: 'b1', first: true }],
+  'an answer taller than the window': answeredWith([...lines(46, 'Port'), 'Leave the Zanzibar port alone.'].join('\n')),
+  'a reply taller than the window': [{ kind: 'text', text: [...lines(60, 'Port'), 'The one in Zanzibar stays.', ...lines(8, 'Then')].join('\n\n') }],
+}
+/** A slow, busy computer: drawing the older rows takes longer than any short wait. A test that fails takes the page with it, so only the end puts it back. */
+const slow = async (page: any) => { const cdp = await page.context().newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }); return async () => { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await cdp.detach() } }
+const canReply = (page: any) => expect.poll(() => page.evaluate(() => typeof (window as any).replied)).toBe('function')
+const reply = async (page: any, scroll: Locator, n: number) => { for (let i = 1; i <= n; i++) await page.evaluate((i: number) => (window as any).replied(`New reply ${i}\n\nand a second paragraph`), i); await expect(scroll).toContainText(`New reply ${n}`) }
+/** Find is on the word in the first row: drawn, open, marked and in view, and it stays there. */
+const onFirst = async (page: any, scroll: Locator) => {
+  await expect.poll(() => matchInView(scroll), { timeout: 20_000 }).toBe('Zanzibar')
+  for (const fold of await scroll.locator('[data-seq="1"] [aria-expanded]').all()) { // open, and the copy that is marked is in what opened, not in a question's one-line summary
+    await expect(fold).toHaveAttribute('aria-expanded', 'true')
+    expect(await scroll.evaluate((el) => !!el.querySelector('[data-seq="1"] .collapse.open')?.contains([...(CSS as any).highlights.get('thread-find-current')][0].startContainer))).toBe(true)
+  }
+  await page.waitForTimeout(600)
+  expect(await matchInView(scroll)).toBe('Zanzibar')
+}
+for (const [what, first] of Object.entries(old)) for (const running of what === 'a Bot prompt' || what === 'an answer taller than the window' ? [false, true] : [false]) test(`find in ${running ? 'a long session that is writing' : 'a long session'} shows a match in ${what} that was not drawn`, async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  await boot(page, env, { running, events: [...first, ...many] })
+  const scroll = await openTab(page)
+  await expect(scroll).toContainText('Later reply 330', { timeout: 15_000 })
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+  await expect(scroll.locator('[data-seq="1"]')).toHaveCount(0)
+  if (running) { await canReply(page); await page.evaluate(() => { let n = 0; setInterval(() => { if (n < 30) (window as any).replied(`Streamed reply ${++n}`) }, 40) }) }
+  const done = running ? undefined : await slow(page)
+  await find(page, 'zanzibar')
+  await onFirst(page, scroll)
+  if (running) { await expect(scroll).toContainText('Streamed reply 30', { timeout: 20_000 }); await onFirst(page, scroll) }
+  await done?.()
+  await shot(page, `find-long-${what.replaceAll(' ', '-')}${running ? '-writing' : ''}`, info)
+})
+
+test('find in a long session on a slow computer: typed, stepped to with Prev and Next, and following again once the reader is back at the foot', async ({ page, env }) => {
+  test.setTimeout(180_000)
+  await boot(page, env, { running: true, events: [...old['a Bot prompt taller than the window']!, ...many, { kind: 'text', text: 'Left Zanzibar as it was.' }] })
+  const scroll = await openTab(page)
+  await expect(scroll).toContainText('Left Zanzibar as it was.', { timeout: 15_000 })
+  await canReply(page)
+  const done = await slow(page)
+  const bar = page.getByTestId('code-session').locator('.find-bar')
+  await find(page, '')
+  await bar.locator('input').pressSequentially('zanzibar')
+  // The newest match first: at the foot, where new replies are still followed.
+  await expect(bar).toContainText('2 / 2')
+  await expect.poll(() => matchInView(scroll)).toBe('Zanzibar')
+  await reply(page, scroll, 6)
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+  await bar.getByRole('button', { name: 'Previous match' }).click()
+  await expect(bar).toContainText('1 / 2')
+  await onFirst(page, scroll)
+  await bar.getByRole('button', { name: 'Next match' }).click()
+  await expect(bar).toContainText('2 / 2')
+  await expect.poll(() => matchInView(scroll)).toBe('Zanzibar')
+  await expect(scroll.locator('.ct-text', { hasText: 'Left Zanzibar as it was.' })).toBeInViewport()
+  // Up again, and back down by the reader's own hand.
+  await bar.locator('input').press('Shift+Enter')
+  await onFirst(page, scroll)
+  await scroll.hover()
+  await expect.poll(async () => { await page.mouse.wheel(0, 20_000); return fromFoot(scroll) }, { timeout: 20_000 }).toBeLessThanOrEqual(1)
+  await reply(page, scroll, 12)
+  await expect.poll(() => fromFoot(scroll)).toBeLessThanOrEqual(1)
+  await done()
 })
 
 test('command output is one scroll area with a handle that resizes it', async ({ page, env }, info) => {
