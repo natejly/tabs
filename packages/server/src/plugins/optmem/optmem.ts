@@ -4,7 +4,7 @@ import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
-import { hiddenSource, untrustedLabel } from '../memory/facts.js'
+import { hiddenSource, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
@@ -142,7 +142,7 @@ export class OptMem {
   /** A line that is no longer current, so the numbering has no silent gaps. */
   private gone = (r: Row) => `#${r.idx} ${r.dead ? '(removed)' : `(replaced by #${r.superseded_by})`}`
   private hiddenCount(agent: string): number {
-    return (this.db.prepare("SELECT COUNT(*) n FROM mem_log WHERE agent_id=? AND dead=0 AND superseded_by IS NULL AND source IS NOT NULL AND source NOT IN ('owner','device')").get(agent) as { n: number }).n
+    return (this.db.prepare(`SELECT COUNT(*) n FROM mem_log WHERE agent_id=? AND dead=0 AND superseded_by IS NULL AND source IS NOT NULL AND source NOT IN (${SHOWN_SOURCES.map(() => '?').join(',')})`).get(agent, ...SHOWN_SOURCES) as { n: number }).n
   }
 
   node(agent: string, lo: number, hi: number): string | undefined {

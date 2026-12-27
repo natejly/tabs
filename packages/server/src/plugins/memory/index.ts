@@ -17,6 +17,7 @@ import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
 import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
+import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
 import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
@@ -234,6 +235,15 @@ const memory: PluginManifest = {
       const lines = await provider(agentId).list({ ...(agentId ? { agentId } : {}), ...(scope ? { scope } : {}) })
       const body = lines.map((l) => JSON.stringify({ scope: l.scope, agentId: l.agentId, text: l.text, createdAt: l.createdAt, ...(l.source ? { source: l.source } : {}) })).join('\n')
       return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
+    })
+    // Text another assistant wrote, split into lines for the owner to tick. Nothing is stored here: the ticked lines go to POST /api/memories/import.
+    app.post('/api/memories/import/preview', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
+      const agent = ctx.agents.get(agentId)
+      if (!agent) throw new HttpError(404, 'No such Bot')
+      if (text.length > IMPORT_TEXT_MAX) throw new HttpError(413, `That is over ${IMPORT_TEXT_MAX.toLocaleString('en-US')} characters. Paste it in parts.`)
+      return c.json(await previewImport(ctx, agent, text, !!shared))
     })
     app.post('/api/memories/import', async (c) => {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
