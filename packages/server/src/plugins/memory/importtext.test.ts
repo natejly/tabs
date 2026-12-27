@@ -44,6 +44,14 @@ test('lines under a label with no bullet of their own are items with that label'
   assert.deepEqual(parseMemories('- Projects:\n  - Tools:\n      **Rust**\nThat is all.'), [{ text: 'Projects: Tools: Rust' }, { text: 'That is all.', aside: true }])
 })
 
+test('an item of one character is a memory like any other', () => {
+  assert.deepEqual(texts('- Programming languages:\n  - C\n  - R\n  - Rust\n- Runs'), ['Programming languages: C', 'Programming languages: R', 'Programming languages: Rust', 'Runs'])
+  assert.deepEqual(texts('- 飼っている動物：\n  - 猫\n  - 犬\n- Kids:\n  1. 7'), ['飼っている動物： 猫', '飼っている動物： 犬', 'Kids: 7'])
+  assert.deepEqual(parseMemories('- Languages:\n    C\n    R\n- X'), [{ text: 'Languages: C' }, { text: 'Languages: R' }, { text: 'X' }], 'with no bullet of its own, and with no label')
+  assert.deepEqual(parseMemories('```\nC\nRust\n```'), [{ text: 'C' }, { text: 'Rust' }])
+  assert.deepEqual(parseMemories('- *\n- .\n-\n>\n- [ ]'), [], 'a lone mark is still nothing')
+})
+
 test('a label with nothing under it is offered unticked, not dropped', () => {
   assert.deepEqual(parseMemories('- Favourite sign-off:\n- Likes tea\n- Work:\n  - Role:\n- Runs'), [{ text: 'Favourite sign-off:', aside: true }, { text: 'Likes tea' }, { text: 'Work: Role:', aside: true }, { text: 'Runs' }])
 })

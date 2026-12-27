@@ -73,7 +73,7 @@ export function parseMemories(raw: string): ImportLine[] {
   for (const line of lines) {
     if (line === '```') { fenced = !fenced; open = undefined; parents.length = 0; continue }
     const m = ITEM.exec(line), text = tidy(m ? m[2]! : line)
-    if (text.length < 2 || !/[\p{L}\p{N}]/u.test(text)) { open = undefined; continue } // blank, a rule, a bracket
+    if (!/[\p{L}\p{N}]/u.test(text)) { open = undefined; continue } // blank, a rule, a bracket
     const indent = m ? m[1]!.length : line.length - line.trimStart().length
     if (!m) {
       if (open && indent) { open.text += ` ${text}`; continue }
