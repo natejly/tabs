@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Agent, Routine, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { routineIntent } from '../../gateapi.js'
-import { promiseOf, followUp, restates } from './decide.js'
+import { aboutOf, promiseOf, followUp, namesSubject, restates } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg } from '../../util.js'
 import { greet } from './greet.js'
@@ -94,6 +94,13 @@ function offerRoutine(ctx: Ctx, agent: Agent, r: { name: string; prompt: string;
   } catch { return false }
 }
 
+const promptFor = (line: string): string => `You told the owner: "${line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`
+/** What a card or a routine is about, uncut: a follow-up's name is cut short, so its promise is read from `promptFor`; a plain reminder has its words in `reminder`. */
+function wordsOf(r: { name: string; prompt: string; reminder?: string }): string {
+  const line = /^You told the owner: "(.*)" That time is now/.exec(r.prompt)?.[1]
+  return line ? aboutOf(line) : `${r.name} ${r.prompt} ${r.reminder ?? ''}`
+}
+
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
   recordOwnerMessage(ctx)
@@ -109,25 +116,35 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
     // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
     const asks = ctx.settings.modeFor(agent, 'automation_write') !== 'always-allow'
     const near = (at: number) => Math.abs(at - p.at) < 60_000
+    const now = Date.now()
+    // "I'll remind you tomorrow at 9am" does not say what about: taken as the one already there, and the Bot hears which that is.
+    const unsure = (words: string) => (namesSubject(p.about) && restates(p.about, words) ? '' : ' If you meant something else, that is not scheduled.')
     // "Tomorrow" is always 9 AM, so the time alone does not make two promises one. Where the owner answers a card, one about something else gets its own: an extra card costs a click.
-    if (ctx.scheduler.list(e.agentId).some((r) => r.state === 'active' && !r.paused && r.trigger.kind === 'once' && near(r.trigger.at) && (!asks || restates(name, r.name.startsWith('Follow up:') ? r.name : `${r.name} ${r.prompt}`)))) return
-    if (!ctx.scheduler.list(e.agentId).some((r) => r.name === name && r.state === 'active')) {
-      const prompt = `You told the owner: "${p.line}" That time is now, so do it. If it was a reminder, send it. If it was a check, look now and tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`
+    const atThatTime = ctx.scheduler.list(e.agentId).filter((r) => r.state === 'active' && !r.paused && r.trigger.kind === 'once' && near(r.trigger.at))
+    const set = atThatTime.find((r) => !asks || r.name === name || restates(p.about, wordsOf(r)))
+    if (set) {
+      if (asks && unsure(wordsOf(set))) ctx.suggestions.addNotice(e.agentId, `Nothing new was scheduled: "${set.name}" is already set for that time.${unsure(wordsOf(set))}`)
+      return
+    }
+    const twin = ctx.scheduler.list(e.agentId).find((r) => r.name === name && r.state === 'active')
+    if (twin && asks) ctx.suggestions.addNotice(e.agentId, `Nothing new was scheduled: "${twin.name}" is already set, for another time.`)
+    if (!twin) {
+      const prompt = promptFor(p.line)
       if (asks) {
-        const now = Date.now()
-        const timed = ctx.suggestions.list(e.agentId).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, title: s.title, name: s.payload.name, at: s.payload.at }] : []))
+        const timed = ctx.suggestions.list(e.agentId).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, title: s.title, name: s.payload.name, words: wordsOf(s.payload), at: s.payload.at }] : []))
         const same = timed.filter((s) => s.status === 'open' && s.name === name)
         // A card whose time has passed can no longer be accepted, so it is not an answer to this promise: names repeat ("what you are waiting on").
-        const cards = [...timed.filter((s) => near(s.at) && restates(name, s.name)), ...same.filter((s) => s.at > now)]
+        const cards = [...timed.filter((s) => near(s.at) && (s.name === name || restates(p.about, s.words))), ...same.filter((s) => s.at > now)]
         const asked = cards.find((s) => s.status === 'open') ?? cards[0]
         const made = !asked && offerRoutine(ctx, agent, { name, prompt, cron: '', at: p.at }, 'It said it would do this. Nothing is scheduled unless you add it.')
         if (made) for (const s of same) ctx.suggestions.dismiss(s.id) // the late one it takes over from
         // The owner has read the promise, so the Bot must know when it does not hold.
-        ctx.suggestions.addNotice(e.agentId, made ? `Not scheduled yet: ${p.what}. The owner has a card to accept or dismiss.`
-          : asked?.status === 'open' ? `Not scheduled yet: ${p.what}. The owner already has a card to accept or dismiss: ${asked.title}`
-          : asked?.status === 'dismissed' ? `Not scheduled: ${p.what}. The owner dismissed the card for it, so do not say it is set.`
-          : asked ? `Not scheduled: ${p.what}. The owner accepted a card for it, but nothing is set for that time now (not approved yet, denied or removed). Do not say it is set.`
-          : `Not scheduled: ${p.what}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.`)
+        const stays = atThatTime[0] ? ` "${atThatTime[0].name}" is already set for that time and stays.` : '', hint = asked ? unsure(asked.words) : ''
+        ctx.suggestions.addNotice(e.agentId, made ? `Not scheduled yet: ${p.what}. The owner has a card to accept or dismiss.${stays}`
+          : asked?.status === 'open' ? `Not scheduled yet: ${p.what}. The owner already has a card to accept or dismiss: ${asked.title}.${hint}`
+          : asked?.status === 'dismissed' ? `Not scheduled: ${p.what}. The owner dismissed the card for it (${asked.title}), so do not say it is set.${hint}`
+          : asked ? `Not scheduled: ${p.what}. The owner accepted a card for it, but nothing is set for that time now (not approved yet, denied or removed). Do not say it is set.${hint}`
+          : `Not scheduled: ${p.what}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.${stays}`)
         return
       }
       try {

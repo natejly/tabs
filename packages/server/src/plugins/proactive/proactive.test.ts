@@ -4,7 +4,7 @@ import { proactivityOf } from '../../agents.js'
 import { scheduleCheckin } from '../../feel.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
-import { restates } from './decide.js'
+import { promiseOf, restates } from './decide.js'
 import proactive, { onRoutine, sweep, type Watch } from './index.js'
 
 type C = ReturnType<typeof makeCtx>['ctx']
@@ -352,4 +352,62 @@ test('Ask first: a promise that makes no card always tells the Bot why', async (
     assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 0])
     assert.match(notices(), /^Not scheduled: the build\. The owner accepted a card for it, but nothing is set/)
   } finally { cleanup() }
+})
+
+test('Ask first and Auto: saying again that a reminder is set makes no card, whatever comes before the promise', async () => {
+  const polite = ["You're welcome! I'll remind you tomorrow at 9am.", "Sounds good, I'll remind you tomorrow at 9am.", "Got it, I'll remind you tomorrow at 9am.", "Yes, it's set. I'll remind you tomorrow at 9:00 AM. Have a great day!", "Done, I put it on your list and I'll remind you tomorrow at 9am, as planned."]
+  const named = ["Yes, it's set. I'll remind you tomorrow at 9am to call the dentist.", "Sure, I'll remind you about the dentist tomorrow at 9 a.m.", "Of course. For the dentist, I'll remind you tomorrow at 9am."]
+  for (const level of ['careful', 'balanced'] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([...polite, ...named, ''].map(() => [text('Ok.')])))
+    try {
+      ctx.settings.put({ autonomy: level, autonomyOverride: false }, 'owner')
+      const id = ctx.agents.create({ name: 'Asks' }).id
+      await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'Remind me tomorrow at 9am to call the dentist' })
+      await ctx.loop.idle(id)
+      const set = ctx.scheduler.list(id)
+      assert.deepEqual([set.length, set[0]!.prompt], [1, 'Reminder']) // its subject is only in the name and `reminder`
+      ctx.scheduler.update(set[0]!.id, { name: 'Tomorrow' })
+      for (const reply of [...polite, ...named]) {
+        say(ctx, id, reply)
+        assert.deepEqual([ctx.suggestions.list(id).length, ctx.scheduler.list(id).length], [0, 1], `${level}: ${reply}`)
+        const told = ctx.suggestions.takeNotices(id).join()
+        if (polite.includes(reply)) assert.match(told, /^Nothing new was scheduled: "Tomorrow" is already set for that time\. If you meant something else/, reply)
+        else assert.equal(told, '', reply)
+      }
+      say(ctx, id, "Got it. I'll remind you tomorrow at 9am to pay the rent.")
+      assert.equal(cards(ctx, id).length, 1) // something else still gets its card, and the Bot is not told the first is off
+      assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled yet: .*pay the rent\. .*"Tomorrow" is already set for that time and stays/)
+    } finally { cleanup() }
+  }
+})
+
+test('Ask first: two promises that open alike are told apart, and one that names nothing says which one it was taken for', () => {
+  const OPENING = "Done, I added that to your list for the coming week and I'll remind you tomorrow at 9am"
+  for (const first of ['open', 'dismissed', 'scheduled'] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+      const id = ctx.agents.create({ name: 'Asks' }).id
+      say(ctx, id, `${OPENING} to call the bank.`)
+      const bank = cards(ctx, id)[0]!, p = bank.payload
+      if (first !== 'open') ctx.suggestions.dismiss(bank.id)
+      if (first === 'scheduled' && p.kind === 'routine') ctx.scheduler.create(id, { name: p.name, prompt: p.prompt, trigger: { kind: 'once', at: p.at! } })
+      ctx.suggestions.takeNotices(id)
+      say(ctx, id, `${OPENING}.`)
+      assert.equal(ctx.suggestions.list(id).length, 1, first)
+      assert.match(ctx.suggestions.takeNotices(id).join(), /call the bank.*If you meant something else, that is not scheduled/, first)
+      say(ctx, id, `${OPENING} to pay the rent.`)
+      assert.ok(cards(ctx, id).some((s) => /pay the rent/.test(s.title)), first)
+      assert.match(ctx.suggestions.takeNotices(id).join(), /^Not scheduled yet: .*pay the rent\. The owner has a card/, first)
+    } finally { cleanup() }
+  }
+})
+
+test('promiseOf: what a promise is about leaves out the words around it, and dates do not count', () => {
+  const about = (s: string) => promiseOf(s)!.about
+  assert.equal(about("Great news! I'll check back tomorrow at 9am with Dr. Lee. Enjoy the weekend."), "I'll check back tomorrow at 9am with Dr. Lee")
+  assert.equal(about("Sure, for the rent, I'll remind you tomorrow at 9am."), "for the rent, I'll remind you tomorrow at 9am")
+  assert.equal(promiseOf("The harbor page is still down. I'll check back tomorrow.")!.what, "The harbor page is still down. I'll check back tomorrow") // it names nothing itself, so the card shows the line
+  for (const again of ["I'll remind you on December 28 at 9:00 AM ET", "I'll remind you tomorrow, 28 December, at 9 a.m."]) assert.equal(restates(about(`${again}.`), 'call the dentist'), true, again)
+  assert.equal(restates(about("I'll remind you tomorrow to pay invoice 28."), 'pay invoice 27'), false)
 })
