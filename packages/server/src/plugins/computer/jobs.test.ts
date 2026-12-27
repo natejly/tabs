@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeBox, FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
+import type { ExecOpts } from '../../slots.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { jobTools } from './jobs.js'
+import { boxTools } from './tools.js'
 
 const [status, stop] = jobTools
 
-function setup() {
-  const m = makeCtx(new FakeClaude([]))
+function setup(box?: FakeBox) {
+  const m = makeCtx(new FakeClaude([]), box)
   const main = m.ctx.agents.ensureMain()
   const guest = m.ctx.agents.create({ name: 'Guest' })
   const t = targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId })
@@ -59,4 +61,48 @@ test('job tools: a guest Bot in the host chat and a crew member cannot list, rea
   assert.ok(mainList.includes(job.id) && !mainList.includes(theirs.id))
   assert.equal(s.ctx.tasks.get(job.id)!.status, 'running')
   s.cleanup()
+})
+
+/** Answers each command with the next reply; the first waits for `launched`. */
+class ScriptBox extends FakeBox {
+  sent: { command: string; signal?: AbortSignal }[] = []
+  launched!: () => void
+  private wait = new Promise<void>((r) => (this.launched = r))
+  constructor(private replies: string[]) { super() }
+  override async exec(_a: string, command: string, o?: ExecOpts) {
+    const n = this.sent.push({ command, signal: o?.signal })
+    if (n === 1) await this.wait
+    return { output: this.replies[n - 1] ?? '', exitCode: 0 }
+  }
+}
+
+test('a background command stopped while it is still launching is not cut off half way: it is ended by its pid and only then reads as cancelled', async () => {
+  const box = new ScriptBox(['4242\n', 'GONE\n']), s = setup(box)
+  try {
+    await boxTools.find((t) => t.name === 'box_shell')!.run({ command: 'sleep 99', background: true }, s.as())
+    const job = s.ctx.tasks.list()[0]!
+    assert.equal(box.sent[0]!.signal, undefined) // an aborted `docker exec` leaves the command running with no pid on record
+    s.ctx.tasks.cancel(job.id)
+    assert.deepEqual([s.ctx.tasks.get(job.id)!.status, box.sent.length], ['running', 1])
+    assert.match(await status!.run({}, s.as()), /\| stopping \|/)
+    box.launched()
+    await waitFor(() => s.ctx.tasks.get(job.id)!.status === 'cancelled')
+    assert.equal(box.sent.length, 2)
+    assert.match(box.sent[1]!.command, /^S=4242\n/)
+    assert.ok(box.sent[1]!.command.includes(`/tmp/bh-${job.id}.log`))
+  } finally { s.cleanup() }
+})
+
+test('job_stop does not say stopped when the computer did not confirm it', async () => {
+  const box = new ScriptBox(['4242\n', 'LEFT\n', 'GONE\n']), s = setup(box)
+  try {
+    await boxTools.find((t) => t.name === 'box_shell')!.run({ command: 'sleep 99', background: true }, s.as())
+    const id = s.ctx.tasks.list()[0]!.id
+    box.launched()
+    await waitFor(() => !!s.ctx.tasks.get(id)!.pid)
+    assert.match(await stop!.run({ id }, s.as()), /may still be running/)
+    assert.match(await status!.run({ id }, s.as()), /stop not confirmed, may still be running/)
+    assert.equal(await stop!.run({ id }, s.as()), `Stopped job ${id}.`)
+    assert.equal(s.ctx.tasks.get(id)!.status, 'cancelled')
+  } finally { s.cleanup() }
 })

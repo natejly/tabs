@@ -65,11 +65,12 @@ export const boxTools: ToolDef[] = [
       if (i.background === true) {
         if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
+        const { task } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+        c.ctx.tasks.attach(task.id, { logPath: launched.log, watchPid: true })
         box
-          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60), signal })
+          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60) }) // no signal: cut off here, the command could be running with no pid to stop it by
           .then((r) => {
             const pid = parsePid(r.output)
             if (!pid) {
@@ -78,7 +79,7 @@ export const boxTools: ToolDef[] = [
             }
             c.ctx.tasks.attach(task.id, { pid, logPath: launched.log, where: 'box', boxAgentId: c.t.agent.id, watchPid: true })
           })
-          .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
+          .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
       const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail })

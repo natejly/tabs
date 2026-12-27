@@ -63,6 +63,38 @@ export function parseBoxProbe(output: string): { alive: boolean; bytes: number; 
   return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
 }
 
+/**
+ * End everything a background job started, from the pid `backgroundLaunch` printed. `timeout` moves into its own process group, so a signal to that pid alone
+ * leaves the command running: this takes the pid's session plus its descendants (a dev server may open a session of its own), and never searches by name.
+ * TERM, up to 5 s, then KILL. Reads /proc instead of calling pkill, so the image needs no procps. The last line is GONE, or LEFT when something is still alive.
+ */
+export function boxStopScript(pid: number, log: string): string {
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error('bad pid')
+  if (!BOX_LOG.test(log)) throw new Error('bad log')
+  return `S=${pid}
+# A restarted computer hands out the same pids again: the job's own shell has its log path in its arguments.
+case "$(tr '\\0' ' ' 2>/dev/null </proc/$S/cmdline)" in ''|*${log}*) ;; *) echo GONE; exit 0;; esac
+declare -A OURS=([$S]=1)
+look() {
+  local d p s more=1; local -A up=(); LIVE=()
+  for d in /proc/[0-9]*; do
+    s=; { read -rd '' s <"$d/stat"; } 2>/dev/null
+    set -- \${s##*) } # state, parent, group, session: the name before them may hold spaces and brackets
+    case "$1" in ''|Z|X) continue;; esac
+    p=\${d#/proc/}; up[$p]=$2; [ "$4" = "$S" ] && OURS[$p]=1
+  done
+  while [ $more = 1 ]; do more=0; for p in "\${!up[@]}"; do [ -z "\${OURS[$p]}" ] && [ -n "\${OURS[\${up[$p]}]}" ] && OURS[$p]=1 && more=1; done; done
+  for p in "\${!up[@]}"; do [ -n "\${OURS[$p]}" ] && LIVE+=("$p"); done
+  [ \${#LIVE[@]} -gt 0 ] || { echo GONE; exit 0; }
+}
+look; kill -TERM "\${LIVE[@]}" 2>/dev/null
+SECONDS=0; while [ $SECONDS -lt 5 ]; do sleep 0.1; look; done
+SECONDS=0; while [ $SECONDS -lt 3 ]; do kill -KILL "\${LIVE[@]}" 2>/dev/null; sleep 0.1; look; done
+echo LEFT`
+}
+
+export const boxStopped = (output: string): boolean => output.trim().split('\n').at(-1)?.trim() === 'GONE'
+
 export function readTail(file: string | undefined, max = 4000): string {
   if (!file) return ''
   let fd: number | undefined
@@ -143,13 +175,13 @@ export function jobWake(o: {
   return body
 }
 
-type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
+type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stoppingAt?: number; stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
 
 /** Facts the model may repeat. No progress sentence is added here. */
 export function jobContext(tasks: JobRow[]): string {
   const live = tasks.filter((t) => t.status === 'running')
   if (!live.length) return ''
-  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
+  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stoppingAt ? 'stopping' : t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
   return `<jobs>\n${lines.join('\n')}\nA progress claim needs a job event, log growth, or a git commit from this list. Do not add any.\n</jobs>`
 }
 
