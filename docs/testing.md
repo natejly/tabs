@@ -48,15 +48,24 @@ The 4 AM hour runs this scoped check and, separately, the full suite below. This
 
 `pnpm test:full` = `pnpm typecheck && pnpm test && pnpm e2e` (every unit test plus all Playwright specs, including the accumulated `e2e/pr/` ones). It runs:
 
-- nightly via `.github/workflows/full-e2e.yml` (08:00 UTC, 4 AM ET), and on demand with workflow_dispatch;
+- nightly via `.github/workflows/full-e2e.yml` (08:00 UTC, 4 AM ET), and on demand with workflow_dispatch. **As of 2026-12-27 that workflow ("Full QA suite") is switched off on GitHub**, so nothing runs it at night until it is enabled again on the Actions page;
 - once before a major merge or a release rebuild (`pnpm package`), run by hand or by the rebuild script;
 - in deliberate full-regression runs.
 
 It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourly.sh`, because one Electron run per spec across four size and theme projects takes too long.
 
+## Crash tests
+
+`pnpm chaos` runs `packages/server/src/chaos/*.chaos.ts` and `packages/daemon/src/*.chaos.ts`: a server, daemon or coding process killed mid-work, cut connections, a locked or damaged database. They take about five minutes, need no container or model, and are not part of `pnpm test`, `pnpm test:scoped` or `pnpm test:full`. They run:
+
+- nightly via `.github/workflows/crash-tests.yml` (08:41 UTC, Ubuntu), and on demand with workflow_dispatch. It is a workflow of its own because GitHub switches a workflow off as a whole;
+- by hand before a release, and after a change to restarts, resuming, approvals or the daemon connection. One file: `pnpm --filter @boathouse/server exec tsx --test src/chaos/sealed.chaos.ts`.
+
 ## CI
 
 `.github/workflows/pr.yml` runs `pnpm typecheck` + `pnpm test:scoped` on pull requests.
+
+A change in `.github/workflows` also runs `scripts/workflows.test.mjs` in `pnpm test:scoped`. A job that builds the desktop app needs `NODE_OPTIONS: --max-old-space-size=4096`, as in `pr.yml`, where the renderer build ran out of memory without it. That test fails for a job that lacks it.
 
 `pnpm audit:deps` checks the dependencies for known security holes. It runs nightly (`dependency-check.yml`, a workflow of its own so that switching the full suite off leaves it on) and before a release build. `pnpm package` and `pnpm install-local` do not run it. What to do when it fails: `docs/security/deps-2026-10-29.md`.
 

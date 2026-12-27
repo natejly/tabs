@@ -1,7 +1,7 @@
 import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
 import { t } from '../shared/i18n'
 
-/** electron-updater settings for a track. Nightly follows GitHub prereleases (feed beta-mac.yml); setting a channel turns allowDowngrade on, so a nightly can move to a lower-numbered prerelease. Stable never sets a channel. */
+/** electron-updater settings for a track. Nightly follows GitHub prereleases (the feed is latest-mac.yml on both tracks, see docs/shipping.md); setting a channel turns allowDowngrade on, so a nightly can move to a lower-numbered prerelease. Stable never sets a channel. */
 export const channelOptions = (c: UpdateChannel): { allowPrerelease: boolean; channel?: string } => (c === 'nightly' ? { allowPrerelease: true, channel: 'beta' } : { allowPrerelease: false })
 
 /** The legacy env switch still works when the setting is left alone. */
