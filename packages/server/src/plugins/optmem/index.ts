@@ -28,7 +28,7 @@ const built = new CtxWeakMap<Map<string, { v: string; blocks: string[]; lines: [
 const builtOf = (ctx: Ctx) => built.get(ctx) ?? (built.set(ctx, new Map()), built.get(ctx)!)
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed in the background; you are not asked to.`
+const GUIDE = `- If memory_note or your memory asks for a compression, do what it says with memory_nap before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed for you.`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
 const RANGE = S('Block id like 16-31')
