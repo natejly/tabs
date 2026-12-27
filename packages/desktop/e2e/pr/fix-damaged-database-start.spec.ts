@@ -42,7 +42,7 @@ test('an older database copy was restored: one card says from when, and Got it c
     await down()
     rmSync(join(data, 'backups'), { recursive: true, force: true }) // the copy of the very first start has setup unfinished; the next start takes a new one
     await up()
-    await expect.poll(() => existsSync(join(data, 'backups')) && readdirSync(join(data, 'backups')).some((n) => /^server-auto-.*\.db$/.test(n))).toBe(true)
+    await expect.poll(() => existsSync(join(data, 'backups')) && readdirSync(join(data, 'backups')).some((n) => /^server-auto-.*\.db$/.test(n)), { timeout: 30_000 }).toBe(true) // it is checked in a worker before it gets this name
     expect(await notices()).toEqual([])
     await down()
     for (const x of ['-wal', '-shm']) rmSync(file + x, { force: true })

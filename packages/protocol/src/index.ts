@@ -1094,6 +1094,10 @@ export interface Task {
   logBytes?: number
   /** When the log last grew. */
   logAt?: number
+  /** A stop was asked for and the Bot's computer has not confirmed it: the job may still be running, so `status` still says so. */
+  stoppingAt?: number
+  /** The last try to stop it got no confirmation. The server keeps trying. */
+  stopFailedAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
   /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
