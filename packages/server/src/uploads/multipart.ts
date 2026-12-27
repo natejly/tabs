@@ -14,11 +14,18 @@ export const allowStreamedBody = (method: string, path: RegExp): void => { strea
 export const isStreamedUpload = (method: string, path: string, contentType = ''): boolean =>
   (streamedUploadPaths.has(path) && /^multipart\/form-data/i.test(contentType)) || [...streamedBodies.values()].some((s) => s.method === method && s.path.test(path))
 
-/** A request body that is one file, streamed to a temp file in the blob dir with the disk checked before and while it arrives. The caller must `discardStaged` it. */
-export async function readBody(req: Request, root: string): Promise<Staged> {
+/** A request body that is one file, streamed to a temp file in the blob dir with the disk checked before and while it arrives. The caller must `discardStaged` it. `max`: for a route that can use only so much; it is refused there, whatever length the request claims. */
+export async function readBody(req: Request, root: string, max?: { bytes: number; say: string }): Promise<Staged> {
   if (!req.body) throw new HttpError(400, 'No file in the request')
-  assertRoom(root, Number(req.headers.get('content-length')) || 0)
-  return stageStream(root, req.body as unknown as AsyncIterable<Uint8Array>)
+  const claimed = Number(req.headers.get('content-length')) || 0
+  if (max && claimed > max.bytes) throw new HttpError(413, max.say)
+  assertRoom(root, claimed)
+  const body = req.body as unknown as AsyncIterable<Uint8Array>
+  if (!max) return stageStream(root, body)
+  return stageStream(root, (async function* () {
+    let n = 0
+    for await (const c of body) { if ((n += c.length) > max.bytes) throw new HttpError(413, max.say); yield c }
+  })())
 }
 
 /**

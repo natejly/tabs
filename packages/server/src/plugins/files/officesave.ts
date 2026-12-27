@@ -29,13 +29,9 @@ export function officeRoutes(app: Hono, ctx: Ctx): void {
     const f0 = files(ctx).get(c.req.param('id'))
     if (!f0) throw new HttpError(404, 'No such file')
     if (!f0.blobId || !KINDS.has(f0.kind)) throw new HttpError(400, 'Only Word, Excel and PowerPoint files can be saved here')
-    if ((Number(c.req.header('content-length')) || 0) > SAVE_MAX) throw new HttpError(413, TOO_BIG_TO_SAVE)
-    const st = await readBody(c.req.raw, ctx.cfg.dataRoot)
+    const st = await readBody(c.req.raw, ctx.cfg.dataRoot, { bytes: SAVE_MAX, say: TOO_BIG_TO_SAVE })
     let bytes: Buffer
-    try {
-      if (st.size > SAVE_MAX) throw new HttpError(413, TOO_BIG_TO_SAVE)
-      bytes = fs.readFileSync(st.path)
-    } finally { discardStaged(st) }
+    try { bytes = fs.readFileSync(st.path) } finally { discardStaged(st) }
     if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x04034b50) throw new HttpError(400, "That isn't a valid Office file")
     try { checkZip(bytes) } catch (e) { throw new HttpError(400, (e as Error).message) }
     // serial: one extraction at a time; the version check and the write run after it, in one synchronous stretch.
