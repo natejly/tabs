@@ -32,6 +32,8 @@ const SELF = /\b(i|i'm|i've|i'll|my|mine|me|we|our)\b/i
 const worthExtracting = (text: string) => sizeOf(text) !== 'chat' || SELF.test(text)
 /** Label for a note written on a turn that had read untrusted content; the owner's own notes carry source 'owner' and stay plain. */
 export const untrustedLabel = (source?: string | null): string => (source && source !== 'owner' ? `[untrusted: from ${source}] ` : '')
+/** Label for a summary where only some lines are from `source`: the rest, such as the owner's own rules, must not read as that source's words. */
+export const partlyUntrustedLabel = (source: string): string => `[partly untrusted: some lines are from ${source}] `
 /** Source of a memory pasted from another assistant: that assistant's words, read and ticked one by one by the owner. */
 export const IMPORT_SOURCE = 'another assistant'
 /**
@@ -45,7 +47,7 @@ export const SHOWN_SOURCES: readonly string[] = ['owner', 'device', IMPORT_SOURC
  */
 export const hiddenSource = (source?: string | null): boolean => !!source && !SHOWN_SOURCES.includes(source)
 /** The first source named by an untrusted label in recalled text. */
-export const labelledSource = (text: string): string | undefined => /\[untrusted: from ([^\]]+)\]/.exec(text)?.[1]
+export const labelledSource = (text: string): string | undefined => /\[(?:untrusted:|partly untrusted: some lines are) from ([^\]]+)\]/.exec(text)?.[1]
 
 function proposed(raw: unknown): string[] {
   const facts = raw && typeof raw === 'object' && Array.isArray((raw as { facts?: unknown }).facts) ? (raw as { facts: unknown[] }).facts : []

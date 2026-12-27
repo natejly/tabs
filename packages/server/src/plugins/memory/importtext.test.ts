@@ -5,7 +5,7 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { compressBacklog, mem, OWNER } from '../optmem/optmem.js'
-import { IMPORT_SOURCE } from './facts.js'
+import { IMPORT_SOURCE, labelledSource } from './facts.js'
 import { IMPORT_LINES_MAX, IMPORT_TEXT_MAX, type ImportPreview, parseMemories } from './importtext.js'
 
 const texts = (raw: string) => parseMemories(raw).map((l) => l.text)
@@ -178,6 +178,31 @@ test('the label follows an import into the summaries that replace it in the wake
     // The owner's edit makes the words theirs, in the summaries too.
     for (const l of mem(ctx).list(a).filter((x) => x.source === IMPORT_SOURCE)) mem(ctx).edit(l.id, 'Likes tea')
     assert.doesNotMatch(mem(ctx).wake(a, false, 4), /untrusted/)
+  })
+})
+
+test("a summary that mixes the owner's own notes with imports says only some lines are another assistant's", async () => {
+  await withApp(async ({ ctx, claude, preview, save }) => {
+    const RULE = 'Never send an email without asking me first', WHOLE = `[untrusted: from ${IMPORT_SOURCE}] `, PART = `[partly untrusted: some lines are from ${IMPORT_SOURCE}] `
+    for (const t of [RULE, ...Array.from({ length: 19 }, (_, i) => `Own note ${i}`)]) mem(ctx).append(OWNER, t, 'owner')
+    assert.equal((await save(await preview(Array.from({ length: 108 }, (_, i) => `- Fact number ${i}`).join('\n'), true))).imported, 108)
+    assert.match(mem(ctx).wake(OWNER, false, 8), /^#0-63 Never send an email/m, 'with no summary yet the block quotes one line, and that line is the owner\'s')
+
+    // The model copies the first label it was given, which in a mixed block is the wrong one.
+    claude.review = async (r) => { claude.reviews.push(r); return { text: `${/\[[^\]]* from another assistant\] /.exec(r.user)?.[0] ?? ''}${r.user.includes(RULE) ? RULE : 'A summary'}` } }
+    await compressBacklog(ctx, OWNER)
+    const labels = (text: string) => Object.fromEntries([...text.matchAll(/^#(\d+-\d+) ((?:\[[^\]]*\] )*)/gm)].map((m) => [m[1], m[2]]))
+    const wake = mem(ctx).wake(OWNER, false, 8)
+    assert.ok(wake.includes(`\n#0-63 ${PART}${RULE}\n`), wake)
+    const { '0-63': first, ...rest } = labels(wake)
+    assert.equal(first, PART)
+    assert.deepEqual([...new Set(Object.values(rest))], [WHOLE], 'a block of imports only is still all theirs')
+    assert.deepEqual(labels(mem(ctx).zoom(OWNER, 16, 32)), { '16-23': PART, '24-31': WHOLE })
+
+    // Opening a block with an import in it still counts as reading outside content; a block of the owner's notes does not.
+    assert.equal(mem(ctx).node(OWNER, 16, 24), `${WHOLE}A summary`)
+    assert.equal(labelledSource(mem(ctx).zoom(OWNER, 0, 32)), IMPORT_SOURCE)
+    assert.equal(labelledSource(mem(ctx).zoom(OWNER, 0, 16)), undefined)
   })
 })
 

@@ -4,7 +4,7 @@ import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
-import { hiddenSource, IMPORT_SOURCE, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
+import { hiddenSource, IMPORT_SOURCE, partlyUntrustedLabel, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
@@ -149,13 +149,16 @@ export class OptMem {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text
   }
   /**
-   * A block's text as a model reads it. The label of an import is worked out from the lines, not stored in the summary: a model that
-   * writes one may drop it, and a block that settles on one line keeps only its words.
+   * A summary as a model reads it. The label of an import is worked out from the lines, not stored in the summary: a model that writes
+   * one may drop it or copy the wrong one, and a block that settles on one line keeps only its words.
    */
   private labelled(agent: string, lo: number, hi: number, text: string): string {
-    const label = untrustedLabel(IMPORT_SOURCE)
-    if (!text || text.startsWith(label)) return text
-    return this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? AND dead=0 AND superseded_by IS NULL AND source=? LIMIT 1').get(agent, lo, hi, IMPORT_SOURCE) ? label + text : text
+    if (!text) return text
+    const from = (this.db.prepare('SELECT DISTINCT source FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? AND dead=0 AND superseded_by IS NULL').all(agent, lo, hi) as { source: string | null }[]).filter((r) => !hiddenSource(r.source))
+    if (!from.some((r) => r.source === IMPORT_SOURCE)) return text
+    const all = untrustedLabel(IMPORT_SOURCE), some = partlyUntrustedLabel(IMPORT_SOURCE)
+    for (const copied of [all, some]) if (text.startsWith(copied)) text = text.slice(copied.length)
+    return (from.length === 1 ? all : some) + text
   }
   /** Every stored summary of a scope key, smallest block first. */
   nodes(agent: string): { lo: number; hi: number; text: string }[] {
@@ -209,11 +212,11 @@ export class OptMem {
     return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.labelled(agent, a!, b!, this.node(agent, a!, b!) ?? '')}`).join('\n')
   }
 
-  /** The start of a block's live lines, shown until the block has a summary. */
+  /** The start of a block's first live line, shown until the block has a summary. It quotes that line only, so an import's label goes by that line. */
   private head(agent: string, lo: number, hi: number): string {
-    const t = this.rows(agent, lo, hi).find(live)?.text ?? ''
+    const r = this.rows(agent, lo, hi).find(live), t = r?.text ?? ''
     const n = lo ? 14 : 32 // the oldest block gets a longer taste; the rest only enough to tell them apart (prompt budget)
-    return t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)'
+    return (r?.source === IMPORT_SOURCE ? untrustedLabel(r.source) : '') + (t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)')
   }
 
   /** OptMem's nap prompt for the next due merge, or undefined. */
@@ -242,7 +245,7 @@ export class OptMem {
         lines.push(current(r) ? this.wakeLine(r) : this.gone(r))
       } else {
         const n = this.node(agent, lo, hi)
-        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : this.labelled(agent, lo, hi, n ?? this.head(agent, lo, hi))}`)
+        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : n === undefined ? this.head(agent, lo, hi) : this.labelled(agent, lo, hi, n)}`)
       }
     }
     const hidden = this.hiddenCount(agent)

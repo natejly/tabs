@@ -28,8 +28,11 @@ export function ImportMemories({ botId, onAdded }: { botId: string; onAdded(): v
   })
   const load = async (at: number) => { const p = await api.previewMemoryImport(botId, text, shared, at); setTicked(startTicked(p)); setPreview(p) }
   const review = () => run(() => load(from))
+  // A new list comes up in place, over a main button that was just pressed. Focus goes to the line above the list, where Enter presses nothing,
+  // and Save waits a moment: a double click must not save lines nobody has seen.
   const top = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { top.current?.scrollIntoView({ block: 'nearest' }) }, [preview]) // the next part replaces this one in place: start at its first line
+  const [seen, setSeen] = useState<MemoryImportPreview | null>(null)
+  useEffect(() => { top.current?.focus(); const h = setTimeout(() => setSeen(preview), 500); return () => clearTimeout(h) }, [preview])
   const back = () => { setPreview(null); setErr(null) }
   const save = () => run(async () => {
     const { next } = preview!
@@ -53,7 +56,7 @@ export function ImportMemories({ botId, onAdded }: { botId: string; onAdded(): v
       <Button type="button" size="sm" onClick={() => setOpen(true)}>{t('Import from another assistant…')}</Button>
       {open && (
         <Dialog title={t('Import from another assistant')} onClose={() => { back(); setOpen(false) }} footer={preview
-          ? <><Button type="button" onClick={back}>{t('Back')}</Button><Button type="button" variant="primary" disabled={!ticked.size && preview.next === undefined} loading={busy} onClick={() => void save()}>{ticked.size || preview.next === undefined ? tn(ticked.size, 'Save {n} memory', 'Save {n} memories') : t('Skip these')}</Button></>
+          ? <><Button type="button" onClick={back}>{t('Back')}</Button><Button type="button" variant="primary" disabled={preview !== seen || (!ticked.size && preview.next === undefined)} loading={busy} onClick={() => void save()}>{ticked.size || preview.next === undefined ? tn(ticked.size, 'Save {n} memory', 'Save {n} memories') : t('Skip these')}</Button></>
           : <><Button type="button" onClick={() => setOpen(false)}>{t('Cancel')}</Button><Button type="button" variant="primary" disabled={!text.trim()} loading={busy} onClick={() => void review()}>{t('Review')}</Button></>}>
           <ErrorBanner error={err} onDismiss={() => setErr(null)} />
           {!preview && (
@@ -69,10 +72,10 @@ export function ImportMemories({ botId, onAdded }: { botId: string; onAdded(): v
               <Checkbox checked={shared} onChange={setShared} label={t('Share with every Bot')} />
             </>
           )}
-          {preview && preview.lines.length === 0 && <p className="hint" role="status">{t('No memories found in that text. Go back and paste the other assistant\'s answer.')}</p>}
+          {preview && preview.lines.length === 0 && <p ref={top} tabIndex={-1} className="hint" role="status">{t('No memories found in that text. Go back and paste the other assistant\'s answer.')}</p>}
           {preview && preview.lines.length > 0 && (
             <>
-              <p ref={top} className="hint" role="status">{!free.length ? t('Nothing new here to save.') : preview.row.scope === 'owner' ? t('Nothing is saved yet. Untick what you do not want every Bot to know.') : t('Nothing is saved yet. Untick what you do not want {name} to know.', { name: agents.find((a) => a.id === botId)?.name ?? '' })}</p>
+              <p ref={top} tabIndex={-1} className="hint" role="status">{!free.length ? t('Nothing new here to save.') : preview.row.scope === 'owner' ? t('Nothing is saved yet. Untick what you do not want every Bot to know.') : t('Nothing is saved yet. Untick what you do not want {name} to know.', { name: agents.find((a) => a.id === botId)?.name ?? '' })}</p>
               {free.length > 1 && <Checkbox checked={ticked.size === free.length} indeterminate={ticked.size > 0 && ticked.size < free.length} onChange={(on) => setTicked(new Set(on ? free : []))} label={t('Select all')} />}
               <ul className="plain" aria-label={t('Memories to import')}>
                 {preview.lines.map((l, i) => (

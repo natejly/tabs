@@ -105,3 +105,53 @@ test('a paste of more than 200 memories comes up in parts, and a line passed on 
   await expect(dialog).toHaveCount(0)
   expect(await saved()).toEqual([3, 199, 400, 401, 402, 403, 404].map((i) => `Fact ${i} ${tag}`))
 })
+
+test('a second press on Review, Skip these or Save does not save the list it has just brought up', async ({ page, env }, info) => {
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string; kind: string }[]
+  const bot = bots.find((a) => a.name === 'Bot 02' && a.kind === 'bot')!
+  const tag = tagOf(info.project.name)
+  const saved = async () => (await (await fetch(`${env.url}/api/memories?agentId=${bot.id}`, { headers: h })).json() as Line[]).map((l) => l.text).filter((x) => x.includes(tag))
+
+  await openBotEditor(page, bot.id, 'Memory')
+  await page.getByTestId('bot-settings').getByRole('button', { name: 'Import from another assistant…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import from another assistant' })
+  const list = dialog.getByRole('list', { name: 'Memories to import' })
+  await dialog.getByLabel('Paste its answer').fill(Array.from({ length: 605 }, (_, i) => `- Fact ${i} ${tag}`).join('\n'))
+
+  /** Presses the main button, and presses what it became as soon as the next list is drawn and the button is not busy: a double click at its worst moment, on any machine. */
+  const pressTwice = (first: string) => dialog.evaluate(async (el, first) => {
+    const main = () => el.querySelector<HTMLButtonElement>('.ui-dialog-foot .ui-btn.primary')!
+    const drawn = new Promise<void>((done) => {
+      const o = new MutationObserver(() => { if (el.querySelector('li')?.textContent === first && !main().hasAttribute('aria-busy')) { o.disconnect(); done() } })
+      o.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
+    })
+    main().click()
+    await drawn
+    main().click()
+  }, first)
+  /** The list is still up with nothing more saved, the button works again, and Enter does not press it: the focus is on the line above the list. */
+  const held = async (first: string, before: string[]) => {
+    const save = dialog.getByRole('button', { name: 'Save 200 memories' })
+    await expect(save).toBeEnabled()
+    await expect(list.getByRole('listitem').first()).toHaveText(first)
+    expect(await saved()).toEqual(before)
+    await expect(dialog.getByRole('status')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(save).toBeEnabled()
+    await expect(list.getByRole('listitem').first()).toHaveText(first)
+    expect(await saved()).toEqual(before)
+  }
+
+  await pressTwice(`Fact 0 ${tag}`) // Review
+  await held(`Fact 0 ${tag}`, [])
+
+  await dialog.getByRole('checkbox', { name: 'Select all' }).uncheck()
+  await pressTwice(`Fact 200 ${tag}`) // Skip these
+  await held(`Fact 200 ${tag}`, [])
+
+  await dialog.getByRole('checkbox', { name: 'Select all' }).uncheck()
+  await dialog.getByRole('checkbox', { name: `Fact 201 ${tag}` }).check()
+  await pressTwice(`Fact 400 ${tag}`) // Save 1 memory
+  await held(`Fact 400 ${tag}`, [`Fact 201 ${tag}`])
+})
