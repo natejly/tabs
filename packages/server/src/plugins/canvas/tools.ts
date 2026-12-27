@@ -13,7 +13,7 @@ import { trashCanvas } from './trash.js'
 import { changeField, unavailable } from '../files/change.js'
 import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
 import { card as fileCard, find as fileFind, taint } from '../files/tools.js'
-import { readBlob } from '../../uploads/blobs.js'
+import { blobSize, readBlob } from '../../uploads/blobs.js'
 import { exportCanvasPdf } from './pdf.js'
 import { embedImages, mimeOf, plain } from './htmlrender.js'
 import { pageNote } from './check.js'
@@ -80,16 +80,16 @@ export const canvasTools: ToolDef[] = [
         const f = fileFind(c, { path: p.replace(/^\.?\//, '') })
         const mime = f.kind === 'image' ? f.mediaType ?? mimeOf(f.name) : undefined
         taint(c, f.source)
-        const bytes = mime && f.blobId ? readBlob(c.ctx.cfg.dataRoot, f.blobId) : undefined
+        const bytes = mime && f.blobId && (blobSize(c.ctx.cfg.dataRoot, f.blobId) ?? 0) <= MAX_RENDER ? readBlob(c.ctx.cfg.dataRoot, f.blobId) : undefined
         return mime && bytes ? { mime, bytes } : undefined // no bytes: reported as not found, not embedded as an empty picture
       }
-      const r = embedImages(str(i.html, 'html'), load)
+      const r = embedImages(str(i.html, 'html'), load, MAX_RENDER)
       if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)
       const now = Date.now()
       const source = [...c.turn.sources][0]
       const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
       card(c, cv)
-      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}${await pageNote(c.ctx, cv)}`
+      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found, or no room (a page and its pictures are at most ${MAX_RENDER / 1_048_576} MB), left as written: ${r.missing.join(', ')}.` : ''}${await pageNote(c.ctx, cv)}`
     },
   },
   {

@@ -65,9 +65,9 @@ export const viewApi = {
   /** Bytes of an image, video or audio file. */
   /** InspectView asks `${base}/inspect`: the ZIP's path is one segment of it. */
   zipBase: (id: string, path: string) => `${at(id)}/zip/${encodeURIComponent(path)}`,
-  raw: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/raw?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
+  raw: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/raw?path=${encodeURIComponent(path)}`, { timeoutMs: 10 * 60_000 }))).blob(),
   /** Bytes of any file the tree may read (the context menu's Download). */
-  download: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/download?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
+  download: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/download?path=${encodeURIComponent(path)}`, { timeoutMs: 10 * 60_000 }))).blob(),
   saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
   startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),

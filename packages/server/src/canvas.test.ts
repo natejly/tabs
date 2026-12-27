@@ -265,6 +265,12 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))
 
+test('embedImages stops where the page would pass its limit, however often one picture is named', () => {
+  const r = embedImages('<img src="a.png"><img src="a.png"><img src="a.png">', () => ({ mime: 'image/png', bytes: Buffer.alloc(3000) }), 9000)
+  assert.deepEqual([r.embedded, r.missing], [2, ['a.png']])
+  assert.ok(r.html.length <= 9000)
+})
+
 test('embedImages reads every way markup names a picture, and leaves what is not a name alone', () => {
   const D = 'data:image/png;base64,cGlj'
   const run = (html: string) => { const r = embedImages(html, (p) => (/^(a|b|it's|a \(1\))\.png$/.test(p) ? { mime: 'image/png', bytes: Buffer.from('pic') } : undefined)); return [r.html, r.embedded, r.missing] }

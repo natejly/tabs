@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { extractNow } from '../../uploads/parse.js'
 import { pdf } from '../../uploads/fixtures/make-fixtures.js'
+import { diskFiles } from './disk.js'
 import { filesDir } from './paths.js'
 import { findBrowser, mdBody } from './pdf.js'
 import { createFile, files, fileTools } from './tools.js'
@@ -80,6 +81,16 @@ test('markdown: elements render, raw html and script are escaped, bad links drop
   for (const s of ['<h1>T</h1>', '<ul><li>a</li><li>b</li></ul>', '<th>x</th>', '<td>2</td>', '&lt;b&gt;code', '&lt;script&gt;', '<a href="https://e.com">ok</a>']) assert.ok(h.includes(s), s)
   assert.ok(!h.includes('<script') && !h.includes('javascript:'))
 })
+
+test('export_pdf: a picture over the old 2 MB is in the page; one that is missing or too big is named, never left out in silence', () => withCtx(async ({ ctx, a }) => {
+  const dir = diskFiles(ctx).ensure({ id: a, shared: false })
+  for (const [n, mb] of [['ok.png', 3], ['huge.png', 21]] as const) { fs.writeFileSync(path.join(dir, n), 'x'); fs.truncateSync(path.join(dir, n), mb * 1_048_576) }
+  createFile(ctx, a, 'pics.md', '![a](ok.png)\n\n![b](huge.png)\n\n![c](gone.png)\n', 'agent')
+  await env('BOATHOUSE_CHROME', script(FAKE), async () => {
+    const out = await call(ctx, a, { path: 'pics.md' })
+    assert.match(out, /Left out \(not found, not a picture, or over 20 MB each or 60 MB together\): huge\.png, gone\.png\.$/)
+  })
+}))
 
 test('plantuml: fake binary renders, no binary keeps code and reports the count', () => withCtx(async ({ ctx, a }) => {
   const src = '# D\n\n```plantuml\n@startuml\nA -> B\n@enduml\n```\n\n@startuml\nC -> D\n@enduml\n'
