@@ -5,7 +5,7 @@ import { errText } from '../../api'
 import { answerAsk, askFor } from './asks'
 import { botStyleOf } from '../../lib/botColor'
 import { botWebCtl, useBotWeb, type BotWebEntry } from '../../lib/botWeb'
-import { pendingFor, useBrowserStates } from '../../lib/browserStates'
+import { busy, onPage, pendingFor, useBrowserStates } from '../../lib/browserStates'
 import { usePendingApprovals } from '../../lib/botApprovals'
 import { feedSend, useBrowserFeed } from '../../lib/browserFeed'
 import type { BrowserState } from '../../lib/browserTab'
@@ -87,12 +87,13 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { entries, acts } = useBotWeb()
   const { done } = useBrowserStates()
   const { state, live } = useBrowserFeed(e.agentId, true)
-  const pending = !!pendingFor(usePendingApprovals(), e.agentId)
-  const needs = pending || bot?.status === 'waiting' // the status comes first: without it the page is Idle, so without a card, until the list of approvals has loaded
+  const pending = usePendingApprovals()
+  const ran = useRef(false) // it was working until it stopped to ask
+  useEffect(() => { if (bot?.status !== 'waiting') ran.current = busy(bot?.status) }, [bot?.status])
   const acted = actedPage(entries, e.agentId, state?.tabId, acts) === e.key
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const ask = live ? askFor(state, tab) : undefined
-  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held && acted, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held && acted, needs: !!pendingFor(pending, e.agentId), working: onPage(bot?.status, ran.current, pending, e.agentId), done: !!done[pageItemId(e)], acted })
   return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} ask={ask} /> : null
 }
 

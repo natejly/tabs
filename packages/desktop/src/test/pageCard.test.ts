@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { actedPage, countPages, pageExpanded, pageShown, pageState, pageStateLabel } from '../renderer/src/lib/pageCard'
+import { onPage } from '../renderer/src/lib/browserStates'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -66,4 +67,14 @@ test('pageState: a waiting handoff reads Needs you (or You\'re driving once take
   assert.equal(pageState({ ...base, asked: true, working: true }), 'needs')
   assert.equal(pageState({ ...base, asked: true, acted: false }), 'needs')
   assert.equal(pageState({ ...base, asked: true, held: true, acted: false }), 'yours')
+})
+
+test('a run that stops to ask stays on its page until the list says for what; a wait in another chat is not about the page', () => {
+  const [mine, other] = [{ botId: 'b1' }, { botId: 'b2' }]
+  assert.equal(onPage('working', false, [], 'b1'), true)
+  assert.equal(onPage('waiting', true, [], 'b1'), true) // the list has not loaded, or the answer just left it
+  assert.equal(onPage('waiting', true, [other], 'b1'), true)
+  assert.equal(onPage('waiting', true, [mine], 'b1'), false) // known: this chat's reads Needs you, another chat's leaves the page as it was
+  assert.equal(onPage('waiting', false, [], 'b1'), false) // a routine's quiet run asked while the Bot was idle
+  assert.equal(onPage('idle', true, [], 'b1'), false)
 })

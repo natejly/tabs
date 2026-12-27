@@ -32,6 +32,11 @@ export const resetBrowserStates = (): void => put({ done: {}, unread: {} })
 /** A Bot's run just ended (working or thinking to idle). Waiting is not an end: the Bot is paused on you. */
 export const ended = (prev: string | undefined, now: string | undefined): boolean => (prev === 'working' || prev === 'thinking') && now === 'idle'
 export const busy = (s: string | undefined): boolean => s === 'working' || s === 'thinking'
+/**
+ * In a run that is on its page: working, or stopped to ask (`ran`: working until then) while the list of approvals does not show for what. The status changes before the list has loaded, and after the
+ * owner's answer has left it. A wait the list has for the Bot is no part of this: `pendingFor` finds it when it is in this chat, and in another chat (a routine's, another Bot's) it is not about this page.
+ */
+export const onPage = (status: string | undefined, ran: boolean, list: readonly Pick<PendingApproval, 'botId'>[], botId: string): boolean => busy(status) || (status === 'waiting' && ran && !list.some((p) => p.botId === botId))
 
 /** The oldest approval the Bot has waiting. */
 export const pendingFor = (list: readonly PendingApproval[], agentId: string): PendingApproval | undefined =>
