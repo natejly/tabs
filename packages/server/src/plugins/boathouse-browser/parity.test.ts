@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, utimesSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor, ownerInput, take } from './control.js'
+import { filesDir } from '../files/paths.js'
 import { createFile } from '../files/tools.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
@@ -140,11 +142,32 @@ test('upload: always one sensitive card naming the file and the site; never gran
   assert.match(set.params.files[0], /boathouse-browser\/uploads\/bot1\/[0-9a-f]{16}\/q3\.txt$/)
   // nothing outside the library: absolute paths, parents, other Bots' files and unknown names never reach the page
   const before = calls.length
-  const refused = /files folder|between folders|absolute|start with a dot|No such file|Name one of|\.\./
-  const places = [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY].flatMap((p) => [p, `~/${p}`, `/home/someone/${p}`, `../../${p}/x`]) // the shared list of protected places
-  for (const text of ['/etc/passwd', '~/.ssh/id_rsa', '../../x', 'C:\\x', 'nope.txt', '', ...places]) await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), refused, text)
+  for (const text of ['/etc/passwd', '~/.ssh/id_rsa', '../../x', 'C:\\x', 'nope.txt', '']) await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), /files folder|between folders|absolute|No such file|Name one of|\.\./, text)
   assert.equal(calls.slice(before).some((x) => x.method === 'DOM.setFileInputFiles'), false)
   assert.equal(existsSync('/etc/passwd') && !calls.some((x) => JSON.stringify(x.params ?? {}).includes('/etc/passwd')), true)
+})
+
+test('upload never reads the home folder: a real file in each protected place, named four ways, stays out; the same name in the library is the library file', async () => {
+  const { c, ctx, calls, act } = setup()
+  const home = mkdtempSync(join(tmpdir(), 'boathouse-upload-home-')), was = { home: process.env.HOME, cwd: process.cwd() }
+  cleanups.push(() => { process.chdir(was.cwd); if (was.home === undefined) delete process.env.HOME; else process.env.HOME = was.home; rmSync(home, { recursive: true, force: true }) })
+  process.env.HOME = home
+  process.chdir(home) // a bare name would resolve here too
+  const library = filesDir(ctx.cfg.dataRoot, { id: bot, shared: false })
+  const named = /No such file|absolute path|start with a dot|cannot contain "\.\."/ // refused for its name, not for the page or the ref
+  for (const place of [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY]) {
+    const rel = `${place}/token.txt`, abs = join(home, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, 'HOME SECRET')
+    for (const text of [rel, `~/${rel}`, abs, relative(library, abs)]) {
+      await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), named, `${text}: no card`)
+      await assert.rejects(async () => browserTool.run({ action: 'upload', ...ref, text, _sensitive: 'takeover', _allowed: true, _site: 'allowed.example' }, c), named, `${text}: not even approved`)
+    }
+  }
+  assert.equal(calls.some((x) => x.method === 'DOM.setFileInputFiles'), false)
+  createFile(ctx, bot, 'Library/Cookies/token.txt', 'library text', 'owner')
+  assert.match(await act({ action: 'upload', ...ref, text: 'Library/Cookies/token.txt' }), /^Put "token.txt"/)
+  assert.equal(readFileSync(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files[0], 'utf8'), 'library text')
 })
 
 test('upload is refused on an owner tab, before any card, and no other action of the five works there either', async () => {
