@@ -14,7 +14,9 @@ import { ProviderError } from '../../providers/wire.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { endSession } from '../claude-code/endsession.js'
-import { done, init, installFake, newRec, say, setup, type FakeQuery, type Step } from '../claude-code/fakesdk.js'
+import { registerEngine } from '../claude-code/engines.js'
+import { done, FakeQuery, init, installFake, newRec, say, setup, type Step } from '../claude-code/fakesdk.js'
+import { continueOn } from '../claude-code/handoff.js'
 import { ownerSend, resume, stop, timing } from '../claude-code/runner.js'
 import { sessions } from '../claude-code/store.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
@@ -717,7 +719,7 @@ t('a coding session whose provider kept failing is resumed with a cap; a limit, 
   assert.equal(get(x, taskId(fail('Provider kept failing after 5 tries')))!.retryAt, undefined)
   assert.equal(resumed.length, 4)
 })
-const facts = (x: X, over: Partial<CodeState> = {}): CodeState => ({ state: 'failed', gone: false, stopped: false, driven: false, bots: [x.main], notes: true, ...over })
+const facts = (x: X, over: Partial<CodeState> = {}): CodeState => ({ state: 'failed', gone: false, handedOn: false, stopped: false, driven: false, bots: [x.main], notes: true, ...over })
 async function retryCoding(x: X, id: string): Promise<void> {
   x.clock.t = get(x, id)!.retryAt!
   await tick(x.ctx, x.clock.t)
@@ -996,6 +998,71 @@ t('the real runner: a rejected sign-in in a session that stays up gets its card;
     await endSession(x.ctx, sid, { by: 'owner' })
     await tick(x.ctx, x.clock.t)
     assert.deepEqual([get(x, i!.id)!.status, openCards(x)], ['cancelled', []])
+  })
+})
+
+const summaryOn = (x: X, id: string): string => (cards(x, id).at(-1)!.body as { data: { summary: string } }).data.summary
+
+t('the real runner: a failed session the owner continued on another engine or moved to another computer is handed on: its card closes and nothing reminds', async (x) => {
+  registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => undefined, isProcess: () => false, query: ((_c: unknown, _s: unknown, p: { prompt: never; options?: never }) => new FakeQuery(p.prompt, p.options ?? ({} as never), [init('cdx'), say('done over here'), done()]).asQuery()) as never })
+  await dying(x, async (sid, _processes, ended) => {
+    const fails = async (): Promise<string> => {
+      await resume(x.ctx, sid, 'go on', undefined, undefined, { from: 'owner' })
+      await ended(0)
+      await tick(x.ctx, x.clock.t)
+      const id = issues(x.ctx).list()[0]!.id
+      assert.deepEqual([get(x, id)!.status, openCards(x)], ['open', [cardId(id)]])
+      return id
+    }
+    const handedOn = async (id: string): Promise<void> => {
+      await tick(x.ctx, x.clock.t)
+      assert.deepEqual([get(x, id)!.status, get(x, id)!.note, openCards(x)], ['cancelled', 'Continued in another session', []])
+      for (const h of [1, 5, 30, 110]) await tick(x.ctx, x.clock.t + h * 3600_000)
+      assert.deepEqual([openCards(x), x.pushes], [[], []])
+    }
+    const id = await fails()
+    const next = await continueOn(x.ctx, sid, { engine: 'codex', prompt: 'carry on' }, { source: 'user', origin: 'user', parent: { agentId: 'owner' } } as never)
+    await waitFor(() => sessions(x.ctx).get(next.id)?.state === 'idle', 15_000)
+    assert.equal(sessions(x.ctx).get(sid)!.state, 'failed') // the old record keeps how it ended
+    // Before the next pass a tap on the card says where it went, and starts nothing.
+    await assert.rejects(act(x.ctx, id, 'retry'), /was continued on Codex/)
+    await handedOn(id)
+    // Moving it to another computer (movecode.ts) leaves the same mark.
+    const { continuedOn: _, ...old } = sessions(x.ctx).get(sid)!
+    await stop(x.ctx, next.id)
+    sessions(x.ctx).put({ ...old, state: 'idle' } as typeof old)
+    assert.equal(await fails(), id)
+    sessions(x.ctx).put({ ...sessions(x.ctx).get(sid)!, continuedOn: { sessionId: 'there', engine: 'claude-code', title: 't', at: 1, machine: { label: 'Other computer', peerId: 'p1' } } })
+    await handedOn(id)
+  })
+})
+
+for (const late of [false, true]) t(`the real runner: Try again that fails while the session is starting brings the card back with the new error${late ? ', after the last reminder too' : ''}`, async (x) => {
+  await dying(x, async (sid, processes, ended) => {
+    const dir = path.join(x.root, 'work')
+    fs.mkdirSync(dir)
+    sessions(x.ctx).put({ ...sessions(x.ctx).get(sid)!, cwd: dir })
+    await resume(x.ctx, sid, 'go on', undefined, undefined, { from: 'owner' })
+    await ended(0)
+    await tick(x.ctx, x.clock.t)
+    const id = issues(x.ctx).list()[0]!.id
+    if (late) for (let k = 0; k < POLICY.followUpMs.length; k++) { x.clock.t = get(x, id)!.followUpAt!; await tick(x.ctx, x.clock.t) }
+    assert.deepEqual(openCards(x), [cardId(id)])
+    assert.match(summaryOn(x, id), /overloaded or the connection dropped/)
+    const before = processes(), pushed = x.pushes.length
+    fs.rmSync(dir, { recursive: true })
+    assert.equal(await x.ctx.inbox.act(cardId(id), 'retry', { owner: true }), true)
+    assert.deepEqual([sessions(x.ctx).get(sid)!.state, openCards(x)], ['failed', []])
+    await tick(x.ctx, x.clock.t + 61_000)
+    assert.deepEqual([get(x, id)!.status, get(x, id)!.failures, openCards(x)], ['open', 2, [cardId(id)]])
+    assert.match(summaryOn(x, id), /Failed 2 times\..*Last report: Folder not found/)
+    assert.equal(processes(), before)
+    assert.equal(x.pushes.length, pushed) // the owner just tapped it
+    assert.ok(!JSON.stringify(pushOf(get(x, id)!)).includes('Folder')) // fixed words only, as ever
+    // The same again: the count goes on, and the card with it.
+    await act(x.ctx, id, 'retry')
+    await tick(x.ctx, x.clock.t + 122_000)
+    assert.deepEqual([get(x, id)!.failures, openCards(x)], [3, [cardId(id)]])
   })
 })
 

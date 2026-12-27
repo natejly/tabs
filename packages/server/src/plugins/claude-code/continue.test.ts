@@ -108,6 +108,26 @@ t('Stop all, a session that is gone, and one that did not fail refuse both', asy
   assert.equal(x.fakes.length, 0)
 })
 
+t('why a session could not even start is told, in the server\'s words; what a session that ran said is not, also after such a start', async (x) => {
+  const s = x.failed({ cwd: '/no/such/folder', error: 'secret error' })
+  assert.equal((await x.facts(s.id))!.startError, undefined)
+  await x.go(s.id, 'owner')
+  assert.equal((await x.facts(s.id))!.startError, 'Folder not found: /no/such/folder')
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(s.id)!, error: 'secret error' }) // it ran since, and failed on something of its own
+  assert.equal((await x.facts(s.id))!.startError, undefined)
+  assert.equal(x.fakes.length, 0)
+})
+
+t('a session continued on another engine or moved to another computer is told as handed on', async (x) => {
+  const there = { sessionId: 'next', engine: 'codex' as const, title: 't', at: 1 }
+  const told = async (over: Partial<Rec>) => { const f = (await x.facts(x.failed(over).id))!; return [f.state, f.gone, f.handedOn] }
+  assert.deepEqual(await told({}), ['failed', false, false])
+  assert.deepEqual(await told({ continuedOn: there }), ['failed', false, true])
+  assert.deepEqual(await told({ continuedOn: { ...there, machine: { label: 'Other computer', peerId: 'p1' } } }), ['failed', false, true])
+  for (const by of [undefined, 'owner'] as const) await assert.rejects(x.go(x.failed({ continuedOn: there }).id, by), /was continued on Codex/) // says where it went
+  assert.equal(x.fakes.length, 0)
+})
+
 t('the owner\'s Stop on a session that had already failed is remembered until it is started again', async (x) => {
   const s = x.failed()
   assert.equal((await x.facts(s.id))!.stopped, false)
@@ -319,7 +339,7 @@ t('a session waiting for a limit to lift or its computer to come back is still r
 
 t('the facts name who takes part and whether the owner wants to hear about failures, and nothing the session wrote', async (x) => {
   const s = x.failed({ title: 'secret title', bots: [], error: 'secret error' })
-  assert.deepEqual(await x.facts(s.id), { id: s.id, state: 'failed', gone: false, stopped: false, driven: false, bots: [], notes: true })
+  assert.deepEqual(await x.facts(s.id), { id: s.id, state: 'failed', gone: false, handedOn: false, stopped: false, driven: false, bots: [], notes: true })
   x.ctx.settings.put({ plugins: { 'claude-code': { notify: 'off' } } }, 'owner')
   assert.equal((await x.facts(s.id))!.notes, false)
   assert.equal(await x.facts('no-such-session'), undefined)

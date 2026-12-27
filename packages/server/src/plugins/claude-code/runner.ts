@@ -1395,7 +1395,13 @@ export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
 
+/** Why the last start of a session failed before anything ran (its folder, account or CLI is gone), by session. No task hears about such an end, so whoever waits for the session asks for it (continue.ts). */
+const startErrors = new Map<string, string>()
+/** Tabs' own words, so never what the session said; undefined when it is not what the session failed on last. */
+export const startError = (s: Rec): string | undefined => (s.state === 'failed' && s.error && startErrors.get(s.id) === s.error ? s.error : undefined)
+
 function failNow(ctx: Ctx, s: Rec, msg: string): void {
+  startErrors.set(s.id, msg)
   s.live = false
   s.error = msg
   s.endedAt = clock.now()

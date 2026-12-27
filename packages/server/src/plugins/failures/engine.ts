@@ -7,7 +7,7 @@ import { log } from '../../log.js'
 import { redactSecrets } from '../../redact.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clear as clearPush, push } from '../notify/push.js'
-import type { Diagnosis } from './classify.js'
+import { diagnoseTask, type Diagnosis } from './classify.js'
 import { cardId, ID, isLive, issues, liveIssues, pushId, type Issue } from './store.js'
 
 /** All timings. Retries are few and spaced further apart each time; reminders too, and they end. */
@@ -29,7 +29,7 @@ export const POLICY = {
 
 type PushMsg = { title?: string; message: string; click?: string; id?: string }
 /** What the coding plugin says about a session (its `sessionState`). */
-export interface CodeState { state: string; gone: boolean; stopped: boolean; driven: boolean; bots: string[]; notes: boolean }
+export interface CodeState { state: string; gone: boolean; handedOn: boolean; startError?: string; stopped: boolean; driven: boolean; bots: string[]; notes: boolean }
 /** Test seams: the clock, the phone push, and the coding plugin (asked through `ctx.plugins.call`, so its runner runs with its own ctx and checks). */
 export const env = {
   now: (): number => Date.now(),
@@ -197,6 +197,14 @@ function giveUp(ctx: Ctx, i: Issue, now: number, final = true): void {
   delete i.retryAt
   if (!i.notifiedAt) i.notifyAt = now
   issues(ctx).put(i)
+  if (i.notifiedAt && !snoozed(i, now)) publish(ctx, i) // their Try again closed the card
+}
+
+/** A coding session failed again without a report: its start itself failed (the folder or the account is gone). Counted like any other failure, with what the session says now, and Tabs leaves it. */
+function failedAtStart(ctx: Ctx, i: Issue, error: string, now: number): void {
+  const { sessionId, taskId, taskTitle, redo, sources, ref } = i
+  issues(ctx).put({ ...i, noAuto: true })
+  record(ctx, { id: i.id, agentId: i.agentId, kind: i.kind, subject: i.subject, diag: diagnoseTask(error, undefined, 'coding'), message: error, eventId: `start:${i.retryStartedAt}`, extra: { sessionId, taskId, taskTitle, redo, sources, ref } }, now)
 }
 
 /** Stop all / Stop this Bot: every pending automatic retry is dropped. The issues stay visible. Returns how many retries were dropped. */
@@ -275,12 +283,13 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     if (!cur || !isLive(cur)) return false
     i = cur
     if (!rec || rec.gone) { cancel(ctx, i, 'The session is gone', now); return false }
+    if (rec.handedOn) { cancel(ctx, i, 'Continued in another session', now); return false }
     if (rec.driven) { cancel(ctx, i, 'Followed up by the work that started it', now); return false } // a workflow step or a helper: a second follow-up here would work against that one
     if (rec.stopped) { cancel(ctx, i, 'Stopped', now); return false }
     if (!!i.joined !== rec.bots.includes(i.agentId) || !!i.notes !== rec.notes) { i.joined = rec.bots.includes(i.agentId); i.notes = rec.notes; issues(ctx).put(i) }
     if (rec.state === 'idle' || rec.state === 'waiting') { resolve(ctx, i, 'Resolved', now); return false } // its turn ended well, or it is asking the owner something
     if (rec.state === 'running' || rec.state === 'queued') { if (i.status === 'open') running(ctx, i, now); return false }
-    if (i.status === 'retrying' && now - (i.retryStartedAt ?? 0) > 60_000) giveUp(ctx, i, now) // failed again without a report
+    if (i.status === 'retrying' && now - (i.retryStartedAt ?? 0) > 60_000) { if (rec.startError) failedAtStart(ctx, i, rec.startError, now); else giveUp(ctx, i, now); return true } // failed again without a report
     return i.status === 'open'
   }
   return i.status === 'open'

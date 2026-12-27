@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import { assertAttended } from './attended.js'
 import { notifyMode } from './codenotify.js'
 import { planOpen } from './plan.js'
-import { isStarting, liveQuery, resume, steer } from './runner.js'
+import { isStarting, liveQuery, resume, startError, steer } from './runner.js'
 import { modeLevel, skipOn } from './startmode.js'
 import { sessions, type Rec } from './store.js'
 
@@ -18,6 +18,10 @@ export interface SessionFacts {
   state: Rec['state']
   /** Deleted, archived or put away: nobody waits for it. */
   gone: boolean
+  /** Continued on another engine or moved to another computer: the work goes on in the other session, and this one can never be started again. */
+  handedOn: boolean
+  /** Why its last start failed before anything ran. Tabs' own words: what the session itself said is never told here. */
+  startError?: string
   /** The owner stopped it, or pressed Stop on it after it had failed. */
   stopped: boolean
   /** A workflow step or another session's helper: whoever started it hears how it ended and decides what comes next. */
@@ -36,8 +40,8 @@ const pausing = (s: Rec): boolean => s.state === 'waiting' && ((!!s.limitWait &&
 const failedOn = (s: Rec): boolean => s.state === 'failed' || (s.state === 'idle' && !!s.error)
 
 export function sessionFacts(ctx: Ctx, id: string): SessionFacts | undefined {
-  const s = sessions(ctx).get(id)
-  return s && { id: s.id, state: pausing(s) ? 'running' : isStarting(id) ? 'queued' : failedOn(s) ? 'failed' : s.state, gone: gone(s), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
+  const s = sessions(ctx).get(id), noStart = s && startError(s)
+  return s && { id: s.id, state: pausing(s) ? 'running' : isStarting(id) ? 'queued' : failedOn(s) ? 'failed' : s.state, gone: gone(s), handedOn: !!s.continuedOn, ...(noStart ? { startError: noStart } : {}), stopped: s.state === 'stopped' || !!s.stopAsked, driven: driven(s), bots: codeBotsOf(s), notes: codeNoteAllowed(notifyMode(ctx), 'failed') }
 }
 
 /** The owner's Stop on a session that had already failed or is only being started: nothing is running to stop, but something is, or may be, about to carry it on. */
