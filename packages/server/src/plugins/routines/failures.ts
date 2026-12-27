@@ -1,7 +1,7 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { doneEvents, holdOf, setResume } from './hold.js'
+import { doneEvents, holdOf, isOver, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
@@ -70,11 +70,16 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
-/** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled. */
-export function clearFailures(ctx: Ctx, routineId: string): void {
-  if (holdOf(ctx, routineId)?.events.length) return
+/** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled; one that is over by now goes with its card. */
+export function clearFailures(ctx: Ctx, routineId: string, now = Date.now()): void {
+  const held = holdOf(ctx, routineId)?.events ?? []
+  if (held.some((e) => !isOver(e, now))) return
+  doneEvents(ctx, routineId, held.map((e) => e.ref))
   for (const w of WHYS) unflag(ctx, routineId, w)
 }
+
+/** Is this routine's own card for `why` on screen? */
+export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))
 
 /** One reason no longer holds (what a plugin could not read is readable again). */
 export function unflag(ctx: Ctx, routineId: string, why: Why): void {

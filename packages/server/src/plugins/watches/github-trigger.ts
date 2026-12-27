@@ -1,7 +1,7 @@
 import type { TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { flag, unflag } from '../routines/failures.js'
+import { flag, flagged, unflag } from '../routines/failures.js'
 import { BRANCH, REPO } from './poll.js'
 import { LIMITS, sanitize, watchesOf } from './store.js'
 
@@ -40,7 +40,7 @@ export function githubInfo(ctx: Ctx, t: { event: string; key?: string }, o: { ag
   const words = `${WORDS[k.mode]} ${k.repo}${k.branch ? ` (${k.branch})` : ''}`
   // GitHub is read with the owner's sign-in, so a Bot needs the same yes a watch does.
   const allowed = o.by !== 'bot' || watchesOf(ctx).list(o.agentId).some((w) => w.kind === 'github' && w.paused !== 'approval' && w.config.repo?.toLowerCase() === k.repo.toLowerCase())
-  return { words, ...(allowed ? {} : { problem: `The owner has not let this Bot read ${k.repo} on GitHub. Ask them to add this routine, or make a github watch on it with watch_create, which asks them.` }) }
+  return { words, ...(allowed ? {} : { problem: `The owner has not let this Bot read ${k.repo} on GitHub. It takes a github watch on it (watch_create asks the owner), or a routine the owner adds.` }) }
 }
 
 type Row = Record<string, unknown>
@@ -52,33 +52,39 @@ interface Place {
 }
 export const places = (ctx: Ctx) => ctx.store<Place>('github_places')
 
-/** Closed ones count as opened too: many are merged within one poll. New commits only come to open ones. */
-export const listArgs = (event: string, k: Key): string[] =>
-  event === PR ? ['pr', 'list', '--repo', k.repo, '--state', k.mode === 'pushed' ? 'open' : 'all', '--limit', '50', '--json', 'number,title,url,author,headRefName,headRefOid,baseRefName,isDraft,state,createdAt']
-    : event === ISSUE ? ['issue', 'list', '--repo', k.repo, '--state', 'all', '--limit', '50', '--json', 'number,title,url,author,state,createdAt']
-      : ['run', 'list', '--repo', k.repo, ...(k.branch ? ['--branch', k.branch] : []), '--limit', '100', '--json', 'databaseId,attempt,workflowName,displayTitle,conclusion,status,headBranch,createdAt,url']
+/** `gh run list` does not say when a run is for a pull request from a fork, whose branch is often called main too. */
+const RUNS = '[.workflow_runs[] | {databaseId: .id, attempt: .run_attempt, workflowName: .name, displayTitle: .display_title, conclusion, status, headBranch: .head_branch, createdAt: .created_at, url: .html_url, event} + (if .head_repository.id == .repository.id then {} else {fork: (.head_repository.full_name // "a deleted fork")} end)]'
+
+/** What to read. Closed ones count as opened too: many are merged within one poll. New commits come to open ones, also old ones, so those are a longer list of their own. */
+export const listArgs = (event: string, k: Key): string[][] => {
+  const prs = (state: string, limit: number) => ['pr', 'list', '--repo', k.repo, '--state', state, '--limit', String(limit), '--json', 'number,title,url,author,headRefName,headRefOid,baseRefName,isDraft,state,createdAt']
+  if (event === PR) return [...(k.mode === 'pushed' ? [prs('open', 300)] : []), prs('all', 50)]
+  if (event === ISSUE) return [['issue', 'list', '--repo', k.repo, '--state', 'all', '--limit', '50', '--json', 'number,title,url,author,state,createdAt']]
+  return [['api', `repos/${k.repo}/actions/runs?per_page=100&exclude_pull_requests=true${k.branch ? `&branch=${encodeURIComponent(k.branch)}` : ''}`, '--jq', RUNS]]
+}
 
 const link = (u: unknown): { url?: string } => (typeof u === 'string' && /^https:\/\/\S+$/.test(u) ? { url: u.slice(0, 300) } : {})
 const who = (r: Row): string => sanitize((r.author as { login?: string } | null | undefined)?.login, 40)
 const BAD = ['failure', 'timed_out', 'startup_failure'] // not `cancelled`: a newer push cancels the run before it
 
 /** What is new in a list since `at`, oldest first, and where that leaves us. Titles and branches are other people's text: one short line each. */
-export function news(event: string, mode: string, rows: Row[], at: Place['at'], now: number): { at: NonNullable<Place['at']>; events: Row[] } {
+export function news(event: string, { mode, branch }: Pick<Key, 'mode' | 'branch'>, rows: Row[], at: Place['at'], now: number): { at: NonNullable<Place['at']>; events: Row[] } {
   if (event === CI) {
-    const done = rows.filter((r) => r.status === 'completed').sort((a, b) => Number(a.databaseId) - Number(b.databaseId))
+    const done = rows.filter((r) => r.status === 'completed' && !(branch && r.fork)).sort((a, b) => Number(a.databaseId) - Number(b.databaseId))
     const floor = at?.floor ?? Math.min(...rows.map((r) => Number(r.databaseId)), Number.MAX_SAFE_INTEGER)
     const bad = new Set(at?.bad), events: Row[] = []
     const keyOf = (r: Row) => `${r.databaseId}.${r.attempt ?? 1}` // a re-run is its own run
     for (const r of done) {
       if (at && (Number(r.databaseId) < floor || at.runs!.includes(keyOf(r)))) continue
-      const what = `${r.workflowName}@${r.headBranch}`, failed = BAD.includes(String(r.conclusion))
+      const what = `${r.workflowName}@${r.fork ? `${r.fork}:` : ''}${r.headBranch}`, failed = BAD.includes(String(r.conclusion))
       if (!failed && r.conclusion !== 'success') continue
-      if (at && (failed || (mode === 'recovered' && bad.has(what)))) events.push({ what: failed ? 'CI failed' : 'CI passes again', workflow: sanitize(r.workflowName, 80), branch: sanitize(r.headBranch, 80), title: sanitize(r.displayTitle, 160), startedAt: sanitize(r.createdAt, 30), ...link(r.url) })
+      if (at && (failed || (mode === 'recovered' && bad.has(what)))) events.push({ what: failed ? 'CI failed' : 'CI passes again', workflow: sanitize(r.workflowName, 80), branch: sanitize(r.headBranch, 80), ...(r.fork ? { fork: sanitize(r.fork, 200) } : {}), startedBy: sanitize(r.event, 40), title: sanitize(r.displayTitle, 160), startedAt: sanitize(r.createdAt, 30), ...link(r.url) })
       if (failed) bad.add(what); else bad.delete(what)
     }
     // An empty list has no oldest run: everything that comes later is new.
     return { at: { since: at?.since ?? now, floor: floor === Number.MAX_SAFE_INTEGER ? 0 : floor, runs: [...new Set([...done.map(keyOf), ...(at?.runs ?? [])])].slice(0, 300), bad: [...bad].slice(-100) }, events }
   }
+  rows = [...new Map(rows.map((r) => [Number(r.number), r])).values()] // two lists may both have it
   const top = Math.max(0, ...rows.map((r) => Number(r.number)))
   const heads = mode === 'pushed' ? { heads: Object.fromEntries(rows.map((r) => [String(r.number), String(r.headRefOid)])) } : {}
   if (!at) return { at: { since: now, top, ...heads }, events: [] }
@@ -97,25 +103,32 @@ export function news(event: string, mode: string, rows: Row[], at: Place['at'], 
 export async function pollEvents(ctx: Ctx, gh: (args: string[]) => Promise<string>, signal?: AbortSignal, now = Date.now()): Promise<void> {
   const mine = ctx.triggers.forPlugin('watches')
   const waiting = EVENTS.flatMap((event) => mine.routines(event).map((r) => ({ r, event, key: r.trigger.key ?? '' })))
-  for (const p of places(ctx).list()) if (!waiting.some((w) => w.r.id === p.id && w.event === p.event && w.key === p.key)) places(ctx).del(p.id) // paused, gone or changed: start from now when it is back
+  for (const p of places(ctx).list()) if (!waiting.some((w) => w.r.id === p.id && w.event === p.event && w.key === p.key)) { // paused, gone or changed: start from now when it is back
+    places(ctx).del(p.id)
+    if (p.failures) unflag(ctx, p.id, 'needs') // "It keeps trying" is over
+  }
   const reads = new Map<string, Promise<Row[]>>()
+  const list = (args: string[]): Promise<Row[]> => {
+    const id = args.join(' ')
+    if (!reads.has(id)) reads.set(id, gh(args).then((out) => JSON.parse(out) as Row[]))
+    return reads.get(id)!
+  }
   for (const { r, event, key } of waiting) {
     const p = places(ctx).get(r.id) ?? { id: r.id, agentId: r.agentId, event, key, nextAt: 0, failures: 0 }
     if (p.nextAt > now && p.nextAt <= now + HOUR) continue // further off than an hour: the clock went back
     const k = parseKey(event, key)!
-    const args = listArgs(event, k), id = args.join(' ')
-    if (!reads.has(id)) reads.set(id, gh(args).then((out) => JSON.parse(out) as Row[]))
     let rows: Row[]
-    try { rows = await reads.get(id)! } catch (e) {
+    try { rows = (await Promise.all(listArgs(event, k).map(list))).flat() } catch (e) {
       if (signal?.aborted) return
       const failures = p.failures + 1
       places(ctx).put({ ...p, failures, nextAt: now + Math.min(HOUR, EVERY_MS * 2 ** (failures - 1)) })
-      if (failures === (p.at ? QUIET_FAILURES : 1)) flag(ctx, ctx.triggers.notifier, r, 'needs', `${k.repo} could not be read on GitHub`, `${sanitize(errMsg(e), 200)} It keeps trying.`)
+      // Asked each time: a "Run now" that works takes the card away, and nothing else says this cannot start by itself.
+      if (failures >= (p.at ? QUIET_FAILURES : 1) && !flagged(ctx, r.id, 'needs')) flag(ctx, ctx.triggers.notifier, r, 'needs', `${k.repo} could not be read on GitHub`, `${sanitize(errMsg(e), 200)} It keeps trying.`)
       continue
     }
     if (signal?.aborted) return // Stop all
-    if (p.failures) unflag(ctx, r.id, 'needs')
-    const found = news(event, k.mode, rows, p.at, now)
+    unflag(ctx, r.id, 'needs')
+    const found = news(event, k, rows, p.at, now)
     const more = found.events.length - MAX_PER_RUN
     const ok = !found.events.length || mine.start(r.id, { repo: k.repo, events: found.events.slice(0, MAX_PER_RUN), ...(more > 0 ? { note: `and ${more} more` } : {}) })
     // In the same step as the start. Refused: the place stays, so the same news is found again.

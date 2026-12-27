@@ -9,7 +9,7 @@ import type { ToolCtx } from '../../tools/types.js'
 import { holdOf } from '../routines/hold.js'
 import { listRuns } from '../routines/runs.js'
 import { pub, type Stored, Triggers } from '../routines/triggers.js'
-import { createWatch, decideWatch } from './engine.js'
+import { createWatch, decideWatch, removeWatch } from './engine.js'
 import { MAX_PER_RUN, places, pollEvents } from './github-trigger.js'
 import { watchesOf } from './store.js'
 
@@ -28,8 +28,16 @@ const setup = () => {
   const main = m.ctx.agents.ensureMain().id
   m.ctx.agents.update(main, { plugins: ['core', 'watches'] })
   const calls: string[][] = []
-  const g = { pr: [] as Row[], issue: [] as Row[], run: [] as Row[], error: '' }
-  const gh = async (args: string[]) => { calls.push(args); if (g.error) throw new Error(g.error); return JSON.stringify(g[args[0] as 'pr' | 'issue' | 'run']) }
+  const g = { pr: [] as Row[], issue: [] as Row[], /** As the jq filter leaves them. */ run: [] as Row[], error: '' }
+  // Like gh: newest first, only the state that was asked for, no more than the limit.
+  const gh = async (args: string[]) => {
+    calls.push(args)
+    if (g.error) throw new Error(g.error)
+    if (args[0] === 'api') return JSON.stringify(g.run)
+    const after = (flag: string) => args[args.indexOf(flag) + 1]!
+    const rows = [...g[args[0] as 'pr' | 'issue']].sort((a, b) => Number(b.number) - Number(a.number))
+    return JSON.stringify(rows.filter((r) => after('--state') === 'all' || String(r.state).toLowerCase() === after('--state')).slice(0, Number(after('--limit'))))
+  }
   const routine = (event: string, key: string, by: unknown = owner) => m.ctx.scheduler.create(main, { name: 'Triage', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'watches', event, key } }, by as never)
   return { ...m, claude, main, calls, g, routine, poll: (minutes: number) => pollEvents(m.ctx, gh, undefined, T0 + minutes * MIN), sent: (i: number) => JSON.stringify(claude.calls[i]!.messages) }
 }
@@ -97,7 +105,7 @@ test('CI: a failure starts it once; running, passing and cancelled runs do not; 
     t.g.run = [run(11, ''), run(10, 'failure')]
     const r = t.routine('github.ci', 'failed@o/n:main')
     await t.poll(0)
-    assert.ok(t.calls[0]!.join(' ').includes('--branch main'))
+    assert.match(t.calls[0]![1]!, /^repos\/o\/n\/actions\/runs\?.*&branch=main$/)
     t.g.run = [run(14, 'cancelled'), run(13, ''), run(12, 'success'), run(11, 'failure'), run(10, 'failure')] // 11 was still going at the first look
     await t.poll(5)
     await idle(t.ctx, r.id, 1)
@@ -249,4 +257,108 @@ test('GET /api/watches/repos: the owner\'s repositories, then watched ones; a si
     assert.equal((await get(mintTestDevice(t.ctx, 'd1', 'Phone', 'ios' as never).deviceToken)).status, 403)
     assert.equal(watchesOf(t.ctx).list().length, 2)
   } finally { process.env.PATH = was; t.cleanup() }
+})
+
+test('"opened or gets new commits": one opened and merged between two looks counts, and so do new commits on an old one in a busy repository', async () => {
+  const t = setup()
+  try {
+    t.g.pr = Array.from({ length: 120 }, (_, i) => pr(i + 1))
+    const opened = t.routine('github.pull_request', 'opened@o/n'), pushed = t.routine('github.pull_request', 'pushed@o/n')
+    await t.poll(0)
+    t.g.pr = [...t.g.pr, pr(121, { state: 'MERGED' })]
+    await t.poll(5)
+    for (const r of [opened, pushed]) await idle(t.ctx, r.id, 1)
+    assert.equal(t.calls.length, 4) // the list both need is read once each time
+    t.g.pr = t.g.pr.map((r) => (r.number === 3 ? { ...r, headRefOid: 'new' } : r.number === 120 ? { ...r, headRefOid: 'last', state: 'MERGED' } : r))
+    await t.poll(10)
+    await idle(t.ctx, pushed.id, 2)
+    assert.match(t.sent(2), /New commits on a pull request.*PR 3.*New commits on a pull request.*PR 120.*merged/)
+    await t.poll(15)
+    assert.deepEqual([opened, pushed].map((r) => runs(t.ctx, r.id)), [1, 2])
+  } finally { t.cleanup() }
+})
+
+test('CI on one branch: a pull request from a fork whose branch has the same name is not that branch', async () => {
+  const t = setup()
+  try {
+    const fork = { fork: 'stranger/n', event: 'pull_request' }
+    t.g.run = [run(10, 'success', { event: 'push' })]
+    const main = t.routine('github.ci', 'failed@o/n:main'), back = t.routine('github.ci', 'recovered@o/n:main'), any = t.routine('github.ci', 'recovered@o/n')
+    await t.poll(0)
+    t.g.run = [run(11, 'failure', fork), ...t.g.run]
+    await t.poll(5)
+    await idle(t.ctx, any.id, 1) // the whole repository: it counts, and the Bot can tell
+    assert.match(t.sent(0), /pull_request/)
+    assert.match(t.sent(0), /stranger\/n/)
+    t.g.run = [run(12, 'success', { event: 'push' }), ...t.g.run]
+    await t.poll(10)
+    assert.deepEqual([main, back, any].map((r) => runs(t.ctx, r.id)), [0, 0, 1]) // main never failed, so it does not "pass again"
+    t.g.run = [run(14, 'failure', { event: 'push' }), run(13, 'failure', { event: 'pull_request', headBranch: 'main' }), ...t.g.run] // a pull request from the repository's own branch is that branch
+    await t.poll(15)
+    await idle(t.ctx, main.id, 1)
+    assert.match(t.sent(1), /run 13.*run 14/)
+    assert.doesNotMatch(t.sent(1), /fork/)
+  } finally { t.cleanup() }
+})
+
+test('GitHub cannot be read: a "Run now" that works does not hide it for good', async () => {
+  const t = setup()
+  try {
+    t.g.error = 'please run: gh auth login'
+    const r = t.routine('github.issue', '@o/n')
+    await t.poll(0)
+    assert.ok(needsCard(t.ctx, r.id))
+    await t.ctx.inbox.act(`routine-fail:${r.id}:needs`, 'run')
+    await waitFor(() => runs(t.ctx, r.id) === 1 && listRuns(t.ctx, r.id)[0]?.status === 'ok' && !needsCard(t.ctx, r.id))
+    await t.poll(5)
+    assert.match(needsCard(t.ctx, r.id)!.summary, /gh auth login/)
+    await t.poll(20)
+    assert.doesNotMatch(needsCard(t.ctx, r.id)!.summary, /times in a row/) // one card, not one per try
+  } finally { t.cleanup() }
+})
+
+test('GitHub cannot be read: the card goes when the routine is paused or watches another repository, and does not come back once GitHub works', async () => {
+  const t = setup()
+  try {
+    t.g.error = 'please run: gh auth login'
+    const a = t.routine('github.issue', '@o/n'), b = t.routine('github.issue', '@o/n')
+    await t.poll(0)
+    assert.ok(needsCard(t.ctx, a.id) && needsCard(t.ctx, b.id))
+    t.ctx.scheduler.update(a.id, { paused: true }, owner)
+    t.ctx.scheduler.update(b.id, { trigger: { kind: 'plugin', pluginId: 'watches', event: 'github.issue', key: '@o/other' } }, owner)
+    t.g.error = ''
+    await t.poll(5) // "It keeps trying" is no longer true of a paused one
+    assert.deepEqual([needsCard(t.ctx, a.id), needsCard(t.ctx, b.id)], [undefined, undefined])
+    t.ctx.scheduler.update(a.id, { paused: false }, owner)
+    await t.poll(10); await t.poll(15)
+    assert.equal(needsCard(t.ctx, a.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('a routine a Bot made stops when the owner removes the watch that allowed it; one the owner made or saved does not', async () => {
+  const t = setup()
+  try {
+    const watch = () => { const w = createWatch(t.ctx, { agentId: t.main, kind: 'github', name: 'w', config: { repo: 'o/n' }, by: 'bot' }); decideWatch(t.ctx, w.id, 'approve'); return watchesOf(t.ctx).get(w.id)! }
+    const needs = (id: string) => pub(t.ctx, t.ctx.scheduler.get(id) as Stored).needs
+    const w = watch()
+    const bots = t.routine('github.issue', '@o/n', null)
+    await t.poll(0)
+    assert.equal(needs(bots.id), undefined)
+    assert.ok(!('triggerBy' in pub(t.ctx, t.ctx.scheduler.get(bots.id) as Stored)))
+    removeWatch(t.ctx, w)
+    t.calls.length = 0
+    t.g.issue = [issue(1)]
+    await t.poll(5)
+    assert.equal(t.calls.length, 0)
+    assert.match(needs(bots.id)!, /has not let this Bot read o\/n/)
+    const mine = t.routine('github.issue', '@o/n')
+    assert.equal(needs(mine.id), undefined)
+    const again = watch()
+    assert.equal(needs(bots.id), undefined)
+    t.ctx.scheduler.update(bots.id, { trigger: bots.trigger }, owner) // the owner saves it: theirs now
+    removeWatch(t.ctx, again)
+    assert.equal(needs(bots.id), undefined)
+    await t.poll(10)
+    assert.ok(t.calls.length > 0)
+  } finally { t.cleanup() }
 })

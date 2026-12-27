@@ -41,9 +41,12 @@ export function doneEvents(ctx: Ctx, routineId: string, refs: string[] | undefin
 export const setResume = (ctx: Ctx, routineId: string, agentId: string, at: number | undefined): void => edit(ctx, routineId, agentId, (h) => ({ ...h, resumeAt: at }))
 export const setGateState = (ctx: Ctx, routineId: string, agentId: string, state: string): void => edit(ctx, routineId, agentId, (h) => ({ ...h, gateState: state }))
 
+/** Too late for this event to start anything by itself. */
+export const isOver = (e: Held, now: number): boolean => e.until !== undefined && e.until <= now
+
 /** Every held event as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. With `now`, events that are over are left out (they stay held for the owner). */
 export function heldPayload(ctx: Ctx, routineId: string, max: number, now?: number): { label: string; text: string; refs: string[] } | undefined {
-  const events = holdOf(ctx, routineId)?.events.filter((e) => now === undefined || e.until === undefined || e.until > now)
+  const events = holdOf(ctx, routineId)?.events.filter((e) => now === undefined || !isOver(e, now))
   if (!events?.length) return undefined
   return { label: events.at(-1)!.label, text: events.map((e) => e.text).filter(Boolean).join('\n\n').slice(-max), refs: events.map((e) => e.ref) }
 }

@@ -12,7 +12,7 @@ import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { clearFailures, flag, onlyReads } from './failures.js'
+import { clearFailures, flag, onlyReads, unflag } from './failures.js'
 import { doneEvents, heldPayload, holdOf, holds, keepEvent, setGateState, setResume } from './hold.js'
 import { putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -50,7 +50,7 @@ export const GATE_STATE_MAX = 2000
 const PLAN_WAIT_PAD_MS = 5_000
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
-export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; /** Who last wrote the prompt: set only by the owner's HTTP route (the app's editor). Missing = a Bot (or any server-side path) did, so existing routines stay conservative until the owner re-saves them. */ promptBy?: 'owner' | 'bot'; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string; /** Plumbing the owner did not make (a background job's check-in): runs normally, never listed, searched or announced. */ internal?: boolean; /** The coding session whose agent made this (schedule_task): only it lists, changes or deletes it. */ createdBySession?: string }
+export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; /** Who last wrote the prompt: set only by the owner's HTTP route (the app's editor). Missing = a Bot (or any server-side path) did, so existing routines stay conservative until the owner re-saves them. */ promptBy?: 'owner' | 'bot'; /** A Bot set this app event, so its plugin may hold it to more (`triggerInfo`). Gone once the owner saves the trigger. */ triggerBy?: 'bot'; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string; /** Plumbing the owner did not make (a background job's check-in): runs normally, never listed, searched or announced. */ internal?: boolean; /** The coding session whose agent made this (schedule_task): only it lists, changes or deletes it. */ createdBySession?: string }
 
 export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
@@ -103,7 +103,7 @@ export function needsOf(ctx: Ctx, r: Stored): string | undefined {
   const t = r.trigger
   if (t.kind === 'webhook') return ctx.settings.get().allowWebhooks ? undefined : 'Webhooks are off'
   if (t.kind !== 'plugin') return undefined
-  return needsPlugin(ctx, r, t.pluginId) ?? ctx.plugins.get(t.pluginId)?.triggerInfo?.(ctx, t, { agentId: r.agentId }).problem
+  return needsPlugin(ctx, r, t.pluginId) ?? ctx.plugins.get(t.pluginId)?.triggerInfo?.(ctx, t, { agentId: r.agentId, ...(r.triggerBy ? { by: r.triggerBy } : {}) }).problem
 }
 
 /** An app event in words: the plugin's own, else the event's label. */
@@ -115,7 +115,7 @@ export function triggerText(ctx: Ctx, t: RoutineTrigger, agentId: string): strin
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
-  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, promptBy: _p, isolated: _i, feed: _f, internal: _n, createdBySession: _cs, ...rest } = r
+  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, promptBy: _p, triggerBy: _t, isolated: _i, feed: _f, internal: _n, createdBySession: _cs, ...rest } = r
   const needs = needsOf(ctx, r)
   const words = triggerText(ctx, r.trigger, r.agentId)
   return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(words ? { triggerText: words } : {}), ...(needs ? { needs } : {}) }
@@ -247,7 +247,11 @@ export class Triggers {
       setResume(this.ctx, r.id, r.agentId, undefined)
       if (r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now) continue // the schedule's own catch-up is that one run
       const held = heldPayload(this.ctx, r.id, PAYLOAD_MAX, now)
-      if (!held && h.events.length) continue // everything it waited for is over; its card still offers "Run now"
+      if (!held && h.events.length) { // everything it waited for is over: the card that promised a run becomes one that says so, and its "Run now" still has the events
+        unflag(this.ctx, r.id, 'plan')
+        this.missed(r, 'its event had passed before it could run again')
+        continue
+      }
       void this.fireRoutine(r.id, held)
     }
   }
@@ -622,7 +626,7 @@ export class Triggers {
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.', o)
     else if (stopped && !report && payload?.refs && holdOf(ctx, cur.id)?.events.length) flag(ctx, this.notifier, cur, 'stopped', 'it was stopped', 'The event it was handling is kept.', o)
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
-    if (!failed && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id)
+    if (!failed && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id, this.now())
     if (notice && !(failed && needsModel)) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 

@@ -8,20 +8,23 @@ import { pub, type Stored, Triggers } from '../routines/triggers.js'
 import { prefs } from './accounts.js'
 import { calendarJob, MAX_PER_RUN, places, pollCalendar, READ_MS, TICK_MS } from './calendar-trigger.js'
 import { accounts, net, remember, sealRefresh } from './client.js'
-import type { GEv } from './calendar.js'
+import { dropCalendars, type GEv } from './calendar.js'
 
 const MIN = 60_000
 const real = net.fetch
-type Cal = { id: string; summary?: string; primary?: boolean; accessRole?: string }
+type Cal = { id: string; summary?: string; primary?: boolean; selected?: boolean; accessRole?: string }
 /** What each account's token reads: calendars, and events by calendar id. */
 let google: Record<string, { cals: Cal[]; events: Record<string, Partial<GEv>[]> }>
 let reads: string[] = []
 let down: (path: string) => boolean = () => false
+/** Calendars Google answers 404 for, however often they are asked. */
+let lost: string[] = []
 beforeEach(() => {
   process.env.GOOGLE_CLIENT_ID = 'cid'
   process.env.GOOGLE_CLIENT_SECRET = 'csecret'
   reads = []
   down = () => false
+  lost = []
   google = { 'tok-main': { cals: [{ id: 'me', summary: 'Me', primary: true, accessRole: 'owner' }], events: { me: [] } } }
   net.fetch = async (input, init) => {
     const u = new URL(String(input)), json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
@@ -31,6 +34,7 @@ beforeEach(() => {
     const cal = /calendars\/([^/]+)\/events$/.exec(u.pathname)?.[1]
     assert.ok(cal, `unexpected request ${u.pathname}`)
     reads.push(decodeURIComponent(cal))
+    if (lost.includes(decodeURIComponent(cal))) return json({ error: { message: 'Not Found' } }, 404)
     // Like Google: anything that touches the window.
     const from = Date.parse(u.searchParams.get('timeMin')!), to = Date.parse(u.searchParams.get('timeMax')!)
     return json({ items: (mine.events[decodeURIComponent(cal)] ?? []).filter((e) => { const s = Date.parse(e.start?.dateTime ?? `${e.start?.date}T00:00:00Z`), x = Date.parse(e.end?.dateTime ?? `${e.end?.date}T00:00:00Z`); return s < to && x > from }) })
@@ -53,8 +57,12 @@ const setup = (n = 12) => {
   connect('main', 'me@example.com')
   const routine = (key?: string, agentId = main) => m.ctx.scheduler.create(agentId, { name: 'Prep', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'google', event: 'calendar.starts_soon', ...(key === undefined ? {} : { key }) } }, { actor: 'owner' } as never)
   const set = (...events: Partial<GEv>[]) => { google['tok-main']!.events.me = events }
-  return { ...m, claude, main, connect, routine, set, poll: (minutes: number) => pollCalendar(m.ctx, undefined, T0 + minutes * MIN) }
+  const addCal = (id: string) => { google['tok-main']!.cals.push({ id, summary: id, accessRole: 'reader', selected: true }); dropCalendars(m.ctx, 'main') }
+  return { ...m, claude, main, connect, routine, set, addCal, poll: (minutes: number) => pollCalendar(m.ctx, undefined, T0 + minutes * MIN) }
 }
+const HOUR = 60, DAY = 24 * HOUR // in minutes, as `poll` counts
+const missedCard = (ctx: Ctx, id: string) => ctx.inbox.get(`routine-fail:${id}:missed`)
+const needs = (ctx: Ctx, id: string) => pub(ctx, ctx.scheduler.get(id) as Stored).needs
 const runs = (ctx: Ctx, id: string) => ctx.scheduler.get(id)!.runs ?? 0
 /** Waits until nothing is running, so the next poll does not meet a busy routine. */
 const idle = (ctx: Ctx, id: string, n: number) => waitFor(() => runs(ctx, id) === n && !holdOf(ctx, id)?.events.length && listRuns(ctx, id)[0]?.status === 'ok')
@@ -365,5 +373,162 @@ test('no routine waiting: nothing is read; with nothing close, one read per READ
     t.ctx.scheduler.remove(a.id)
     assert.equal(places(t.ctx).get(a.id), undefined)
     assert.ok(places(t.ctx).get(b.id))
+  } finally { t.cleanup() }
+})
+
+test('a calendar that can never be read: no false "did not run" for the others, no reading every minute, and what passed on it is told once it can be read', async () => {
+  const t = setup()
+  try {
+    t.addCal('gone')
+    google['tok-main']!.events.gone = [ev('board', T0 + (DAY + 2 * HOUR) * MIN)]
+    lost = ['gone']
+    const r = t.routine('15')
+    t.set(ev('sync', T0 + 30 * MIN))
+    await t.poll(0); await t.poll(15)
+    await idle(t.ctx, r.id, 1)
+    reads = []
+    for (let m = 60; m < 120; m++) await t.poll(m)
+    assert.ok(reads.filter((c) => c === 'me').length <= 13, `${reads.length} reads in an hour`)
+    t.set(ev('sync', T0 + 30 * MIN), ev('logged', T0 + 100 * MIN)) // written down afterwards: it was never due
+    await t.poll(120)
+    for (let m = DAY; m <= DAY + 70; m += 5) await t.poll(m) // "sync" is still in the window a day later, and no longer in `told`
+    assert.equal(missedCard(t.ctx, r.id), undefined)
+    assert.equal(runs(t.ctx, r.id), 1)
+    await t.poll(DAY + 2 * HOUR + 5)
+    lost = []
+    await t.poll(DAY + 2 * HOUR + 10)
+    assert.match(missedCard(t.ctx, r.id)!.title, /could not read the calendar/)
+    assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /times in a row/)
+  } finally { t.cleanup() }
+})
+
+test('an account that can never be read, or a calendar that is away for a day after its meeting: no "did not run" for a meeting the routine did run for', async () => {
+  const t = setup()
+  try {
+    t.connect('work', 'me@work.example')
+    google['tok-work'] = { cals: [], events: {} } // Calendar is switched off for the whole organization
+    const r = t.routine('15')
+    t.set(ev('sync', T0 + 30 * MIN))
+    await t.poll(0); await t.poll(15)
+    await idle(t.ctx, r.id, 1)
+    for (let m = DAY; m <= DAY + 70; m += 5) await t.poll(m)
+    assert.equal(missedCard(t.ctx, r.id), undefined)
+    accounts(t.ctx).del('work')
+    t.ctx.scheduler.remove(r.id)
+    google['tok-main']!.events.team = [ev('late', T0 + (2 * DAY + 5) * MIN)]
+    t.addCal('team')
+    const two = t.routine('0')
+    await t.poll(2 * DAY); await t.poll(2 * DAY + 5)
+    await idle(t.ctx, two.id, 1)
+    lost = ['team']
+    await t.poll(2 * DAY + 10); await t.poll(3 * DAY + 6)
+    lost = []
+    await t.poll(3 * DAY + 11) // it ended less than a day ago, so it is in the list again
+    assert.equal(missedCard(t.ctx, two.id), undefined)
+    assert.equal(runs(t.ctx, two.id), 1)
+  } finally { t.cleanup() }
+})
+
+test('a calendar that does not answer at the moment is tried again a minute later, while the others go on', async () => {
+  const t = setup()
+  try {
+    t.addCal('team')
+    google['tok-main']!.events.team = [ev('board', T0 + 5 * MIN)]
+    t.set(ev('sync', T0 + 5 * MIN))
+    const r = t.routine('0')
+    await t.poll(0)
+    lost = ['team']
+    await t.poll(5)
+    await idle(t.ctx, r.id, 1)
+    lost = []
+    await t.poll(6)
+    await idle(t.ctx, r.id, 2)
+    assert.match(JSON.stringify(t.claude.calls[1]!.messages), /title[^,]*board/)
+  } finally { t.cleanup() }
+})
+
+test('a meeting that is made a series, or whose series is split, does not start the routine again for the same time', async () => {
+  const t = setup()
+  try {
+    const r = t.routine(String(DAY))
+    const at = T0 + (DAY + 5) * MIN
+    const nth = (iCalUID: string, start: number) => ev(`sync_${start}`, start, { iCalUID, recurringEventId: 'sync', originalStartTime: { dateTime: new Date(start).toISOString() } })
+    t.set(ev('sync', at))
+    await t.poll(0); await t.poll(5)
+    await idle(t.ctx, r.id, 1)
+    t.set(nth('sync@x', at)) // "repeat weekly"
+    await t.poll(10)
+    t.set(nth('sync_R20300101T090000@x', at)) // "this and following events" makes a new series of the rest
+    await t.poll(15)
+    t.set({ ...nth('sync@x', at), start: { dateTime: new Date(at - MIN).toISOString() } }) // brought forward: still the one it ran for
+    await t.poll(20)
+    assert.equal(runs(t.ctx, r.id), 1)
+    t.set(nth('sync@x', at), nth('sync@x', at + 25 * MIN))
+    await t.poll(25); await t.poll(30)
+    await idle(t.ctx, r.id, 2) // another occurrence is another meeting
+  } finally { t.cleanup() }
+})
+
+test('the account a routine reads is signed out: it says so, and what passed meanwhile is told after the sign-in', async () => {
+  const t = setup()
+  try {
+    const sign = (id: string, out: boolean) => { const { invalid: _i, ...a } = accounts(t.ctx).get(id)!; accounts(t.ctx).put({ ...a, ...(out ? { invalid: true } : {}) }) }
+    t.connect('work', 'me@work.example')
+    google['tok-work'] = { cals: [{ id: 'work', summary: 'Work', primary: true, accessRole: 'owner' }], events: { work: [ev('board', T0 + 20 * MIN)] } }
+    const other = t.ctx.agents.create({ name: 'Other' }).id
+    t.ctx.agents.update(other, { plugins: ['core', 'google'] })
+    prefs(t.ctx).put({ id: other, agentId: other, allowed: ['work'], default: null })
+    const only = t.routine('0', other), named = t.routine('0@me@work.example'), both = t.routine('0')
+    t.set(ev('mine', T0 + 25 * MIN))
+    await t.poll(0)
+    sign('work', true)
+    await t.poll(5)
+    for (const r of [only, named]) assert.equal(needs(t.ctx, r.id), 'Sign in to Google again for me@work.example')
+    assert.equal(needs(t.ctx, both.id), undefined) // the other account still starts it
+    reads = []
+    await t.poll(20); await t.poll(25); await t.poll(30)
+    assert.deepEqual([...new Set(reads)], ['me'])
+    await idle(t.ctx, both.id, 1)
+    sign('work', false)
+    await t.poll(35)
+    for (const r of [only, named, both]) {
+      assert.equal(needs(t.ctx, r.id), undefined)
+      assert.match(missedCard(t.ctx, r.id)!.title, /could not read the calendar/)
+    }
+    assert.deepEqual([only, named, both].map((r) => runs(t.ctx, r.id)), [0, 0, 1])
+    sign('work', true); sign('main', true) // everything: then the app itself is not connected
+    t.set(ev('mine-2', T0 + 45 * MIN))
+    await t.poll(40); await t.poll(50)
+    assert.match(needs(t.ctx, both.id)!, /Needs Google/)
+    t.ctx.inbox.retract(`routine-fail:${both.id}:missed`)
+    sign('main', false)
+    await t.poll(55)
+    assert.ok(missedCard(t.ctx, both.id))
+  } finally { t.cleanup() }
+})
+
+test('the plan comes back after the meeting began: the card stops promising a run and says it was skipped, and the next good run clears it', async () => {
+  const t = setup()
+  try {
+    const plan = () => t.ctx.inbox.get('routine-fail:all:plan')
+    const r = t.routine('0')
+    t.claude.until = Date.now() + 3 * 3_600_000
+    t.set(ev('short', T0 + 5 * MIN), ev('next', T0 + 210 * MIN))
+    await t.poll(0); await t.poll(5)
+    assert.match(plan()!.summary, /runs again by itself/)
+    t.claude.until = 0
+    t.ctx.triggers.now = () => T0 + 200 * MIN
+    t.ctx.triggers.tickOnce()
+    assert.equal(runs(t.ctx, r.id), 0)
+    assert.equal(plan(), undefined)
+    assert.match(missedCard(t.ctx, r.id)!.title, /Prep did not run: its event had passed/)
+    assert.deepEqual(missedCard(t.ctx, r.id)!.actions!.map((a) => a.id), ['run', 'dismiss'])
+    assert.match(heldPayload(t.ctx, r.id, 1000)!.text, /short/) // "Run now" still has it
+    await t.poll(205)
+    t.ctx.triggers.now = () => T0 + 210 * MIN
+    await t.poll(210)
+    await idle(t.ctx, r.id, 1)
+    await waitFor(() => !missedCard(t.ctx, r.id))
+    assert.doesNotMatch(JSON.stringify(t.claude.calls[0]!.messages), /title[^,]*short/)
   } finally { t.cleanup() }
 })

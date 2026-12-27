@@ -14,8 +14,8 @@ const LOG = join(BIN, 'gh.log'), SIGNED_OUT = join(BIN, 'signed-out')
 writeFileSync(join(BIN, 'gh'), `#!/bin/sh
 echo "$*" >> "${LOG}"
 if [ -f "${SIGNED_OUT}" ]; then echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; fi
-case "$1" in
-  api) printf 'me/app\\nme/site\\n' ;;
+case "$1 $2" in
+  "api user/repos"*) printf 'me/app\\nme/site\\n' ;;
   *) echo '[]' ;;
 esac
 `)
@@ -73,7 +73,7 @@ test('GitHub: pick a repository and a branch, Save says what is missing, and the
   expect((await routine()).trigger).toEqual({ kind: 'plugin', pluginId: 'watches', event: 'github.ci', key: 'failed@me/site:main' })
   await expect(pane.getByText('CI fails in me/site (main)')).toBeVisible()
   await page.screenshot({ path: shotPath('routine-event-triggers', 'github-saved.png') })
-  await expect.poll(() => (existsSync(LOG) ? readFileSync(LOG, 'utf8') : ''), { timeout: 90_000, message: 'the job reads the repository' }).toContain('run list --repo me/site --branch main')
+  await expect.poll(() => (existsSync(LOG) ? readFileSync(LOG, 'utf8') : ''), { timeout: 90_000, message: 'the job reads the repository' }).toMatch(/api repos\/me\/site\/actions\/runs\?\S*&branch=main /)
   expect((await routine()).needs).toBeUndefined()
 })
 

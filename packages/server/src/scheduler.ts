@@ -97,6 +97,7 @@ export class Scheduler {
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
       trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.code ? { code: i.code } : {}), ...(i.createdBySession ? { createdBySession: i.createdBySession } : {}), ...(i.gate ? { gate: i.gate } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(), promptBy: by ? 'owner' : 'bot', // `by` is only passed by the owner's HTTP routes
+      ...(trigger.kind === 'plugin' && !by ? { triggerBy: 'bot' as const } : {}),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
@@ -119,6 +120,8 @@ export class Scheduler {
       next.cron = t.kind === 'cron' ? t.cron : ''
       if (t.kind === 'webhook' && r.trigger.kind !== 'webhook') Object.assign(next, newSecret(this.ctx))
       if (t.kind !== 'webhook') dropSecret(next)
+      if (t.kind === 'plugin' && !by) next.triggerBy = 'bot'
+      else delete next.triggerBy
     }
     if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
     if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy } // any explicit pause/resume replaces the Stop-all tag
