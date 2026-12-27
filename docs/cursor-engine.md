@@ -68,7 +68,7 @@ So, because it is false: every session starts with a card (`mcp__cursor__start_s
 
 ## Packaging
 
-`scripts/cursor-stage.mjs` lists what the packaged app needs; `scripts/package.mjs` stages the worker (`Resources/server/cursor-worker.mjs`), the hook (`cursor-hook.mjs`), `@cursor/sdk` and `@cursor/sdk-darwin-arm64` into `Resources/server/node_modules`; the SDK's Mach-O files are in the signing list. `pnpm package` was not run.
+`scripts/cursor-stage.mjs` lists what the packaged app needs; `scripts/stage-server.mjs` stages the worker (`Resources/server/cursor-worker.mjs`), the hook (`cursor-hook.mjs`), `@cursor/sdk` and `@cursor/sdk-darwin-arm64` into `Resources/server/node_modules`; the SDK's Mach-O files are in the signing list. `pnpm package` was not run.
 
 ## Not done / unverified against real Cursor
 
