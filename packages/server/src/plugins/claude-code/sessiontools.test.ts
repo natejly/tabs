@@ -79,6 +79,13 @@ test('a hostile page does not hold up the server', async () => {
       const { user, system } = process.cpuUsage(from)
       assert.ok(!r.isError, r.text); assert.ok(user + system < 1_000_000, `${part} took ${Math.round((user + system) / 1000)} ms`)
     }
+    for (const part of ['<a ', '<use href ', '<image href=" ']) { // a picture the page names is read too
+      fs.writeFileSync(path.join(x.cwd, 'odd.svg'), `<svg xmlns="http://www.w3.org/2000/svg">${part.repeat(Math.floor(200_000 / part.length))}`)
+      const from = process.cpuUsage()
+      await x.call('html_render', { html: '<img src="odd.svg">' })
+      const { user, system } = process.cpuUsage(from)
+      assert.ok(user + system < 1_000_000, `an SVG of ${part} took ${Math.round((user + system) / 1000)} ms`)
+    }
     assert.equal(pageText('<h1>Q4</h1><script type="module">let a</script><style media="print">p{}</style>numbers'), 'Q4 numbers')
   } finally { x.done() }
 })

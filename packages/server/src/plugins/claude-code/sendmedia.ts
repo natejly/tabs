@@ -93,7 +93,8 @@ const kindOfExt = (ext: string): CodeMediaKind => { const m = EXT_MIME[ext]!; re
 export const kindOfName = (name: string): CodeMediaKind | undefined => (NAME.test(name) ? kindOfExt(name.split('.').pop()!) : undefined)
 
 const ascii = (b: Buffer, from: number, to: number): string => b.toString('latin1', from, to)
-const RISKY_SVG = /<\s*script|<\s*foreignObject|<\s*iframe|<\s*embed|<\s*object|\bon[a-z]+\s*=|javascript:|data:text\/html|<!ENTITY|<\s*(use|image|a|link|style)\b[^>]*(xlink:)?href\s*=\s*["']\s*(?!#)(?:[a-z][a-z0-9+.-]*:|\/\/)/i
+// `[^<>]`: a raw `<` is not legal inside a tag, and scanning past one takes minutes on a file of unclosed tags.
+const RISKY_SVG = /<\s*script|<\s*foreignObject|<\s*iframe|<\s*embed|<\s*object|\bon[a-z]+\s*=|javascript:|data:text\/html|<!ENTITY|<\s*(use|image|a|link|style)\b[^<>]*(xlink:)?href\s*=\s*["']\s*(?!#)(?:[a-z][a-z0-9+.-]*:|\/\/)/i
 /** What the bytes are. Throws Refused for what is never sent (programs, SVG with active content, key material). `hint` is the file's extension: it only breaks ties between formats that share bytes. */
 export function classify(b: Buffer, hint: string): { ext: string; kind: CodeMediaKind; mime: string } {
   if (!b.length) throw new Refused('The file is empty')
