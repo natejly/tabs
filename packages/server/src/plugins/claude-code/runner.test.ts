@@ -1108,6 +1108,11 @@ ti('interactive: PreToolUse answers AskUserQuestion with updatedInput, forces th
   const a = (await asked)!.hookSpecificOutput
   assert.deepEqual([a.hookEventName, a.permissionDecision], ['PreToolUse', 'allow'])
   assert.deepEqual(a.updatedInput, { ...qs, answers: { 'Which database?': 'SQLite' } })
+  const named = hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: qs, tool_use_id: 'toolu_9' }) // the log has this call too: its notes name it, so the tab draws one row
+  await waitFor(() => sessions(x.ctx).get(id)?.waiting?.kind === 'question')
+  await runWidgetAction(x.ctx, sessions(x.ctx).get(id)!.waiting!.entryId!, 'dismiss')
+  await named
+  assert.deepEqual(events(x.ctx, id).flatMap((e) => (e.kind === 'note' && e.ask ? [e.ask.call] : [])), [undefined, undefined, 'toolu_9', 'toolu_9'])
   const d = (await pre('Bash', { command: 'rm -rf ~' }))!.hookSpecificOutput
   assert.equal(d.permissionDecision, 'deny')
   assert.match(String(d.permissionDecisionReason), /wipe the filesystem/)

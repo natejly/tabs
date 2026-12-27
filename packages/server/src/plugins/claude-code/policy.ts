@@ -887,7 +887,7 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   }
   const pre = (permissionDecision: string, permissionDecisionReason: string, updatedInput?: Record<string, unknown>) => ({ hookSpecificOutput: { hookEventName: ev, permissionDecision, permissionDecisionReason, ...(updatedInput ? { updatedInput } : {}) } })
   if (ANSWERED.has(h.tool_name)) {
-    const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+    const v = await ask(ctx, rec, h.tool_name, toolInput, signal, h.tool_name === 'AskUserQuestion' && typeof h.tool_use_id === 'string' ? { toolUseId: h.tool_use_id } : {}) // ties the card's notes to the call in the log
     return v.behavior === 'allow' ? pre('allow', 'Answered in Tabs', v.updatedInput) : pre('deny', v.message)
   }
   if (rec.bypassPermissions) { // the terminal's bypass never prompts either: the same floors
