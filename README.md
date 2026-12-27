@@ -73,7 +73,7 @@ To use API keys instead, open **Settings > Models**, or copy `.env.example` to `
 
 | What | Where |
 | --- | --- |
-| Chats, memory, files, settings, vault, logs | `~/.boathouse/` (set `BOATHOUSE_DATA_ROOT` to move it) |
+| Chats, memory, files, settings, vault, logs | `~/.boathouse/` (set `BOATHOUSE_DATA_ROOT` to move it), or the folder of a restored backup you chose to use, named in **Settings > Safety > Backups** |
 | Browser cookies, logins and window state | the app data folder named `Boathouse` (`~/.config/Boathouse` on Linux, `~/Library/Application Support/Boathouse` on macOS) |
 | Encrypted backups (when you turn them on) | a folder you can see in **Settings > Safety > Backups** |
 
