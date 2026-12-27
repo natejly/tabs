@@ -212,7 +212,7 @@ async function openTurns(page: Page, env: Env) {
   const sessionId = (await api<{ id: string; currentSessionId: string }[]>(env, '/api/agents')).find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId }) => {
     const orig = window.fetch.bind(window), now = Date.now()
-    const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'content-type': 'application/json' } })
+    const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
     const text = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of a long answer about the scheduler.`).join('\n\n')
     const events = Array.from({ length: 6 }, (_, t) => [{ kind: 'note', text: `Owner: question ${t + 1}`, from: 'owner', first: t === 0 }, { kind: 'text', text }, { kind: 'result', costUsd: 0.1, turns: 1, durationMs: 1000, subtype: 'success' }]).flat().map((e, i) => ({ seq: i + 1, at: now - 60_000 + i * 1000, ...e }))
     const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'main', state: 'idle', live: false, phase: 'no_changes', files: [], costUsd: 0.1, turns: 6, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, startedAt: now - 60_000, updatedAt: now }
@@ -223,6 +223,7 @@ async function openTurns(page: Page, env: Env) {
       if (p === '/api/claude-code/sessions') return json([session])
       if (p === '/api/claude-code/sessions/s1') return json(session)
       if (p === '/api/claude-code/sessions/s1/events') return json(events.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0)))
+      if (p.startsWith('/api/claude-code/sessions/s1/')) return json({ error: 'not found' }, 404) // the server's answer, given here: its own can come as late as the next test and fail that one with a console error
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId })
@@ -236,9 +237,10 @@ async function openTurns(page: Page, env: Env) {
   await expect(page.getByTestId('ct-next-turn')).toBeAttached()
 }
 
-test('two quick presses of Next turn move two turns', async ({ page, env }, info) => {
+test('two quick presses of Next turn move two turns', async ({ page, env }) => {
   test.setTimeout(90_000)
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  const asked: string[] = [], onAsk = (r: { url(): string }) => { const p = new URL(r.url()).pathname; if (/\/sessions\/s1(\/|$)/.test(p) && !p.endsWith('/events/stream')) asked.push(p) }
+  page.on('request', onAsk)
   await openTurns(page, env)
   const sc = page.locator('.ct-scroll')
   await expect(sc.locator('.ct-owner')).toHaveCount(6)
@@ -251,6 +253,8 @@ test('two quick presses of Next turn move two turns', async ({ page, env }, info
     return { next, tops: tops() }
   })
   expect(Math.abs(at.tops[at.next + 1]!), 'the second press goes on from the first one').toBeLessThan(4)
+  page.off('request', onAsk)
+  expect(asked, 'the made-up session is never asked of the server').toEqual([])
 })
 
 test('a web tab: what the keyboard opens is there in its first frame, and a reload does not spin the icon in', async ({ page, env }) => {
