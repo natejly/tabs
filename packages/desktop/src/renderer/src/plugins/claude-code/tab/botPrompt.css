@@ -1,0 +1,8 @@
+/* A Bot's long prompt, folded to one line (BotPrompt.tsx): the sender, its first line, a chevron. */
+.ct-botfold.ui-btn { display: flex; align-items: center; justify-content: flex-start; gap: var(--s-2); width: calc(100% + 2 * var(--s-1)); margin: 0 calc(-1 * var(--s-1)); height: auto; min-height: 28px; padding: 0 var(--s-1); border-radius: var(--radius-sm); font: inherit; color: inherit; text-align: left; }
+.ct-botfold > .ui-btn-label { display: contents; }
+.ct-botfold strong { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-botfold .badge { flex: none; }
+.ct-botfold-line { flex: 1; }
+.ct-botfold.ui-btn:hover .ct-botfold-line { color: var(--text); }
+.ct-botfold-body { padding: 2px 0 var(--s-1); }

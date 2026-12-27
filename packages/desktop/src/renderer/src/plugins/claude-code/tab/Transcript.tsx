@@ -34,6 +34,8 @@ import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 import { QuestionRow } from './QuestionRow'
+import { BotPrompt } from './BotPrompt'
+import { Clipped } from './Clipped'
 import { WorkflowBlock } from './WorkflowBlock'
 import { codeApi } from '../api'
 import { tabApi } from './api'
@@ -52,6 +54,7 @@ import { pointBefore, pointFor, rewoundRanges, runsOf, type Point } from './rewi
 import { t, localeTag } from '../../../../../shared/i18n'
 
 const WINDOW = 300
+export { Clipped }
 
 type RowsProps = { /** Rows inside a fold or a subagent: none of them closes a turn. */ inner?: boolean; /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff), or on a commit, turn or file. */ onDiff?(nav?: DiffNav): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
@@ -64,12 +67,6 @@ function TurnEnd({ row, rw, sessionId }: { row: Extract<Row, { kind: 'turn' }>; 
     {pt && rw!.onFork && <Button variant="ghost" size="sm" icon="branch" className="ct-rewind" data-testid="fork-from-here" aria-label={t('Fork from here')} title={t('Fork from here')} onClick={() => rw!.onFork!(pt.turn)} />}
     {pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" aria-label={t('Rewind files to here')} title={t('Rewind files to here')} onClick={() => rw!.onRewind(pt.turn)} />
       : none ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-none" aria-label={t('No rewind here')} title={none} disabled /> : null}</div>
-}
-/** A long message the owner (or a Bot) sent: the first part, and Show more for the rest. Never cut without a way to read it all. */
-export function Clipped({ text, max = 4000 }: { text: string; max?: number }) {
-  const [all, setAll] = useState(false)
-  if (all || text.length <= max) return <>{visible(text)}</>
-  return <>{visible(text.slice(0, max))}{'\u2026 '}<Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>{t('Show more')}</Button></>
 }
 /** Assistant text past the display cap: the first part as markdown, and Show all for the rest (never cut with no way to read it). */
 function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number; onCommit?(sha: string): void }) {
@@ -151,7 +148,7 @@ export function Rows(p: RowsProps) {
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner" data-seq={b.seq}><SideBriefLine seq={b.seq} />{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: t('Waiting to send'), 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.steer && !b.queued && !b.cmd ? <span className="ct-steer-label" data-testid="steer-label">{b.after || b.cut ? t('Steer') : t('Steer · waiting to be read')}</span> : null}{!b.cmd && !b.queued ? <CopyPrompt text={b.text} at={b.at} session={session} /> : null}{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label={t('Waiting to send')}>{p.wait ? <span className="ct-queued-why">{t('Waiting on {v0}', { v0: agentCount(p.wait) })}</span> : null}<button type="button" className="ct-queued-act" aria-label={t('Edit queued message')} onClick={() => onQueued(b.seq, 'edit')}>{t('Edit')}</button><button type="button" className="ct-queued-act" aria-label={t('Remove queued message')} onClick={() => onQueued(b.seq, 'remove')}>{t('Remove')}</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : t('Not delivered')) : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label={t('Edit from here')} title={t('Edit from here: rewind to before this message and edit it')} onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed" data-seq={b.seq}><span className="ct-typed-meta">{t('Typed in terminal')}</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported" data-seq={b.seq}><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">{t('You, in {v0}, earlier', { v0: engineLabel(session) })}</span></div>
-          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent" data-seq={b.seq}><p><span className="badge" data-testid="sender-label">{t('Agent')}</span> <strong>{t('{v0} sent', { v0: b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot') })}</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
+          : b.kind === 'bot' ? <BotPrompt key={b.seq} seq={b.seq} name={b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} text={b.text}>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</BotPrompt>
           : b.kind === 'plan' ? (!devMode && (b.status === 'accepted' || b.status === 'rejected' || b.status === 'answered') ? null /* answered: the card leaves, like a chat card (lib/visibility isSettledCard) */ : <div key={b.seq} data-seq={b.seq} style={{ display: 'contents' }}><PlanCard s={session} row={b} text={b.text} onDone={onPlanDone} /></div>)
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} sessionId={sessionId} />
           : b.kind === 'divider' && b.setup ? <div key={b.seq} className="ct-reqcard" data-testid="ct-setup-card" data-state={b.setup.state} data-seq={b.seq}>
