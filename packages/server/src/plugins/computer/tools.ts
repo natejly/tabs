@@ -1,6 +1,7 @@
 import { presentShell } from './present.js'
 import { FETCHES_OUTSIDE, isDestructive } from '../../destructive.js'
 import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
+import { redactSecrets } from '../../redact.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
@@ -65,7 +66,7 @@ export const boxTools: ToolDef[] = [
       if (i.background === true) {
         if ((await c.ctx.slots.get('sandbox', { agent: c.t.agent }).state(c.t.agent.id)) !== 'running') throw new ComputerOff() // the job runs after this call returns, past the card
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
+        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), redactSecrets(c.ctx.vault?.scrubAll?.(command) ?? command).slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id, sources: [...c.turn.sources] })
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         box

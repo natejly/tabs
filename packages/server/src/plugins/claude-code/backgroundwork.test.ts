@@ -6,19 +6,19 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { fgStarted, Gate, init, installFake, newRec, setup, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { recoverQuick, startSession, stop } from './runner.js'
-import { runningTasks, taskOf } from './sdkmsgs.js'
+import { otherMessage, runningTasks, taskOf } from './sdkmsgs.js'
 import { control } from './sessionctl.js'
-import { env as clock, sessions, type Rec } from './store.js'
+import { env as clock, events, sessions, type Rec } from './store.js'
 
 /** What the "Waiting on ..." row above the message box reads off a session's tasks: when each began, what it really is, and whether anything waits for it. */
 const sys = (subtype: string, o: Record<string, unknown>): Step => ({ type: 'system', subtype, uuid: '00000000-0000-0000-0000-000000000000', session_id: 'sdk-1', ...o }) as unknown as Step
-function rec(fn: (s: Rec, on: (subtype: string, o: Record<string, unknown>) => void, task: (id: string) => CodeTask) => void): void {
+function rec(fn: (s: Rec, on: (subtype: string, o: Record<string, unknown>) => void, task: (id: string) => CodeTask, ctx: ReturnType<typeof makeCtx>['ctx']) => void): void {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const now = clock.now
   try {
     setup(ctx, root)
     const s = newRec(ctx.agents.ensureMain().id, root, { origin: 'user' })
-    fn(s, (subtype, o) => void taskOf(ctx, s, { type: 'system', subtype, ...o } as never, { monitor: (id) => id === 'watch' }), (id) => s.tasks!.find((t) => t.id === id)!)
+    fn(s, (subtype, o) => void otherMessage(ctx, s, { type: 'system', subtype, ...o } as never, { discover: () => {}, monitor: (id) => id === 'watch' }), (id) => s.tasks!.find((t) => t.id === id)!, ctx)
   } finally { clock.now = now; cleanup() }
 }
 
@@ -50,6 +50,51 @@ test('only the Monitor call tells a monitor from a shell; a housekeeping task is
   on('task_started', { task_id: 'h', task_type: 'local_agent', description: 'housekeeping', skip_transcript: true })
   assert.deepEqual([task('m').monitor, task('m').kind, task('c').monitor], [true, 'local_bash', undefined])
   assert.equal(task('h').ambient, true)
+}))
+
+test('a task that stops being housekeeping in the full list is work again; one the list still marks is not', () => rec((_s, on, task) => {
+  const list = (...ids: [string, boolean?][]) => on('background_tasks_changed', { tasks: ids.map(([task_id, ambient]) => ({ task_id, task_type: 'monitor_ws', description: task_id, ...(ambient ? { ambient } : {}) })) })
+  list(['m', true], ['h', true])
+  assert.deepEqual([task('m').ambient, task('h').ambient], [true, true])
+  on('task_started', { task_id: 'h', task_type: 'monitor_ws', description: 'h', skip_transcript: true, ambient: true })
+  list(['m'], ['h', true])
+  assert.deepEqual([task('m').ambient, task('h').ambient], [undefined, true])
+  on('task_progress', { task_id: 'h', description: 'h' })
+  assert.equal(task('h').ambient, true, 'a message that says nothing about it changes nothing')
+}))
+
+test('a task keeps no secret: its description is hidden before the cut, for the row, Session details and the API', () => rec((s, on, task, ctx) => {
+  const key = `sk-ant-api03-${'aB3dE6gH'.repeat(6)}`
+  on('task_started', { task_id: 'c', tool_use_id: 'call-c', task_type: 'local_bash', description: `ANTHROPIC_API_KEY=${key} node server.js`, is_backgrounded: true })
+  assert.equal(task('c').description, 'ANTHROPIC_API_KEY=[secret hidden] node server.js')
+  on('task_started', { task_id: 'cut', task_type: 'local_bash', description: `${'x'.repeat(185)} ${key}` }) // the cut at 200 would leave the start of the key, which no rule knows
+  assert.doesNotMatch(task('cut').description, /sk-/)
+  on('background_tasks_changed', { tasks: [{ task_id: 'c', task_type: 'local_bash', description: 'x' }, { task_id: 'l', task_type: 'local_bash', description: `curl -H "Authorization: Bearer ${key}"` }] }) // the list can name a task first
+  assert.doesNotMatch(task('l').description, /sk-/)
+  on('task_started', { task_id: 'w', task_type: 'local_workflow', workflow_name: `deploy ${key}`, description: 'run' })
+  assert.equal(task('w').workflow, 'deploy [secret hidden]')
+  ctx.vault = { ...ctx.vault, scrubAll: (t: string) => t.replaceAll('hunter-two', '[vault:db]') } as never
+  on('task_started', { task_id: 'v', task_type: 'local_bash', description: 'psql -W hunter-two' })
+  assert.equal(task('v').description, 'psql -W [vault:db]', 'a saved value with no known shape is hidden too')
+  assert.doesNotMatch(JSON.stringify(s.tasks), /sk-ant|hunter-two/)
+  on('task_notification', { task_id: 'c', tool_use_id: 'call-c', status: 'completed', summary: `ANTHROPIC_API_KEY=${key} node server.js` })
+  assert.equal(events(ctx, s.id).filter((e) => e.kind === 'note').at(-1)!.text, 'Task completed: ANTHROPIC_API_KEY=[secret hidden] node server.js', 'a summary that only repeats it is still left out')
+}))
+
+test('the background list says nothing about work a call waits for: it runs on, and keeps its start when it moves to the background', () => rec((s, on, task, ctx) => {
+  clock.now = () => 1000
+  on('task_started', { task_id: 'build', tool_use_id: 'call-build', task_type: 'local_bash', description: 'pnpm build', is_backgrounded: false })
+  clock.now = () => 5000
+  on('background_tasks_changed', { tasks: [{ task_id: 'other', task_type: 'local_bash', description: 'dev server' }] })
+  on('background_tasks_changed', { tasks: [] })
+  assert.deepEqual([task('build').status, task('other').status], ['running', 'stopped'])
+  assert.equal(events(ctx, s.id).filter((e) => e.kind === 'task_end').length, 0, 'its card is not ended either')
+  clock.now = () => 9000
+  on('background_tasks_changed', { tasks: [{ task_id: 'build', task_type: 'local_bash', description: 'pnpm build' }] })
+  on('task_updated', { task_id: 'build', patch: { is_backgrounded: true } })
+  assert.deepEqual([task('build').status, task('build').startedAt, task('build').foreground], ['running', 1000, undefined])
+  on('background_tasks_changed', { tasks: [] })
+  assert.equal(task('build').status, 'stopped', 'in the background now, so the list does end it')
 }))
 
 test('a full list drops finished tasks first and keeps every running one', () => rec((s, on) => {

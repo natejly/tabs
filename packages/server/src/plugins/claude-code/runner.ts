@@ -802,6 +802,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   delete s.waiting
   delete l.base
   if (!err && !byOwner) return turnEnded(ctx, l)
+  settleForeground(ctx, l) // a stopped or failed turn waits for nothing either
   delete s.step
   l.idleAt = clock.now()
   sealThen(ctx, l, () => {
@@ -1038,10 +1039,13 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
 
 /** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
 const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
-/** A running task outside the level whose launching main-thread call already got its result is a foreground call that is over. */
+/** When a turn is over, so is what it waited for: a task outside the level whose main-thread call got its result, or one marked foreground, unless an agent still in the background is what waits for it. */
 function settleForeground(ctx: Ctx, l: Live): void {
-  if (!l.bgLevel) return
-  if (settleTasks(ctx, l.rec, 'stopped', (t) => !l.bgLevel!.has(t.id) && !!t.toolUseId && !!l.mainDone?.has(t.toolUseId))) save(ctx, l.rec)
+  const level = l.bgLevel
+  if (!level) return
+  const up = new Map((l.rec.tasks ?? []).map((t) => [t.id, t.parentId]))
+  const behind = (id: string): boolean => { for (let p = up.get(id), n = 0; p && n < 20; p = up.get(p), n++) if (level.has(p)) return true; return false }
+  if (settleTasks(ctx, l.rec, 'stopped', (t) => !level.has(t.id) && ((!!t.toolUseId && !!l.mainDone?.has(t.toolUseId)) || (!!t.foreground && !behind(t.id))))) save(ctx, l.rec)
 }
 
 /** The last background task ended while a finish waits on it. The CLI normally starts a follow-up turn at once (its assistant message ends the wait); if none comes, finish as a turn end would have. */
