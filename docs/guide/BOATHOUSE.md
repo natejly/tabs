@@ -173,7 +173,7 @@ Claude Code sessions normally ask on an approval card before each shell command 
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in Bot settings > Routines and the Details tab.
 - **Heartbeat**: in Bot settings > Proactivity, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
-- **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
+- **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. After 40 background jobs or private asks in an hour with no message from you, a chat starts no more and says "Paused: many background jobs in a row. Say continue to keep going." Jobs already running finish, and any message from you starts a new count. To work with another Bot, see Bots working together below.
 
 ## Dev mode
 
