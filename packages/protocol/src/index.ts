@@ -3261,7 +3261,8 @@ export type SuggestionPayload =
   | { kind: 'group_chat'; name: string; memberIds: string[] } // the pre-crew name of 'crew', still read
   | { kind: 'crew'; name: string; memberIds: string[] }
   | { kind: 'skill'; name: string; description: string; body: string }
-  | { kind: 'routine'; name: string; prompt: string; cron: string }
+  /** `at` (ms): runs once, at that time; `cron` is then ''. */
+  | { kind: 'routine'; name: string; prompt: string; cron: string; at?: number }
   | { kind: 'profile'; text: string }
 export interface Suggestion {
   id: string

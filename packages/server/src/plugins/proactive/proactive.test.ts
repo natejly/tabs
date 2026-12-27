@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { proactivityOf } from '../../agents.js'
 import { scheduleCheckin } from '../../feel.js'
-import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import proactive, { onRoutine, sweep, type Watch } from './index.js'
 
-const watches = (ctx: ReturnType<typeof makeCtx>['ctx']) => ctx.store<Watch>('watches')
+type C = ReturnType<typeof makeCtx>['ctx']
+const watches = (ctx: C) => ctx.store<Watch>('watches')
+/** The product default, "Act on its own": the suite's own default asks for a routine. */
+const acts = (ctx: C) => ctx.settings.put({ autonomy: 'high', autonomyOverride: false }, 'owner')
 
 test('a long job registers a watch and the watch deletes itself when the job finishes', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -52,6 +55,7 @@ test('remind me creates one routine; a fuzzy remind creates one too (act, then t
   const claude = new FakeClaude([[text('Noted.')], [text('Ok.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
+    acts(ctx)
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'remind me to call the bank at 3pm' })
     await ctx.loop.idle(main.id)
@@ -118,6 +122,7 @@ test('statements and time-less reminders create no routine; a dated reminder cre
 test('a promise in a tainted turn creates no routine; the same reply untainted still does, with a sanitized what', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
+    acts(ctx)
     const main = ctx.agents.ensureMain()
     const reply = "I'll update you once the `deploy` $(evil) lands"
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm1', messageText: 'read my email', sources: ['gmail'] })
@@ -132,6 +137,7 @@ test('a promise in a tainted turn creates no routine; the same reply untainted s
 test('a dated promise is scheduled for that day, once, and not when the Bot already scheduled it', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
+    acts(ctx)
     const main = ctx.agents.ensureMain()
     const say = (text: string, tools?: string[]) => proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text, messageId: 'm1', messageText: 'any news on the visa?', ...(tools ? { tools } : {}) })
     say("I'll check back tomorrow at 3pm.", ['routine_create'])
@@ -145,4 +151,82 @@ test('a dated promise is scheduled for that day, once, and not when the Bot alre
     assert.ok(first - Date.now() > 9 * 3_600_000)
     assert.match(made.map((r) => r.prompt).join('\n'), /check back tomorrow at 3pm/)
   } finally { cleanup() }
+})
+
+const PROMISE = "I'll check back tomorrow at 9am and read the harbor page out."
+const say = (ctx: C, id: string, text: string) => proactive.turnDone!(ctx, { agentId: id, source: 'user', text, messageId: 'm1', messageText: 'any news on the harbor?' })
+const cards = (ctx: C, id: string) => ctx.suggestions.list(id, 'open')
+
+test('a promise is scheduled at once only where the Bot may create routines without asking', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const bot = (o: Parameters<typeof ctx.agents.create>[0]) => ctx.agents.create(o).id
+    const tomorrow9 = new Intl.DateTimeFormat('en-GB', { timeZone: ctx.settings.timezone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    for (const [level, direct] of [['high', true], ['balanced', false], ['careful', false], [undefined, false]] as const) { // undefined: the general level, Ask first
+      const id = bot({ name: `At ${level}` })
+      if (level) ctx.agents.update(id, { autonomy: level })
+      say(ctx, id, PROMISE)
+      assert.deepEqual([ctx.scheduler.list(id).length, cards(ctx, id).length], direct ? [1, 0] : [0, 1], `${level}`)
+      if (direct) continue
+      const p = cards(ctx, id)[0]!.payload
+      assert.ok(p.kind === 'routine' && p.at! > Date.now())
+      assert.equal(tomorrow9.format(p.at), '09:00')
+      assert.match(p.prompt, /You told the owner: "I'll check back tomorrow at 9am/)
+      assert.match(cards(ctx, id)[0]!.title, /\(once, .*9:00\sAM\)$/)
+      assert.match(ctx.suggestions.pendingNotices(id).join(), /Not scheduled yet: /) // so it does not go on saying it is
+    }
+    // one surface held on a Bot that otherwise acts
+    const held = bot({ name: 'Held', approvalModes: { automation_write: 'needs-approval' } })
+    ctx.agents.update(held, { autonomy: 'high' })
+    say(ctx, held, PROMISE)
+    assert.deepEqual([ctx.scheduler.list(held).length, cards(ctx, held).length], [0, 1])
+  } finally { cleanup() }
+})
+
+test('Ask first: one card per promise, and nothing is scheduled until the owner accepts it', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
+    const id = ctx.agents.create({ name: 'Asks' }).id
+    say(ctx, id, PROMISE)
+    say(ctx, id, "Yes, I'll remind you tomorrow at 9am.") // the same time again
+    assert.equal(cards(ctx, id).length, 1)
+    const card = cards(ctx, id)[0]!
+    ctx.suggestions.dismiss(card.id)
+    say(ctx, id, PROMISE)
+    assert.deepEqual([cards(ctx, id).length, ctx.scheduler.list(id).length], [0, 0], 'a no is not asked again')
+
+    const other = ctx.agents.create({ name: 'Asks too' }).id
+    say(ctx, other, PROMISE)
+    const s = cards(ctx, other)[0]!, at = (s.payload as { at: number }).at
+    await ctx.suggestions.accept(s.id)
+    await waitFor(() => ctx.tx.page(other).some((e) => e.body.kind === 'approval' && e.body.status === 'pending')) // the same card routine_create raises
+    assert.equal(ctx.scheduler.list(other).length, 0)
+    const ask = ctx.tx.page(other).flatMap((e) => (e.body.kind === 'approval' ? [e.body] : []))[0]!
+    assert.equal(ctx.approvals.resolve(ask.approvalId, 'allow-once'), true)
+    await waitFor(() => ctx.scheduler.list(other).length === 1)
+    assert.deepEqual(ctx.scheduler.list(other)[0]!.trigger, { kind: 'once', at })
+    say(ctx, other, PROMISE)
+    assert.deepEqual([cards(ctx, other).length, ctx.scheduler.list(other).length], [0, 1], 'already scheduled')
+  } finally { cleanup() }
+})
+
+test('a card for one set time: refused once the time has passed, and then it does not use up the open limit', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const now = Date.now
+  try {
+    const agent = ctx.agents.create({ name: 'Late' })
+    const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+    const mk = (name: string, at: number) => ctx.suggestions.create(t, turn, { kind: 'routine', name, prompt: `do ${name}`, cron: '', at }, 'why')
+    assert.throws(() => mk('Past', Date.now() - 1), /must be in the future/)
+    const a = mk('One', Date.now() + 60_000)
+    mk('Two', Date.now() + 60_000)
+    assert.throws(() => mk('Three', Date.now() + 60_000), /open suggestions/)
+    Date.now = () => now() + 120_000
+    await assert.rejects(ctx.suggestions.accept(a.id), /That time has passed/)
+    assert.equal(ctx.suggestions.get(a.id)!.status, 'open')
+    assert.equal(ctx.scheduler.list(agent.id).length, 0)
+    mk('Three', Date.now() + 60_000)
+  } finally { Date.now = now; cleanup() }
 })
