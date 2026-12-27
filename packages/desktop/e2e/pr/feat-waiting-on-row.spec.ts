@@ -271,6 +271,19 @@ test('a Bot chat: a stop its computer has not confirmed reads the same here, aft
   await expect(stop, 'a stop under way is one after a reload too').toHaveText('Stopping')
   await say({ stoppingAt: undefined, status: 'cancelled' })
   await expect(row).toHaveCount(0)
+
+  // two that end by themselves while the question about them is up: there is no Stop left to give the keyboard back to
+  await say({ id: 'box-job-2', status: 'running' })
+  await say({ id: 'box-job-3' })
+  await expect(row).toContainText('Waiting on 2 commands')
+  await stop.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await say({ status: 'done' })
+  await say({ id: 'box-job-2' })
+  await expect(row).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator(SHOWN_CHAT).locator('.bgwork')).toBeFocused()
 })
 
 test('a Bot chat: a banner, the chat rules and the plan over the row keep room of their own, and the row still moves nothing', async ({ page, env }, info) => {

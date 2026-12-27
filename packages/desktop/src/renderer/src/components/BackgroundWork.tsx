@@ -91,7 +91,11 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
   const stopAll = async () => {
     if (!left.length) return
     const ids = left.map((i) => i.id)
-    if (ids.length > 1 && !(await askConfirm({ title: t('Stop {what}?', { what: countsOf(left) }), body: t('Only this background work stops. The chat stays open.'), confirmLabel: t('Stop {n}', { n: ids.length }), danger: true }))) return
+    if (ids.length > 1) {
+      const yes = await askConfirm({ title: t('Stop {what}?', { what: countsOf(left) }), body: t('Only this background work stops. The chat stays open.'), confirmLabel: t('Stop {n}', { n: ids.length }), danger: true })
+      requestAnimationFrame(() => { if (!running().length && document.activeElement === document.body) home.current?.focus({ preventScroll: true }) }) // it all ended while the question was up: there is no Stop left to give the focus back to
+      if (!yes) return
+    }
     const on = new Set(running().map((i) => i.id)) // some may have ended while the question was up; what began since was not asked about
     for (const id of ids) if (on.has(id)) stop(id)
   }
