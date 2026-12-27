@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mock, test } from 'node:test'
+import { mock, test, type TestContext } from 'node:test'
 import { sileo } from 'sileo'
 import { api } from '../renderer/src/api'
 import { runRoutineNow } from '../renderer/src/plugins/routines/runNow'
@@ -33,4 +33,44 @@ test('Run now twice in a row: the second toast is about the second run', async (
   assert.equal(answers.length, 0)
   assert.equal(shown.length, 1)
   assert.match(JSON.stringify(shown[0], (k, v) => (k === '_owner' || k === '_store' ? undefined : v)), /second/)
+})
+
+/** Follows one click on a mock clock: `log(n)` is the run log before the click (0) and at each look after it. Returns the toast and the looks it took. Give each test its own summary: a repeated toast is dropped. */
+async function click(t: TestContext, log: (look: number, clickedAt: number) => RoutineRun[]): Promise<{ toast: string; looks: number }> {
+  const at = Date.now()
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at })
+  const shown: unknown[] = []
+  for (const kind of ['info', 'success'] as const) t.mock.method(sileo, kind, (o: unknown) => { shown.push(o); return '' })
+  let looks = -1
+  t.mock.method(api, 'runRoutine', async () => {})
+  t.mock.method(api, 'routineRuns', async () => log(++looks, at))
+  let over = false
+  const followed = runRoutineNow({ id: 'r', name: 'Brief', agentId: 'a' }, { open: () => {}, onError: (e) => assert.fail(String(e)) }).finally(() => { over = true })
+  while (!over) { await new Promise((res) => setImmediate(res)); if (!over) t.mock.timers.tick(1500) }
+  await followed
+  assert.equal(shown.length, 1)
+  return { toast: JSON.stringify(shown[0], (k, v) => (k === '_owner' || k === '_store' ? undefined : v)), looks }
+}
+
+test('Run now while a run that began just before the click is going: the toast waits for the click\'s own run', async (t) => {
+  const { toast, looks } = await click(t, (look, at) => {
+    const cron = run('cron', at - 2000, look < 2 ? 'running' : 'ok', 'cron result')
+    return look < 2 ? [cron] : [run('mine', at + 3000, look < 3 ? 'running' : 'ok', 'my result'), cron]
+  })
+  assert.match(toast, /my result/)
+  assert.equal(looks, 3)
+})
+
+test('Run now behind a long run: a queued run is not one that did not start', async (t) => {
+  const { toast } = await click(t, (look, at) => {
+    const cron = run('cron', at - 60_000, look < 30 ? 'running' : 'ok', 'cron result')
+    return look < 30 ? [cron] : [run('mine', at + 45_000, 'ok', 'queued result'), cron]
+  })
+  assert.match(toast, /queued result/)
+})
+
+test('Run now behind a run that ends without ours starting: says so 10 s after that end', async (t) => {
+  const { toast, looks } = await click(t, (look, at) => [run('cron', at - 2000, look < 20 ? 'running' : 'ok', 'cron result')])
+  assert.match(toast, /did not start/)
+  assert.equal(looks, 26)
 })

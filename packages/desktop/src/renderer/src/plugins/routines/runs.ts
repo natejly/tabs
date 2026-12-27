@@ -13,10 +13,10 @@ export function runLine(r: RoutineRun, now: number): string {
 
 /**
  * The run a "Run now" click at `since` started, or undefined while the server has not logged one yet. 5 s of slack for clock rounding.
- * The log is newest first and a webhook or the schedule can start another run meanwhile, so it is the oldest one that counts, leaving out `ended`: the runs already over before the click.
+ * The log is newest first and a webhook or the schedule can start another run meanwhile, so it is the oldest one that counts, leaving out `known`: the runs logged before the click, over or still going.
  */
-export const runSince = (runs: RoutineRun[], since: number, ended: ReadonlySet<string> = new Set()): RoutineRun | undefined =>
-  runs.findLast((r) => r.startedAt >= since - 5000 && !ended.has(r.id))
+export const runSince = (runs: RoutineRun[], since: number, known: ReadonlySet<string> = new Set()): RoutineRun | undefined =>
+  runs.findLast((r) => r.startedAt >= since - 5000 && !known.has(r.id))
 
 /** The toast when a run finishes: a run that made a chat entry offers Open. */
 export function finishedToast(name: string, r: RoutineRun): { text: string } {
