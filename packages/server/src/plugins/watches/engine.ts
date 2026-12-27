@@ -24,12 +24,15 @@ const execP = (file: string, args: string[], env: NodeJS.ProcessEnv, cwd?: strin
 })
 const pick = (keys: string[]): NodeJS.ProcessEnv => Object.fromEntries(keys.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]))
 
+/** The owner's own `gh` sign-in, for lists only. */
+export const gh = (args: string[]): Promise<string> => execP('gh', args, pick(['PATH', 'HOME', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'])).catch((e: Error) => { throw / ENOENT$/.test(e.message) ? new Error('The GitHub command line tool (gh) is not installed on this computer.') : e })
+
 export function liveDeps(ctx: Ctx, w: Watch, signal?: AbortSignal): Deps {
   const gitEnv = { ...pick(['PATH', 'LANG']), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'true', HOME: os.tmpdir() }
   return {
     selfEmail: botEmail(w.agentId),
     git: (args) => execP('git', args, gitEnv, os.tmpdir()),
-    gh: (args) => execP('gh', args, pick(['PATH', 'HOME', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'])),
+    gh,
     fetchText: (url) => fetchPage(url, { deadlineMs: 15_000, signal }),
     readLog: async (file, offset) => {
       const fd = await fs.promises.open(file, 'r')

@@ -159,18 +159,18 @@ test('per-Bot accounts: only the ones this Bot may use are read, and taking one 
   try {
     t.connect('work', 'me@work.example')
     google['tok-work'] = { cals: [{ id: 'work', summary: 'Work', primary: true, accessRole: 'owner' }], events: { work: [ev('board', T0 + 5 * MIN), ev('later', T0 + 20 * MIN)] } }
-    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main'] })
+    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main'], default: null })
     const r = t.routine('0')
     await t.poll(0); await t.poll(5)
     assert.equal(runs(t.ctx, r.id), 0)
     assert.deepEqual([...new Set(reads)], ['me'])
     assert.throws(() => t.routine('0@me@work.example'), /may not use that Google account/)
-    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main', 'work'] })
+    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main', 'work'], default: null })
     const w = t.routine('0@me@work.example')
     reads = []
     await t.poll(10)
     assert.ok(reads.includes('work'))
-    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main'] })
+    prefs(t.ctx).put({ id: t.main, agentId: t.main, allowed: ['main'], default: null })
     assert.equal(pub(t.ctx, t.ctx.scheduler.get(w.id) as Stored).needs, 'This Bot may not use that Google account')
     await t.poll(20)
     assert.equal(runs(t.ctx, w.id), 0)

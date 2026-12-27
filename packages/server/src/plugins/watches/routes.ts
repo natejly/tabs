@@ -2,9 +2,10 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import { logActivity } from '../botcomputer/state.js'
-import { checkWatch, createWatch, decideWatch, removeWatch } from './engine.js'
+import { checkWatch, createWatch, decideWatch, gh, removeWatch } from './engine.js'
+import { REPO } from './poll.js'
 import { clampEvery, LIMITS, watchesOf, type WatchKind } from './store.js'
 import { view } from './tools.js'
 
@@ -12,6 +13,15 @@ const cfg = z.record(z.string().max(2000)).default({})
 export function watchRoutes(app: Hono, ctx: Ctx): void {
   const mine = (id: string) => watchesOf(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such watch') })()
   app.get('/api/watches', (c) => c.json({ watches: watchesOf(ctx).list(c.req.query('agentId') || undefined).map(view), limits: { minMinutes: Object.fromEntries(Object.entries(LIMITS.minMs).map(([k, v]) => [k, v / 60_000])), wakesPerHour: LIMITS.wakesPerHour } }))
+  // For the routine form: the repositories the owner's sign-in shows, newest work first. The ones already watched are there even without it.
+  app.get('/api/watches/repos', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const known = watchesOf(ctx).list().flatMap((w) => (w.kind === 'github' && w.config.repo ? [w.config.repo] : []))
+    let problem: string | undefined
+    const found = await gh(['api', 'user/repos?per_page=100&sort=pushed', '--jq', '.[].full_name']).then((out) => out.split('\n').map((x) => x.trim()).filter((x) => REPO.test(x)), (e: unknown) => { problem = errMsg(e); return [] })
+    const seen = new Set<string>()
+    return c.json({ repos: [...found, ...known].filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())), ...(problem ? { problem } : {}) })
+  })
   app.post('/api/watches', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = z.object({ agentId: z.string(), kind: z.enum(['git', 'github', 'url', 'log', 'command', 'schedule']), name: z.string().min(1).max(80), everyMinutes: z.number().min(1).max(1440).optional(), config: cfg }).parse(await c.req.json())
