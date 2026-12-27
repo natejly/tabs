@@ -81,16 +81,15 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
 const run: ToolDef = {
   name: 'python_run',
   write: true,
-  description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell, and no subprocess, multiprocessing, os.fork or shared memory (a script runs as one process). Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
-    + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its hidden .in/ subfolder, so open them by relative name (".in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
-    + 'The env var FILES is your whole files folder (read-only except the job folder); an attachment is also at $FILES/.attachments/<id>/<name>, but pass its id in inputs so it is certain to exist. '
-    + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout (returned whole). Limits: 120 s run time, 2 GB memory; a run that exceeds either is killed. '
-    + 'Pass the same job again to keep working in the same folder: earlier inputs and outputs are still there, and a rewritten output becomes a new version of the same file.',
+  description: 'Run a Python 3 script on your files in a private sandbox: no network, pip or shell, and one process only (no subprocess, multiprocessing, os.fork or shared memory). Libraries: Pillow, numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml and the standard library. '
+    + 'It runs in files/runs/<job>/ with inputs copied into its hidden .in/ (open ".in/photo.jpg"). The env var FILES is your whole files folder (read-only except the job folder), but pass an attachment by id in inputs so it is certain to exist. '
+    + 'What it writes (outside .in/) joins your files as runs/<job>/<name>; stdout is returned whole. Killed past 120 s or 2 GB of memory. '
+    + 'The same job again keeps working in its folder; a rewritten output is a new version of that file.',
   properties: {
     script: S('The full Python script'),
     description: S('One line: what this run does'),
-    job: S('Folder name under runs/ (letters, digits, - _); default: a new one'),
-    inputs: { type: 'array', items: { type: 'string' }, description: `Attachment ids or files-folder paths to copy into .in/ (at most ${MAX_INPUTS})` },
+    job: S('Folder under runs/ (letters, digits, - _); default: a new one'),
+    inputs: { type: 'array', items: { type: 'string' }, description: `Attachment ids (from an "attached file" or "image attachment" note) or paths in your files ("notes/a.csv"); at most ${MAX_INPUTS}` },
   },
   required: ['script', 'description'],
   summary: (i) => `Run Python: ${String(i.description ?? '').slice(0, 80)}`,
