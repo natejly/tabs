@@ -200,6 +200,23 @@ test('deliver: files already under ~/files are in the Bot\'s folder on disk: ado
     await assert.rejects(s.run({ paths: ['files/../../etc/passwd'] }), /outside|does not exist|missing/)
   } finally { s.cleanup() }
 })
+test('deliver: a PDF in ~/files too big to read is delivered in place, and the Bot is told it has no preview or text', async () => {
+  const s = setup()
+  try {
+    const dir = filesDir(s.ctx.cfg.dataRoot, { id: s.main.id, shared: false }), abs = path.join(dir, 'atlas.pdf'), size = 100 * 1_048_576 + 1
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(abs, '%PDF-1.7\n'); fs.truncateSync(abs, size) // sparse
+    fs.writeFileSync(path.join(dir, 'doc.pdf'), hello())
+    for (const f of ['atlas.pdf', 'doc.pdf']) s.box.files.set(`/home/box/files/${f}`, Buffer.from('NOT READ'))
+    const ino = fs.statSync(abs).ino
+    const r = await s.run({ paths: ['files/atlas.pdf', 'files/doc.pdf'] })
+    assert.match(r, /^Delivered to the owner: atlas\.pdf \(100\.0 MB\), doc\.pdf/)
+    assert.match(r, /\natlas\.pdf is over 100 MB, too big to read here: it was delivered as it is, in place and unchanged, with no preview and no extracted text\./)
+    assert.equal(r.split('\n').length, 2, 'only the big one has a note')
+    assert.deepEqual(s.cards()[0]!.data.files.map((f: any) => [f.name, f.size, f.kind]), [['atlas.pdf', size, 'other'], ['doc.pdf', hello().length, 'pdf']])
+    assert.deepEqual([fs.statSync(abs).ino, fs.statSync(abs).size], [ino, size])
+  } finally { s.cleanup() }
+})
 test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive', async () => {
   const s = setup()
   try {

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { withMotion } from '../lib/motion'
 import { stageDispatch, stageGet } from '../lib/stage'
 import { MAX_PANES, canSplit, dropEdgesFor, paneShare, planDrop, rects, type Edge, type GridSizes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
 import { BS_MIME } from './BrowserStrip'
@@ -73,11 +72,9 @@ export function SplitDrop({ target, group, panes, paneRects, current, dragId }: 
     const id = e.dataTransfer.getData(BS_MIME)
     e.preventDefault(); setOver(null)
     if (!id) return
-    withMotion(() => {
-      if (edge === 'fill') { stageDispatch({ t: 'fillPane', index: pane, id }); return }
-      const anchor = ids[pane]!
-      stageDispatch(id === anchor ? { t: 'split', with: anchor, edge } : { t: 'split', id, with: anchor, edge })
-    })
+    if (edge === 'fill') { stageDispatch({ t: 'fillPane', index: pane, id }); return }
+    const anchor = ids[pane]!
+    stageDispatch(id === anchor ? { t: 'split', with: anchor, edge } : { t: 'split', id, with: anchor, edge })
   }
   const accept = (e: React.DragEvent, pane: number, edge: Edge | 'fill') => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver((o) => (o && o.pane === pane && o.edge === edge ? o : { pane, edge })) } }
   const leave = (pane: number, edge: Edge | 'fill') => setOver((o) => (o && o.pane === pane && o.edge === edge ? null : o))
