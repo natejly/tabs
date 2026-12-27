@@ -249,7 +249,7 @@ test('the helper runs as `box` for the Bot and as `chrome` for the screen: exec 
   assert.equal(opts.at(-1)?.input, 'SECRET TEXT')
 })
 
-test('the browser policy blocks chrome://password-manager as well as settings', async () => {
+test('the browser policy blocks chrome://password-manager as well as settings, and opens no file dialogs', async () => {
   const calls: string[][] = []
   let exists = false
   const docker: DockerFn = async (args) => {
@@ -263,8 +263,9 @@ test('the browser policy blocks chrome://password-manager as well as settings', 
   await createDockerBox('img', { lazyStart: true, docker }).execArgv!('a1', ['true'])
   const prov = calls.find((c) => c.some((a) => a.includes('URLBlocklist')))!
   const policy = prov.find((a) => a.includes('URLBlocklist'))!
-  const list = JSON.parse(/'(\{"URLBlocklist":[^']*\})'/.exec(policy)![1]) as { URLBlocklist: string[] }
+  const list = JSON.parse(/'(\{"URLBlocklist":[^']*\})'/.exec(policy)![1]) as { URLBlocklist: string[]; AllowFileSelectionDialogs?: boolean }
   assert.deepEqual(list.URLBlocklist, ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'])
+  assert.equal(list.AllowFileSelectionDialogs, false)
 })
 
 test('image :4: accessibility packages, one private bus per user, the broker gains only --force-renderer-accessibility, no EXPOSE, no sudo, no shared group', () => {
