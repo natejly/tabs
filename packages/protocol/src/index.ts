@@ -906,7 +906,7 @@ export interface Agent {
   lastActiveAt?: number
   /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
   archived?: boolean
-  /** Owner paused this Bot's outbound Bot-to-Bot messages (message_bot). */
+  /** The owner keeps this Bot to itself: no messages to other Bots, and it reads what they all share about the owner without changing it. */
   pauseBotMessages?: boolean
   /** "Hide from sidebar": still reachable through the switcher. */
   hidden?: boolean

@@ -17,7 +17,7 @@ import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
 import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
-import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
+import { ownerRefusal, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
@@ -70,7 +70,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
+      if (block) return ownerRefusal(block, c, OWNER_REFUSAL)
       // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
       const seen = seenAtCall(c), source = seen.sources[0] ?? (seen.tainted ? 'outside' : undefined)
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })

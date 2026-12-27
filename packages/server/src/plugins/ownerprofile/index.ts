@@ -1,7 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { ownerBlockReason, ownerWriteBlock } from '../memory/gate.js'
+import { ownerRefusal, ownerWriteBlock } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { FIELDS, profileBlock, readProfile, replaceInProfile, saveProfile } from './profile.js'
 
@@ -19,7 +19,7 @@ const replace: ToolDef = {
   summary: (i) => `Profile ${i.field}`,
   async run(i, c) {
     const block = ownerWriteBlock(c) // same bar as a shared memory write
-    if (block) return `${REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
+    if (block) return ownerRefusal(block, c, REFUSAL)
     // read-modify-write is synchronous (better-sqlite3): two Bots' edits cannot interleave
     const field = str(i.field, 'field')
     const next = replaceInProfile(readProfile(c.ctx.db), field, str(i.old, 'old'), str(i.new, 'new'))
