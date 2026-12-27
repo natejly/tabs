@@ -1,10 +1,15 @@
 // The session list is read every few seconds by every window and linked computer: a row carries what a list shows, the single-session route the whole record.
 import assert from 'node:assert/strict'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import type { CodeCaps } from '@tabs/protocol'
+import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
+import { seal } from '../../secrets.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { newRec } from './fakesdk.js'
+import type { PeerRow } from './peers.js'
 import { listRow, sessions, type Rec } from './store.js'
 
 const caps: CodeCaps = {
@@ -34,12 +39,13 @@ const result: Rec['result'] = {
   pr: { url: 'https://github.com/o/r/pull/1', number: 1, state: 'open', draft: true, checks: 'passed', verifiedAt: 1 },
 }
 
-function world(fn: (w: { put(id: string, over: Partial<Rec>): Rec; get<T>(path: string): Promise<{ body: T; bytes: number }> }) => Promise<void>): () => Promise<void> {
+function world(fn: (w: { ctx: Ctx; put(id: string, over: Partial<Rec>): Rec; get<T>(path: string): Promise<{ body: T; bytes: number }> }) => Promise<void>): () => Promise<void> {
   return async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
       const app = createApp(ctx, 'tok'), agent = ctx.agents.ensureMain().id
       await fn({
+        ctx,
         put: (id, over) => { const r = { ...newRec(agent, '/tmp/x'), id, title: `Session ${id}`, prompt: 'Fix the login page', live: false, state: 'idle' as const, ...over }; sessions(ctx).put(r); return r },
         get: async <T,>(path: string) => {
           const res = await app.request(`/api/claude-code${path}`, { headers: { authorization: 'Bearer tok' } })
@@ -69,6 +75,20 @@ test('600 sessions, some with 60 KB prompts, are listed in under 500 KB; one ses
   assert.equal(one.goal!.text, heavy.goal!.text)
   assert.equal(one.result!.message, result!.message!.slice(0, 2048))
   assert.equal(one.result!.files!.length, 30)
+}))
+
+test('a linked computer\'s settled sessions are left out with this one\'s own, and are still in the whole list', world(async ({ ctx, put, get }) => {
+  put('here', {}); put('here-old', { settledAt: 5 })
+  const far = [{ id: 'far' }, ...Array.from({ length: 50 }, (_, i) => ({ id: `far-old-${i}`, settledAt: i + 1 }))].map((o) => listRow({ ...newRec('their-bot', '/srv/repo'), title: o.id, live: false, state: 'idle', ...o }))
+  const srv = http.createServer((req, res) => { const hit = req.url === '/api/claude-code/sessions'; res.writeHead(hit ? 200 : 404, { 'content-type': 'application/json' }); res.end(JSON.stringify(hit ? far : {})) })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  try {
+    ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'Box', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, tokenSealed: seal(ctx.cfg.dataRoot, 'link-token'), pairedAt: 1 })
+    const light = (await get<Rec[]>('/sessions?settled=0')).body
+    assert.deepEqual(light.map((s) => s.id).sort(), ['far', 'here'])
+    assert.equal(light.find((s) => s.id === 'far')!.peer!.label, 'Box')
+    assert.equal((await get<Rec[]>('/sessions')).body.length, 53)
+  } finally { srv.closeAllConnections(); srv.close() }
 }))
 
 test('a row keeps what the lists and the iPhone read, and leaves the rest to the session itself', world(async ({ put, get }) => {
