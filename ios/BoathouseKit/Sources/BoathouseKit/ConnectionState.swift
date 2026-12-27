@@ -10,7 +10,7 @@ public enum ConnectionBanner: Equatable, Sendable {
         case .none: return nil
         case .offline: return "No network"
         case .hostUnreachable: return "Open Tailscale and connect"
-        case .serverDown: return "Tabs isn't running on your Mac"
+        case .serverDown: return "Boathouse isn't running on your Mac"
         case .unpaired: return "This phone was unpaired"
         case .reconnecting: return "Reconnecting…"
         }

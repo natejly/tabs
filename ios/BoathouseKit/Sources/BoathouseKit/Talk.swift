@@ -26,8 +26,8 @@ public enum TalkProblem: Equatable, Sendable {
     case mic, speech, offline
     public var message: String {
         switch self {
-        case .mic: "The microphone is off for Tabs. Turn it on in Settings."
-        case .speech: "Speech recognition is off for Tabs. Turn it on in Settings."
+        case .mic: "The microphone is off for Boathouse. Turn it on in Settings."
+        case .speech: "Speech recognition is off for Boathouse. Turn it on in Settings."
         case .offline: "Not connected to your Mac."
         }
     }

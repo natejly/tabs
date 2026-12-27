@@ -35,7 +35,7 @@ public enum LiveActivityPush {
 
 /// What a notification says while the phone is locked.
 public enum NotificationPrivacy {
-    public static let placeholder = "Open Tabs to see it."
+    public static let placeholder = "Open Boathouse to see it."
     public static func body(_ body: String, hideWhileLocked: Bool, locked: Bool) -> String { hideWhileLocked && locked ? placeholder : body }
 }
 

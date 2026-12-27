@@ -44,7 +44,7 @@ targets:
     info:
       path: Boathouse/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Tabs
+        CFBundleDisplayName: Boathouse
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -57,11 +57,11 @@ targets:
           - UIApplicationShortcutItemType: com.natejly.boathouse.newbot
             UIApplicationShortcutItemTitle: New Bot
             UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
-        NSCameraUsageDescription: Tabs uses the camera to scan the pairing QR code and to attach photos to a message.
-        NSFaceIDUsageDescription: Tabs uses Face ID to keep your chats private when you open the app.
-        NSPhotoLibraryUsageDescription: Tabs reads the photos you choose to attach to a message.
-        NSMicrophoneUsageDescription: Tabs uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
-        NSSpeechRecognitionUsageDescription: Tabs transcribes on this phone when the Mac cannot.
+        NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
+        NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
+        NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
+        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
+        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
         # Hands-free Talk keeps listening and speaking with the screen locked (HandsFree and VoiceSession hold an AVAudioSession), so the audio mode stays.
         UIBackgroundModes: [audio]
         # ATS stays on except local networking and the tailnet's own names and numbers: the rule the app enforces itself (PairingInput.isAllowed) is
@@ -94,7 +94,7 @@ targets:
     info:
       path: BoathouseControls/Info.plist
       properties:
-        CFBundleDisplayName: Tabs
+        CFBundleDisplayName: Boathouse
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -111,7 +111,7 @@ targets:
     info:
       path: BoathouseWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Tabs Widgets
+        CFBundleDisplayName: Boathouse Widgets
         BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -129,7 +129,7 @@ targets:
     info:
       path: BoathouseShare/Info.plist
       properties:
-        CFBundleDisplayName: Tabs
+        CFBundleDisplayName: Boathouse
         BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services

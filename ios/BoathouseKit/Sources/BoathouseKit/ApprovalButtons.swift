@@ -20,7 +20,7 @@ public enum ApprovalRules {
         case .pending:
             if a.actionHash == nil { return ApprovalUI(buttons: [], note: "Out of date. Reopen it in the Mac app", status: status) }
             if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
-            if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Tabs on your Mac to answer", status: status) }
+            if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             // Part of the action is hidden (server cut or the phone's limit): the only safe answer is Not now, on every card that can answer.
             if !ApprovalDetail.canApprove(a) { return ApprovalUI(buttons: [.deny], note: ApprovalDetail.cutNote, status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
@@ -89,10 +89,10 @@ public extension ApprovalRules {
         case "host_shell": return "Run a command on your local computer"
         case "host_read": return "Read files on your local computer"
         case "host_write": return "Write files on your local computer"
-        case "box_shell": return "Run a command on Tabs's computer"
+        case "box_shell": return "Run a command on Boathouse's computer"
         case "automation_write": return "Create or change a routine"
         case "subagent": return "Start a helper"
-        case "outbound": return "Send or share something outside Tabs"
+        case "outbound": return "Send or share something outside Boathouse"
         case "writes": return "Use a connected app"
         case "computer": return "Operate the Bot's screen"
         default: return surface

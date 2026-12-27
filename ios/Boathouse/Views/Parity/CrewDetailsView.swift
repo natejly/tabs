@@ -62,7 +62,7 @@ struct CrewDetailsView: View {
                     }
                 }
             } else {
-                LoadNote(error: nil, empty: "This crew no longer exists.")
+                LoadNote(error: nil, empty: "This crew is not on the boathouse any more.")
             }
         }
         .parityChrome(crew?.name ?? "Crew")

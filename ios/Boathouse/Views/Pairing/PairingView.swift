@@ -104,7 +104,7 @@ struct PairingView: View {
         let clip = UIPasteboard.general.string ?? ""
         if let nodes = PairingInput.joinLink(in: clip) { join(nodes) }
         else if let l = PairingInput.link(in: clip) { fill(l.url, l.code) }
-        else { error = "The clipboard has no Tabs pairing link. Copy it from the computer that runs the server first." }
+        else { error = "The clipboard has no Boathouse pairing link. Copy it from the computer that runs the server first." }
     }
 
     private func join(_ nodes: [JoinNode]) {
