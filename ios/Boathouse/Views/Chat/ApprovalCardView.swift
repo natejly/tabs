@@ -58,8 +58,8 @@ struct ApprovalCardView: View {
         .padding(Metrics.gutter).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius).strokeBorder(ui.status == .pending ? mate.opacity(0.4) : Theme.border, lineWidth: 1))
-        // card-rise: a waiting card rises 6pt and fades in over --dur-spring on --spring-snappy, once per card.
-        .entrance(ui.status == .pending, y: Motion.cardRise, animation: Motion.snappy(Motion.spring), once: "approval:\(approval.approvalId)")
+        // card-rise: a waiting card rises 6pt and fades in over --dur-enter on --ease-out, once per card.
+        .entrance(ui.status == .pending, y: Motion.cardRise, animation: Motion.easeOut(Motion.enter), once: "approval:\(approval.approvalId)")
     }
 
     /// Who is asking and the status (a word and a symbol), then the question.

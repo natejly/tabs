@@ -40,7 +40,7 @@ struct BotEditorView: View {
                     if !agentRoutines.isEmpty {
                         Section("Routines") {
                             ForEach(agentRoutines) { r in
-                                RoutineCard(routine: r, changed: { agentRoutines = (try? await state.api?.routines(agentId: id)) ?? agentRoutines })
+                                RoutineCard(routine: r, changed: { await loadRoutines() })
                             }
                         }
                     }
@@ -73,7 +73,10 @@ struct BotEditorView: View {
             agentRoutines = (try? await r) ?? []
         }
         .onAppear { look = agent?.avatar ?? AvatarSpec(); archetype = look.archetype ?? "generalist" }
+        .reloadsRoutines(agentRoutines) { await loadRoutines() }
     }
+
+    private func loadRoutines() async { agentRoutines = (try? await state.api?.routines(agentId: id)) ?? agentRoutines }
 
     private func pick(_ title: String, _ ids: [String], _ kp: WritableKeyPath<AvatarSpec, String>, label: ((String) -> String)? = nil) -> some View {
         Picker(title, selection: Binding(get: { look[keyPath: kp] }, set: { look[keyPath: kp] = $0 })) {

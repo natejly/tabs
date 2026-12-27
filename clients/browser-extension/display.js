@@ -390,7 +390,7 @@ function textStateMap(entries, sessionId) {
                 state.delete(id);
             continue;
         }
-        if (e.body.kind !== 'assistant_text')
+        if (e.body.kind !== 'assistant_text' || e.body.ack)
             continue;
         if (e.body.streaming) {
             state.set(id, e.body.text ? 'streaming' : 'empty');
@@ -431,7 +431,7 @@ export function openText(entries, sessionId) {
             open.delete(id);
             continue;
         }
-        if (e.body.kind !== 'assistant_text')
+        if (e.body.kind !== 'assistant_text' || e.body.ack)
             continue;
         const text = e.body.text ?? '';
         if (e.body.streaming && text.trim())
