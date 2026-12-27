@@ -7,7 +7,7 @@ import { assertUnder, BOX_FILES, filesDir } from './paths.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { copyWhole, copyWholeAsync } from '../../uploads/filestream.js'
-import { assertRoom, blobPath, commitBlob, discardStaged, putBlob, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
+import { assertRoom, blobPath, commitBlob, discardStaged, diskError, putBlob, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { detectKind, type Detected } from '../../uploads/detect.js'
 import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { readStaged } from '../../uploads/read.js'
@@ -40,8 +40,8 @@ const ATT_DIR = '.attachments' // a dot folder: the files scanner, watcher and l
 export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_DIR}/${a.id}/${path.basename(a.name)}`
 /** A bigger copy takes long enough to notice, so it is made while the turn waits for it (`inBox`), not while the server answers the send. */
 const COPY_NOW_MAX = 64 * MB
-/** Where the copy goes, with its folder made and checked; `there` when it is already made. Undefined when there is nothing to copy. */
-function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?: boolean } | undefined {
+/** Where the copy goes, with its folder made and checked; `there` when it is already made. No `src`: the row's text is the file (empty for an empty one). */
+function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?: boolean } {
   const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false })
   const dir = path.join(root, ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
   // The box writes this folder: a link planted for .attachments, <id> or the file would make the host write outside it. Remove the link itself, never its target (as disk.ts hidden()).
@@ -54,7 +54,7 @@ function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?
   }
   if (fs.existsSync(dst)) return { dst, there: true }
   const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
-  if (!src && !a.text) return undefined
+  if (!src && !a.text && a.size) throw new Error('nothing of it is stored') // never an empty file in its place
   fs.mkdirSync(dir, { recursive: true })
   assertUnder(root, dir)
   return { dst, ...(src ? { src } : {}) }
@@ -63,18 +63,21 @@ function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?
 export function materialize(ctx: Ctx, a: Attachment): string | undefined {
   try {
     const t = boxTarget(ctx, a)
-    if (t && !t.there) { if (t.src) copyWhole(t.src, t.dst); else fs.writeFileSync(t.dst, a.text, { flag: 'wx' }) }
-    return t?.dst
+    if (!t.there) { if (t.src) copyWhole(t.src, t.dst); else fs.writeFileSync(t.dst, a.text, { flag: 'wx' }) }
+    return t.dst
   } catch { return undefined }
 }
-/** The same at any size, without holding up the server. False when there is no copy (the disk is nearly full), so the Bot is never sent to a file that is not there. */
-async function inBox(ctx: Ctx, a: Attachment): Promise<boolean> {
-  if (a.size <= COPY_NOW_MAX || !a.blobId) return !!materialize(ctx, a)
+/** The same at any size, without holding up the server, as what the Bot is told: where the copy is, or why there is none, so it is never sent to a file that is not there. */
+async function inBox(ctx: Ctx, a: Attachment): Promise<string> {
   try {
     const t = boxTarget(ctx, a)
-    if (t?.src) await copyWholeAsync(t.src, t.dst)
-    return !!t
-  } catch (e) { log.warn('files', `[files] an attachment was not copied into the Bot's computer: ${errMsg(e)}`); return false }
+    if (!t.there) { if (!t.src) fs.writeFileSync(t.dst, a.text, { flag: 'wx' }); else if (a.size > COPY_NOW_MAX) await copyWholeAsync(t.src, t.dst); else copyWhole(t.src, t.dst) }
+    return `; in your computer at ${boxPath(a)}`
+  } catch (e) {
+    log.warn('files', `[files] an attachment was not copied into the Bot's computer: ${errMsg(e)}`)
+    const full = diskError(e, ctx.cfg.dataRoot)
+    return `; not copied to your computer, ${full instanceof HttpError && full.status === 507 ? 'whose disk is nearly full' : 'the copy failed'}: tell the owner if you need it there`
+  }
 }
 /** Drops the copy made by `materialize`. */
 export const unmaterialize = (ctx: Ctx, a: Attachment): void => {
@@ -234,7 +237,7 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       native.push(t); history.push(t)
       continue
     }
-    const here = caps.computer === false || a.source ? '' : await inBox(ctx, a) ? `; in your computer at ${boxPath(a)}` : '; not copied to your computer, whose disk is nearly full: tell the owner if you need it there'
+    const here = caps.computer === false || a.source ? '' : await inBox(ctx, a)
     if (a.kind === 'image') { // a vision model sees it this turn only (non-vision providers swap it for a note); history keeps a line
       const fits = imageFitsModel(ctx, a)
       if (fits && !a.inline && (pictures >= MESSAGE_IMAGES || nativeBytes + a.size > MESSAGE_IMAGE_BYTES)) { // the request takes no more pictures: this one is named instead

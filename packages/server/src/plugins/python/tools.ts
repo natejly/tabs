@@ -10,6 +10,7 @@ import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
 import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
+import { CARD_FILES } from '../files/widgets.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 
 /**
@@ -34,7 +35,9 @@ export function pruneEmptyJobs(runsDir: string): void {
   try { fs.rmdirSync(runsDir) } catch { /* has jobs */ }
 }
 const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
-const MAX_SCRIPT = 500_000, MAX_INPUTS = 100, MAX_ADOPT = 200, OUT_MIN = 200 << 20, OUT_MAX = 2 * 1024 ** 3
+const MAX_SCRIPT = 500_000, MAX_INPUTS = 100, OUT_MIN = 200 << 20, OUT_MAX = 2 * 1024 ** 3
+/** Files one run may add: what its card lists, since the Bot is told not to list them again. */
+export const MAX_ADOPT = CARD_FILES
 /** What one run may write (and be handed): a tenth of the free disk, at most 2 GB, so no script (or archive it unpacks) can fill it. */
 export const outCap = (dataRoot: string): number => { const free = freeBytes(dataRoot); return Number.isFinite(free) ? Math.floor(Math.min(OUT_MAX, Math.max(OUT_MIN, free / 10))) : OUT_MIN }
 /** Mutable so a test can shorten the timeout; the default is the sandbox's own. */

@@ -224,3 +224,27 @@ test('request builder: many huge PDFs and lots of text never exceed the request 
   assert.match(note, /id t11: "big11\.md" \(text, 488 KB\): not shown here/)
   assert.deepEqual(r.history.map((b) => b.type), r.history.map(() => 'text'))
 }))
+
+test('an attachment is said to be missing from the Bot\'s computer only when it is, with the real reason', () => withCtx(async ({ ctx, a, app }) => {
+  const send = async (name: string, bytes: Buffer) => {
+    const f = new FormData()
+    f.set('agentId', a); f.set('file', new File([new Uint8Array(bytes)], name))
+    const ref = await (await app.request('/api/attachments', { method: 'POST', headers: A, body: f })).json() as AttachmentRef
+    claim(ctx, a, [ref.id], ctx.agents.get(a)!.currentSessionId)
+    return ref
+  }
+  const said = async (ref: AttachmentRef) => JSON.stringify((await content(ctx, [ref], { documents: false })).history)
+  const copy = (ref: AttachmentRef) => path.join(ctx.cfg.dataRoot, 'bots', a, 'files', '.attachments', ref.id, ref.name)
+  const empty = await send('empty.txt', Buffer.alloc(0))
+  assert.match(await said(empty), /in your computer at \/home\/box\/files\/\.attachments\/[^/]+\/empty\.txt/)
+  assert.equal(fs.statSync(copy(empty)).size, 0, 'an empty file is there, empty')
+  const free = disk.free
+  const doc = await send('hello.pdf', hello())
+  fs.rmSync(copy(doc))
+  disk.free = () => 0
+  try { assert.match(await said(doc), /not copied to your computer, whose disk is nearly full/) } finally { disk.free = free }
+  fs.rmSync(path.join(blobDir(ctx), attachments(ctx).get(doc.id)!.blobId!)) // the original is gone: the disk has nothing to do with it
+  const gone = await said(doc)
+  assert.match(gone, /not copied to your computer, the copy failed: tell the owner/)
+  assert.doesNotMatch(gone, /disk/)
+}))
