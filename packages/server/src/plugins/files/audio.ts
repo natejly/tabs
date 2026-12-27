@@ -1,0 +1,105 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import type { ToolCtx } from '../../tools/types.js'
+import { blobPath } from '../../uploads/blobs.js'
+import { TranscriptionError } from '../transcription/errors.js'
+import { audioProblem, clock, MAX_AUDIO_HOURS, transcribeFile, type AudioProgress } from '../transcription/audiofile.js'
+import type { Attachment } from './attach.js'
+
+/** What a turn that read a transcript is marked with: anyone can be speaking in a recording. */
+export const AUDIO_SOURCE = 'audio'
+/** How long attachment_read waits for a transcript before it returns the part that is done (a test seam). */
+export const audioWait = { ms: 240_000 }
+export const isAudio = (a: { mediaType: string; blobId?: string }): boolean => !!a.blobId && a.mediaType.startsWith('audio/')
+
+/** What the viewer shows (GET /api/attachments/:id/transcript). `none`: nothing has started, and it can. */
+export interface TranscriptStatus { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; message?: string; atMs?: number; totalMs?: number }
+
+interface Job extends AudioProgress { begun: boolean; error?: string; ac: AbortController; done: Promise<unknown> }
+// By blob id: the same recording attached twice is transcribed once. A failed job stays until it is tried again.
+const all = new CtxWeakMap<Map<string, Job>>()
+const jobsOf = (ctx: Ctx): Map<string, Job> => { let m = all.get(ctx); if (!m) all.set(ctx, (m = new Map())); return m }
+/** Beside the other extracted text: the blob sweep drops it with its recording. */
+const textFile = (ctx: Ctx, blobId: string) => path.join(ctx.cfg.dataRoot, 'blobfull', `${blobId}.txt`)
+const readText = (ctx: Ctx, blobId: string): string | undefined => { try { return fs.readFileSync(textFile(ctx, blobId), 'utf8') } catch { return undefined } }
+// ponytail: one recording at a time per process; each takes four threads for minutes
+let tail: Promise<unknown> = Promise.resolve()
+
+/** Starts (or joins, or retries after a failure) the transcript in the background; undefined when it is already there. */
+export function startTranscript(ctx: Ctx, a: Attachment): Job | undefined {
+  const id = a.blobId!, jobs = jobsOf(ctx), had = jobs.get(id)
+  if (had && !had.error) return had
+  if (fs.existsSync(textFile(ctx, id))) return undefined
+  const job: Job = { lines: [], atMs: 0, begun: false, ac: new AbortController(), done: Promise.resolve() }
+  jobs.set(id, job)
+  job.done = tail = tail.then(async () => {
+    if (job.ac.signal.aborted) return
+    job.begun = true
+    const t0 = Date.now(), src = blobPath(ctx.cfg.dataRoot, id)
+    const log = (ok: boolean) => ctx.audit.log('attachment.transcribe', a.agentId, { name: a.name, seconds: Math.round((job.totalMs ?? job.atMs) / 1000), ms: Date.now() - t0, ok })
+    try {
+      if (!src || !fs.existsSync(src)) throw new TranscriptionError(404, 'provider', 'The original file is gone.')
+      const { cut } = await transcribeFile(ctx, src, a.name, job, job.ac.signal)
+      const out = textFile(ctx, id), tmp = `${out}.${process.pid}.tmp`
+      fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 })
+      fs.writeFileSync(tmp, [...job.lines, ...(cut ? [`[Only the first ${MAX_AUDIO_HOURS} hours of this recording were transcribed.]`] : [])].join('\n'), { mode: 0o600 })
+      fs.renameSync(tmp, out)
+      jobs.delete(id)
+      log(true)
+    } catch (e) {
+      if (job.ac.signal.aborted) return
+      job.error = e instanceof TranscriptionError ? e.message : 'Transcribing this file failed. Try again.'
+      log(false)
+    }
+  }).catch(() => { /* the server closed under it */ })
+  return job
+}
+
+/** An owner upload: get going before the message is sent. Quietly does nothing when speech to text is not set up (the Bot and the viewer say so). */
+export const beginTranscript = (ctx: Ctx, a: Attachment | undefined): void => { if (a && isAudio(a) && !audioProblem(ctx)) startTranscript(ctx, a) }
+
+/** Stops every running or waiting transcript except those of the blobs in `kept` (none for Stop all and shutdown); returns how many. */
+export function stopTranscripts(ctx: Ctx, kept?: Set<string | undefined>): number {
+  let n = 0
+  for (const [id, j] of jobsOf(ctx)) if (!kept?.has(id)) { if (!j.error) n++; j.ac.abort(); jobsOf(ctx).delete(id) }
+  return n
+}
+
+export function transcriptStatus(ctx: Ctx, a: Attachment): TranscriptStatus {
+  const j = jobsOf(ctx).get(a.blobId!)
+  if (j && !j.error) return j.begun ? { state: 'running', text: j.lines.join('\n'), atMs: j.atMs, ...(j.totalMs ? { totalMs: j.totalMs } : {}) } : { state: 'waiting' }
+  const text = readText(ctx, a.blobId!)
+  if (text !== undefined) return { state: 'ready', text }
+  const message = audioProblem(ctx)
+  return message ? { state: 'unavailable', message } : j?.error ? { state: 'failed', message: j.error } : { state: 'none' }
+}
+
+const far = (j: Job) => (j.begun ? `${clock(j.atMs)}${j.totalMs ? ` of ${clock(j.totalMs)}` : ''} done` : 'waiting for another recording')
+
+/** For attachment_read: the transcript's lines, made now if need be. A long recording gives the part that is done after `audioWait.ms`; Stop ends the wait and not the work. */
+export async function readTranscript(c: ToolCtx, a: Attachment): Promise<{ lines: string[]; note: string }> {
+  const { ctx } = c, id = a.blobId!
+  let text = jobsOf(ctx).has(id) ? undefined : readText(ctx, id)
+  if (text === undefined) {
+    const none = (why: string) => new Error(`There is no transcript of "${a.name}". ${why}`)
+    const problem = jobsOf(ctx).get(id)?.begun ? undefined : audioProblem(ctx)
+    if (problem) throw none(problem)
+    const job = startTranscript(ctx, a)
+    if (job) {
+      const say = () => c.tail(`Transcribing "${a.name}" on this computer: ${far(job)}`)
+      say()
+      const iv = setInterval(say, 1000)
+      let wait: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([job.done, new Promise<void>((r) => { wait = setTimeout(r, audioWait.ms) }), new Promise<never>((_, rej) => c.signal.addEventListener('abort', () => rej(new Error('Stopped')), { once: true }))])
+      } finally { clearInterval(iv); clearTimeout(wait) }
+      if (job.error) throw none(job.error)
+      if (job.ac.signal.aborted) throw none('Transcribing was stopped.')
+    }
+    text = readText(ctx, id)
+    if (text === undefined && job) return { lines: [...job.lines], note: `; still being transcribed (${far(job)}), so this is only the part done so far: call attachment_read again to wait for more` }
+  }
+  return text?.trim() ? { lines: text.split('\n'), note: '' } : { lines: [], note: '; no speech was found in it' }
+}

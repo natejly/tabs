@@ -311,6 +311,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/attachments': 'device',
   'DELETE /api/attachments/:id': 'device',
   'POST /api/attachments/:id/save': 'device',
+  'POST /api/attachments/:id/transcript': 'device', // local speech to text of a file the caller can already read
   'POST /api/botid/append': 'device',
   'POST /api/botid/avatar/:id': 'device',
   'POST /api/botid/suggest': 'device',
