@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -7,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { copyable, copyFile, fileFormats, type CopyIo } from './copyFile'
 
 const GNOME = 'electron application/osclipboard;format="x-special/gnome-copied-files"'
-const realOf = (f: string): string | undefined => { try { return realpathSync.native(f) } catch { return undefined } }
 
 /** A root with a file, a folder and links, a folder outside it, and a clipboard that only records (never the machine's own). */
 function setup(t: TestContext) {
@@ -21,7 +21,7 @@ function setup(t: TestContext) {
   symlinkSync(out, path.join(root, 'bad-dir'))
   symlinkSync(path.join(root, 'dir'), path.join(root, 'dir-link'))
   const wrote: Record<string, string>[] = []
-  const io: CopyIo = { roots: [root], real: realOf, platform: 'linux', write: async (f) => { wrote.push(f) } }
+  const io: CopyIo = { roots: [root], platform: 'linux', write: async (f) => { wrote.push(f) } }
   return { root, out, wrote, io }
 }
 
@@ -53,10 +53,23 @@ test('links are resolved before the folder check, and the real file is what is c
 test('a folder, a missing file and anything that is not an absolute path are refused', async (t) => {
   const { root, wrote, io } = setup(t)
   for (const bad of [path.join(root, 'dir'), path.join(root, 'dir-link'), root, path.join(root, 'gone.txt'), 'a b#1.txt', '', undefined, 7, [path.join(root, 'a b#1.txt')]]) {
-    assert.equal(copyable(bad, io), undefined, String(bad))
+    assert.equal(await copyable(bad, io), undefined, String(bad))
     assert.equal(await copyFile(bad, io), false, String(bad))
   }
   assert.equal(wrote.length, 0)
+})
+
+test('the disk is never asked in the main process\'s own thread: one that does not answer would hold every window', async (t) => {
+  const { root, io } = setup(t)
+  const file = path.join(root, 'a b#1.txt'), sync: string[] = []
+  const no = (n: string) => () => { sync.push(n); throw new Error('no answer') }
+  const mocks = [t.mock.method(fs.realpathSync, 'native', no('realpathSync.native')), ...(['statSync', 'lstatSync', 'existsSync', 'accessSync', 'openSync', 'readlinkSync', 'realpathSync'] as const).map((n) => t.mock.method(fs, n, no(n)))]
+  syncBuiltinESMExports()
+  try {
+    assert.equal(await copyable(file, io), file)
+    assert.equal(await copyFile(file, io), true)
+    assert.deepEqual(sync, [])
+  } finally { for (const m of mocks.reverse()) m.mock.restore(); syncBuiltinESMExports() }
 })
 
 test('a clipboard that refuses the write says so', async (t) => {

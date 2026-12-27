@@ -309,8 +309,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return true
   })
   // Copy file: the file itself on the clipboard, from the same roots as a file drag. `canCopyFile` answers for a menu, which leaves the row out for a folder or a file it may not take.
-  handle('desktop:canCopyFile', (file) => !!copyable(file, { roots: [homedir(), tmpdir()], real: realOf }))
-  handle('desktop:copyFile', (file) => copyFile(file, { roots: [homedir(), tmpdir()], real: realOf, platform: process.platform, write: (formats) => clipboard.write([new ClipboardItem(formats)]) }))
+  handle('desktop:canCopyFile', async (file) => !!(await copyable(file, { roots: [homedir(), tmpdir()] })))
+  handle('desktop:copyFile', (file) => copyFile(file, { roots: [homedir(), tmpdir()], platform: process.platform, write: (formats) => clipboard.write([new ClipboardItem(formats)]) }))
   // A drag of one or several tree rows, or a chat file chip or link, out to Finder or another app (webContents.startDrag); each must be an existing absolute file.
   handle('desktop:startFileDrag', async (file) => {
     const files = [...new Set((Array.isArray(file) ? file : [file]).slice(0, 50))]
