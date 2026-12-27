@@ -4,11 +4,12 @@ import { emitNotice } from './notices.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { makeGate, type Gate } from './gatectx.js'
+import { BootState, inTime, onHold, waitOutHold } from './bootstate.js'
 import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { describeModel, isBuiltin, splitModel } from './providers/models.js'
 import { loadConfig, type Config } from './config.js'
-import { COLLS, Coll, openDb, type DB } from './db.js'
+import { COLLS, Coll, damagedError, corrupt, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
@@ -35,6 +36,8 @@ import { Messages, Transcript } from './transcript.js'
 /** Everything wired together. Modules take the parts they need from here. */
 export interface Ctx {
   cfg: Config
+  /** How far the start got, and whether new work may begin. */
+  boot: BootState
   db: DB
   audit: Audit
   usage: Usage
@@ -86,7 +89,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   initErrors(cfg.dataRoot)
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
-  const db = openDb(cfg.dataRoot, decl)
+  const db = openDb(cfg.dataRoot, decl, undefined, { required: cfg.requireData, stopOnDamage: cfg.dbCorrupt === 'stop' })
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
@@ -96,12 +99,14 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   const stores = new Map<string, Coll<object>>()
   const ctx = {
     cfg, db, hub, tx, audit, usage, settings, trace,
+    boot: new BootState(),
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
     // Every model call is kill-switch-checked and recorded here.
     claude: withGuards(o.claude, {
       usage,
       settings: () => settings.get(),
+      onHold: () => ctx.boot.quiet && ctx.boot.phase !== 'stopping', // a stop lets running turns finish, and they need the model
       trace: (row) => trace.event(row),
       onFallback: fallbackNotice(() => ctx),
     }),
@@ -138,8 +143,34 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   return ctx
 }
 
-/** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. */
-export async function recover(ctx: Ctx): Promise<void> {
+/** TABS_DB_CORRUPT=stop: damage found after the database opened ends the start too, instead of being logged and lived with. */
+function stopIfDamaged(ctx: Ctx, e: unknown): void {
+  if (ctx.cfg.dbCorrupt === 'stop' && corrupt(e)) throw damagedError(ctx.cfg.dataRoot, e)
+}
+
+/** Brings stored data up to this version: core's own first, then each plugin's. Starts nothing. */
+export async function migrateAll(ctx: Ctx): Promise<void> {
+  ctx.agents.migratePlugins() // v3 P2
+  ctx.agents.migrateAutoMode()
+  ctx.agents.migrateModels()
+  ctx.settings.migrateOpenAiModels()
+  for (const p of ctx.plugins.list()) {
+    try {
+      await inTime(p.migrate?.(ctx)) // a hung migrate would keep /health from ever answering; hooks are idempotent and re-run next boot
+    } catch (e) {
+      stopIfDamaged(ctx, e)
+      ctx.boot.failedMigrations.push({ plugin: p.id, error: errMsg(e) })
+      log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
+    }
+  }
+  ctx.plugins.syncInstalled() // installed apps default to on for every Bot
+}
+
+/** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. `onWait`: called when the hold file stops the start, right before it waits. */
+export async function recover(ctx: Ctx, onWait?: () => void): Promise<void> {
+  const { boot } = ctx
+  const hold = () => { boot.quiet = true; ctx.tasks.stop() } // the task sweep looks into computers and starts turns
+  if (onHold(ctx.cfg)) hold()
   // A side turn that died with the process leaves ~p rows nobody will fold back: drop them and tell the chat.
   for (const { session_id } of ctx.db.prepare("SELECT DISTINCT session_id FROM messages WHERE session_id LIKE '%~p%'").all() as { session_id: string }[]) {
     const main = session_id.slice(0, session_id.indexOf('~p'))
@@ -148,30 +179,21 @@ export async function recover(ctx: Ctx): Promise<void> {
   }
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
   // Each step guarded: one bad row (a disk-full day) must not crash-loop the server before it can serve /health.
-  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
+  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { stopIfDamaged(ctx, e); log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
   step('closeStreaming', () => ctx.tx.closeStreaming())
   step('approvals', () => ctx.approvals.recover())
   const openResumes = ctx.loop.holdResumes()
   step('loop.resume', () => ctx.loop.resume()) // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
   step('tasks', () => ctx.tasks.recover())
   ctx.agents.resetStatuses()
-  ctx.agents.migratePlugins() // v3 P2
-  ctx.agents.migrateAutoMode()
-  ctx.agents.migrateModels()
-  ctx.settings.migrateOpenAiModels()
-  const MIGRATE_TIMEOUT_MS = Number(process.env.TABS_MIGRATE_TIMEOUT_MS) || 30_000 // env is a test seam
-  for (const p of ctx.plugins.list()) {
-    try {
-      // A hung migrate would keep /health from ever answering; hooks are idempotent and re-run next boot.
-      let timer: NodeJS.Timeout | undefined
-      try {
-        await Promise.race([p.migrate?.(ctx), new Promise<void>((_, no) => { timer = setTimeout(() => no(new Error(`timed out after ${MIGRATE_TIMEOUT_MS}ms`)), MIGRATE_TIMEOUT_MS) })])
-      } finally { clearTimeout(timer) }
-    } catch (e) {
-      log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
-    }
+  boot.to('migrating')
+  await migrateAll(ctx)
+  if (boot.quiet || onHold(ctx.cfg)) {
+    hold()
+    onWait?.()
+    await waitOutHold(ctx)
+    ctx.tasks.startSweep()
   }
-  ctx.plugins.syncInstalled() // installed apps default to on for every Bot
   try { ctx.plugins.start() } finally { openResumes() } // a plugin's model client exists from here on, so resumed turns may call the model
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
@@ -180,4 +202,5 @@ export async function recover(ctx: Ctx): Promise<void> {
   }
   ctx.outputs.sweep() // L3: 7-day expiry
   step('scheduler', () => ctx.scheduler.start()) // one bad routine row or a full disk must not stop the server from listening
+  boot.to('running')
 }
