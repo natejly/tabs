@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, Msg } from './claude.js'
+import { kvSet } from './db.js'
+import { createApp } from './http.js'
 import { ack } from './plugins/steerack/ack.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -35,7 +37,7 @@ test('mid-turn steer: read once, no longer waiting, and Send now afterwards is r
     assert.equal(timesSeen(claude, 'go lowball him'), 1)
     assert.deepEqual(waiting(ctx, main.id), [])
     const calls = claude.calls.length
-    assert.equal(await ctx.loop.queued(main.id, 's1', 'now'), false) // the route answers 409
+    assert.equal(await ctx.loop.queued(main.id, 's1', 'now'), false)
     assert.equal(ctx.loop.isBusy(main.id), false)
     assert.equal(claude.calls.length, calls, 'nothing sent again')
     assert.equal(await ctx.loop.sendPrompt({ agentId: main.id, messageId: 's1', text: 'go lowball him' }).then(() => claude.calls.length), calls, 'a resend of the same id is deduped')
@@ -91,12 +93,15 @@ test('reload: a consumed steer is not resurrected, and no turn replays it', asyn
   } finally { cleanup() }
 })
 
+const post = (ctx: Ctx, agentId: string, id: string, action: string) =>
+  createApp(ctx, 'tok').request(`/api/queued/${id}`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ agentId, action }) })
+
 test('a waiting flag no queue holds is settled when the run ends: read becomes a normal bubble, never read becomes Not sent', async () => {
   const { claude, ctx, cleanup, main } = setup([[toolUse('t1', 'acme_slow', {})], [text('done')]])
   try {
     await send(ctx, main.id, 'a', 'go')
     await waitFor(() => claude.calls.length === 1)
-    // Simulate a path that dropped the flags' clearing: the running turn's own message (read: its row is in history) and an orphan nobody holds.
+    // Simulate a path that lost the flags' clearing: the running turn's own message (its id is in history) and an orphan nobody holds.
     ctx.tx.update('a', { steering: true })
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'orphan words', initiator: 'user', steering: true }, undefined, 'orph')
     await ctx.loop.idle(main.id)
@@ -106,17 +111,87 @@ test('a waiting flag no queue holds is settled when the run ends: read becomes a
   } finally { cleanup() }
 })
 
-test('Send now on a stale Queued bubble (nothing holds it) settles it and sends nothing', async () => {
+test('read is told by message id, not by the words: an unread "yes" is Not sent even though an earlier "yes" was read', async () => {
+  const { claude, ctx, cleanup, main } = setup([[toolUse('t1', 'acme_slow', {})], [text('done')]])
+  try {
+    await send(ctx, main.id, 'a', 'yes')
+    await waitFor(() => claude.calls.length === 1)
+    await send(ctx, main.id, 's1', 'yes') // a steer the model reads: its words are in history too
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'yes', initiator: 'user', queued: true }, undefined, 'lost')
+    await ctx.loop.idle(main.id)
+    assert.ok(!flags(ctx, 's1').unsent && !flags(ctx, 's1').steering)
+    assert.equal(flags(ctx, 'lost').queued, false)
+    assert.equal(flags(ctx, 'lost').unsent, true)
+  } finally { cleanup() }
+})
+
+test('a steer that was read stays read after its history is gone (compacted or cut), at run end, on Send now and after a restart', async () => {
+  const { claude, ctx, cleanup, main } = setup([[toolUse('t1', 'acme_slow', {})], [text('done')], [text('again')]])
+  try {
+    await send(ctx, main.id, 'a', 'go')
+    await waitFor(() => claude.calls.length === 1)
+    await send(ctx, main.id, 's1', 'and this')
+    await ctx.loop.idle(main.id)
+    ctx.msgs.clear(main.currentSessionId)
+    for (const settle of [() => ctx.loop.queued(main.id, 's1', 'now'), async () => { await send(ctx, main.id, 'b', 'more'); await ctx.loop.idle(main.id) }, async () => ctx.loop.resume()]) {
+      ctx.tx.update('s1', { steering: true })
+      await settle()
+      assert.equal(flags(ctx, 's1').steering, false)
+      assert.ok(!flags(ctx, 's1').unsent)
+    }
+    assert.equal(timesSeen(claude, 'and this'), 0) // never sent again
+  } finally { cleanup() }
+})
+
+test('Send now on a stale Queued bubble settles it, sends nothing and answers quietly; Don\'t send, Edit and Remove are refused only for a read one', async () => {
   const { claude, ctx, cleanup, main } = setup([[text('hi')]])
   try {
     await send(ctx, main.id, 'a', 'hello')
     await ctx.loop.idle(main.id)
-    ctx.tx.update('a', { steering: true }) // stale: read already
     const calls = claude.calls.length
-    assert.equal(await ctx.loop.queued(main.id, 'a', 'now'), false)
-    assert.equal(flags(ctx, 'a').steering, false)
-    assert.ok(!flags(ctx, 'a').unsent)
-    assert.equal(claude.calls.length, calls)
+    const orphan = (id: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'hello', initiator: 'user', queued: true }, undefined, id)
+    // read already
+    ctx.tx.update('a', { steering: true })
+    const r = await post(ctx, main.id, 'a', 'now')
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { ok: true, waiting: false })
+    assert.ok(!flags(ctx, 'a').steering && !flags(ctx, 'a').unsent)
+    assert.equal((await post(ctx, main.id, 'a', 'now')).status, 200) // a second press is quiet too
+    assert.equal((await post(ctx, main.id, 'a', 'cancel')).status, 409) // too late to take it back: say so
+    for (const act of ['edit', 'remove']) assert.match(((await (await post(ctx, main.id, 'a', act)).json()) as { error: string }).error, /Already sent/)
+    // never read, held by nothing
+    orphan('o1'); orphan('o2'); orphan('o3')
+    assert.equal((await post(ctx, main.id, 'o1', 'now')).status, 200)
+    assert.equal((await post(ctx, main.id, 'o2', 'cancel')).status, 200)
+    const e = await post(ctx, main.id, 'o3', 'edit')
+    assert.equal(e.status, 409)
+    assert.doesNotMatch(((await e.json()) as { error: string }).error, /Already sent/) // the Bot never read it
+    for (const id of ['o1', 'o2', 'o3']) assert.deepEqual([flags(ctx, id).queued, flags(ctx, id).unsent], [false, true], id)
+    // not this Bot's message, or no such message: still an error
+    assert.equal((await post(ctx, main.id, 'nope', 'now')).status, 409)
+    assert.equal((await post(ctx, 'someone-else', 'a', 'now')).status, 409)
+    assert.equal(claude.calls.length, calls, 'nothing was sent')
     assert.equal(ctx.loop.isBusy(main.id), false)
+  } finally { cleanup() }
+})
+
+test('a waiting message handed over by a preempted run is not called Not sent while the new send waits for that run to stop', async () => {
+  const { claude, ctx, cleanup, main } = setup([[toolUse('t1', 'acme_slow', {})], [text('new done')], [text('waiting done')]], 5000)
+  try {
+    const sid = main.currentSessionId
+    // a restart mid-routine with an owner message waiting: the routine turn resumes and the message waits behind it
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: 'routine prompt' }] })
+    kvSet(ctx.db, `inflight:${main.id}`, JSON.stringify({ session: sid, source: 'routine' }))
+    ctx.tx.add(main.id, sid, { kind: 'user_message', text: 'waiting words', initiator: 'user', queued: true }, undefined, 'q1')
+    kvSet(ctx.db, `queue:${main.id}`, JSON.stringify([{ messageId: 'q1', text: 'waiting words', initiator: 'user', at: Date.now(), held: true, sid }]))
+    ctx.loop.resume()
+    await waitFor(() => claude.calls.length === 1)
+    const seen: unknown[] = []
+    ctx.hub.subscribe((ch, p) => { const e = p as { entryId?: string; body?: { unsent?: boolean } }; if (ch === 'entry' && e.entryId === 'q1') seen.push(e.body?.unsent) })
+    await send(ctx, main.id, 'b', 'new owner message') // preempts the routine turn and takes its queue over
+    await ctx.loop.idle(main.id)
+    assert.equal(timesSeen(claude, 'waiting words'), 1)
+    assert.ok(!flags(ctx, 'q1').queued && !flags(ctx, 'q1').unsent)
+    assert.ok(seen.length && seen.every((x) => !x), 'never shown as Not sent on the way')
   } finally { cleanup() }
 })
