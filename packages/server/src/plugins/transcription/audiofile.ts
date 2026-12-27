@@ -104,7 +104,7 @@ export async function transcribeFile(ctx: Ctx, file: string, name: string, p: Au
     const device = ctx.settings.get().voiceDevice, cpu = cpuOnly(device)
     // Auto: one crash (often a GPU error) is tried again on the CPU, as dictation does.
     await whisper(cpu).catch((e) => { if (cpu || device !== 'auto' || e instanceof TranscriptionError) throw e; noteGpuFailure(); return whisper(true) })
-    recordStt(ctx, `local:whisper-${id}`, fs.statSync(file).size)
+    recordStt(ctx, `local:whisper-${id}`, (p.totalMs ?? p.atMs) * 4) // by length, at the 4 kB/s its estimate assumes: a WAV's own size would book millions of tokens
     return { cut, model: id }
   } catch (e) {
     throw e instanceof TranscriptionError ? e : fail('Transcribing this file failed. Try again.')

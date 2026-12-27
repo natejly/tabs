@@ -38,6 +38,14 @@ test('a recording becomes timestamped lines, short pieces joined, with how far i
   } finally { m.cleanup() }
 })
 
+test('the ledger books the length of the recording and not the size of the file', async () => {
+  const m = mk()
+  try {
+    await m.go(`hello${' '.repeat(2_000_000)}`) // 75 seconds, as a WAV holds them
+    assert.deepEqual({ ...(m.ctx.db.prepare('SELECT billing, usd, input, output FROM usage_calls').get() as object) }, { billing: 'local', usd: 0, input: 3000, output: 0 })
+  } finally { m.cleanup() }
+})
+
 test('a multilingual model hears the language itself; a silent recording gives no lines', async () => {
   const m = mk()
   try {
