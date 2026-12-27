@@ -106,6 +106,13 @@ export function searchText(lines: string): string {
   return `${text.trim().slice(0, 8000)}${rest.length ? `\n\nMore links:\n${rest.map(([u, t]) => `${t}\n${u}`).join('\n')}` : ''}`
 }
 
+/** A failed CLI result that means the connection or the provider is down, after the CLI's own retries. The fields are from newer CLIs; older ones only say it in the text. */
+const DOWN_RE = /^API Error: (Repeated )?5\d\d\b|unable to connect to API|connection error|^Request timed out|\b(ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH)\b/i
+const cliFailed = (r: { api_error_status?: number | null; api_error?: string } | undefined, raw: string): ProviderError =>
+  new ProviderError('Claude plan', undefined, safeProviderText(raw) || 'the Claude CLI reported an error', { // a code keeps isTransient false: the CLI already retried
+    code: 'cli_error', outage: (r?.api_error_status ?? 0) >= 500 || r?.api_error === 'connection_failed' || r?.api_error === 'request_timeout' || DOWN_RE.test(raw),
+  })
+
 /** A copy of the environment: no API keys or other billing routes, so the CLI can only use the owner's login. process.env is never touched. */
 export function cliEnv(): Record<string, string | undefined> {
   const e = childEnv()
@@ -516,8 +523,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
-        const t = safeProviderText(raw)
-        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error', { code: 'cli_error' })) // a code keeps isTransient false: the CLI already retried
+        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : cliFailed(ev, raw))
       }
     } catch (e) { fail(s, e instanceof Error ? e : new Error(String(e))) }
   }
@@ -757,7 +763,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       try { j = JSON.parse(out) } catch { /* handled below */ }
       if (j?.is_error || (code !== 0 && !j)) {
         if (/not logged in|\/login|authentication/i.test(String(j?.result ?? err))) { deps.onAuth(false); throw new ConfigError(SIGNED_OUT) }
-        throw new ProviderError('Claude plan', undefined, safeProviderText(String(j?.result ?? err.trim().split('\n').pop() ?? '')) || 'the Claude CLI reported an error', { code: 'cli_error' })
+        throw cliFailed(j, String(j?.result ?? err.trim().split('\n').pop() ?? ''))
       }
       if (!j) throw new ProviderError('Claude plan', undefined, 'the Claude CLI returned no result')
       deps.onAuth(true)
