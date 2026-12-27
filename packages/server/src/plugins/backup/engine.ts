@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkOf, deriveKey, hmac, seal, sha256, unseal, type Kdf, type KeyStore } from './crypto.js'
+import { z } from 'zod'
+import { checkOf, deriveKey, hmac, seal, secretsKey, sha256, unseal, type Kdf, type KeyStore } from './crypto.js'
 import crypto from 'node:crypto'
 import { LOCK_FILE, LOCK_NOTE } from '@boathouse/protocol/datalock'
 
@@ -8,6 +9,15 @@ export type Mode = 'keychain' | 'passphrase'
 export interface RepoJson { v: 1; mode: Mode; kdf?: Kdf; check: string }
 export interface Entry { path: string; size: number; mode: number; mtime: number; sha256: string; object: string }
 export const REPO_DIR = 'Boathouse Backups'
+
+/** What plugins keep outside the data folder: plugin id -> its named values. */
+export type Secrets = Record<string, Record<string, string>>
+/**
+ * The entry that holds `Secrets`. It is an ordinary entry with an ordinary object, so an older Tabs verifies, copies and restores the snapshot as before; that one writes it
+ * out as a file, so the bytes are sealed under a key of their own first (`secretsKey`). This version never writes it to a folder and never reads it from one.
+ */
+export const SECRETS_ENTRY = 'backup-secrets.sealed'
+const SecretsJson = z.object({ v: z.literal(1), plugins: z.record(z.record(z.string())) })
 
 const SEAL_OVERHEAD = 28 // iv(12) + tag(16): an object file is exactly this much longer than its plaintext
 const syncDir = (dir: string) => {
@@ -69,7 +79,7 @@ export function listFiles(root: string, skip: string[]): string[] {
       const abs = path.join(dir, e.name)
       const rel = path.relative(root, abs)
       if (e.isSymbolicLink() || skip.some((s) => abs === s || abs.startsWith(s + path.sep))) continue
-      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups', 'whisper', 'models', 'mcp-scratch'].includes(e.name)) continue // models and speech weights are re-downloadable and huge; mcp-scratch is a local MCP server's throwaway HOME and package caches
+      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups', 'whisper', 'models', 'mcp-scratch', SECRETS_ENTRY].includes(e.name)) continue // models and speech weights are re-downloadable and huge; mcp-scratch is a local MCP server's throwaway HOME and package caches
       if (e.name.endsWith('.part') || e.name.startsWith('backup-tmp-') || (e.name.endsWith('.log') && path.dirname(rel) === 'jobs')) continue
       if (e.isDirectory()) walk(abs)
       else if (e.isFile()) out.push(rel)
@@ -86,7 +96,7 @@ export interface BackupResult { snapshot: string; files: number; newObjects: num
  * snapshot is not read again (when its object is still there at the right size). Yields between files so the server stays responsive.
  * Pruning is separate: only a snapshot that verified may push older ones out.
  */
-export async function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[]): Promise<BackupResult> {
+export async function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[], secrets: Secrets = {}): Promise<BackupResult> {
   const entries: Entry[] = []
   const added: string[] = []
   const skipped: string[] = []
@@ -94,17 +104,19 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
   const last = snapshots(repo)[0]
   if (last) try { for (const e of readSnapshot(repo, key, last)) prev.set(e.path, e) } catch { /* unreadable: read everything */ }
   const intact = (object: string, size: number) => { try { return fs.statSync(objPath(repo, object)).size === size + SEAL_OVERHEAD } catch { return false } }
+  const put = (p: string, buf: Buffer, mode: number, mtime: number) => {
+    const sum = sha256(buf)
+    const object = hmac(key, sum)
+    if (!intact(object, buf.length)) { writeAtomic(objPath(repo, object), seal(key, buf)); added.push(object) } // missing or the wrong size (truncated): written again
+    entries.push({ path: p, size: buf.length, mode, mtime, sha256: sum, object })
+  }
   const add = async (rel: string, abs: string, reuse: boolean) => {
     const p = rel.split(path.sep).join('/')
     const st = fs.statSync(abs)
     const old = prev.get(p)
     if (reuse && old && old.size === st.size && old.mtime === st.mtimeMs && intact(old.object, old.size)) return void entries.push({ ...old, mode: st.mode & 0o777 })
     await yieldLoop()
-    const buf = fs.readFileSync(abs)
-    const sum = sha256(buf)
-    const object = hmac(key, sum)
-    if (!intact(object, buf.length)) { writeAtomic(objPath(repo, object), seal(key, buf)); added.push(object) } // missing or the wrong size (truncated): written again
-    entries.push({ path: p, size: buf.length, mode: st.mode & 0o777, mtime: st.mtimeMs, sha256: sum, object })
+    put(p, fs.readFileSync(abs), st.mode & 0o777, st.mtimeMs)
   }
   await add('server.db', dbCopy, false)
   for (const f of files) {
@@ -114,9 +126,11 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
       else throw e
     }
   }
+  const count = entries.length
+  if (Object.keys(secrets).length) put(SECRETS_ENTRY, seal(secretsKey(key), Buffer.from(JSON.stringify({ v: 1, plugins: secrets } satisfies z.infer<typeof SecretsJson>))), 0o600, Date.now())
   const snapshot = new Date().toISOString().replace(/:/g, '-')
   writeAtomic(path.join(snapDir(repo), `${snapshot}.bin`), seal(key, Buffer.from(JSON.stringify(entries))))
-  return { snapshot, files: entries.length, newObjects: added.length, added, skipped }
+  return { snapshot, files: count, newObjects: added.length, added, skipped }
 }
 
 export const snapshots = (repo: string): string[] =>
@@ -170,19 +184,25 @@ export async function verify(repo: string, key: Buffer, id: string, only?: Set<s
   return { snapshot: id, ok: errors.length === 0, checked, errors }
 }
 
-/** `dest` must already be checked (absolute, new or empty, outside the live data root). */
-export function restore(repo: string, key: Buffer, id: string, dest: string): { files: number } {
+/** Undefined when it cannot be read: that must not cost the owner the rest of the restore. The reason is dropped, since a JSON error quotes the text it read. */
+function readSecrets(repo: string, key: Buffer, e: Entry): Secrets | undefined {
+  try { return SecretsJson.parse(JSON.parse(unseal(secretsKey(key), readObject(repo, key, e)).toString('utf8'))).plugins } catch { return undefined }
+}
+
+/** `dest` must already be checked (absolute, new or empty, outside the live data root). `secrets` are for their plugins' `restoreSecrets` and are not written anywhere here. */
+export function restore(repo: string, key: Buffer, id: string, dest: string): { files: number; secrets?: Secrets } {
   const entries = readSnapshot(repo, key, id)
   const target = (p: string) => {
     const abs = path.resolve(dest, p)
     if (path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || !abs.startsWith(path.resolve(dest) + path.sep)) throw new Error('The snapshot has a path outside the restore folder; refusing')
     return abs
   }
-  const plan = entries.map((e) => ({ e, abs: target(e.path) })) // all paths checked before anything is written
+  const held = entries.find((e) => e.path === SECRETS_ENTRY)
+  const plan = entries.filter((e) => e.path !== SECRETS_ENTRY).map((e) => ({ e, abs: target(e.path) })) // all paths checked before anything is written
   for (const { e, abs } of plan) {
     writeAtomic(abs, readObject(repo, key, e))
     fs.chmodSync(abs, e.mode)
     fs.utimesSync(abs, new Date(), new Date(e.mtime))
   }
-  return { files: plan.length }
+  return { files: plan.length, ...(held && { secrets: readSecrets(repo, key, held) }) }
 }
