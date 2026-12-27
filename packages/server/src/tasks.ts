@@ -38,13 +38,18 @@ export class Tasks {
   private tails = new Map<string, string>()
   /** Untrusted sources a finished worker had read, until its wake goes out. */
   private taint = new Map<string, string[]>()
-  private timer: NodeJS.Timeout
+  private timer?: NodeJS.Timeout
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
+    this.startSweep()
+  }
+
+  /** The sweep over running jobs, from the start or again after `stop`. */
+  startSweep(): void {
+    clearInterval(this.timer)
     this.timer = setInterval(() => { void this.tick().catch(() => {}) }, 15_000)
     this.timer.unref()
   }
-
   stop(): void { clearInterval(this.timer) }
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)

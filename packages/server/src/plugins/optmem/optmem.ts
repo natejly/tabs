@@ -394,11 +394,11 @@ export function migrateMemory(ctx: Ctx): void {
     ctx.db.exec('UPDATE mem_log SET valid_from=created_at WHERE valid_from IS NULL')
   }
   if (!kvGet(ctx.db, 'memory.migrated')) {
-    if (mem(ctx).migrate(legacy(ctx).list())) scheduleCompress(ctx, mem(ctx).keys())
+    if (mem(ctx).migrate(legacy(ctx).list())) ctx.boot.afterHold(() => scheduleCompress(ctx, mem(ctx).keys()))
     kvSet(ctx.db, 'memory.migrated', '1')
   }
   if (!kvGet(ctx.db, 'memory.owner_migrated')) {
-    if (mem(ctx).importOwner(ctx.settings.get().loop.profile)) scheduleCompress(ctx, [OWNER]) // settings.get() already reads the older globalInstructions as the profile
+    if (mem(ctx).importOwner(ctx.settings.get().loop.profile)) ctx.boot.afterHold(() => scheduleCompress(ctx, [OWNER])) // settings.get() already reads the older globalInstructions as the profile
     kvSet(ctx.db, 'memory.owner_migrated', '1')
   }
   if (!kvGet(ctx.db, 'memory.tree_v2')) { // once: summaries built from outside-content lines laundered them into the wake; drop those, settle trivial blocks, rebuild in the background
@@ -406,7 +406,7 @@ export function migrateMemory(ctx: Ctx): void {
     const rows = ctx.db.prepare("SELECT agent_id a, idx i FROM mem_log WHERE dead=0 AND source IS NOT NULL AND source NOT IN ('owner','device')").all() as { a: string; i: number }[]
     for (const r of rows) ctx.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(r.a, r.i, r.i)
     for (const k of m.keys()) { m.settle(k); m.touch(k) }
-    if (rows.length) scheduleCompress(ctx, [...new Set(rows.map((r) => r.a))])
+    if (rows.length) ctx.boot.afterHold(() => scheduleCompress(ctx, [...new Set(rows.map((r) => r.a))]))
     kvSet(ctx.db, 'memory.tree_v2', '1')
   }
 }

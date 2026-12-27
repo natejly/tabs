@@ -564,7 +564,7 @@ export class Loop {
     // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
     let carry: Queued[] = []
     const cur = this.runs.get(req.sessionId ?? agent.currentSessionId) // the run of the thread this message is for: another thread's turn is not preempted, and its queue is not carried into this one
-    if (initiator === 'user' && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) {
+    if (initiator === 'user' && !ctx.boot.quiet && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) { // a server that is stopping lets the running turn finish: the message waits for the next start either way
       // L7: the preempted routine/task/Bot-to-Bot turn runs again after the owner's (its trigger already fired; nothing else would re-run it)
       const pre = cur.turnQ
       carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task' || pre.initiator === 'agent') ? [pre.initiator === 'routine' ? pre : { ...pre, rerun: true }] : []), ...cur.queue.splice(0)]
@@ -584,7 +584,7 @@ export class Loop {
     const live = this.runs.get(here)?.abort.signal.aborted ? undefined : this.runs.get(here) // a stopped run is about to be gone
     const turnLive = initiator === 'user' && agent.kind === 'bot' && !carry.length && this.mainLive(here)
     const routed = turnLive && !req.queue && !req.parallel
-    const sided = turnLive && !!req.parallel && !req.queue && this.liveTurns(agent.id, here).length < MAX_LIVE // over the cap it waits behind the main turn
+    const sided = turnLive && !!req.parallel && !req.queue && !ctx.boot.quiet && this.liveTurns(agent.id, here).length < MAX_LIVE // over the cap it waits behind the main turn
     // list() includes disabled plugins on purpose: turn routing never depended on the owning plugin being enabled.
     const plugins = ctx.plugins.list()
     // A plugin's hook failing must not fail every owner send.
@@ -624,7 +624,8 @@ export class Loop {
     if (active?.abort.signal.aborted) { for (const c of [q, ...carry]) { this.unsteer(c); this.unsent(c) } return { dispatched: true, mode: 'queued' } }
     if (q.steer && !active) this.unsteer(q) // the turn ended meanwhile: an ordinary message now
     const run = active ?? new Run(agent.id, key)
-    if (active && !q.steer && q.initiator === 'user') { q.held = true; ctx.tx.update(q.messageId, { queued: true }) } // behind a running turn: its own bubble waits, not the turn's
+    const quiet = ctx.boot.quiet
+    if ((active || quiet) && !q.steer && q.initiator === 'user') { q.held = true; ctx.tx.update(q.messageId, { queued: true }) } // behind a running turn (or a restart): its own bubble waits, not the turn's
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
     if (q.steer) {
       this.abortSteer(key, agent.id, q.now)
@@ -636,9 +637,10 @@ export class Loop {
     }
     if (active) return { dispatched: true, mode: 'queued' }
     this.runs.set(key, run)
-    if (q.initiator === 'user') ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
+    if (quiet) this.save(agent.id) // `enqueue` saved before the run was there; without a turn to save it again, the message would be nowhere on disk
+    if (q.initiator === 'user' && !quiet) ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
     this.changed(agent.id)
-    const gate = this.bootGate // a turn placed before plugins start (tasks.recover, catch-up routines) waits like a resumed one: its model client does not exist yet
+    const gate = quiet ? this.parked(run) : this.bootGate // a turn placed before plugins start (tasks.recover, catch-up routines) waits like a resumed one: its model client does not exist yet
     run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     this.noteMode(q.messageId, 'started')
     return { dispatched: true, mode: 'started' }
@@ -767,7 +769,7 @@ export class Loop {
   /** P3: a heartbeat wake. Skipped (not queued) when the Bot has any active run. */
   async heartbeat(agentId: string): Promise<boolean> {
     const agent = this.ctx.agents.get(agentId)
-    if (!agent || agent.kind !== 'bot' || agent.archived || this.hasActiveRun(agentId)) return false
+    if (!agent || agent.kind !== 'bot' || agent.archived || this.ctx.boot.quiet || this.hasActiveRun(agentId)) return false
     const mins = agent.proactivity?.heartbeat.everyMinutes ?? 120
     const why = `Heartbeat check (every ${mins % 60 === 0 ? `${mins / 60} h` : `${mins} min`})`
     const r = await this.sendPrompt({ agentId, messageId: uid(), text: '', initiator: 'heartbeat', why })
@@ -1185,6 +1187,14 @@ export class Loop {
     this.bootGate = new Promise<void>((r) => { open = () => { this.bootGate = undefined; r() } })
     return open
   }
+  /** While the server is on hold or stopping, a run waits for the gate, or for a Stop: the chat it holds must not stay blocked. Its messages are in the stored queue, so a gate that never opens loses nothing. */
+  private parked(run: Run): Promise<void> {
+    return Promise.race([this.bootGate, new Promise<void>((r) => run.abort.signal.addEventListener('abort', () => r(), { once: true }))])
+  }
+  /** Is a turn running (any Bot's, a routine's, an invited reply)? Runs that only wait do not count. */
+  working(): boolean {
+    return this.live.size > 0 || this.sides.size > 0 || this.isolated.size > 0 || [...this.aux.values()].some((s) => s.size > 0) || [...this.runs.values()].some((r) => !!r.current)
+  }
 
   /** What a restart left unfinished for a Bot: an unanswered turn, or a checkpoint plan with a next step. */
   private interruptedOf(agent: Agent): { source: Initiator; kind: 'turn' | 'plan' } | undefined {
@@ -1207,7 +1217,7 @@ export class Loop {
     run.resume = { source: resumeSource(left.source, resumedBy === 'owner'), ...(left.source === 'user' ? { plain: true } : {}) }
     this.runs.set(run.sid, run)
     this.ctx.audit.log('resume', agentId, { queued: 0, inflight: left.kind === 'turn', held: 'released' })
-    run.done = this.drain(agentId, run)
+    run.done = this.ctx.boot.quiet ? this.parked(run).then(() => this.drain(agentId, run)) : this.drain(agentId, run)
     return true
   }
 
@@ -1225,6 +1235,7 @@ export class Loop {
           await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { steer: (when) => this.takeSteers(t, run, when) } : {}) })
           run.current = undefined
         }
+        if (ctx.boot.quiet && run.queue.length) await this.parked(run)
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
         const agent = ctx.agents.get(agentId)
@@ -1263,6 +1274,7 @@ export class Loop {
           if (!detached()) this.flushMerges(run)
           if (!detached()) ctx.settings.setTurnModel(agentId, sid, null)
         }
+        if (ctx.boot.quiet && run.queue.length) await this.parked(run) // what waited behind this turn runs after the restart
       }
     } finally {
       // L10: a detached run's held side exchanges go to the newer run, which appends them at a turn boundary; writing them now could land between a tool_use and its tool_result.

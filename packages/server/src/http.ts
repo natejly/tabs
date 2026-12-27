@@ -123,9 +123,31 @@ function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | u
   if (bad.length) throw new HttpError(400, `Unknown tool(s): ${bad.join(', ')}. allowTools takes exact tool names, not wildcards.`)
 }
 
+const appCors = () => cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] })
+const guardBrowsers = async (c: Context, next: () => Promise<void>) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() }
+const cliTokenOf = (ctx: Ctx): string | undefined => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } } // no file, no CLI access: fail closed
+
+/** `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token. */
+const health = (ctx: Ctx, cliToken: string | undefined) => (c: Context) => {
+  const nonce = c.req.query('proof')
+  const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
+  return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+}
+
+/** What a server on hold serves (BOATHOUSE_HOLD_FILE): whether it is there and how far it got. Everything else, before any sign-in, is "not now". */
+export function createHoldApp(ctx: Ctx): Hono {
+  const app = new Hono()
+  app.use('*', guardBrowsers)
+  app.use('*', appCors())
+  app.get('/health', health(ctx, cliTokenOf(ctx)))
+  app.get('/ready', (c) => c.json({ state: ctx.boot.phase, reasons: [] }, 503))
+  app.all('*', (c) => c.json({ error: 'Tabs is being updated and will be back in a moment.' }, 503, { 'Retry-After': '5' }))
+  return app
+}
+
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const cliToken = (() => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } })() // no file, no CLI access: fail closed
+  const cliToken = cliTokenOf(ctx)
   const authenticate = makeAuthenticate(ctx, token, { scoped: true, ...(cliToken ? { cliToken } : {}) })
 
   app.onError((err, c) => {
@@ -137,7 +159,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
+  app.use('*', guardBrowsers)
   // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
@@ -162,14 +184,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
     return next()
   })
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', appCors())
 
-  // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
-  app.get('/health', (c) => {
-    const nonce = c.req.query('proof')
-    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
-    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
-  })
+  app.get('/health', health(ctx, cliToken))
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // unauthenticated besides /health; each authenticates itself (pairing code, the /hooks/:id secret)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
