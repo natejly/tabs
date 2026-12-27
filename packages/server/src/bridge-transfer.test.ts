@@ -87,6 +87,26 @@ test('a daemon without the flag keeps the single-frame read and upload', async (
   } finally { d.stop(); cleanup() }
 })
 
+test('a file read a piece at a time arrives whole; one cut short on the way is an error, and an old helper is told apart', async () => {
+  const { b, cleanup } = rig(true)
+  const d = fakeDaemon(b)
+  try {
+    const body = randomBytes(CHUNK * 3 + 7)
+    let most = 0
+    const file = { size: body.length, read: async (at: number, n: number) => (most = Math.max(most, n), body.subarray(at, at + n)) }
+    await b.uploadFile('m', '/p/f.bin', file, 'approval', T)
+    assert.deepEqual(d.files.get('/p/f.bin'), body)
+    assert.ok(most <= 1024 * 1024)
+    await assert.rejects(b.uploadFile('m', '/p/g.bin', { ...file, size: body.length + 1 }, 'approval', T), /changed while it was being sent/)
+    assert.equal(d.files.has('/p/g.bin'), false)
+  } finally { d.stop(); cleanup() }
+  const old = rig(false), e = fakeDaemon(old.b)
+  try {
+    await assert.rejects(old.b.uploadFile('m', '/p/big.bin', { size: 101 * 1024 * 1024, read: () => assert.fail('read for nothing') }, 'approval', T), /too old to take a file over 100 MB\. Update Tabs there/)
+    assert.deepEqual(e.seen, [])
+  } finally { e.stop(); old.cleanup() }
+})
+
 test('small uploads stay one frame even on a chunked daemon', async () => {
   const { b, cleanup } = rig(true)
   const d = fakeDaemon(b)

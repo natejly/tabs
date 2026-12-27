@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { retitleOpenItem } from '../lib/retitle'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
 import { trashCanvas, trashFile } from '../lib/trashActions'
-import { fileBytes } from '../lib/delivered'
+import { fileBlob } from '../lib/delivered'
 import { exportMarkdown } from '../lib/exportMd'
 import type { ExportFormat } from '../lib/exportDoc'
 import { docDir } from '../lib/embeds'
@@ -25,7 +25,7 @@ const CREW = ' (crew)'
 /** Save a file (or a canvas as HTML) through the browser's download. */
 export async function saveFile(f: Pick<FileRef, 'type' | 'id' | 'name'>): Promise<void> {
   const isFile = f.type === 'file'
-  const b = isFile ? new Blob([(await fileBytes(f.id)).data]) : new Blob([(await api.canvas(f.id)).html], { type: 'text/html' })
+  const b = isFile ? (await fileBlob(f.id)).blob : new Blob([(await api.canvas(f.id)).html], { type: 'text/html' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(b)
   a.download = isFile ? f.name : `${f.name}.html`

@@ -8,8 +8,8 @@
   html.glass:not(.glass-solid) .chat[data-focused] .transcript.transcript {
     --edge-top: calc(var(--g-h-bar) + var(--g-inset) + 12px);
     --edge: calc(var(--edge-top) + var(--s-6)); /* text is gone before the edge and comes in slowly: a straight ramp left it readable right up to the top */
-    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px)));
-    mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px)));
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - var(--gutter-taken, 0px)));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - var(--gutter-taken, 0px)));
   }
 }
 @media not (prefers-reduced-transparency: reduce) {
@@ -27,7 +27,7 @@ html.glass .chat .chat-bar.g-bar .chat-float { top: 2px; right: 2px; gap: 8px; o
 html.glass .chat .chat-float .g-round { width: var(--g-round); height: var(--g-round); border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); }
 html.glass .chat .chat-float .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }
 html.glass .chat .chat-float .g-round.on, html.glass .chat .chat-float .g-round.on:hover { background-color: var(--glass-accent); color: var(--glass-on-accent); }
-html.glass .chat .jump-latest.g-round { position: absolute; bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 16px); z-index: 7; background-color: color-mix(in srgb, var(--surface-2) 92%, transparent); } /* above the plan dock; filled enough that a word under it is not read through the arrow */
+html.glass .chat .jump-latest.g-round { position: absolute; bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 16px + var(--gutter-taken, 0px)); z-index: 7; background-color: color-mix(in srgb, var(--surface-2) 92%, transparent); } /* above the plan dock; filled enough that a word under it is not read through the arrow */
 html.glass .chat .jump-latest.g-round:hover { background-color: var(--surface-hover); }
 
 /* One glass surface encloses both the editor and its controls. */

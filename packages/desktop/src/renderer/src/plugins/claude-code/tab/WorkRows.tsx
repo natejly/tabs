@@ -230,7 +230,7 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
   const reason = w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 80)
   const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? 'Working') : w.status === 'error' ? `Failed${reason ? `: ${reason}` : ''}` : [w.status === 'ok' ? 'Done' : 'Stopped', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : '', took].filter(Boolean).join(' \u00b7 ')
   return (
-    <div className="tl-agent" data-testid="tl-agent" {...(w.status === 'running' ? { 'data-agent-running': '' } : {})}>
+    <div className="tl-agent" data-testid="tl-agent" data-agent-id={w.id} {...(w.status === 'running' ? { 'data-agent-running': '' } : {})}>
       <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={(e) => click(e.metaKey || e.ctrlKey)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); click(true) } }} disabled={!onOpen && !kids.length && !w.detail}>
         <AgentAvatar w={w} engine={engine} />
         <span className="tl-agent-main"><span className="tl-agent-line"><span className="tl-agent-title truncate">{visible(w.label)}</span><SubagentModel w={w} inherited={inherited} engine={engine} known={known} catalog={catalog} /></span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{w.status === 'running' && kids.length ? ` \u00b7 ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>

@@ -7,7 +7,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { secretDest } from './policy.js'
 import { addRepo } from './repos.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
-import { footprint, g, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot } from './scratch.js'
+import { footprint, g, gitDirOf, isScratchDir, removeScratchDir, scratchRoot, sessionCapOf, sizeOf } from './scratch.js'
 import { addEvent, codeBus, config, saveConfig, sessions, type Rec } from './store.js'
 import { keepStarting } from './unsent.js'
 
@@ -254,9 +254,9 @@ export async function deleteScratch(ctx: Ctx, id: string, confirm: boolean): Pro
 export async function enforceCap(ctx: Ctx, id: string): Promise<boolean> {
   const s = cur(ctx, id)
   if (!s?.scratch || !isScratchDir(ctx, s.cwd)) return false
-  const used = await footprint(ctx, id, scratchEnv.sessionCapBytes)
-  if (used <= scratchEnv.sessionCapBytes) return false
-  const text = `This scratch folder is over its size limit (${Number.isFinite(used) ? `${Math.round(used / 1024 / 1024)} MB` : 'a very large number of files'} of ${Math.round(scratchEnv.sessionCapBytes / 1024 / 1024)} MB), so the session was stopped. Delete files in it, or turn it into a project, then resume.`
+  const cap = sessionCapOf(ctx), used = await footprint(ctx, id, cap)
+  if (used <= cap) return false
+  const text = `This scratch folder is over its size limit (${Number.isFinite(used) ? sizeOf(used) : 'a very large number of files'} of ${sizeOf(cap)}), so the session was stopped. Delete files in it, or turn it into a project, then resume.`
   addEvent(ctx, id, { kind: 'note', text })
   if (s.live) await stop(ctx, id).catch(() => {})
   return true

@@ -100,20 +100,17 @@ test('gap 5 switching Bots and back puts the session tab you had in front back, 
   assert.equal(pickActive(items, new Set(['a']), null, 'a'), 'code:s1')
 })
 
-test('task notes: one live line that updates in place; a finished task leaves no row; a failure keeps one line', () => {
+test('task notes: a running task leaves no transcript line (the row above the message box has it), nor does a finished one; a failure or a stop keeps one line', () => {
   const long = 'cd packages/server && sed -i s/a/b/ ' + 'x'.repeat(300)
   const started = [ev({ kind: 'status', state: 'running' }), ev({ kind: 'note', text: `Task started: ${long}` })]
-  const run = buildRows(started, { engine: 'claude-code' }).filter((r) => r.kind === 'task')
-  assert.equal(run.length, 1)
-  assert.ok(run[0]!.text.startsWith('Running: ') && run[0]!.text.length < 100)
+  assert.equal(buildRows(started, { engine: 'claude-code' }).some((r) => r.kind === 'task' || r.kind === 'note'), false, 'running: no transcript line')
   const done = buildRows([...started, ev({ kind: 'note', text: `Task completed: ${long} (The server now reads PATH)` })], { engine: 'claude-code' })
   assert.equal(done.some((r) => r.kind === 'task' || r.kind === 'note'), false, 'finished: no separate row')
-  const two = buildRows([...started, ev({ kind: 'note', text: 'Task started: second' })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
-  assert.equal(two.length, 1, 'several running tasks share one line')
-  assert.match(two[0]!.text, /Running: second \(\+1 more tasks running\)/)
+  const mixed = buildRows([...started, ev({ kind: 'note', text: 'Task started: second' }), ev({ kind: 'note', text: 'Task stopped: second' })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
+  assert.deepEqual(mixed.map((r) => r.text), ['Stopped: second'], 'one stopped, one still going')
   const failed = buildRows([...started, ev({ kind: 'note', text: `Task failed: ${long} (exit 1)` })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
   assert.equal(failed.length, 1)
-  assert.ok(failed[0]!.text.startsWith('Failed: '))
+  assert.ok(failed[0]!.text.startsWith('Failed: ') && failed[0]!.text.length < 100)
   assert.equal(buildRows([...started, ev({ kind: 'status', state: 'idle' })], { engine: 'claude-code' }).some((r) => r.kind === 'task'), false, 'a stopped session has no running task')
 })
 

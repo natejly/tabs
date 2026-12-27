@@ -541,6 +541,10 @@ test('cap: more files than the cap are refused by the tools and not adopted from
     const w = console.warn; console.warn = () => {}
     try { diskFiles(ctx).reconcile(ref(a)) } finally { console.warn = w }
     assert.equal(files(ctx).meta(a).length, 3)
+    assert.equal(diskFiles(ctx).leftOut(ref(a)), 1, 'and it is counted, so the list can say so')
+    fs.rmSync(path.join(dir, '5.md'))
+    diskFiles(ctx).reconcile(ref(a))
+    assert.equal(diskFiles(ctx).leftOut(ref(a)), 0)
   } finally { caps.files = was }
 }))
 

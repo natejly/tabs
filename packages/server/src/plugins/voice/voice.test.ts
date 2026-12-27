@@ -66,6 +66,10 @@ test('speak and transcribe refuse a web or bridge device token and accept an app
     for (const tok of [web, tg]) { assert.equal((await speak(tok)).status, 403); assert.equal((await transcribe(tok)).status, 403) }
     assert.equal((await speak(ios)).status, 200)
     assert.equal((await transcribe(ios)).status, 200)
+    const long = new Uint8Array(12 * 1024 * 1024) // the owner may dictate for longer than a paired device
+    assert.equal((await call('tok', '/api/voice/transcribe', 'audio/webm', long)).status, 200)
+    assert.equal((await call(ios, '/api/voice/transcribe', 'audio/webm', long)).status, 413)
+    assert.equal((await call('tok', '/api/voice/transcribe', 'audio/webm', new Uint8Array(26 * 1024 * 1024))).status, 413)
     assert.equal((await speak('tok')).status, 200)
   } finally { cleanup() }
 })

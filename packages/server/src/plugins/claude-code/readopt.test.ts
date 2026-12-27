@@ -5,12 +5,13 @@ import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { installFake, newRec, say, setup, done, init, type Step } from './fakesdk.js'
+import { Gate, installFake, newRec, say, setup, done, init, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { remote } from './remotespawn.js'
 import { adoptSession, isReconnecting, liveRec, recoverAll, recoverQuick, steer, stop, timing } from './runner.js'
 import { env as runnerEnv } from './runner.js'
-import { env as clock, sessions, type Rec } from './store.js'
+import { runningTasks } from './sdkmsgs.js'
+import { env as clock, events, sessions, type Rec } from './store.js'
 
 const NOW = 1_790_000_000_000
 const RID = 'rid-live-1'
@@ -83,6 +84,60 @@ t('the computer says hello: the process is taken over at the stored offset, with
   assert.ok(liveRec(x.ctx, r.id), 'live again')
   assert.equal(x.ctx.audit.list({ kinds: ['claude_code_restart'], limit: 10 }).length, 0)
   noRelay(x.ctx, r.id)
+})
+
+/** Two things it left running in the background an hour ago, and a call its turn waits for. */
+const HOUR = 3_600_000
+const left = (fg = false): Rec['tasks'] => [
+  { id: 'dev', description: 'pnpm dev', status: 'running', kind: 'local_bash', toolUseId: 'call-dev', startedAt: NOW - HOUR, at: NOW - HOUR },
+  { id: 'log', description: 'errors in the log', status: 'running', kind: 'local_bash', monitor: true, toolUseId: 'call-log', startedAt: NOW - HOUR, at: NOW - HOUR },
+  ...(fg ? [{ id: 'fg', description: 'npm test', status: 'running', kind: 'local_bash', foreground: true as const, toolUseId: 'call-fg', startedAt: NOW - 1000, at: NOW - 1000 }] : []),
+]
+const list = (...ids: string[]) => ({ type: 'system', subtype: 'background_tasks_changed', uuid: 'u', session_id: 'sdk-1', tasks: ids.map((task_id) => ({ task_id, task_type: 'local_bash', description: task_id })) }) as never
+const up = (ctx: Ctx, id: string) => runningTasks(sessions(ctx).get(id)!).map((k) => [k.id, k.startedAt, !!k.monitor])
+const ends = (ctx: Ctx, id: string) => events(ctx, id).flatMap((e) => (e.kind === 'task_end' ? [`${e.toolUseId} ${e.status}`] : []))
+const both = [['dev', NOW - HOUR, false], ['log', NOW - HOUR, true]]
+
+t('what a process that is taken over left running still runs, since when it began, even if the engine does not list it again', [[init()]], async (x) => {
+  const r = x.rec({ state: 'idle', tasks: left() })
+  recoverQuick(x.ctx)
+  assert.deepEqual(up(x.ctx, r.id), both, 'while it is reconnecting')
+  hello(x.ctx, [RID])
+  await waitFor(() => x.fakes.length === 1 && !isReconnecting(r.id))
+  await new Promise((res) => setTimeout(res, 100))
+  assert.deepEqual(up(x.ctx, r.id), both)
+  assert.deepEqual(ends(x.ctx, r.id), [], 'and no card of theirs is ended')
+  await stop(x.ctx, r.id)
+  assert.deepEqual(up(x.ctx, r.id), [], 'they end with the process')
+})
+
+const relist = new Gate()
+t('after a takeover the engine\'s own list decides again: one it still has keeps its start, one that is gone has ended', [[init(), list('dev', 'log'), { wait: relist.promise }, list('log')]], async (x) => {
+  const r = x.rec({ state: 'idle', tasks: left() })
+  recoverQuick(x.ctx)
+  hello(x.ctx, [RID])
+  await waitFor(() => x.fakes.length === 1 && !isReconnecting(r.id))
+  await new Promise((res) => setTimeout(res, 100))
+  assert.deepEqual(up(x.ctx, r.id), both)
+  relist.open()
+  await waitFor(() => up(x.ctx, r.id).length === 1)
+  assert.deepEqual([up(x.ctx, r.id), ends(x.ctx, r.id)], [[both[1]], ['call-dev stopped']])
+})
+
+t('a turn taken over in the middle: what it waited for is over when it ends, even with no list yet; the background work goes on', [[init(), say('done'), done()]], async (x) => {
+  const r = x.rec({ tasks: left(true) })
+  recoverQuick(x.ctx)
+  hello(x.ctx, [RID])
+  await waitFor(() => sessions(x.ctx).get(r.id)!.state === 'idle')
+  assert.deepEqual([up(x.ctx, r.id), ends(x.ctx, r.id)], [both, ['call-fg stopped']])
+})
+
+t('the process is gone after all: nothing it left is running', [[init(), done()]], async (x) => {
+  const r = x.rec({ state: 'idle', tasks: left() })
+  recoverQuick(x.ctx)
+  hello(x.ctx, []) // the daemon runs nothing for it
+  await waitFor(() => !isReconnecting(r.id))
+  assert.deepEqual(up(x.ctx, r.id), [])
 })
 
 t('words sent while it is reconnecting are held and delivered once, after the takeover', [[init()]], async (x) => {

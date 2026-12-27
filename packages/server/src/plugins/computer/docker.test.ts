@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
 import { bindMount, boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
 import { dockerBackend } from './backend.js'
+import { waitFor } from '../../testutil.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -328,6 +329,64 @@ test('idle stop: a box with only sleep and screen daemons stops after idleMs; tm
   procs = SCREEN
   await wait(100)
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a1']])
+})
+
+test("idle stop: a preview's peek caught in the act does not keep the box; a call that comes in between the two looks does", async () => {
+  const PEEK = 'sh -c f=$(mktemp /tmp/s.XXXXXX.png) && scrot -o "$f"\nscrot -o /tmp/s.a.png\n'
+  const stops = (f: ReturnType<typeof idleDocker>) => f.calls.filter((c) => c[0] === 'stop').length
+  const looks: number[] = []
+  const f = idleDocker(() => SCREEN + (looks.push(Date.now()) === 1 ? PEEK : ''))
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 1500 }).exec('a1', 'true')
+  await waitFor(() => stops(f) === 1)
+  assert.equal(looks.length, 2)
+  assert.ok(looks[1]! - looks[0]! < 1490, 'the second look comes soon, not a whole idle time later')
+  let seen = 0
+  const g = idleDocker(() => (seen++ === 0 ? (void box.exec('a1', 'true'), SCREEN + PEEK) : SCREEN))
+  const box = createDockerBox('img', { lazyStart: true, docker: g.docker, idleMs: 100 })
+  await box.exec('a1', 'true')
+  await waitFor(() => stops(g) === 1)
+  assert.equal(seen, 3, 'the second look found it quiet but used, so it waited out another idle time')
+})
+
+/** Boxes by name for the peek tests: a look at `peeked` catches a preview's peek the first time only; `busy` really works. */
+function peekDocker(names: string[], peeked: string[], busy: string[]) {
+  const f = capDocker(names, busy), looks = new Map<string, number>()
+  const docker: DockerFn = async (a, o) => {
+    const r = await f.docker(a, o)
+    if (a[0] !== 'top') return r
+    const n = (looks.get(a[1]!) ?? 0) + 1
+    looks.set(a[1]!, n)
+    return peeked.includes(a[1]!) && n === 1 ? { ...r, stdout: `${r.stdout}sh -c f=$(mktemp /tmp/s.XXXXXX.png) && scrot -o "$f"\nxdotool getdisplaygeometry\n` } : r
+  }
+  return { calls: f.calls, docker, stopped: () => f.calls.filter((c) => c[0] === 'stop').map((c) => c[1]) }
+}
+
+test("app quit: a box a preview is peeking at stops like an idle one, the idle one first (a quit has 3 s); a busy one is left to finish", async () => {
+  const f = peekDocker(['boathouse-box-x1', 'boathouse-box-x2', 'boathouse-box-x3'], ['boathouse-box-x1'], ['boathouse-box-x2'])
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 200 }).stopIdle!()
+  assert.deepEqual(f.stopped(), ['boathouse-box-x3', 'boathouse-box-x1'])
+})
+
+test("cap: a preview's peek does not keep an idle box from making room; a busy box still does", async () => {
+  const f = peekDocker(['boathouse-box-x1', 'boathouse-box-x2'], ['boathouse-box-x1'], ['boathouse-box-x2'])
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, maxRunning: 2, idleMs: 200 }).exec('a1', 'true')
+  assert.deepEqual(f.stopped(), ['boathouse-box-x1'])
+  assert.ok(f.calls.some((c) => c[0] === 'run'), 'the start went through')
+})
+
+test('cap: a box put to use while an earlier one was waited out or stopped is not stopped on an old look', async () => {
+  const [X1, X2] = ['boathouse-box-x1', 'boathouse-box-x2'] as const
+  // The job in x2 begins right after x2's own first look (x1 is busy, so it is waited out), or while x1 is being stopped.
+  for (const c of [{ busy: [X1], max: 2, begins: ['top', X2], stopped: [] }, { busy: [], max: 1, begins: ['stop', X1], stopped: [X1] }] as { busy: string[]; max: number; begins: string[]; stopped: string[] }[]) {
+    const f = capDocker([X1, X2], c.busy)
+    const docker: DockerFn = async (a, o) => {
+      const r = await f.docker(a, o)
+      if (a[0] === c.begins[0] && a[1] === c.begins[1]) c.busy.push(X2)
+      return r
+    }
+    await assert.rejects(createDockerBox('img', { lazyStart: true, docker, maxRunning: c.max, idleMs: 200 }).exec('a1', 'true'), /desktops are running/)
+    assert.deepEqual(f.calls.filter((x) => x[0] === 'stop').map((x) => x[1]), c.stopped)
+  }
 })
 
 test('idle stop: stop() and reset() clear the timer; adoptRunning arms it', async () => {

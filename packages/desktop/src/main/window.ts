@@ -13,6 +13,7 @@ import { watchGlassAccent } from './accent'
 import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
 import { cleanTheme, themeSourceOf, windowBgOf } from './windowLifecycleLogic'
 import { publishChromeMetrics } from './chromeMetrics'
+import { reportShown } from './windowShown'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false
@@ -63,6 +64,7 @@ export const webPreferences = () => ({
 export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   const id = win.webContents.id
   if (mic) micWindows.add(id)
+  reportShown(win)
   // Canvas/Library html runs in frames of these windows; CSP connect-src doesn't cover WebRTC, so keep ICE off the network.
   win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   win.on('closed', () => micWindows.delete(id))

@@ -12,7 +12,7 @@ import { disk } from '../../uploads/blobs.js'
 import { MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
 import { extractNow } from '../../uploads/parse.js'
 import { readUpload } from '../../uploads/multipart.js'
-import { discardStaged } from '../../uploads/blobs.js'
+import { commitBlob, discardStaged, stageBuffer, stageStream } from '../../uploads/blobs.js'
 import { hello, pdf } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, claim, content, type Attachment } from './attach.js'
 import { diskFiles } from './disk.js'
@@ -129,6 +129,67 @@ test('disk nearly full: a clear refusal, and nothing is written', () => withCtx(
   assert.ok(blobs(ctx).every((n) => !n.startsWith('.up-')))
 }))
 
+/** As a web stream that may be cancelled halfway (Readable.toWeb throws then). */
+const web = (src: Readable): ReadableStream<Uint8Array> => { const it = src[Symbol.asyncIterator](); return new ReadableStream({ async pull(c) { const x = await it.next(); if (x.done) c.close(); else c.enqueue(x.value) }, async cancel() { src.destroy() } }, { highWaterMark: 0 }) }
+test('a disk that fills up while a file of unknown length arrives: a clear refusal and no half file', () => withCtx(async ({ ctx, a, app }) => {
+  const real = disk.free
+  let asked = 0
+  disk.free = () => (++asked < 4 ? 10_000 * MB : 300 * MB) // room at the start, gone after some 48 MB
+  try {
+    const r = await app.request('/api/attachments', { method: 'POST', headers: { ...A, 'content-type': CT }, body: web(body(a, 'huge.txt', 200 * MB)), duplex: 'half' } as RequestInit)
+    assert.equal(r.status, 507)
+    assert.match(((await r.json()) as { error: string }).error, /disk is nearly full \(300 MB free/)
+  } finally { disk.free = real }
+  assert.deepEqual(blobs(ctx), [])
+  assert.equal(attachments(ctx).list().length, 0)
+}))
+
+test('a write the system refuses for lack of space reads the same, and leaves nothing', () => withCtx(async ({ ctx }) => {
+  const proto = Object.getPrototypeOf(await fs.promises.open('/dev/null', 'r').then(async (h) => { await h.close(); return h })) as { write: unknown }
+  const was = proto.write
+  proto.write = async () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }) }
+  try { await assert.rejects(stageBuffer(ctx.cfg.dataRoot, Buffer.from('x')), /disk is nearly full/) } finally { proto.write = was }
+  assert.deepEqual(blobs(ctx), [])
+}))
+
+test('a stored original is served a chunk at a time, with its length', { timeout: 120_000 }, () => withCtx(async ({ ctx, app }) => {
+  const total = 300 * MB, piece = Buffer.alloc(MB, 'served\n')
+  const st = await stageStream(ctx.cfg.dataRoot, (function* () { for (let i = 0; i < 300; i++) yield piece })())
+  const id = await commitBlob(ctx.cfg.dataRoot, st)
+  const base = process.memoryUsage()
+  let peak = 0, got = 0
+  const h = crypto.createHash('sha256')
+  const r = await app.request(`/api/blobs/${id}`, { headers: A })
+  assert.equal(r.headers.get('content-length'), String(total))
+  for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) { got += c.length; h.update(c); const m = process.memoryUsage(); peak = Math.max(peak, m.heapUsed + m.arrayBuffers - base.heapUsed - base.arrayBuffers) }
+  assert.equal(got, total)
+  assert.equal(h.digest('hex'), id)
+  assert.ok(peak < 100 * MB, `heap + buffers grew by ${Math.round(peak / MB)} MB while sending 300 MB`)
+}))
+
+test('bodies held in memory stay capped at 64 MB; only the routes that write to disk take more, and only from a signed-in caller', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => {
+  const send = (method: string, url: string, headers: Record<string, string>, mb: number) => {
+    let left = mb, read = 0
+    const src = new ReadableStream<Uint8Array>({ pull(c) { if (!left--) return c.close(); read++; c.enqueue(new Uint8Array(MB)) } }, { highWaterMark: 0 })
+    return Promise.resolve(app.request(url, { method, headers, body: src, duplex: 'half' } as RequestInit)).then(async (r) => ({ status: r.status, error: ((await r.json()) as { error: string }).error, read: () => read }))
+  }
+  const json = { ...A, 'content-type': 'application/json' }
+  assert.equal((await app.request('/api/sendPrompt', { method: 'POST', headers: { ...json, 'content-length': String(65 * MB) }, body: '{}' })).status, 413)
+  const chunked = await send('POST', '/api/sendPrompt', { ...json, 'transfer-encoding': 'chunked' }, 80)
+  assert.equal(chunked.status, 413)
+  assert.match(chunked.error, /too large to send in one request/)
+  assert.ok(chunked.read() < 70, 'reading stopped at the cap')
+  const f = diskFiles(ctx).list(a)[0]
+  assert.equal(f, undefined)
+  const save = await send('PUT', '/api/files/none/office?baseVersion=1', { ...A, 'transfer-encoding': 'chunked' }, 80)
+  assert.equal(save.status, 404) // past the cap check, to the route's own answer
+  const stranger = await send('PUT', '/api/files/none/office?baseVersion=1', { 'transfer-encoding': 'chunked' }, 80)
+  assert.equal(stranger.status, 401)
+  assert.equal(stranger.read(), 0, 'nothing of it was read')
+  const up = await send('POST', '/api/attachments', { 'content-type': CT, 'transfer-encoding': 'chunked' }, 80)
+  assert.deepEqual([up.status, up.read()], [401, 0])
+}))
+
 test('pdf over the text budget keeps whole pages and says the full file is attached', async () => {
   const r = await extractNow('pdf', pdf(['first page text', 'second page text', 'third']), 20)
   assert.equal(r.pages, 3)
@@ -162,4 +223,28 @@ test('request builder: many huge PDFs and lots of text never exceed the request 
   assert.match(note, /attachment_read \{id, from\?, to\?, page\?, sheet\?, query\?\}/)
   assert.match(note, /id t11: "big11\.md" \(text, 488 KB\): not shown here/)
   assert.deepEqual(r.history.map((b) => b.type), r.history.map(() => 'text'))
+}))
+
+test('an attachment is said to be missing from the Bot\'s computer only when it is, with the real reason', () => withCtx(async ({ ctx, a, app }) => {
+  const send = async (name: string, bytes: Buffer) => {
+    const f = new FormData()
+    f.set('agentId', a); f.set('file', new File([new Uint8Array(bytes)], name))
+    const ref = await (await app.request('/api/attachments', { method: 'POST', headers: A, body: f })).json() as AttachmentRef
+    claim(ctx, a, [ref.id], ctx.agents.get(a)!.currentSessionId)
+    return ref
+  }
+  const said = async (ref: AttachmentRef) => JSON.stringify((await content(ctx, [ref], { documents: false })).history)
+  const copy = (ref: AttachmentRef) => path.join(ctx.cfg.dataRoot, 'bots', a, 'files', '.attachments', ref.id, ref.name)
+  const empty = await send('empty.txt', Buffer.alloc(0))
+  assert.match(await said(empty), /in your computer at \/home\/box\/files\/\.attachments\/[^/]+\/empty\.txt/)
+  assert.equal(fs.statSync(copy(empty)).size, 0, 'an empty file is there, empty')
+  const free = disk.free
+  const doc = await send('hello.pdf', hello())
+  fs.rmSync(copy(doc))
+  disk.free = () => 0
+  try { assert.match(await said(doc), /not copied to your computer, whose disk is nearly full/) } finally { disk.free = free }
+  fs.rmSync(path.join(blobDir(ctx), attachments(ctx).get(doc.id)!.blobId!)) // the original is gone: the disk has nothing to do with it
+  const gone = await said(doc)
+  assert.match(gone, /not copied to your computer, the copy failed: tell the owner/)
+  assert.doesNotMatch(gone, /disk/)
 }))

@@ -293,6 +293,10 @@ test('resolve: the per-message size is checked before a chat upload is copied in
   const m1 = store(ctx, 's', 'm1.pdf', pdf(), 'owner'), m2 = store(ctx, 's', 'm2.pdf', pdf(), 'owner')
   const before = listMeta(ctx, 's').length
   await assert.rejects(resolve(ctx, 's', [m1.id, m2.id, 'c0'], bot), /at most 20 MB/)
+  const film = path.join(ctx.cfg.dataRoot, 'blobs', 'f'.repeat(64)) // a chat upload may be any size: it is refused without being read
+  fs.mkdirSync(path.dirname(film), { recursive: true }); fs.writeFileSync(film, ''); fs.truncateSync(film, 5 * 1024 ** 3)
+  ctx.store<{ id: string }>('attachments').put({ id: 'film', agentId: bot, name: 'film.mov', mediaType: 'video/quicktime', text: '', blobId: 'f'.repeat(64), createdAt: 1 } as never)
+  await assert.rejects(resolve(ctx, 's', ['film'], bot), /at most 200 MB/)
   assert.equal(listMeta(ctx, 's').length, before, 'nothing was copied in')
 }))
 

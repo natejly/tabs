@@ -395,6 +395,7 @@ test('DOM.setFileInputFiles takes only files the browser staged for this Bot: no
   assert.equal(t.w.sent.length, n, 'nothing reached the page')
   await tab.send('DOM.setFileInputFiles', { files: [mine], backendNodeId: 1 })
   assert.deepEqual(t.w.sent.at(-1), ['DOM.setFileInputFiles', { files: [fs.realpathSync(mine)], backendNodeId: 1 }])
+  await tab.send('DOM.setFileInputFiles', { files: Array(15).fill(mine), backendNodeId: 1 }) // the file chooser of a streamed tab takes as many as the owner picks
   // a host that does not say where uploads live takes none
   const bare = new BotShim({ sessionOf: sess, async openTab() { return t.w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} } })
   const { targetId } = await bare.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
