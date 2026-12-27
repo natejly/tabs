@@ -10,6 +10,10 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
   return () => { ipcRenderer.removeListener(ch, l) }
 }
 
+// Kept here, from before any page code runs, so a page that asks later has the answer (main/windowShown.ts).
+let windowShown = true
+sub('desktop:windowShown', (on: unknown) => { windowShown = on !== false })
+
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.BOATHOUSE_LOWFX },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
@@ -340,5 +344,7 @@ const api: DesktopApi = {
     ipcRenderer.on('desktop:windowHidden', h)
     return () => { ipcRenderer.off('desktop:windowHidden', h) }
   },
+  windowShown: () => windowShown,
+  onWindowShown: (cb) => sub('desktop:windowShown', () => cb()),
 }
 contextBridge.exposeInMainWorld('desktop', api)

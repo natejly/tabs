@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
 import { openNewTab } from '../stage'
@@ -8,7 +8,7 @@ import { openNewTab } from '../stage'
 // The New tab's Computer tile shows a small still of the Bot's screen while the computer is on.
 // The screen is MOCKED: /api/agents/:id/box and /display/screenshot are stubbed at fetch (no real box, scrot or VNC), and the picture is drawn on a canvas in the page.
 const PEEK_MS = 5000 // plugins/computer/useScreenPeek.ts
-type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[] }
+type Scr = { box: string; shot: number; shots: number; peeks: number; writes: string[]; sockets: string[]; /** /box requests made, for any Bot. */ boxes: number; /** How long /box and a peek take to answer (ms); a hung /box answers when `boxHung` is false again. */ boxMs: number; shotMs: number; boxHung: boolean }
 const scr = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { __scr: Scr }).__scr }))
 const set = (page: Page, patch: Partial<Scr>) => page.evaluate((p) => { Object.assign((window as unknown as { __scr: Scr }).__scr, p) }, patch)
 
@@ -22,7 +22,8 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
     g.fillStyle = '#d0d0d0'; g.fillRect(60, 40, 360, 22)
     g.fillStyle = '#222'; g.font = '16px sans-serif'; g.fillText('Mock screen', 76, 100)
     const jpeg = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.8))
-    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [] }
+    const s: Scr = { box, shot: 200, shots: 0, peeks: 0, writes: [], sockets: [], boxes: 0, boxMs: 0, shotMs: 0, boxHung: false }
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     ;(window as unknown as { __scr: Scr }).__scr = s
     const orig = window.fetch.bind(window)
     const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
@@ -30,12 +31,18 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
       const method = (init?.method ?? 'GET').toUpperCase()
       const base = `/api/agents/${agentId}/`
+      if (/^\/api\/agents\/[^/]+\/box$/.test(url.pathname)) s.boxes++
       if (url.pathname.startsWith(`${base}box`) || url.pathname.startsWith(`${base}display`)) {
         if (method !== 'GET') { s.writes.push(`${method} ${url.pathname}`); return json({ error: 'stub' }, 409) }
-        if (url.pathname === `${base}box`) return json({ state: s.box, provider: 'stub', label: 'stub' })
+        if (url.pathname === `${base}box`) {
+          if (s.boxMs) await wait(s.boxMs)
+          while (s.boxHung) await wait(50)
+          return json({ state: s.box, provider: 'stub', label: 'stub' })
+        }
         if (url.pathname === `${base}display/screenshot`) {
           s.shots++
           if (url.searchParams.get('peek') === '1') s.peeks++
+          if (s.shotMs) await wait(s.shotMs)
           if (s.box !== 'running' || s.shot === 204) return new Response(null, { status: 204 }) // what the server answers a peek when the screen is off
           return s.shot === 200 ? new Response(jpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } }) : json({ error: 'stub' }, s.shot)
         }
@@ -47,17 +54,39 @@ async function stubScreen(page: Page, agentId: string, box: string): Promise<voi
   }, { agentId, box })
 }
 const shoot = async (page: Page, name: string) => { const p = shotPath('bot-screen-preview', `${name}.png`); mkdirSync(dirname(p), { recursive: true }); await page.screenshot({ path: p }) }
-/** No look for longer than one refresh: the polling is off. */
+/** No look, and no question whether the computer is on, for longer than one refresh: the polling is off. */
 async function expectQuiet(page: Page): Promise<void> {
   await page.waitForTimeout(500) // a look already on its way lands
-  const before = (await scr(page)).shots
+  const { shots, boxes } = await scr(page)
   await page.waitForTimeout(PEEK_MS + 1500)
-  expect((await scr(page)).shots).toBe(before)
+  const now = await scr(page)
+  expect({ shots: now.shots, boxes: now.boxes }).toEqual({ shots, boxes })
+}
+/** The real app window: 'close' is the window's own close button (the app stays in the tray). */
+const win = (app: ElectronApplication, act: 'close' | 'minimize' | 'restore' | 'show') => app.evaluate(({ BrowserWindow }, a) => {
+  const w = BrowserWindow.getAllWindows().find((x) => !/#\/(quick|overlay)/.test(x.webContents.getURL()))!
+  if (a === 'show') w.showInactive(); else w[a]()
+}, act)
+const onScreen = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !/#\/(quick|overlay)/.test(x.webContents.getURL()))!; return w.isVisible() && !w.isMinimized() })
+/** Watches the Computer tile's height on whatever New tab is showing; 0 while a New tab shows without the tile. Returns every height it had, in order. */
+async function watchTile(page: Page): Promise<() => Promise<number[]>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __tile?: number[]; __tileTimer?: number }
+    clearInterval(w.__tileTimer)
+    const seen: number[] = (w.__tile = [])
+    w.__tileTimer = window.setInterval(() => {
+      const p = document.querySelector<HTMLElement>('[data-testid="newtab"]')
+      if (!p?.offsetParent) return
+      const h = Math.round(p.querySelector('.ntp-tile')?.getBoundingClientRect().height ?? 0)
+      if (seen.at(-1) !== h) seen.push(h)
+    }, 8)
+  })
+  return () => page.evaluate(() => { const w = window as unknown as { __tile: number[]; __tileTimer?: number }; clearInterval(w.__tileTimer); return w.__tile })
 }
 
 const parts = (page: Page) => { const ntp = page.getByTestId('newtab'); const tile = ntp.getByRole('option', { name: /Throwaway's computer/ }); return { ntp, tile, peek: tile.getByTestId('ntp-screen-preview') } }
 
-test('screen on: the Computer tile holds a preview; clicking it opens the screen tab; looks stop when the page or the window is hidden or the page is closed', async ({ page, env }, info) => {
+test('screen on: the Computer tile holds a preview; clicking it opens the screen tab; looks stop when the page is hidden or closed', async ({ page, env }, info) => {
   test.setTimeout(120_000)
   await stubScreen(page, env.throwaway, 'running')
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -90,15 +119,9 @@ test('screen on: the Computer tile holds a preview; clicking it opens the screen
   await expect(ntp.locator('.ab-drop').getByRole('option', { name: /Throwaway's computer/ })).toBeVisible()
   await expect(ntp.locator('.ab-drop').getByTestId('ntp-screen-preview')).toHaveCount(0)
   await ntp.getByRole('combobox').fill('')
-  // It refreshes while the page shows, and not while the window is hidden.
+  // It refreshes while the page shows.
   const first = (await scr(page)).shots
   await expect.poll(async () => (await scr(page)).shots, { timeout: PEEK_MS * 2 + 2000 }).toBeGreaterThan(first)
-  const winHidden = (h: boolean) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, h)
-  await winHidden(true)
-  await expectQuiet(page)
-  const away = (await scr(page)).shots
-  await winHidden(false)
-  await expect.poll(async () => (await scr(page)).shots, { timeout: 2000 }).toBeGreaterThan(away) // at once, not at the next tick
   // Looking only: every request was a peek, nothing was written to the computer and no screen socket was opened.
   const s = await scr(page)
   expect(s.peeks).toBe(s.shots)
@@ -154,7 +177,14 @@ test('the preview follows the screen: it goes when the screen turns off or a loo
   await expect(peek).toBeVisible()
   const wait = { timeout: PEEK_MS * 2 + 2000 }
   const live = (on: boolean) => expect(tile).toHaveAttribute('aria-label', `Throwaway's computer${on ? ', Live' : ''}`, wait)
-  // The computer runs but has no picture to give (display asleep, or the look fails): the plain tile, quietly.
+  // One failed look is no reason to fold the tile up: the picture it has stays, and the next look replaces it.
+  const n0 = (await scr(page)).shots
+  await set(page, { shot: 500 })
+  await expect.poll(async () => (await scr(page)).shots, wait).toBe(n0 + 1)
+  await page.waitForTimeout(500)
+  expect(await peek.count()).toBe(1) // now, not once the next look is in
+  await set(page, { shot: 200 })
+  // The computer runs but has no picture to give (display asleep, or the looks keep failing): the plain tile, quietly.
   for (const shot of [204, 500]) {
     await set(page, { shot })
     await expect(peek).toHaveCount(0, wait)
@@ -186,4 +216,92 @@ test('the preview follows the screen: it goes when the screen turns off or a loo
   await expect(page.locator('.top-rail .bs-tab[data-kind="computer"]')).toContainText("Throwaway's screen")
   await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0)
   expect((await scr(page)).writes).toEqual([])
+})
+
+test('the window is closed to the tray or minimised: the looks and the question whether the computer is on stop, and both start again at once when it is back', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await stubScreen(page, env.throwaway, 'running')
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openNewTab(page)
+  await expect(parts(page).peek).toBeVisible()
+  for (const [away, back] of [['close', 'show'], ['minimize', 'restore']] as const) {
+    await win(env.app, away)
+    await expect.poll(() => onScreen(env.app)).toBe(false)
+    expect(await page.evaluate(() => document.hidden)).toBe(false) // the app's windows run unthrottled, so the page itself cannot tell
+    await expectQuiet(page)
+    const was = await scr(page)
+    await win(env.app, back)
+    await expect.poll(() => onScreen(env.app)).toBe(true)
+    await expect.poll(async () => { const s = await scr(page); return s.shots > was.shots && s.boxes > was.boxes }, { timeout: 2500 }).toBe(true) // not at the next tick
+    await expect(parts(page).peek).toBeVisible()
+  }
+  // The page itself says it is hidden (a client whose window is throttled): the same.
+  const hide = (h: boolean) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, h)
+  await hide(true)
+  await expectQuiet(page)
+  await hide(false)
+})
+
+test('a server that does not answer whether the computer is on is asked once, not every few seconds', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await stubScreen(page, env.throwaway, 'running')
+  await set(page, { boxHung: true })
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  const before = (await scr(page)).boxes
+  await openNewTab(page)
+  const { tile, peek } = parts(page)
+  await expect.poll(async () => (await scr(page)).boxes).toBeGreaterThan(before)
+  await page.waitForTimeout(500)
+  const asked = (await scr(page)).boxes
+  await page.waitForTimeout(PEEK_MS * 2 + 1000)
+  expect((await scr(page)).boxes).toBe(asked)
+  await expect(tile).toHaveCount(0)
+  await set(page, { boxHung: false })
+  await expect(peek).toBeVisible() // the late answer counts, and the asking goes on
+  await expect.poll(async () => (await scr(page)).boxes, { timeout: PEEK_MS * 2 }).toBeGreaterThan(asked)
+})
+
+test("a crew's New tab has no Computer tile, so it does not ask whether a computer is on", async ({ page, env }) => {
+  await stubScreen(page, env.throwaway, 'running')
+  const { crews } = await (await fetch(`${env.url}/api/crews`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { crews: { id: string }[] }
+  await page.locator('.rail').locator(`[data-id="${crews[0]!.id}"]`).first().click()
+  await expect(page.getByTestId('chat-identity')).toContainText('Crew')
+  const before = (await scr(page)).boxes
+  await openNewTab(page)
+  await expect(page.getByTestId('newtab').locator('.ntp-sec[data-id="library"]')).toBeVisible()
+  await page.waitForTimeout(PEEK_MS + 1500)
+  await expect(page.getByTestId('newtab').locator('.ntp-tile')).toHaveCount(0)
+  expect((await scr(page)).boxes).toBe(before)
+})
+
+test('nothing under the tile moves when the picture lands: its room is held, and a New tab opened later starts at its final height', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await stubScreen(page, env.throwaway, 'running')
+  await set(page, { boxMs: 300, shotMs: 800 })
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  const { tile, peek } = parts(page)
+  /** A fresh New tab, watched until its first picture (or first empty answer) has landed. */
+  const open = async (landed: () => Promise<void>): Promise<number[]> => {
+    const heights = await watchTile(page)
+    const n = (await scr(page)).shots
+    await openNewTab(page)
+    await expect.poll(async () => (await scr(page)).shots, { timeout: 5000 }).toBeGreaterThan(n)
+    await landed()
+    return heights()
+  }
+  const away = async () => { await tile.click(); await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0) }
+  const shown = async () => { await expect(peek).toBeVisible(); await page.waitForTimeout(200) }
+  const first = await open(shown)
+  const full = first.at(-1)!
+  expect(full).toBeGreaterThan(100)
+  expect(first).toEqual([0, full]) // nobody knew this computer: the tile comes with the answer, at its full height
+  await away()
+  expect(await open(shown)).toEqual([full]) // known: there from the first frame
+  await away()
+  // A computer with no picture to give: the room is given back once, and the next page starts as the small button.
+  await set(page, { shot: 204 })
+  const none = async () => { await page.waitForTimeout(1200) }
+  expect(await open(none)).toEqual([full, 32])
+  await away()
+  expect(await open(none)).toEqual([32])
 })

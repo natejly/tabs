@@ -2895,6 +2895,10 @@ export interface DesktopApi {
   onDock?(cb: (item: PopOutItem) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
+  /** Is this window on screen? False when it is closed to the tray or minimised (and, on macOS, fully covered). `document.hidden` cannot say: the app's windows run unthrottled, so a hidden one still reads "visible". */
+  windowShown?(): boolean
+  /** Fires when that changes. Returns an unsubscribe. */
+  onWindowShown?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
   /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */

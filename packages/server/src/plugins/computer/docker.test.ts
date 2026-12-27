@@ -348,6 +348,32 @@ test("idle stop: a preview's peek caught in the act does not keep the box; a cal
   assert.equal(seen, 3, 'the second look found it quiet but used, so it waited out another idle time')
 })
 
+/** Boxes by name for the peek tests: a look at `peeked` catches a preview's peek the first time only; `busy` really works. */
+function peekDocker(names: string[], peeked: string[], busy: string[]) {
+  const f = capDocker(names, busy), looks = new Map<string, number>()
+  const docker: DockerFn = async (a, o) => {
+    const r = await f.docker(a, o)
+    if (a[0] !== 'top') return r
+    const n = (looks.get(a[1]!) ?? 0) + 1
+    looks.set(a[1]!, n)
+    return peeked.includes(a[1]!) && n === 1 ? { ...r, stdout: `${r.stdout}sh -c f=$(mktemp /tmp/s.XXXXXX.png) && scrot -o "$f"\nxdotool getdisplaygeometry\n` } : r
+  }
+  return { calls: f.calls, docker, stopped: () => f.calls.filter((c) => c[0] === 'stop').map((c) => c[1]) }
+}
+
+test("app quit: a box a preview is peeking at stops like an idle one, the idle one first (a quit has 3 s); a busy one is left to finish", async () => {
+  const f = peekDocker(['boathouse-box-x1', 'boathouse-box-x2', 'boathouse-box-x3'], ['boathouse-box-x1'], ['boathouse-box-x2'])
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 200 }).stopIdle!()
+  assert.deepEqual(f.stopped(), ['boathouse-box-x3', 'boathouse-box-x1'])
+})
+
+test("cap: a preview's peek does not keep an idle box from making room; a busy box still does", async () => {
+  const f = peekDocker(['boathouse-box-x1', 'boathouse-box-x2'], ['boathouse-box-x1'], ['boathouse-box-x2'])
+  await createDockerBox('img', { lazyStart: true, docker: f.docker, maxRunning: 2, idleMs: 200 }).exec('a1', 'true')
+  assert.deepEqual(f.stopped(), ['boathouse-box-x1'])
+  assert.ok(f.calls.some((c) => c[0] === 'run'), 'the start went through')
+})
+
 test('idle stop: stop() and reset() clear the timer; adoptRunning arms it', async () => {
   const f = idleDocker(() => SCREEN)
   const box = createDockerBox('img', { lazyStart: true, docker: f.docker, idleMs: 40 })

@@ -168,7 +168,7 @@ export function bindMount(host: string, dest: string): string[] {
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
-/** Between the two looks of an idle stop: longer than a preview's peek takes, shorter than the gap between two of them. */
+/** How long a busy box is looked at again before it counts as working: longer than a preview's peek takes, shorter than the gap between two of them (and than the 3 s a quit gives stopIdle). */
 const SETTLE_MS = 2_000
 /** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
@@ -287,11 +287,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const name = boxName(agentId)
     try {
       if ((await state(agentId)) !== 'running') return
-      if (await running(name)) {
-        // Look again: a preview's peek (display.ts) runs in the box for a moment every few seconds and must not pass for use. What is really working is still there.
-        await new Promise((r) => { setTimeout(r, Math.min(SETTLE_MS, idleMs / 10)).unref() })
-        if (await running(name)) return arm(agentId, idleMs)
-      }
+      if (await working(name)) return arm(agentId, idleMs)
       if (idle.has(agentId)) return // used while we looked: that use armed the next stop
       await preStop(agentId)
       const r = await run(['stop', name])
@@ -328,6 +324,15 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r = await run(['top', name, '-eo', 'args']).catch(() => undefined)
     if (!r || r.code !== 0) return true
     return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity' && !SCREEN_DAEMON.test(l.trim()))
+  }
+  /** `running`, for whoever wants to stop the box: a preview's peek (display.ts) runs in it for a moment every few seconds and must not pass for use, so a busy box is looked at again for a short while. What is really working is still there. */
+  async function working(name: string): Promise<boolean> {
+    const settle = Math.min(SETTLE_MS, idleMs / 10), until = Date.now() + settle
+    while (await running(name)) {
+      if (Date.now() >= until) return true
+      await new Promise((r) => { setTimeout(r, settle / 5) })
+    }
+    return false
   }
 
   /** `docker rename` keeps the home and browser volumes mounted. A failed rename must not start a second, empty computer. */
@@ -415,8 +420,10 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (used([...others]) + w(agentId) > cap) {
       const list = [...others]
       let freed = 0, freedN = 0
-      for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
-        if (await running(n)) continue
+      // Looked at together, so several busy boxes cost the second look's wait once.
+      const looks = list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0)).map((n) => [n, working(n)] as const)
+      for (const [n, look] of looks) {
+        if ((await look) || inflight.get(idOf(n))) continue // in use, or put to use while we looked
         lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
         await preStop(idOf(n))
         await run(['stop', n])
@@ -623,9 +630,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       }),
     /** App quit: stop every box that is running nothing but its screen daemons. Busy ones are left to finish. */
     async stopIdle() {
+      const names = new Set<string>()
       for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])
         for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
-          if (BOX_PREFIXES.some((p) => n.startsWith(p)) && !(await running(n))) { await preStop(boxId(n)); await run(['stop', n]).catch(() => {}) }
+          if (BOX_PREFIXES.some((p) => n.startsWith(p))) names.add(n)
+      // All at once: a quit waits 3 s, and the time a busy box is looked at again must not use up an idle one's turn.
+      await Promise.all([...names].map(async (n) => { if (!(await working(n))) { await preStop(boxId(n)); await run(['stop', n]).catch(() => {}) } }))
     },
     async adoptRunning() {
       for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])

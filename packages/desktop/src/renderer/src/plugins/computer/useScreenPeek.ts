@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../api'
 import { useViewActive } from '../../components/KeepAlive'
+import { onWindowShown, windowShown } from '../../lib/windowShown'
 
 /** How often a preview looks at the Bot's screen (and the New tab asks whether the computer is on). */
 export const PEEK_MS = 5000
@@ -8,24 +9,33 @@ export const PEEK_MS = 5000
 const GAP_MS = 1200
 const lastLook = new Map<string, number>()
 
-export interface ScreenPeek { url: string; width: number; height: number }
+interface Shape { width: number; height: number }
+/** `url` null: the picture is on its way and this is the room it will take. */
+export interface ScreenPeek extends Shape { url: string | null }
+/** What the last look at a Bot's screen found: the picture's shape, or null for no picture. No entry: nobody has looked since its computer came on. */
+const lastShape = new Map<string, Shape | null>()
+/** The room a first picture gets: the shape of a Bot's screen. */
+const SCREEN: Shape = { width: 480, height: 300 }
 
 /**
- * A small still of the Bot's screen for a preview while `on` (its computer is running), refreshed every PEEK_MS while the page and the window are showing.
+ * A small still of the Bot's screen for a preview while `on` (its computer is running), refreshed every PEEK_MS while the page and the window are showing. `known` false: `on` is only what another page last saw, so nothing is asked yet.
  * One screenshot request per look (`?peek=1`, an empty answer when the screen is off): no VNC socket, so no input can reach the screen, and the server does not count it as use,
- * so it never starts the computer or holds off its idle stop. Null until a frame has decoded and whenever the screen is off or the look fails.
- * A page that is only hidden keeps its last frame, so coming back does not move what is under it. Frames are object URLs in memory, revoked when replaced and at the end.
+ * so it never starts the computer or holds off its idle stop. Null when there is no picture: the screen is off, or two looks in a row failed.
+ * Nothing under the picture should move, so its room is held until the first look answers, one failed look keeps the last frame, and so does a page that is only hidden. Frames are object URLs in memory, revoked when replaced and at the end.
  */
-export function useScreenPeek(agentId: string | null, on: boolean): ScreenPeek | null {
-  const [shot, setShot] = useState<(ScreenPeek & { id: string }) | null>(null)
+export function useScreenPeek(agentId: string | null, on: boolean, known = true): ScreenPeek | null {
+  const [seen, setSeen] = useState<{ id: string; pic: (Shape & { url: string }) | null } | null>(null) // null: no answer yet
   const viewActive = useViewActive()
-  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
-  useEffect(() => () => setShot(null), [agentId, on])
+  const none = (id: string) => setSeen((s) => (s?.id === id && !s.pic ? s : { id, pic: null }))
+  useEffect(() => () => { if (seen?.pic) URL.revokeObjectURL(seen.pic.url) }, [seen])
+  useEffect(() => () => setSeen(null), [agentId])
+  // Off: no picture, and none expected the moment it comes on under this page (its screen takes a while). A page opened after that starts with the room held again.
+  useEffect(() => { if (agentId && known && !on) { lastShape.delete(agentId); none(agentId) } }, [agentId, on, known])
   useEffect(() => {
-    if (!agentId || !on || !viewActive) return
-    let dead = false, busy = false
+    if (!agentId || !on || !known || !viewActive) return
+    let dead = false, busy = false, failed = 0
     const look = async () => {
-      if (busy || document.hidden || Date.now() - (lastLook.get(agentId) ?? 0) < GAP_MS) return
+      if (busy || !windowShown() || Date.now() - (lastLook.get(agentId) ?? 0) < GAP_MS) return
       busy = true
       lastLook.set(agentId, Date.now())
       let url: string | null = null
@@ -34,18 +44,23 @@ export function useScreenPeek(agentId: string | null, on: boolean): ScreenPeek |
         const img = new Image()
         if (url) { img.src = url; await img.decode() }
         if (dead) throw new Error('nobody is looking')
-        setShot(url ? { id: agentId, url, width: img.naturalWidth, height: img.naturalHeight } : null) // null: the screen is off
+        failed = 0
+        const shape = url ? { width: img.naturalWidth, height: img.naturalHeight } : null
+        lastShape.set(agentId, shape)
+        if (url && shape) setSeen({ id: agentId, pic: { url, ...shape } })
+        else none(agentId) // the screen is off
       } catch (e) {
         if (url) URL.revokeObjectURL(url)
-        // Too soon after another look: keep the frame we have. Anything else (a broken frame, the server is away): no preview.
-        if (!dead && !(e instanceof ApiError && e.status === 429)) setShot(null)
+        // Too soon after another look: keep what we have. Anything else (a broken frame, the server is away): the second in a row ends the preview.
+        if (!dead && !(e instanceof ApiError && e.status === 429) && ++failed > 1) { lastShape.set(agentId, null); none(agentId) }
       } finally { busy = false }
     }
     const first = setTimeout(() => void look(), Math.max(0, GAP_MS + 20 - (Date.now() - (lastLook.get(agentId) ?? 0))))
-    const timer = setInterval(() => void look(), PEEK_MS)
-    const vis = () => void look()
-    document.addEventListener('visibilitychange', vis)
-    return () => { dead = true; clearTimeout(first); clearInterval(timer); document.removeEventListener('visibilitychange', vis) }
-  }, [agentId, on, viewActive])
-  return on && shot?.id === agentId ? shot : null
+    const timer = setInterval(() => void look(), PEEK_MS), off = onWindowShown(() => void look())
+    return () => { dead = true; clearTimeout(first); clearInterval(timer); off() }
+  }, [agentId, on, known, viewActive])
+  if (!agentId || !on) return null
+  if (seen?.id === agentId) return seen.pic
+  const shape = lastShape.get(agentId)
+  return shape === null ? null : { url: null, ...(shape ?? SCREEN) }
 }
