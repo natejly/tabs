@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 import type { EventOpen } from '../eventline.js'
@@ -80,9 +80,10 @@ export interface ToolCtx {
   widget(type: string, data: unknown, fallback: string): string
   /**
    * Run another enabled tool of this turn through the full pipeline (policy, approval gate, taint, vault, audit, a tool_call card).
-   * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
+   * Resolves with the tool's full text (not spilled), whether it failed, and how the call ended (`denied`: the owner or a policy said no; `cancelled`: stopped, skipped or never answered).
+   * `signal` cancels this one call, its waiting approval card included, while the turn goes on. Absent for owner-clicked runs.
    */
-  callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
+  callTool?(name: string, input: Record<string, unknown>, opts?: { signal?: AbortSignal }): Promise<{ text: string; isError: boolean; status?: ToolStatus }>
   /** Set only by the server from an owner action, never from model input: a card click (`account`) or the fields the owner edited while approving (`edited`). */
   trusted?: Record<string, unknown>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */

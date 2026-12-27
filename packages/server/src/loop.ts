@@ -1935,6 +1935,9 @@ export class Loop {
     return { type: 'tool_result', tool_use_id: u.id, content: k ? k.content || '(empty)' : 'Interrupted by restart', ...(k && !k.isError ? {} : { is_error: true }) }
   }
 
+  /** How each call ended, for a tool that called it (`ToolCtx.callTool`): the model-facing result only says error or not. */
+  private ended = new WeakMap<ToolResult, ToolStatus>()
+
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false, atCall?: ToolCtx['atCall']): Promise<ToolResult> {
     const started = Date.now()
     const { ctx } = this
@@ -1987,7 +1990,9 @@ export class Loop {
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
-      return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
+      const res: ToolResult = { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
+      this.ended.set(res, s)
+      return res
     }
     // Hard gate (also for bridged and subagent calls, which share this path): a Bot in plan mode may only call read-only tools.
     // Owner turns and workers only: a Bot left in Plan mode must not silently refuse its own routines' writes.
@@ -2192,10 +2197,10 @@ export class Loop {
           if (th) thumb = th
         },
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
-        callTool: async (name, input) => {
+        callTool: async (name, input, opts) => {
           full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent, t.mSessionId)), model: ctx.settings.modelFor(t.agent, t.mSessionId), session: t.mSessionId, all: true })
-          const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
-          return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error }
+          const r = await this.runTool(opts?.signal ? { ...o, signal: AbortSignal.any([signal, opts.signal]) } : o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
+          return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error, status: this.ended.get(r) }
         },
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
