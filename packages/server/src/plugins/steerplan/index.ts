@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped } from '../../gateapi.js'
-import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
+import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, forgetStale, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, staleCheck, takeRevise, wakeReminder } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
 const holds = new Map<string, Set<() => void>>()
@@ -30,6 +30,7 @@ const steerplan: PluginManifest = {
   alwaysOn: true,
   // Stop marks the card stopped and takes every in_progress step back to pending (with the reason), so nothing is left spinning; the Bot resumes at the first unfinished step.
   onInterrupt(ctx, t) {
+    forgetStale(t.sessionId)
     const card = latestCard(ctx, t.agentId, t.sessionId)
     if (!card || !card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) return
     const todos = card.body.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const, reason: 'Stopped before it finished' } : x)
@@ -131,7 +132,7 @@ const steerplan: PluginManifest = {
       return c.json({ ok: true })
     })
   },
-  async stepBoundary(ctx, t, { signal, since }) {
+  async stepBoundary(ctx, t, { round, signal, since }) {
     const sid = t.mSessionId
     const clear = () => { saveSteer(ctx, sid, { ...loadSteer(ctx, sid), paused: false, pausedAt: undefined }); markPause(ctx, t.tAgentId, t.tSessionId, undefined) }
     captureProposal(ctx, t.agent.id, sid, t.tSessionId) // a replan turn's todo_write becomes a proposal, not the plan
@@ -154,6 +155,8 @@ const steerplan: PluginManifest = {
     if (loadSteer(ctx, sid).replan?.status === 'proposed' && latestCard(ctx, t.agent.id, t.tSessionId)?.body.replan) notes.push('<replan-request>The owner will review your new plan. Do not run any step. Reply with one short sentence.</replan-request>')
     const revise = takeRevise(ctx, t.agent.id, t.tSessionId)
     if (revise) notes.push(revise)
+    const late = t.mSessionId === t.tSessionId ? staleCheck(ctx, t.agent.id, t.tSessionId, round, since) : undefined // a side turn is told to leave the main turn's work alone
+    if (late && !notes.length) notes.push(late) // any other note here already carries the plan
     return notes.length ? { notes } : undefined
   },
   /** The owner's next turn after changes made while nothing ran, and the replan request itself. */
@@ -163,8 +166,14 @@ const steerplan: PluginManifest = {
     const text = own.length ? own.join('\n') : planReminder(ctx, agent.id, m.t.tSessionId) // an open plan the Bot has not touched since is reminded; the owner's own changes already carry the plan
     return text ? { text } : undefined
   },
+  /** The plan as it stands when the Bot reads a background result: it may have finished the plan since the job ended. */
+  wakeNotes(ctx, agent, m) {
+    const text = (m.text.includes('<plan-update>') ? planReminder : wakeReminder)(ctx, agent.id, m.t.tSessionId) // a worker that ended its own step has said so
+    return text ? { text } : undefined
+  },
   /** A turn that ended with a pause still pending (no boundary came) must not leave the next one paused. */
   turnEnd: async (ctx, t) => {
+    if (t.mSessionId === t.tSessionId) forgetStale(t.tSessionId)
     takeRevise(ctx, t.agent.id, t.tSessionId) // a revise ask that met no boundary is stale by the next turn (its notes carry the plan)
     if (!captureProposal(ctx, t.agent.id, t.mSessionId, t.tSessionId)) dropUnanswered(ctx, t.agent.id, t.mSessionId, t.tSessionId)
     const st = loadSteer(ctx, t.mSessionId)
