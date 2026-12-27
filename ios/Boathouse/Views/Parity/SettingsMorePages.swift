@@ -138,29 +138,49 @@ struct TuningSettingsView: View {
     @State private var loaded = false
     @State private var error: String?
 
+    // In parts throughout: as one expression CI's Swift gives up type-checking the page.
     var body: some View {
+        saving
+            .onChange(of: stall) { _, v in save("jobStallMin", v) }
+            .onChange(of: persistence) { (_: String, v: String) in saveValue("persistence", .string(v)) }
+    }
+
+    private var saving: some View {
+        page
+            .onChange(of: rounds) { _, v in save("maxRounds", v) }
+            .onChange(of: sub) { _, v in save("subagentMaxRounds", v) }
+            .onChange(of: parallel) { _, v in save("subagentMaxConcurrent", v) }
+    }
+
+    private var page: some View {
         Form {
-            if state.limited { Section { LimitedNote(what: "change the step limits") } }
-            if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
-            Section {
-                Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200).disabled(state.limited)
-                Picker("Persistence", selection: $persistence) { ForEach(SettingChoices.persistence, id: \.self) { Text($0.capitalized).tag($0) } }
-                Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100).disabled(state.limited)
-                Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10).disabled(state.limited)
-                Stepper("Job stall: \(stall) min", value: $stall, in: 1...240)
-            } header: { Text("Agent loop") } footer: { Text("Steps are model rounds, each of which may call tools. Persistence is how hard a Bot keeps trying other routes before it gives up. A job stall wakes the Bot when a background job's log stops growing.") }
+            notes
+            limits
         }
         .disabled(!loaded || !state.canWrite)
         .parityChrome("Tuning")
         .task { await load() }
-        .onChange(of: rounds) { _, v in save("maxRounds", .number(Double(v))) }
-        .onChange(of: sub) { _, v in save("subagentMaxRounds", .number(Double(v))) }
-        .onChange(of: parallel) { _, v in save("subagentMaxConcurrent", .number(Double(v))) }
-        .onChange(of: stall) { _, v in save("jobStallMin", .number(Double(v))) }
-        .onChange(of: persistence) { _, v in save("persistence", .string(v)) }
     }
 
-    private func save(_ key: String, _ v: JSONValue) { if loaded { writeSetting(state, ["loop": .object([key: v])]) } }
+    @ViewBuilder private var notes: some View {
+        if state.limited { Section { LimitedNote(what: "change the step limits") } }
+        if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+    }
+
+    private var limits: some View {
+        Section { steppers } header: { Text("Agent loop") } footer: { Text("Steps are model rounds, each of which may call tools. Persistence is how hard a Bot keeps trying other routes before it gives up. A job stall wakes the Bot when a background job's log stops growing.") }
+    }
+
+    @ViewBuilder private var steppers: some View {
+        Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200).disabled(state.limited)
+        Picker("Persistence", selection: $persistence) { ForEach(SettingChoices.persistence, id: \.self) { Text($0.capitalized).tag($0) } }
+        Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100).disabled(state.limited)
+        Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10).disabled(state.limited)
+        Stepper("Job stall: \(stall) min", value: $stall, in: 1...240)
+    }
+
+    private func save(_ key: String, _ v: Int) { saveValue(key, .number(Double(v))) }
+    private func saveValue(_ key: String, _ v: JSONValue) { if loaded { writeSetting(state, ["loop": .object([key: v])]) } }
 
     private func load() async {
         do {
