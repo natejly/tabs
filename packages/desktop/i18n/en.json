@@ -2277,6 +2277,7 @@
   "Max": "Max",
   "Max turns": "Max turns",
   "Maximize": "Maximize",
+  "May not be a memory": "May not be a memory",
   "Maybe": "Maybe",
   "Me": "Me",
   "Me + Them": "Me + Them",
@@ -2668,7 +2669,6 @@
   "Not now": "Not now",
   "Not now: deny this request (Esc)": "Not now: deny this request (Esc)",
   "Not open": "Not open",
-  "Not part of the list": "Not part of the list",
   "Not priced": "Not priced",
   "Not reachable": "Not reachable",
   "Not running": "Not running",
@@ -3506,6 +3506,7 @@
   "Review all {n}": "Review all {n}",
   "Review and pull requests": "Review and pull requests",
   "Review and try again": "Review and try again",
+  "Review carries on where you left off. Change the text to start over.": "Review carries on where you left off. Change the text to start over.",
   "Review changes": "Review changes",
   "Review comment": "Review comment",
   "Review comments": "Review comments",
@@ -4046,6 +4047,7 @@
   "Skip quiet checks with OpenAI": "Skip quiet checks with OpenAI",
   "Skip them": "Skip them",
   "Skip them for repositories with heavy nested submodules.": "Skip them for repositories with heavy nested submodules.",
+  "Skip these": "Skip these",
   "Skip to chat": "Skip to chat",
   "Skip, I'll fill it in": "Skip, I'll fill it in",
   "Skipped": "Skipped",
@@ -5412,9 +5414,9 @@
     "other": "{n} messages"
   },
   "{n} min": "{n} min",
-  "{n} more did not fit. Save these, then review the same text again.": {
-    "one": "{n} more did not fit. Save these, then review the same text again.",
-    "other": "{n} more did not fit. Save these, then review the same text again."
+  "{n} more did not fit. They come up next.": {
+    "one": "{n} more did not fit. It comes up next.",
+    "other": "{n} more did not fit. They come up next."
   },
   "{n} ms": "{n} ms",
   "{n} notes": {

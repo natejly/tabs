@@ -2,13 +2,15 @@ import { test, expect } from '../fixtures'
 import { openBotEditor } from '../settingsNav'
 
 type Line = { text: string; source?: string; scope: string }
+/** Projects may share a server. Base 36: one 13-digit timestamp in ten passes the card number check, and memory refuses it. */
+const tagOf = (project: string) => `${project}-${Date.now().toString(36)}`
 
 test('import from another assistant: copy the prompt, paste the answer, untick, save; nothing is stored before that', async ({ page, env }, info) => {
   info.annotations.push({ type: 'allow-console-error', description: '413' }) // the over-long paste below
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string; kind: string }[]
   const bot = bots.find((a) => a.name === 'Bot 01' && a.kind === 'bot')!
-  const tag = `${info.project.name}-${Date.now()}` // projects may share a server
+  const tag = tagOf(info.project.name)
   const list = async () => await (await fetch(`${env.url}/api/memories?agentId=${bot.id}`, { headers: h })).json() as Line[]
   expect((await fetch(`${env.url}/api/memories`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bot.id, text: `Has two cats ${tag}` }) })).status).toBe(201)
 
@@ -59,4 +61,47 @@ test('import from another assistant: copy the prompt, paste the answer, untick, 
   const row = page.getByTestId('bot-settings').getByRole('listitem').filter({ hasText: `the cello ${tag}` })
   await expect(row).toContainText('another assistant')
   expect((await list()).filter((l) => l.text.includes(tag)).map((l) => [l.text, l.source])).toEqual([[`Has two cats ${tag}`, 'owner'], [`<b>Plays</b> the cello ${tag}`, 'another assistant']])
+})
+
+test('a paste of more than 200 memories comes up in parts, and a line passed on does not come back', async ({ page, env }, info) => {
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string; kind: string }[]
+  const bot = bots.find((a) => a.name === 'Bot 02' && a.kind === 'bot')!
+  const tag = tagOf(info.project.name)
+  const saved = async () => (await (await fetch(`${env.url}/api/memories?agentId=${bot.id}`, { headers: h })).json() as Line[]).map((l) => l.text).filter((x) => x.includes(tag))
+
+  await openBotEditor(page, bot.id, 'Memory')
+  await page.getByTestId('bot-settings').getByRole('button', { name: 'Import from another assistant…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import from another assistant' })
+  const list = dialog.getByRole('list', { name: 'Memories to import' })
+  await dialog.getByLabel('Paste its answer').fill(Array.from({ length: 405 }, (_, i) => `- Fact ${i} ${tag}`).join('\n'))
+  await dialog.getByRole('button', { name: 'Review' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(200)
+  await expect(dialog.getByText('205 more did not fit. They come up next.')).toBeVisible()
+
+  // Keep only two of the first part.
+  await dialog.getByRole('checkbox', { name: 'Select all' }).uncheck()
+  await expect(dialog.getByRole('button', { name: 'Skip these' })).toBeEnabled()
+  await dialog.getByRole('checkbox', { name: `Fact 3 ${tag}` }).check()
+  await dialog.getByRole('checkbox', { name: `Fact 199 ${tag}` }).check()
+  await dialog.getByRole('button', { name: 'Save 2 memories' }).click()
+  await expect(list.getByRole('listitem').first()).toHaveText(`Fact 200 ${tag}`)
+  await expect(list.getByRole('listitem').first()).toBeInViewport()
+  await expect(list.getByRole('listitem')).toHaveCount(200)
+  expect(await saved()).toEqual([`Fact 3 ${tag}`, `Fact 199 ${tag}`])
+  await page.screenshot({ path: info.outputPath('part2.png') })
+
+  // Closing keeps the place; nothing of the second part is wanted.
+  await dialog.getByRole('button', { name: 'Back' }).click()
+  await expect(dialog.getByText('Review carries on where you left off.')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('carry-on.png') })
+  await dialog.getByRole('button', { name: 'Review' }).click()
+  await expect(list.getByRole('listitem').first()).toHaveText(`Fact 200 ${tag}`)
+  await dialog.getByRole('checkbox', { name: 'Select all' }).uncheck()
+  await dialog.getByRole('button', { name: 'Skip these' }).click()
+
+  await expect(list.getByRole('listitem')).toHaveText([400, 401, 402, 403, 404].map((i) => `Fact ${i} ${tag}`))
+  await dialog.getByRole('button', { name: 'Save 5 memories' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await saved()).toEqual([3, 199, 400, 401, 402, 403, 404].map((i) => `Fact ${i} ${tag}`))
 })

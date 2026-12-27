@@ -1,7 +1,8 @@
-/** `POST /api/memories/import/preview`: a paste split into lines. Nothing is saved; `row` is what each ticked line is sent back with. */
+/** `POST /api/memories/import/preview`: a paste split into lines. Nothing is saved; `row` is what each ticked line is sent back with, `next` is where the part after this one starts. */
 export interface MemoryImportPreview {
   lines: { text: string; aside?: boolean; cut?: boolean; skip?: 'saved' | 'secret' }[]
   more: number
+  next?: number
   row: { scope: 'bot' | 'owner'; agentId: string; source: string }
 }
 
