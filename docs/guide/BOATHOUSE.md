@@ -4,7 +4,7 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 
 ## Concepts
 
-- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New Bot"). Right-click a Bot tile for Details, Bot settings, Start fresh, Duplicate, Export to a file, Pin, Archive and more.
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New Bot"). Right-click a Bot tile for Details, Bot settings, Start fresh, Pin, Archive and more.
 - **Tabby**: the first Bot in the rail. It is your main Bot and the default place to chat.
 - **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+K (Ctrl+K off the Mac). It opens with the banner "Old thread · read only" and no message box.
 - **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
@@ -21,9 +21,7 @@ Every Bot has a look, so Bots are easy to tell apart in the rail, in chat and in
 
 - **Look**: a shape and a color, or a photo you upload. Change it in the Bot's settings (General), where you can also preview its moods.
 - **New Bot flow**: New Bot first asks "What is this Bot for?" (or pick a template: Inbox, Research, Coding). Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
-- **Duplicate a Bot**: right-click it, Duplicate. The copy gets its instructions, model, apps, skills, limits and look, and an empty chat. Chats, memories, files, logins and standing permissions are not copied. Its heartbeat and routines stay off unless you pick them; a webhook, or a routine that belongs to a canvas, an outcome or a watch, stays with the first Bot.
-- **Export a Bot to a file**: right-click it, Export to a file. The window shows what the file holds, and what is left out, before you save it. It never holds passwords, logins, tokens, chats or memories. Read the text before you share it: Tabs cannot tell which other words are private.
-- **Import a Bot from a file**: New Bot, Import from a file. You read the whole file before anything is created. The new Bot starts in Ask first, with **Message other Bots and change shared memory** (Bot settings > General > More) off, and with its apps, heartbeat and routines off unless you pick them. Like every Bot it can open web pages and read what your Bots know about you, so only import a file from someone you trust. A paired phone cannot duplicate, export or import a Bot.
+- **Copy or share a Bot**: right-click it for **Duplicate** or **Export to a file**; New Bot has **Import from a file**. Its setup goes along, never chats, memories, files, logins or standing permissions, and routines stay off unless you pick them. An imported Bot starts in Ask first, and cannot message other Bots or change shared memory until you allow it. Only import a file from someone you trust. Not from a paired phone.
 - Dev mode does not change any of this.
 
 ## Chat basics
@@ -91,7 +89,7 @@ Tabs open beside a Bot's chat: **Details** (recent activity, tasks, routines and
 Memory is permanent and kept as a log of one-line notes. As it grows, older lines are compressed into summaries: a Bot's own memory by the Bot when it is asked to (the memory_nap tool), shared owner memory in the background by the app.
 
 - **Own memory**: for the Bot's own work (tasks, what it learned, project details).
-- **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a turn you started, in a chat that has read nothing untrusted (web pages, email, files from outside). If the chat read outside content in an earlier turn, Start fresh clears that. Otherwise the note goes to the Bot's own memory, and the reply says why. A Bot with **Message other Bots and change shared memory** off can read them and your profile, never change them.
+- **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a turn you started, in a chat that has read nothing untrusted (web pages, email, files from outside). If the chat read outside content in an earlier turn, Start fresh clears that. Otherwise the note goes to the Bot's own memory, and the reply says why.
 - **Notes made after reading outside content** are kept but not quoted in the memory a Bot wakes up with; it sees a placeholder line and can read the note with memory_recall.
 - **Secrets are refused**: API keys, tokens, passwords, private keys, card numbers and values stored in the vault are never saved as memory. Note where a secret lives, not the secret itself.
 - Deleting or editing a memory takes effect in the next turn of every chat; a deleted line does not come back from a cached summary.
@@ -160,8 +158,6 @@ Cards say what will actually happen, in plain words: a title ("Archive 3 emails"
 - With Dev mode on, the card also has a collapsed "Technical details" section with the raw request. Without Dev mode the raw request is never shown. Older cards without a description look as they did before.
 - The activity log shows approvals in one line: the title and the first item.
 - Security: everything on a card is plain text. Nothing a Bot, email or web page supplies is run as HTML or markdown, links open only through the safe external-link path (http/https), and a card must never hide what the tool does.
-
-Plugin authors: give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
 
 ### Coding sessions in bypass-permissions mode
 
@@ -273,7 +269,6 @@ Settings > Agent tuning (Dev mode) has a **Context index** switch (also in a Bot
 - **What stays in the prompt.** Persona, plugin guidance, shared memory, the Bot's own memory and the crew list.
 - **The rule.** The index is not the content. The Bot opens an item (file_read, canvas_read, document_read, conversation_read, skill, output_read) before answering from it. file_read, canvas_read and document_read also take a line range or a heading. `ctx_search {kind?, q}` searches inside everything in the index.
 - **Summaries.** A cheap model writes the one-line summary and the "open when" hint after an item is written, and only again when its content changes. Until then, or when no model is available, the line shows the title and first line. Content that came from outside (the web, connected apps) and stored tool outputs are never summarized or quoted in the prompt; the Bot has to open them, which marks the turn as having read untrusted content.
-- **Measuring it.** `pnpm --filter @boathouse/server eval:ctxindex` plants facts in files, canvases and old chats and compares inline against the index on accuracy, false "I don't have that", tokens, cache reuse and extra tool calls, using a scripted fake model (this also runs in the tests). Set `BOATHOUSE_EVAL_ANTHROPIC_KEY` to a key to also run it against a real Anthropic model; this costs money and is skipped otherwise. `BOATHOUSE_EVAL_MODEL` picks the model.
 
 ## Plugins
 
@@ -388,7 +383,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 **What the Bot does on its own**
 - A long job, a routine, or a wait it starts is registered with the job supervisor, with an end condition and a check interval. You hear when it finishes or stalls. The watch pauses or deletes itself when that job is done.
 - "Every morning", "let me know when", "keep an eye on", and "remind me" become a routine immediately. If the ask is fuzzy, the Bot offers one and waits for a yes.
-- If the Bot says it will check back, or act once something lands, that promise becomes a follow-up. In Act on its own it is scheduled at once (one per time: a second promise for the same minute is taken as the same one). In Ask first and Auto you get a card, and nothing is scheduled until you add it; a card runs out at its time, and at most two wait per Bot.
+- If the Bot says it will check back, or act once something lands, that promise becomes a follow-up: scheduled at once in Act on its own, a card you accept first in Ask first and Auto.
 - Check-ins only arrive for a real change, a decision, or a blocker.
 - After it finishes something you are likely to ask for again, it offers one next step and waits for a yes.
 - The **Daily brief** is a routine pre-loaded on your main Bot (08:00 by default). It lists today's calendar, upcoming deadlines, email that needs you, what's waiting on you in the app, and reminders, and leaves out any section with nothing in it. It is an ordinary routine: run it now, pause it, delete it, or ask the Bot to change its time or instructions. It is created once; deleting or pausing it is never undone.
@@ -459,10 +454,6 @@ The Bot's computer can have a screen. The Computer tab shows it live, and the Bo
 - **Privacy**: no port is published; the screen reaches the app only through the server and your owner token (carried in the websocket subprotocol, never in a URL). Typed text and key presses are not written to the audit log, only their length. The chat keeps a small thumbnail of what the Bot saw; the model keeps only its latest two screenshots. In Dev mode, the audit log shows `computer_action`, `display_control` and `display_view` rows.
 - **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard.
 
-### The box browser (for plugin authors)
-
-Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's volume in `/home/box/.chrome-profile`). Other plugins reach it only through `plugins/computer/browser.ts`: `browserFor(ctx, agentId)` returns `{ ensure, cdp, onStart, view }`. `ensure(agentId)` starts the screen and Chromium and returns `'ready'` or `'unavailable'` (no display image); `cdp(agentId)` returns a client with `send(method, params)` and `close()`, or null when Chromium is not running; `onStart(agentId, cb)` fires when `ensure` newly starts it and returns an unsubscribe. `browserFor` is `ctx.slots.get('browser', { agent })`; the sandbox is reached through `plugins/computer/sandbox.ts`, a thin adapter over the `sandbox` slot (the Docker provider gives its sandbox the `display` and `pipe`).
-
 ## Chrome logins (import from your Mac's Chrome)
 
 A Bot's computer has its own browser, and it is signed in to nothing. In Dev mode, the Bot's Computer tab has **Import from Chrome…**, which copies the logins of sites you choose from Chrome on your Mac into that Bot's browser only.
@@ -474,7 +465,6 @@ A Bot's computer has its own browser, and it is signed in to nothing. In Dev mod
 - **Re-import** replaces a site's cookies (a stale one is overwritten, one Chrome no longer has is removed).
 - **The Bot acts as you.** The Bot sees only the site names ("You are signed in as the owner on: github.com"), never a cookie. Pages it opens are untrusted content as usual. While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first: the first import switches that Bot's "Operate the Bot's screen" and shell approvals to Ask if they were on Always allow or Auto-review (you can turn either back off per Bot). The browser runs as a separate user in the Bot's computer, so the Bot's shell, files and deliveries cannot read the saved logins or reach the browser's DevTools; the Bot can still use the sites through its screen, which is why you should only choose sites you would let it use. This needs the current screen image; a computer on the older image is replaced (its files kept) once it is idle. In the new image the Bot's commands run as an unprivileged user without sudo, so `apt install` no longer works there.
 - **Platforms.** macOS and Chrome only for now; other computers show "Not available yet". Firefox, Safari, Edge, Brave and Arc are not supported. It needs the Tabs desktop app running on the Mac and the Bot's screen.
-- **For plugin authors.** The `chromeimport` plugin has no tools (the Bot cannot start or read an import). The Mac side is the `browser-logins` slot (agent side, macOS only; provider `chrome-macos`); the Bot's browser is reached through `browserFor` (see The box browser). Daemon: `packages/daemon/src/chrome.ts` is the only code that touches Chrome's cookie database and the Keychain.
 
 ## The mark in motion
 
@@ -514,12 +504,12 @@ A crew is a group-chat room: you and several Bots in one chat, with a shared bri
 
 - **ask_bot**: a Bot asks another Bot a question and waits. The other Bot answers privately with its own persona, memory and tools, and cannot ask further Bots. In the chat it is a collapsible "Asked Budget" card that shows Budget's live status, the question, the answer, Budget's tool calls, and a read-only view of the private session. `task` with an agent is the old name and still works.
 - **message_bot**: a Bot posts a message into another Bot's chat or a crew thread without waiting. The receiver sees it as a message "from Planner" (it is a colleague's request, never an instruction from you), is woken to handle it, and the rail shows an unread dot. With replyTo the answer comes back to the sender: as a new message that wakes it, or (the main Bot's routing) as the other Bot's own bubble in the sender's chat. The sender sees an outgoing card "Planner messaged Budget" with live status: Delivered, Budget is thinking, Replied, with the reply threaded under it.
-- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Tabs carries 30 per hour. The card's menu can mute a pair, or stop a Bot from messaging Bots and changing the shared memory; **Message other Bots and change shared memory** in Bot settings > General > More is the same switch. While it is off, other Bots see only the start of its name and a role you wrote yourself, the main Bot's automatic routing skips it, and a Bot it suggests starts in Ask first with this switch off too. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
+- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Tabs carries 30 per hour. The card's menu can mute a pair, or stop a Bot from messaging Bots and changing shared memory (also in Bot settings > General > More); automatic routing then skips it. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
 - **Where to see it all**: every Bot-to-Bot message is in the target chat and in the audit log. A crew's Activity tab lists the messages that involve its members, and Activity (under Settings) lists all of them, with a filter by Bot.
 
 ## The main Bot is the front door
 
-The Tabs agent answers you itself or routes to the Bot or crew that fits best, deciding from each Bot's role line (the first line of its instructions) and what it can use. A Bot that may not message other Bots is skipped; type @ and its name to send it something from here. Routing shows as a small "-> Asked Budget" card with an Open chat button, and Budget's reply appears in the main chat as Budget's own message. Say "you do it" or "ask Mail instead" to override, or open that Bot's chat to talk to it directly. Dev mode > Crew > Concierge routing: Off, Suggest only (each route asks you first) or Auto (default).
+The Tabs agent answers you itself or routes to the Bot or crew that fits best, deciding from each Bot's role line (the first line of its instructions) and what it can use. Routing shows as a small "-> Asked Budget" card with an Open chat button, and Budget's reply appears in the main chat as Budget's own message. Say "you do it" or "ask Mail instead" to override, or open that Bot's chat to talk to it directly. Dev mode > Crew > Concierge routing: Off, Suggest only (each route asks you first) or Auto (default).
 
 ## The rail: Pinned, Crews, Recent, Bench
 

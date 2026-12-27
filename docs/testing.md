@@ -54,6 +54,10 @@ The 4 AM hour runs this scoped check and, separately, the full suite below. This
 
 It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourly.sh`, because one Electron run per spec across four size and theme projects takes too long.
 
+## Context index eval
+
+`pnpm --filter @boathouse/server eval:ctxindex` plants facts in files, canvases and old chats and compares inline against the index on accuracy, false "I don't have that", tokens, cache reuse and extra tool calls, using a scripted fake model (this also runs in the tests). Set `BOATHOUSE_EVAL_ANTHROPIC_KEY` to a key to also run it against a real Anthropic model; this costs money and is skipped otherwise. `BOATHOUSE_EVAL_MODEL` picks the model.
+
 ## CI
 
 `.github/workflows/pr.yml` runs `pnpm typecheck` + `pnpm test:scoped` on pull requests.

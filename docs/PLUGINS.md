@@ -139,6 +139,16 @@ The transcript (`transcript.ts` via `tx.cardOf`, wired in `ctx.ts`) calls the ow
 - Desktop does not read `body.card`. It renders widgets with its own React in `plugins/<id>/widgets.ts(x)` (`renderers`, keyed by widget type).
 - iOS: `WidgetCards.resolve` (`WidgetCards.swift`) uses the SwiftUI view for types in `WidgetCards.custom`, else the server's `card` (`WidgetCardModel(card:)`, lenient decode), else the built-in switch. So a new widget with a `CardSpec` gets a phone card with no Swift change; a bespoke view means adding the type to `custom` and a view in `EntryRow.swift`.
 
+### Approval cards
+
+Give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
+
+### The box browser
+
+Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's volume in `/home/box/.chrome-profile`). Other plugins reach it only through `plugins/computer/browser.ts`: `browserFor(ctx, agentId)` returns `{ ensure, cdp, onStart, view }`. `ensure(agentId)` starts the screen and Chromium and returns `'ready'` or `'unavailable'` (no display image); `cdp(agentId)` returns a client with `send(method, params)` and `close()`, or null when Chromium is not running; `onStart(agentId, cb)` fires when `ensure` newly starts it and returns an unsubscribe. `browserFor` is `ctx.slots.get('browser', { agent })`; the sandbox is reached through `plugins/computer/sandbox.ts`, a thin adapter over the `sandbox` slot (the Docker provider gives its sandbox the `display` and `pipe`).
+
+The `chromeimport` plugin has no tools (the Bot cannot start or read an import). The Mac side is the `browser-logins` slot (agent side, macOS only; provider `chrome-macos`); the Bot's browser is reached through `browserFor` above. Daemon: `packages/daemon/src/chrome.ts` is the only code that touches Chrome's cookie database and the Keychain.
+
 ## 7. Safety
 
 The kernel owns, and plugins cannot change:
@@ -156,7 +166,7 @@ Plugins can only add restrictions:
 Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:
 
 - `plugins/contract.test.ts`: (a) plugins may not import `approvals`, `feel`, `toolpipeline`, `automode` (the pure helpers they need live in `gateapi.ts`, whose export names are pinned), and the built-ins declaring `gate` are pinned; (b) floors/outbound never lower a gate outcome, for every built-in tool, and `untrustedFrom` only adds taint; (c) `checkSafety` holds for every built-in, and boot refuses jobs/threads/start without `halt`; (d) `scopeCtx` throws on the section 4 cases.
-- `plugins/boot.test.ts`: boots every built-in with the throwing scope handler, calls the read hooks, runs Stop all and `stop()`, and fails on any `PluginScopeError` or scope message in the log.
+- `plugins/boot.test.ts`: boots every built-in with the throwing scope handler, calls the read hooks, runs Stop all and `stop()`, and fails on any `PluginScopeError`, scope message or failed `migrate` in the log.
 - `plugins/halt.test.ts`, `jobs.test.ts`, `scopewire.test.ts`: Stop all isolation, job runner, scope wiring.
 
 ## 8. New plugin checklist
