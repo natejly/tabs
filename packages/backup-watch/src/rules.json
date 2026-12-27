@@ -1,0 +1,6 @@
+{
+  "w/": { "lockDays": 35, "deleteDays": 42 },
+  "m/": { "lockDays": 180, "deleteDays": 200 },
+  "locktest/": { "lockDays": 1, "deleteDays": 2 },
+  "live/": {}
+}
