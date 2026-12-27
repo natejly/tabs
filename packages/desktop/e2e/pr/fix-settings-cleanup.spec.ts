@@ -53,7 +53,8 @@ test('no page says Mac or shows a Mac key on another computer', async ({ page })
 // Not saved on change by design: Dev mode changes the pages themselves, quiet hours has its own test above, the two filters only narrow a list,
 // the backup card saves with its Save button, a model server that is not installed is refused with a message, the account
 // pickers and the ACP agent list choose what to add next, one snooze or row-layout menu adds or removes others (so "the third menu" is another one after a reload), "Always allow" asks first, and the autonomy level turns Custom once an area below is changed.
-const SKIP = new Set(['general.dev-mode', 'general.quiet-hours', 'appearance.community-themes', 'voice.models', 'apps.view.backup', 'apps.library-backup', 'models.local-backend', 'models.acp-agents', 'coding.snooze-presets', 'coding.row-layout', 'issues.accounts', 'health.local-exec', 'autonomy.level'])
+// 'autonomy.service' would install a real background service in the account that runs the tests; a test server refuses it.
+const SKIP = new Set(['general.dev-mode', 'autonomy.service', 'general.quiet-hours', 'appearance.community-themes', 'voice.models', 'apps.view.backup', 'apps.library-backup', 'models.local-backend', 'models.acp-agents', 'coding.snooze-presets', 'coding.row-layout', 'issues.accounts', 'health.local-exec', 'autonomy.level'])
 type Ctl = { id: string; kind: 'switch' | 'radio' | 'select'; n: number }
 const loc = (page: Page, c: Ctl): Locator => {
   const row = page.locator(`.settings-page [data-setting="${c.id}"]`).first()
