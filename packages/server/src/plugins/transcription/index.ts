@@ -70,9 +70,9 @@ export function makeTranscription(deps: Deps & WhisperDeps = {}): PluginManifest
       app.post('/api/transcription/local/install', (c) => {
         const no = denyNonOwner(c); if (no) return no
         if (isInstalling()) return c.json({ error: 'busy', message: 'An install is already running.' }, 409)
-        if (!findBrew()) return c.json({ error: 'no_brew', message: 'Homebrew was not found. Run brew install whisper-cpp yourself.' }, 400)
+        if (!findBrew() && !localStatus(ctx).direct) return c.json({ error: 'no_brew', message: 'Homebrew was not found. Run brew install whisper-cpp yourself.' }, 400)
         ctx.audit.log('transcription.local_install', undefined, {})
-        void installWhisper(deps)
+        void installWhisper(deps, ctx)
         return c.json({ ok: true }, 202)
       })
       app.put('/api/transcription/local/model', async (c) => {

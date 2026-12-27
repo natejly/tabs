@@ -33,6 +33,7 @@ export function CommunityThemes({ themes, onChange }: { themes: CustomTheme[]; o
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const seq = useRef(0)
+  const [all, setAll] = useState(false) // a few until asked: the full list pushed the rest of Appearance far down
   const installed = collections(themes)
   const search = useCallback(async (query: string, by: string, offset = 0): Promise<void> => {
     const n = ++seq.current
@@ -63,7 +64,7 @@ export function CommunityThemes({ themes, onChange }: { themes: CustomTheme[]; o
       </form>
       {err && <p className="hint te-err" role="alert">{err}</p>}
       {note && <p className="hint" role="status">{note}</p>}
-      {hits?.map((h) => {
+      {(all ? hits : hits?.slice(0, 4))?.map((h) => {
         const have = installed.get(h.ext)
         const stale = have && have.version !== h.version
         return (
@@ -75,7 +76,7 @@ export function CommunityThemes({ themes, onChange }: { themes: CustomTheme[]; o
         )
       })}
       {hits && !hits.length && !busy && <p className="hint">{t('Nothing matched. Try another word.')}</p>}
-      {hits && hits.length < total && <Button variant="ghost" size="sm" disabled={busy === 'search'} onClick={() => void search(q, sort, hits.length)}>{t('Show more')}</Button>}
+      {hits && (all ? hits.length < total : hits.length > 4) && <Button variant="ghost" size="sm" disabled={busy === 'search'} onClick={() => (all ? void search(q, sort, hits.length) : setAll(true))}>{t('Show more')}</Button>}
       {installed.size > 0 && <h3 className="te-sub">{t('Installed collections')}</h3>}
       {[...installed].map(([ext, c]) => (
         <div key={ext} className="te-item">

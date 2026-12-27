@@ -21,6 +21,8 @@ import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForge
 import { scheduleCall } from './schedtools.js'
 import { callExtra, EXTRA_NAMES, EXTRA_READS, extraTools } from './sessiontools.js'
 import { saveWith } from './save.js'
+import { canOrchestrate } from './orchright.js'
+import { PRIOR_TOOL } from './priorsession.js'
 import { outputBrief, outputLine, parseSchema } from './typedoutput.js'
 import { waitingWord } from './notice.js'
 import { addEvent, repoOf, sessions, type Rec } from './store.js'
@@ -42,7 +44,7 @@ const BRIEF_MAX = 20_000, WAKE_MAX = 16 * 1024
 const S = (description: string) => ({ type: 'string', description })
 
 /** The schedule tools are listed only while the owner's agentSchedules switch is on (and still refuse in scheduleCall if it flips off). */
-export const orchTools = (ctx?: Ctx): McpTool[] => [...allTools(), ...extraTools()].filter((t) => !t.name.includes('scheduled_task') && t.name !== 'schedule_task' || ctx?.settings.get().agentSchedules === true)
+export const orchTools = (ctx?: Ctx, s?: Pick<Rec, 'continuedFrom' | 'forkedFrom'>): McpTool[] => [...allTools(), ...extraTools()].filter((t) => t.name !== PRIOR_TOOL || !!(s?.continuedFrom ?? s?.forkedFrom)).filter((t) => !t.name.includes('scheduled_task') && t.name !== 'schedule_task' || ctx?.settings.get().agentSchedules === true)
 const allTools = (): McpTool[] => [
   { name: 'list_engines', description: 'The coding engines that are ready right now, their models and effort levels, and the limits on delegate_task. Read-only. Call it before choosing an engine or model.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   {
@@ -72,8 +74,7 @@ const allTools = (): McpTool[] => [
   { name: 'task_cancel', description: 'Stop a helper you started. Its worktree and commits stay.', inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { task: S('Helper id') } } },
 ]
 
-/** One level deep, and never for an outside agent's session (untrusted from its first word). */
-export const canOrchestrate = (s: Pick<Rec, 'delegatedBy' | 'parent' | 'taintSources'>): boolean => !s.delegatedBy && !s.parent?.agentId?.startsWith('outside:') && !s.taintSources?.includes('outside-agent')
+export { canOrchestrate }
 
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const need = (v: unknown, name: string): string => { const s = opt(v); if (!s) throw new Error(`"${name}" is required`); return s }
@@ -119,8 +120,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
-  // ponytail: a count of helpers, not a spend budget; upgrade path: charge each helper's cost to the parent's budget
-  // The limits are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
+  // The limits count helpers. They are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
   const pending = starting.get(parent.id) ?? 0
   if (kids(ctx, parent.id).length + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
   const live = liveKids(ctx, parent.id) + pending
@@ -162,7 +162,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     const profile = cur.profile && (cur.engine ?? 'claude-code') === engine ? cur.profile.id : undefined
     const s = await create(ctx, {
       agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: target.kind === 'daemon' ? target.repo.id : cur.repoId, ...(target.kind === 'daemon' ? { machineId: target.machine.id } : {}), prompt: stripForged(task) + (target.kind === 'daemon' ? awayNote(target.machine.label) : ''), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, ...(target.kind === 'daemon' ? {} : { startRef: head }), delegatedBy: cur.id,
-      ...(cur.startMode ? { startMode: cur.startMode } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
+      ...(cur.startMode ? { startMode: cur.startMode, ...(cur.ownerMode ? { ownerMode: true as const } : {}) } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
       parent: { agentId: cur.agentId, name: `session "${cur.title}"` },
     })
     if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)
@@ -183,7 +183,7 @@ const view = (ctx: Ctx, p: Rec): View => ({
   none: NONE,
   gone: () => (liveRec(ctx, p.id) ? undefined : 'This session ended.'),
   // The owner wrote to this session while it waits: a held message goes in at the next step boundary, so the wait must end for it to be read now, not after up to 9 minutes.
-  cut: () => ((liveRec(ctx, p.id) ?? p).held?.some((m) => m.from === 'owner') ? 'The owner sent you a message; stopping the wait. Read it and act on it; the helpers keep running and their results still come to you.' : undefined),
+  cut: () => (!(liveRec(ctx, p.id) ?? p).queuePaused && (liveRec(ctx, p.id) ?? p).held?.some((m) => m.from === 'owner') ? 'The owner sent you a message; stopping the wait. Read it and act on it; the helpers keep running and their results still come to you.' : undefined),
 })
 const NONE = 'No helpers started by this session.'
 
@@ -201,6 +201,7 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       const c = v.pick(args.task)
       touched.id = c.id
       absorb(ctx, parent, c)
+      heard(ctx, parent, c)
       return detail(ctx, c)
     }
     case 'task_send': {
@@ -229,7 +230,9 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       const c = v.pick(args.task)
       touched.id = c.id
       if (ownerActive(c)) throw new Error(`Not stopped: the owner sent "${safe(c.title)}" input in the last 10 minutes, so only they can stop it now. Do not retry.`)
-      await stop(ctx, c.id)
+      quiet.add(c.id) // it asked for this end: no wake to say so
+      try { await stop(ctx, c.id) } finally { quiet.delete(c.id) }
+      heard(ctx, parent, c)
       return `Stopped "${c.title}". Its worktree and commits stay.`
     }
   }
@@ -287,11 +290,27 @@ async function attempt(ctx: Ctx, c: Rec): Promise<{ outcome: string; agent?: str
     const live = !!liveRec(ctx, p.id)
     if (!live && p.state !== 'idle') return p.state === 'running' || p.state === 'waiting' || p.state === 'queued' ? done(`the parent is ${p.state}`, true) : done(`dropped: the parent is ${p.state}`) // not live yet running: sealing its turn or starting; a failed parent is the owner's to resume
     absorb(ctx, p, c)
-    const text = wakeText(c), by = { from: 'system' as const }
+    const text = wakeText(c), by = { from: 'system' as const, wakeOf: c.id }
     if (live) await steer(ctx, p.id, text, 'next', undefined, undefined, by)
     else { const m = await resume(ctx, p.id, text, undefined, undefined, by); if (m) return done(`free memory is ${m.freeMemoryPct}%`, true) }
     return done('delivered')
   } catch (e) { return done(errMsg(e).slice(0, 120), true) }
+}
+
+const asked = new Set<string>()
+/** A helper stopped on a question: its parent hears once, so it does not sit waiting for a result that cannot come yet. Only the owner answers (the card is in the parent's tab). */
+function askedParent(ctx: Ctx, c: Rec, entryId: string): void {
+  const key = `${c.id}:${entryId}`
+  if (asked.has(key)) return
+  asked.add(key)
+  const question = redactSecrets(c.waiting?.title ?? '').slice(0, 300)
+  queueMicrotask(() => void (async () => {
+    const p = liveRec(ctx, c.delegatedBy!) ?? sessions(ctx).get(c.delegatedBy!)
+    if (!p || p.discardedAt || p.continuedOn || p.state === 'stopped') return
+    const text = [`Delegated task ${c.id} "${flat(c.title, 120)}" is waiting on a question only the owner can answer. They see it in this conversation. Do not answer or choose for them: carry on with other work or end your turn, and the result comes back when the helper finishes.`, UNTRUSTED_NOTE, untrusted(c.id, question)].join('\n')
+    if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, { from: 'system' })
+    else if (p.state === 'idle') await resume(ctx, p.id, text, undefined, undefined, { from: 'system' })
+  })().catch(() => {}))
 }
 
 const delivering = new Set<string>()
@@ -319,7 +338,21 @@ export function resumeWakes(ctx: Ctx): void {
   for (const s of sessions(ctx).list()) if (s.wakeOwed && !s.taskWoke) void deliver(ctx, s.id)
 }
 
-const quiet = new Set<string>() // helpers being stopped with their parent: their end is not news to anyone
+const quiet = new Set<string>() // helpers being stopped by or with their parent: their end is not news to anyone
+
+/** The parent has this helper's end already (it read the result, or stopped it): the wake for the same run would say it twice, so it is settled, and one still held behind the parent's turn is taken back. */
+function heard(ctx: Ctx, parent: Rec, child: Rec): void {
+  const c = liveRec(ctx, child.id) ?? sessions(ctx).get(child.id)
+  if (!c || c.live || !TERMINAL.has(c.phase ?? '')) return
+  armed.get(ctx)?.delete(c.id)
+  clearTimeout(retrying.get(c.id)); retrying.delete(c.id)
+  const p = liveRec(ctx, parent.id)
+  const held = p?.held?.filter((m) => m.wakeOf !== c.id)
+  if (p && held && held.length !== p.held!.length) { if (held.length) p.held = held; else { delete p.held; delete p.queuePaused } save(ctx, p) }
+  if (c.taskWoke && !c.wakeOwed) return
+  c.taskWoke = true; delete c.wakeOwed
+  save(ctx, c, true)
+}
 
 /** The owner stopped a session (botwake stoppedByOwner): its helpers stop with it, and theirs, each with a note. One the owner has sent input themselves (`ownerInputAt`, set by their message, steer or keystroke) is theirs now and keeps running. */
 export async function stopHelpers(ctx: Ctx, id: string, seen = new Set([id])): Promise<void> {
@@ -338,6 +371,7 @@ export async function stopHelpers(ctx: Ctx, id: string, seen = new Set([id])): P
 /** Called on every save (save.ts): arms a child while it runs, and once its run is over owes its parent a wake (deliver). A helper whose turn ended in an error stays open and idle: it is over too, so it is closed here (frees its live slot) and the save of that close owes the wake. */
 export function noteChild(ctx: Ctx, s: Rec): void {
   if (!s.delegatedBy || quiet.has(s.id)) return
+  if (s.waiting?.kind === 'question' && s.waiting.entryId) askedParent(ctx, s, s.waiting.entryId)
   const a = armed.get(ctx) ?? (armed.set(ctx, new Set()), armed.get(ctx)!)
   if (s.phase === 'running' || s.live) {
     a.add(s.id); delete s.taskWoke; delete s.wakeOwed

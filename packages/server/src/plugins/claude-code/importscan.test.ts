@@ -6,7 +6,10 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { createApp } from '../../http.js'
-import { isScratch, scanImport } from './importscan.js'
+import { importRecent } from './importconv.js'
+import { isScratch, repositoryOf, scanImport } from './importscan.js'
+import { addRepo } from './repos.js'
+import { events, sessions } from './store.js'
 
 const sh = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, stdio: 'ignore' })
 
@@ -16,7 +19,9 @@ function fixture() {
   const claude = path.join(root, 'claude'), codex = path.join(root, 'codex', 'sessions', '2026', '12', '20')
   fs.mkdirSync(claude, { recursive: true }); fs.mkdirSync(codex, { recursive: true })
   const session = (dir: string, cwd: string, i: number) => { const f = path.join(dir, `abcdefgh-${i}.jsonl`); fs.writeFileSync(f, JSON.stringify({ cwd }) + '\n') }
-  return { root, repo, claude, codex, session }
+  // The fixture lives in the temp folder, which is never offered: judge its paths as if it were somewhere else.
+  const skip = (p: string) => isScratch(path.join('/fixture', path.relative(root, p)), path.join('/fixture', 'home'), '/nonexistent-tmp')
+  return { root, repo, claude, codex, session, skip }
 }
 
 test('scan: counts Claude and Codex conversations per repo, ticks the active ones, skips scratch, added and plain folders', async () => {
@@ -32,9 +37,9 @@ test('scan: counts Claude and Codex conversations per repo, ticks the active one
   const old = process.env.CLAUDE_CONFIG_DIR, oldx = process.env.CODEX_HOME
   process.env.CLAUDE_CONFIG_DIR = f.claude; process.env.CODEX_HOME = path.join(f.root, 'codex')
   try {
-    const rows = await scanImport([added], Date.now(), (p) => isScratch(p, path.join(f.root, 'home'), '/nonexistent-tmp'))
+    const rows = await scanImport([added], Date.now(), f.skip)
     assert.deepEqual(rows.map((r) => [r.label, r.conversations, r.preselected]).sort(), [['busy', 3, true], ['quiet', 1, false]])
-    const aged = await scanImport([added], Date.now() + 40 * 86_400_000, (p) => isScratch(p, path.join(f.root, 'home'), '/nonexistent-tmp'))
+    const aged = await scanImport([added], Date.now() + 40 * 86_400_000, f.skip)
     assert.equal(aged.find((r) => r.label === 'busy')!.preselected, false, 'not active in the last 30 days')
   } finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; if (oldx === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldx; fs.rmSync(f.root, { recursive: true, force: true }) }
 })
@@ -57,5 +62,56 @@ test('import route: owner only, and a folder the scan does not offer is refused'
     const r = await app.request('/api/claude-code/repos/import', { method: 'POST', headers: h, body: JSON.stringify({ paths: [stranger, '/etc'] }) })
     assert.deepEqual(((await r.json()) as { added: string[]; refused: string[] }).refused.sort(), ['/etc', stranger].sort())
     assert.equal((await app.request('/api/claude-code/repos/import-scan')).status, 401)
+  } finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; if (oldx === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldx; fs.rmSync(f.root, { recursive: true, force: true }); cleanup() }
+})
+
+test('scan: skips the home folder and empty transcripts, survives a broken first file, names the origin without its token', async () => {
+  const f = fixture()
+  const home = f.repo('home'), work = f.repo('work')
+  sh(work, 'remote', 'add', 'origin', 'https://someone:secret@github.com/acme/widgets.git')
+  const proj = (n: string) => { const d = path.join(f.claude, 'projects', n); fs.mkdirSync(d, { recursive: true }); return d }
+  f.session(proj('home'), home, 0)
+  for (let i = 0; i < 3; i++) f.session(proj('work'), work, i)
+  fs.writeFileSync(path.join(proj('work'), 'abcdefgh-9.jsonl'), 'not json\n') // read first: names sort newest-first
+  fs.writeFileSync(path.join(proj('work'), 'abcdefgh-8.jsonl'), '')
+  const old = process.env.CLAUDE_CONFIG_DIR, oldx = process.env.CODEX_HOME
+  process.env.CLAUDE_CONFIG_DIR = f.claude; process.env.CODEX_HOME = path.join(f.root, 'codex')
+  try {
+    const rows = await scanImport([], Date.now(), f.skip)
+    assert.deepEqual(rows.map((r) => [r.label, r.conversations, r.repository]), [['work', 4, 'acme/widgets']])
+    assert.equal(repositoryOf('git@github.com:acme/widgets.git'), 'acme/widgets')
+  } finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; if (oldx === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldx; fs.rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('importing conversations: 30 days, broken and empty skipped with a reason, 200 messages keeping the first, a second pass continues', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const f = fixture()
+  const app0 = f.repo('talk')
+  const dir = path.join(f.claude, 'projects', app0.replace(/[^A-Za-z0-9]/g, '-'))
+  fs.mkdirSync(dir, { recursive: true })
+  const chat = (name: string, n: number, ageDays = 1) => {
+    const lines = Array.from({ length: n }, (_, i) => JSON.stringify({ type: i % 2 ? 'assistant' : 'user', cwd: app0, message: { content: i === 0 ? 'the first ask' : `line ${i}` } }))
+    const file = path.join(dir, `${name}.jsonl`)
+    fs.writeFileSync(file, lines.join('\n') + '\n')
+    const at = new Date(Date.now() - ageDays * 86_400_000)
+    fs.utimesSync(file, at, at)
+  }
+  chat('long-0001', 250); chat('short-001', 4, 2); chat('stale-001', 4, 40); chat('empty-001', 0, 3)
+  fs.writeFileSync(path.join(dir, 'empty-002.jsonl'), JSON.stringify({ type: 'user', cwd: app0, isMeta: true, message: { content: 'x' } }) + '\n')
+  fs.utimesSync(path.join(dir, 'empty-002.jsonl'), new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000))
+  const old = process.env.CLAUDE_CONFIG_DIR, oldx = process.env.CODEX_HOME
+  process.env.CLAUDE_CONFIG_DIR = f.claude; process.env.CODEX_HOME = path.join(f.root, 'codex')
+  try {
+    const { repo } = await addRepo(ctx, app0)
+    const agent = ctx.agents.ensureMain().id
+    const first = await importRecent(ctx, repo.path, agent, 1)
+    assert.deepEqual([first.imported, first.waiting, first.older, first.empty], [1, 1, 1, 1])
+    const second = await importRecent(ctx, repo.path, agent, 1)
+    assert.deepEqual([second.imported, second.waiting, second.already], [1, 0, 1])
+    const rec = sessions(ctx).list().find((s) => s.importedFrom?.id === 'long-0001')!
+    const said = events(ctx, rec.id, 0, 1000).filter((e) => e.kind === 'text' || (e.kind === 'note' && e.from === 'imported'))
+    assert.equal(said.length, 200)
+    assert.equal((said[0] as { text: string }).text, 'the first ask')
+    assert.equal((said.at(-1) as { text: string }).text, 'line 249')
   } finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; if (oldx === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldx; fs.rmSync(f.root, { recursive: true, force: true }); cleanup() }
 })

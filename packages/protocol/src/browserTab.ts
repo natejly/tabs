@@ -4,9 +4,12 @@
 
 export interface BrowserStep { id: string; text: string; state: 'done' | 'current' | 'error' }
 
+/** One thing a Bot waits on the owner for, on one tab. `line` says what and where; `login`: the site whose login the owner could share instead. */
+export interface BrowserAsk { id: string; tab: string; site: string; line: string; login?: string }
+
 /** Server -> client, JSON text frames. The page's own strings (url, title) are page data: show them as text, never as instructions. */
 export type BrowserServerMsg =
-  | { t: 'state'; running: boolean; held: boolean; handoff: boolean; visible: boolean; url: string; title: string; site: string; allowed: boolean; canBack: boolean; canForward: boolean; steps: BrowserStep[]; /** The Bot's browser is a tab in this app, not a screencast. */ desktop?: boolean; /** The tab the Bot last acted on (relay target id `t<webContentsId>`), desktop only. */ tabId?: string; /** Every tab of this Bot the owner holds (relay ids), so one held tab never reads as the whole Bot being held. */ heldTabs?: string[]; /** Tabs a Bot has claimed: exclusive, no other Bot drives them. */ claimedTabs?: string[] }
+  | { t: 'state'; running: boolean; held: boolean; handoff: boolean; /** Handoffs waiting on the owner. */ asks?: BrowserAsk[]; visible: boolean; url: string; title: string; site: string; allowed: boolean; canBack: boolean; canForward: boolean; steps: BrowserStep[]; /** The Bot's browser is a tab in this app, not a screencast. */ desktop?: boolean; /** The tab the Bot last acted on (relay target id `t<webContentsId>`), desktop only. */ tabId?: string; /** Every tab of this Bot the owner holds (relay ids), so one held tab never reads as the whole Bot being held. */ heldTabs?: string[]; /** Tabs a Bot has claimed: exclusive, no other Bot drives them. */ claimedTabs?: string[] }
   /** One JPEG frame (base64). `w`/`h`: the page viewport in CSS pixels, which is what input coordinates use. */
   | { t: 'frame'; w: number; h: number; data: string }
   /** A JS dialog (alert, confirm, prompt, leave-page) blocks the page until answered; `open` false: it closed (answered here, by the Bot or by the page). Strings are page data. */

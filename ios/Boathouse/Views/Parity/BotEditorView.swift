@@ -39,7 +39,9 @@ struct BotEditorView: View {
                     }
                     if !agentRoutines.isEmpty {
                         Section("Routines") {
-                            ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                            ForEach(agentRoutines) { r in
+                                RoutineCard(routine: r, changed: { agentRoutines = (try? await state.api?.routines(agentId: id)) ?? agentRoutines })
+                            }
                         }
                     }
                         Section {
@@ -47,11 +49,13 @@ struct BotEditorView: View {
                                 ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) }
                             }
                         } header: { Text("Where it runs") } footer: { Text("Auto uses \(state.serverName.isEmpty ? "the server" : state.serverName) unless a task needs the computer you are using.") }
-                    Section("Permissions") {
+                        .disabled(state.limited)
+                    Section {
                         Picker("Permission level", selection: Binding(get: { PermissionSteps.chatStep(agent, global: state.autonomy) }, set: setPermission)) {
                             ForEach(PermissionSteps.steps, id: \.id) { Text($0.label).tag($0.id) }
                         }
-                    }
+                    } header: { Text("Permissions") } footer: { if state.limited { LimitedNote(what: "change where a Bot runs or what it may do without asking") } }
+                    .disabled(state.limited)
                     lookSection(agent)
                 }
             } else {
@@ -84,7 +88,7 @@ struct BotEditorView: View {
                 HStack { Spacer(); BotCrewmate(agent: preview(agent), size: 96); Spacer() }
                 HStack {
                     Picker("Archetype", selection: $archetype) { ForEach(AvatarSpec.archetypes, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.menu)
-                    Button("Apply") { Task { await applyArchetype() } }.buttonStyle(.bordered).disabled(busy)
+                    Button { Task { await applyArchetype() } } label: { Text("Apply").tapTarget() }.buttonStyle(.borderless).disabled(busy)
                 }
                 if let a = look.archetype { Button("Reset to \(AvatarSpec.archetypes.first { $0.id == a }?.label ?? a) archetype") { Task { await applyArchetype(a) } }.disabled(busy) }
                 PhotosPicker(selection: $photoItem, matching: .images) { Label(look.photo == nil ? "Use a photo" : "Change photo", systemImage: "photo") }

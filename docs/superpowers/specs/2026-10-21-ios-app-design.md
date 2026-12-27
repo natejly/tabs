@@ -1,5 +1,7 @@
 # Boathouse for iPhone
 
+> Later change: all spending limits were removed (daily, per Bot, per provider and feature, crew cost and coding session budgets). What this page says about them is history.
+
 Status: design, 2026-10-21. Plan only, no code. A native SwiftUI client for the Boathouse server running on Nate's Mac, reached only over Tailscale. Nate's answers to the first round of open questions were folded in on 2026-10-21: no Apple Developer account (sideload, push through ntfy), full owner rights for a device token, the phone always in the simplified (non-Tweaker) UI, and desktop parity including Crews and Bots. Nate's second-round answers were folded in on 2026-10-21: push is a generic ping through public ntfy.sh on a long random topic, resume after the kill switch stays Mac-only, `tailscale serve` is confirmed, voice, meetings and live view move to v2, and notification taps fall back to an https link; the toolchain check (iOS 17 / Xcode 16) is still pending.
 
 Survey basis: `build` worktree at 788b00a (`packages/server/src/http.ts`, `loop.ts`, `approvals.ts`, `bridge.ts`, `plugins/notify`, `plugins/files`, `packages/protocol/src/index.ts`, `packages/desktop/src/main/remote.ts`, `notify.ts`, `logic.ts`, and the slots, triggers, vault and viewers specs).

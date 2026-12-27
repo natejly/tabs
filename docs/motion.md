@@ -1,30 +1,91 @@
 # Motion
 
-Tokens live in `packages/desktop/src/renderer/src/motion.css`, which loads after `styles.css` (whose motion values are only fallbacks). No motion library: CSS transitions, `@starting-style`, `linear()` springs, WAAPI for the few JS-driven morphs (read the tokens through `motionToken` / `motionMs` in `lib/motion.ts`, since WAAPI cannot read `var()`).
+Variables live in `packages/desktop/src/renderer/src/motion.css`, which loads after `styles.css` (whose motion values are only fallbacks). CSS transitions, `@starting-style`, `linear()` springs, and WAAPI for the JS-driven moves (read the variables through `motionToken` / `motionMs` in `lib/motion.ts`, since WAAPI cannot read `var()`). No animation library is used directly.
 
-| Token | Value | Use |
+## Rules
+
+- Every animation has a purpose: showing where something came from, confirming a change, or softening a jump. Otherwise none.
+- At most 200ms for things used often, 300ms for big surfaces. Ease out in, faster out. Never `ease-in` except the two panel exits.
+- Only `transform`, `translate`, `scale` and `opacity`. The one exception is `grid-template-rows` for a disclosure or a settled card folding away. No layout animation of long lists (the row mover stops above 40 rows).
+- Interruptible: transitions where something can be toggled twice; nothing waits for an animation to end.
+- Nothing delays typing or a click: closing surfaces unmount at once, and what lingers is click-through.
+- Keyboard changes do not animate (`html[data-input='key']`, `keyDriven()`). The sidebar, the Stage and a tab's page keep their short slide or fade from the keyboard: it shows where a persistent thing went.
+- Nothing moves on first paint (`html[data-still]`, lifted by the first key or click).
+- **Never switch an animation off with `animation: none` under a state that can flip back** (input mode, a data attribute): giving it back replays it. Set `--view-from` / `--view-scale` / `--view-rise` instead.
+- Reduce Motion (the system setting) and Panel animations at 0 (`html[data-motion-off]`) are a full stop: nothing moves or fades. Spinners keep turning.
+- A button darkens while held. Only icon-only buttons and Send also shrink, to `--press-scale` (NM-013, G-07). Rows, cards, tiles, tabs, menu items, wide buttons, menu triggers and Bots do not move.
+
+## Hover and press
+
+One system for the whole app. Tokens are in `ui/primitives.css`, the shared rules in `ui/hover.css`.
+
+| Token | Dark / light | Use |
 | --- | --- | --- |
-| `--ease-out` (`--ease`) | `cubic-bezier(0.23, 1, 0.32, 1)` | The one UI curve: entrances, exits, hover, colour. Never `ease-in`. |
-| `--spring-snappy` | `linear()` spring, 0.6% overshoot | Layout morphs (view transitions), disclosures, chevrons, press release. |
-| `--spring-bouncy` | `linear()` spring, 4.6% overshoot | The Bot character (rail hover lean) and rare first-time moments only. |
-| `--dur-press` / `--dur-btn-press` | `90ms` / `50ms` | Press down. Release is slower (`--dur-btn-release` 220ms): asymmetric on purpose. |
-| `--dur-hover` (`--dur-1`) | `140ms` | Hover and colour. |
-| `--dur-snap` / `--dur-pop` (`--dur-2`) | `160ms` | Scrims, popovers, chevrons, the plan dock. |
-| `--dur-reveal` | `240ms` | Content reveals, Quick Look, the chat drawer opening. |
-| `--dur-spring` | `280ms` | View-transition morphs, rail avatar hover. |
+| `--hv-fill` | text 9% / 6% | A control under the pointer: button, tab, menu item, composer control. |
+| `--hv-card` | text 5% / 3.5% | A row or card under the pointer: tool call, Details row, card, table row. |
+| `--hl-fill` | as `--hv-fill` | The keyboard highlight. Not cleared on touch. |
+| `--hv-edge` | text 22% / 18% | A card's edge under the pointer. |
+| `--ui-sel` / `--ui-pr` | 12% / 9% and 14% / 10% | Selected / held. |
 
-Rules:
+- The fill arrives at once and leaves over `--dur-hover` (100ms). Row actions fade in and out the same way, and stay while their menu is open.
+- A selected item does not change on hover. Touch (`hover: none`) has no hover fill.
+- Rows and cards light up only with `--hv-card` or `--hv-fill`, never another colour (G-18). No layout shift and no cursor change. Inputs get no hover border.
+- Icon-only buttons answer with their glyph (180ms, holds while hovered): it grows to 1.1; a gear turns, a plus spins, Send lifts, a chevron or arrow leans its way. Not on disabled, busy, stop or warning icons, and not on keyboard focus.
+- Anything that moves on hover or press sits in `@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)` under `html:not([data-motion-off]):not([data-lowfx])`. Keyboard focus shows the ring and highlight at once, with no movement.
+- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `BOATHOUSE_LOWFX=1` or `0` forces it.
 
-- UI motion stays under 300ms. Character loops and scroll-to flashes are exempt.
-- Keyboard-driven changes never animate. `html[data-input='key']` (from `lib/inputMode.ts`) gates CSS; `keyDriven()` gates `withMotion` and WAAPI morphs. Arrow-key list selection never slides.
-- Pointer-opened popovers scale from their trigger (`transform-origin` toward it, from `scale: 0.96`), never from `scale(0)`.
-- Reduced motion keeps fades and spinners and drops movement. `styles.css` stops every animation; the fades `motion.css` wants back are re-declared with `!important` in its reduce block.
-- Animate `transform`, `translate`, `scale` and `opacity`. Width, height and margins only where a grid-rows disclosure needs it (`Collapse`).
+## Variables
 
-Layout changes go through `withMotion` (`packages/desktop/src/renderer/src/lib/motion.ts`). That calls the View Transitions API, which is the platform version of a Framer Motion `layout` / `layoutId` animation: the tile's `view-transition-name` is stable, so the same tile springs when it moves, grows, shrinks, or becomes a chip. The rest of the window is not cross-faded. The drag ghost is `.tile-drop-preview` (dashed accent, half of the hovered edge). The tile under the pointer gets `.drop-target`.
+| Variable | Value | Use |
+| --- | --- | --- |
+| `--ease-out` (`--ease`) | `cubic-bezier(0.23, 1, 0.32, 1)` | The one UI curve. |
+| `--spring-snappy` / `--spring-bouncy` | `linear()`, 0.6% / 4.6% overshoot | Tile morphs and chevrons / the Bot character and rare first-time moments. |
+| `--dur-hover` | 100ms | Hover leaving, and colour. |
+| `--dur-release` | 120ms | A held icon button coming back. |
+| `--dur-snap` / `--dur-pop` | 160ms | Scrims, popovers, menus, the command palette, tabs. |
+| `--dur-enter` | 200ms | A sent message, a card, a row, Settings. |
+| `--dur-close` | 120ms | A dialog's dim lifting. |
+| `--dur-reveal` | 240ms | Content reveals, the Library tile preview. |
+| `--dur-spring` | 280ms | View-transition morphs. |
+| `--dur-panel` / `--dur-exit` | `--panel-ms` (200ms) / 75% of it | Sidebar and Stage, in and out (Settings > Appearance > Panel animations). |
 
-Chrome hover does not lift: colour and background only, `--dur-hover`. Presses sink 1px on `translate` (or `scale` 0.94–0.985 on tiles and cards) so they compose with other transforms.
+## What moves
 
-`withMotion` applies the update immediately under reduced motion or when the change came from the keyboard.
+| What | Motion | Time |
+| --- | --- | --- |
+| Dialog | Fade and scale from 0.98, centred; closing by pointer fades the dim and an empty card (`fadeAway`) | 200ms in, 120ms out |
+| Menus and popovers | Fade and scale from 0.96, out of the point of what was clicked (`originFor`); close at once | 160ms |
+| Command palette | Fade and scale from 0.98 (pointer only) | 160ms |
+| Settings, setup | Fade (Settings also scales from 0.985) | 200ms |
+| Tab opens / closes / reorders | New chip rises 8px; closed one fades and shrinks; neighbours slide (FLIP, `lib/stripMotion.ts`) | 160ms |
+| Tab page, chat, page | Fade the first time it shows; going back to one that stayed mounted is instant | 160 to 200ms |
+| Sidebar, Stage | Slide and fade | 200ms in, 150ms out |
+| Sent or arriving message | Rises 6px and fades in | 200ms |
+| Approval card | Rises 6px in; folds away when answered | 200ms |
+| Routines list | New row fades in, the rest slide (`useRowMotion`) | 200ms |
+| Sidebar Bot added | Rises 6px | 240ms |
+| Switch | The knob slides | 100ms |
+| Icon button, Send | Glyph answers the pointer; shrinks while held | 180ms / down at once, 120ms back |
+| Rail Bot, crew | Leans toward the pointer (never for keyboard focus) | 280ms |
+| New tab tiles | Page fades as one; the hover colour leaves softly | 100ms |
 
-Liquid Glass (`html.glass`): the `.g-round` hover and press transitions use the same hover and release tokens and are off under Reduce Motion.
+Deliberately still: keyboard list selection, menu and dialog content, chat history on open, streamed text (no per-word fade), New tab tiles (no stagger).
+
+Layout changes to tiles go through `withMotion` (`lib/motion.ts`), which calls the View Transitions API when the change came from the pointer. While a view transition runs, the elements taking part do not receive clicks, so keep it to tile moves.
+
+## Libraries (checked 2026-12-25)
+
+**Recommendation: stay on plain CSS and WAAPI.** If a feature needs exit animations or shared-element springs that CSS cannot do (drag with momentum, a sheet you can throw), add [Motion](https://motion.dev/docs/react) as a direct dependency and import it through `LazyMotion` with `m`. It is [MIT](https://github.com/motiondivision/motion/blob/main/LICENSE.md), about 33 kB for `motion`, about 5 kB with `LazyMotion`, 3.3 kB for the WAAPI-only `useAnimate` ([sizes](https://motion.dev/docs/react-reduce-bundle-size)), and animates `transform` and `opacity` [off the main thread](https://motion.dev/docs/performance) (not CSS variables). Version 12 is already in `node_modules` through `sileo` (toasts), so it is not a new download, but it is not declared by this package.
+
+| Library | Licence | Notes |
+| --- | --- | --- |
+| [Motion](https://motion.dev) | MIT | Best fit for React; actively released. |
+| [react-spring](https://github.com/pmndrs/react-spring) | MIT | Maintained (10.x); JS springs, on the main thread. |
+| [GSAP](https://gsap.com/community/standard-license/) | Its own no-charge licence, not open source | Free since 2025; timelines we do not need. |
+| [AutoAnimate](https://www.npmjs.com/package/@formkit/auto-animate) | MIT | One-line list motion; `useRowMotion` covers our few lists. |
+| [Rive](https://rive.app/docs/runtimes/runtime-sizes) | MIT runtime | About 567 kB compressed. Only for a designed character. |
+| [Lottie](https://github.com/LottieFiles/dotlottie-web) | MIT | For designer-made clips; we have none. |
+| [NumberFlow](https://www.npmjs.com/package/@number-flow/react) | MIT | Rolling digits; our counters change too often to want it. |
+| [View Transitions](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API), `@starting-style`, `linear()` | platform | What we use. See [clicks during a view transition](https://www.bram.us/2025/01/29/view-transitions-page-interactivity/). |
+
+Guidance followed: Apple's [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) page (brief and precise; no added motion on frequent interactions; never make people wait for an animation; changes listed up to 2025-09-09). Keyboard actions do not animate.

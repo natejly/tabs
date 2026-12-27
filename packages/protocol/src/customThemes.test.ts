@@ -42,8 +42,8 @@ test('theme css blocks every way to load a file', () => {
 })
 
 test('imports a theme file with a variant, a VS Code file, and round-trips an export', () => {
-  const t3 = parseThemeImport(JSON.stringify({ version: 1, name: 'Sea', appearance: 'dark', canvas: '#102030', accent: '#3399ff', colors: { text: 'oklch(0.95 0 0)' }, variants: { light: { canvas: '#ffffff' } }, css: '.dark{color:red}' }))
-  assert.ok('themes' in t3 && t3.themes.length === 2 && t3.themes[1].base === 'light')
+  const own = parseThemeImport(JSON.stringify({ version: 1, name: 'Sea', appearance: 'dark', canvas: '#102030', accent: '#3399ff', colors: { text: 'oklch(0.95 0 0)' }, variants: { light: { canvas: '#ffffff' } }, css: '.dark{color:red}' }))
+  assert.ok('themes' in own && own.themes.length === 2 && own.themes[1].base === 'light')
   const vs = parseThemeImport('{ // c\n "name": "Vs", "type": "dark", "colors": {"editor.background": "#1e1e1e", "editor.foreground": "#d4d4d4",}, "tokenColors": [{"scope": "keyword.control", "settings": {"foreground": "#c586c0"}}, {"scope": ["string"], "settings": {"foreground": "#ce9178"}}] }')
   assert.ok('themes' in vs)
   if ('themes' in vs) { assert.equal(vs.themes[0].t.synKeyword, '#c586c0'); assert.equal(vs.themes[0].t.synString, '#ce9178'); assert.equal(vs.themes[0].base, 'dark') }

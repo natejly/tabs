@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, mcpToolLabel, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, grantName, mcpToolLabel, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
 
 test('approvalTitle: every gated tool gets a specific title with the Bot name, no raw ids', () => {
   for (const [tool, surface] of Object.entries(TOOL_SURFACES)) {
@@ -161,4 +161,13 @@ test('approvalTitleMsg: fixed titles carry a template and the Bot as an argument
   assert.equal(fillMsg(m), "Write a file on Wren's computer")
   assert.deepEqual(approvalTitleMsg({ title: 'Archive 2 emails: now' }, 'Wren'), { id: 'Archive 2 emails: now' }) // a title a tool wrote is its own id
   assert.equal(fillMsg(msgOf('{a} and {b}', { a: 1 })), '1 and {b}')
+})
+
+test('"Always allow" names only what the one granted tool does, on the card and in the Bot\'s list', () => {
+  assert.equal(grantHint({ toolName: 'box_edit_file' }, 'Wren'), 'Stops asking before editing files, in every chat with Wren')
+  assert.equal(grantHint({ toolName: 'memory_note' }, 'Wren'), 'Stops asking before memory note, in every chat with Wren')
+  assert.equal(grantName('box_shell'), 'Running commands on its computer')
+  assert.equal(grantName('host_shell'), 'Running commands on your computer')
+  assert.equal(grantName('box_edit_file'), 'Editing files')
+  assert.equal(grantName('gmail_send'), 'Gmail send')
 })

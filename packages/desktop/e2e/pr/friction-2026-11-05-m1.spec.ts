@@ -165,7 +165,7 @@ test('replies fill the column; fences and paragraphs inside use the full width, 
       expect(Math.abs(m.fence!.width - (m.bub.width - m.padX)), `${k}: fence ${m.fence!.width} = bubble ${m.bub.width} - padding ${m.padX}`).toBeLessThanOrEqual(1)
       expect(m.fence!.width, `${k}: no 536px prose cap (fence ${m.fence!.width})`).toBeGreaterThan(600)
       expect(Math.abs(m.p!.width - m.fence!.width), `${k}: paragraph ${m.p!.width} vs fence ${m.fence!.width}`).toBeLessThanOrEqual(1)
-      // one 720px column since 3285cde9 (--col-w): the fence is the column less the bubble padding
+      // one 720px column since 17efa335 (--col-w): the fence is the column less the bubble padding
       if (k === 'shortfence') expect(Math.round(m.fence!.width), `fence is 960 - ${m.padX} wide at 1280`).toBe(960 - Math.round(m.padX))
     }
     const mix = await ask(page, 'mix')

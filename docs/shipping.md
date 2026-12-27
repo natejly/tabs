@@ -8,7 +8,7 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 - `packages/desktop/electron-builder.config.mjs`: `hardenedRuntime`, `build/entitlements.mac.plist` for the app and helpers, an explicit `binaries` list (native modules, the Claude binary, everything in `.stage/bin` including the `boathouse-wake` and `boathouse-stt` helper apps), targets `dmg`, `zip` and `dir` for arm64, and `notarize` on when either credential set below is present.
 - `packages/desktop/build/afterPack.mjs`: flips Electron fuses before signing (RunAsNode, NODE_OPTIONS and `--inspect` off; asar integrity and only-load-from-asar on).
 - `packages/desktop/build/entitlements.mac.plist`: `allow-jit`, `audio-input`, `device.camera`, `automation.apple-events`, and `personal-information.location` (paired with the `NSLocation*` usage strings in the Info.plist). No library-validation exception, so every bundled binary must be signed with the app's identity. `packages/desktop/build/entitlements.computeruse.plist` (apple-events only) is applied to the Computer Use helper and its binaries via `build/sign.mjs`.
-- `packages/desktop/src/main/updater.ts`: electron-updater against the private GitHub repo `natejly/boathouse`. Runs only in a packaged app that has `BOATHOUSE_GH_TOKEN` in its environment. `BOATHOUSE_UPDATE_CHANNEL=beta` follows prereleases; anything else is stable.
+- `packages/desktop/src/main/updater.ts`: electron-updater against the private GitHub repo `natejly/tabs`. Runs only in a packaged app that has `BOATHOUSE_GH_TOKEN` in its environment. `BOATHOUSE_UPDATE_CHANNEL=beta` follows prereleases; anything else is stable.
 
 ## Linux (local install only)
 
@@ -35,8 +35,8 @@ Ubuntu 23.10 and later block Chromium's sandbox for programs outside the system 
 
 Two different tokens, never the same one:
 
-- Publishing (CI): the workflow's `GITHUB_TOKEN` with `contents: write` is enough to create a release and upload assets in the same repo. A personal token is only needed if releases are published from another repo or machine (fine-grained, Contents: read and write on `natejly/boathouse` only).
-- In-app updates: `BOATHOUSE_GH_TOKEN`, fine-grained, Contents: read-only on `natejly/boathouse`, no other permissions. The updater hands it to `setFeedURL` in memory, never writes it to `app-update.yml`, and the server child process does not inherit it.
+- Publishing (CI): the workflow's `GITHUB_TOKEN` with `contents: write` is enough to create a release and upload assets in the same repo. A personal token is only needed if releases are published from another repo or machine (fine-grained, Contents: read and write on `natejly/tabs` only).
+- In-app updates: `BOATHOUSE_GH_TOKEN`, fine-grained, Contents: read-only on `natejly/tabs`, no other permissions. The updater hands it to `setFeedURL` in memory, never writes it to `app-update.yml`, and the server child process does not inherit it.
 
 ## GitHub Actions secrets
 

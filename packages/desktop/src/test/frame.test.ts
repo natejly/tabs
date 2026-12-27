@@ -53,10 +53,10 @@ test('traffic lights sit left at a 14px inset and centred on the top rail; the d
 
 })
 
-test('tab strip metrics follow Chrome: 232 wide, 32 / 56 minimums, 6px gap, separators hide from 20 tabs', () => {
+test('tab strip metrics follow Chrome: 232 wide, 32 / 120 minimums, 6px gap, separators hide from 20 tabs', () => {
   const rail = read('../renderer/src/components/toprail.css')
   assert.match(rail, /\.top-rail \.bs-tab \{[^}]*flex: 0 1 232px[^}]*min-width: 32px/)
-  assert.match(rail, /\.top-rail \.bs-tab\.on \{ min-width: 56px/)
+  assert.match(rail, /\.top-rail \.bs-tab\.on \{ min-width: 120px/)
   assert.match(rail, /\.bs-scroll \{[^}]*gap: 6px/)
   assert.match(rail, /data-many\] \.bs-tab::after \{ opacity: 0/)
   assert.match(read('../renderer/src/components/BrowserStrip.tsx'), /SEPARATORS_HIDE_AT = 20/)

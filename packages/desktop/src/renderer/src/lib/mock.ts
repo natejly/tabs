@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow } from '@boathouse/protocol'
+import type { AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -13,7 +13,6 @@ export function mockAudit(ids: string[]): AuditEvent[] {
     ev(2, 'approval_decided', b, { surface: 'bash', status: 'allowed', decidedBy: 'you' }),
     ev(3, 'settings_change', undefined, { changes: { model: 'x', effort: 'high' } }),
     ev(4, 'heartbeat', a, { result: 'no_reply' }),
-    ev(5, 'budget_refusal', b, { message: 'Daily spend limit reached' }),
     ev(6, 'kill_switch', undefined, { action: 'resume' }),
     ev(7, 'bridge_request', a, { type: 'fs.read', path: '/home/me/notes.md' }),
     ev(9, 'approval_requested', a, { surface: 'writes', status: 'pending', presentation: { title: 'Archive 3 emails', items: [{ icon: 'mail', primary: 'Your invoice for September', secondary: 'billing@acme.example' }] } }),
@@ -31,9 +30,7 @@ export function mockUsage(ids: string[]): UsageResponse {
     }
   }
   const today = rows.filter((r) => r.day === rows[0].day)
-  const perFeature: UsageResponse['today']['perFeature'] = {}
-  for (const r of today) { const f = featureOf(r.source); perFeature[f] = (perFeature[f] ?? 0) + r.usd }
-  return { rows, today: { total: today.reduce((s, r) => s + r.usd, 0), perBot: Object.fromEntries(today.map((r) => [r.agentId, r.usd])), perProvider: { anthropic: today.reduce((s, r) => s + r.usd, 0) }, perFeature }, budget: { ...DEFAULT_BUDGET } }
+  return { rows, today: { total: today.reduce((s, r) => s + r.usd, 0), perBot: Object.fromEntries(today.map((r) => [r.agentId, r.usd])) } }
 }
 
 // ---- viewer fixtures (#mock): every viewer opens without a server, for screenshots and the CSP/console smoke check ----

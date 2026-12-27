@@ -1,8 +1,9 @@
 import { setTimeFormat, subscribeSystemTime, systemTimeVersion } from './lib/timeFormat'
+import { agentPageOpened } from './lib/agentPages'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
-import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
+import { toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
 import { POP_APP } from './lib/popScope'
 import { popOutFront } from './lib/popFront'
@@ -14,7 +15,7 @@ import { isAuthExpired, subscribeAuth } from './lib/authState'
 import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
-import { emit, noteSelected, on } from './lib/bus'
+import { emit, noteSelected, on, requestCodeComposer } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
@@ -41,9 +42,10 @@ import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { htmlPageItem, newFileTab } from './lib/htmlPage'
 import { osTarget } from './lib/osLink'
+import { setStartLink } from './lib/startLink'
 import { PR_LINK } from './plugins/pulls/PrLink'
 import { newWebTab } from './lib/webTab'
-import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { itemFor, layoutOf, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
@@ -401,7 +403,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!id) return
     if (t.kind === 'link' || t.kind === 'file') { setView('chat'); select(id); const item = t.kind === 'link' ? (PR_LINK.test(t.url) ? { kind: 'pulls' as const, ref: t.url, botId: id, title: t.url.replace('https://github.com/', '').replace('/pull/', ' #') } : newWebTab(id, t.url)) : newFileTab(id, { kind: 'path', path: t.path }); return void setTimeout(() => openItem(item), 60) }
     if (t.kind === 'draft') { // only ever fills the draft: the owner reads it, then sends
-      select(t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id)
+      const bot = t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id
+      select(bot)
+      if (t.start) { setView('chat'); setStartLink({ text: t.text, ...t.start }); requestCodeComposer(bot); return showToast(tl('A link filled the new coding session box. Read it before you start.'), { id: 'draft-link' }) }
       showToast(t.stripped ? 'A link filled your draft. Hidden characters were removed from it. Read it before you send.' : 'A link filled your draft. Read it before you send.', { id: 'draft-link' })
       return void setTimeout(() => emit('prefill', { text: t.text, append: true }), 150)
     }
@@ -444,7 +448,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => window.desktop.onChromeMetrics?.(applyChromeMetrics), [])
   useEffect(() => window.desktop.onQuitHint?.(() => showToast(tl('Hold ⌘Q to quit'), { id: 'quit-hint', ms: 1500 })), [])
   useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: tl('Open'), run: () => navRef.current(t.target) } })), [])
-  useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
+  useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on) }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
   const openApp = useCallback((it: AppPop) => {
@@ -497,9 +501,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
-      // ⌘⌥A opens the theme picker (the palette drilled to "Theme: "), ⌘⌥⇧A cycles System / Light / Dark: theme.select and mode cycle, rebindable.
+      // ⌘⌥A opens the theme picker, ⌘⌥⇧A cycles System / Light / Dark, both rebindable.
       const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
-      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
+      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('theme-picker'); return }
       if (tc && tc === tb.themeeditor?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) { const s = settingsRef.current; emit('navigate', 'settings:appearance'); openThemeEditor(isCustomThemeId(s.theme) ? s.theme : 'new') } return }
       if (tc && tc === tb.themerescue?.key) { e.preventDefault(); if (!e.repeat) void patchRef.current(rescuePatch(settingsRef.current)).catch(() => {}); return }
       if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
@@ -576,7 +580,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreview(e.agentId, pv.slice(0, 400)) // lib/previews: not context state, it changes per frame
         setFailedChats((m) => failedAfter(m, e))
         if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) lastUser.current[e.agentId] = b.text
-        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
+        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), inChat: layoutOf(stageGet()) !== 'full' && agentsRef.current.find((a) => a.id === e.agentId)?.currentSessionId === e.sessionId, startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
         if (flag) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
@@ -591,6 +595,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
       else if (m.channel === 'codegit') emit('code:git', m.data) // a session's branch state changed on the server: an open Details panel re-reads git
+      else if (m.channel === 'stageopen') emit('stage:open', m.data) // an agent opened a tab (plugins/showtab)
+      else if (m.channel === 'agentpage') agentPageOpened(m.data) // a Bot or coding session opened a browser page
       else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
       else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },

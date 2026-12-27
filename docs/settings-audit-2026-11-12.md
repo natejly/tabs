@@ -209,7 +209,7 @@ Pages after the change (everyday): **General, Appearance, Models, Bots, Voice, M
 - **Models** holds only: the three ways to connect (Claude plan, ChatGPT plan, API keys) each with one Connected / Not connected badge, then Default model. Everything else (backup model, safety-check model, thinking effort, activity line, quick checks) goes under More. Local models and per-model details stay Dev mode.
 - **Bots** holds per-Bot models, routines and saved jobs.
 - **Voice** is a new page for voice, Dictate anywhere and Instant commands.
-- **Usage** is a new page for spend and daily limits.
+- **Usage** is a new page for spend. (Its daily limits, and every other spending cap in this audit, were removed later.)
 - **General** shrinks to timezone, resume after a crash, setup and Dev mode.
 - Model pickers list only usable models. A saved model that is no longer usable stays selected and reads "(not connected)" so a setting never changes silently. With nothing connected the picker shows a "Connect a model provider" link.
 - "Connected" on the page means "you can pick its models now". The ChatGPT card says why when a sign-in is not usable, and a plan counts as a connected provider.

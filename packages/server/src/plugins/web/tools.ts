@@ -227,11 +227,13 @@ export async function braveSearch(query: string, key: string, f: typeof fetch = 
 }
 
 export const BRAVE_HOST = 'api.search.brave.com'
+/** Where a search on the Claude plan goes. */
+export const PLAN_HOST = 'api.anthropic.com'
 
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages. Not for search-engine result pages (DuckDuckGo and Bing fail): use the browser tool with google.com/search?q=.',
+  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages. The first choice for reading a page; use a browser only when the page needs a sign-in, a click or script. Not for search-engine result pages: use web_search.',
   properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
@@ -259,12 +261,12 @@ const trustedProvider = (c: { ctx: Ctx; t: Target }): boolean => { const h = pro
 export const webSearchTool: ToolDef = {
   name: 'web_search',
   readOnly: true,
-  description: 'Search the web and return titles, links and snippets.',
+  description: 'Search the web and return titles, links and what each page says. Always use this to search, never a search-engine page in web_fetch or a browser; then read what you need with web_fetch.',
   properties: { query: S('Search query') },
   required: ['query'],
   outboundWhenTainted: true,
   taintGate: (_i, c) => !(c && (searchChats.has(c.t.mSessionId) || trustedProvider(c))),
-  rememberLabel: () => `Always allow ${BRAVE_HOST}`, // local search is always Brave
+  rememberLabel: () => 'Always allow web search',
   approved: (_i, c) => { searchChats.add(c.t.mSessionId) },
   alwaysSite: (_i, c) => providerHost(c), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Search ${String(i.query ?? '')}`,

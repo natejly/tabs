@@ -4,9 +4,8 @@ import { errText } from '../../../api'
 import { emit } from '../../../lib/bus'
 import { Button, Dialog, Menu } from '../../../ui'
 import { tabApi } from './api'
-import { CODE_BYPASS_HINT, CODE_BYPASS_MODE } from '@boathouse/protocol'
-import { useCodeConfig } from '../../coding/hooks'
-import { ccMenu, ccModeLabel, ccModeOf, ccNote, isBypass, useCaps } from './claude'
+import { CODE_BYPASS_MODE } from '@boathouse/protocol'
+import { ccMenu, ccModeLabel, ccModeOf, ccNote, useCaps } from './claude'
 import { t } from '../../../../../shared/i18n'
 
 /** Claude Code's own controls beside the model chip. Each pick is one control call; the chip says briefly how it landed, and a refusal (a live terminal has no way to do it) goes to `onLine`. A mode other than Normal shows on the chip. */
@@ -39,15 +38,12 @@ export function CcChip({ s, onLine }: { s: CodeSession; /** The composer's statu
   useEffect(() => { if (pendingMode !== null && real === pendingMode) setPendingMode(null) }, [real, pendingMode])
   const mode = pendingMode ?? real
   const shown: CodeSession = pendingMode === null ? s : { ...s, ccMode: pendingMode as CodeSession['ccMode'], bypassPermissions: pendingMode === CODE_BYPASS_MODE ? true : undefined } // the menu's checks follow the pick too
-  const named = mode !== 'default' ? ccModeLabel(mode) : ''
-  const { config } = useCodeConfig()
-  const items = ccMenu({ s: shown, caps, run: (c) => void run(c), addDir: () => setDir(true), bypassOk: config?.allowBypass === true })
-  const bypass = isBypass(shown)
+  const named = mode !== 'default' && mode !== CODE_BYPASS_MODE && mode !== 'acceptEdits' ? ccModeLabel(mode) : '' // those two are permissions: the Permissions chip says them
+  const items = ccMenu({ s: shown, caps, run: (c) => void run(c), addDir: () => setDir(true) })
   const label = note || named
   return (
     <span className="ct-ccbox">
-      {bypass && <span className="ct-bypass" data-testid="ct-bypass" title={CODE_BYPASS_HINT}>{t('Bypass')}</span>}
-      <Button ref={btn} variant="ghost" size="sm" icon="settings" className={`ct-cc cshell-txt${mode === 'plan' ? ' plan' : ''}${bypass ? ' bypass' : ''}`} data-testid="ct-cc" data-mode={mode} aria-haspopup="menu" aria-expanded={open} aria-label={`Claude Code controls${named ? `: ${named}` : ''}`} tip={label ? undefined : 'Claude Code controls'} onClick={() => setOpen((o) => !o)}>{label || undefined}</Button>
+      <Button ref={btn} variant="ghost" size="sm" icon="settings" className={`ct-cc cshell-txt${mode === 'plan' ? ' plan' : ''}`} data-testid="ct-cc" data-mode={mode} aria-haspopup="menu" aria-expanded={open} aria-label={`Claude Code controls${named ? `: ${named}` : ''}`} tip={label ? undefined : 'Claude Code controls'} onClick={() => setOpen((o) => !o)}>{label || undefined}</Button>
       {err && <span className="error-text ct-err truncate" role="alert">{err}</span>}
       <span className="sr-only" role="status">{note}</span>
       {open && <Menu anchor={btn} side="top" align="start" label={t('Claude Code controls')} items={items} onClose={() => setOpen(false)} />}

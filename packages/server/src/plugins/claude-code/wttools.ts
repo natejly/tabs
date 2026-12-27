@@ -9,7 +9,8 @@ import { addWorktree, BRANCH_NAME, git, REF_OK, removeWorktree, resolveBase, wor
 import { defaultBranch, liveRec, note } from './runner.js'
 import { save } from './save.js'
 import { ownWorktree, resolveShip } from './ship.js'
-import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
+import { config, env as clock, originOf, repoOf, sessions, type Rec } from './store.js'
+import { copiedLine, copyIncluded } from './wtinclude.js'
 import { beginSetup, nestedRefusal, prepareWorktree } from './wtsetup.js'
 
 /**
@@ -71,12 +72,14 @@ export async function callHandoff(ctx: Ctx, sid: string, args: Record<string, un
     if (head && !REF_OK.test(head)) return errResult('Not moved: the current commit could not be read.')
     made = await addWorktree(repo.path, branch, head ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal, ...fastOpt(ctx, repo) }, false, s.id)
     await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
+    const included = originOf(s) === 'user' && !s.tainted ? await copyIncluded(repo.path, made.path).then(copiedLine, () => undefined) : undefined
     const rec = need(ctx, sid)!
     rec.cwd = made.path; rec.branch = made.branch; rec.madeWt = made.path
     rec.ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, cwd: made.path, forge: repo.forge })
     if (repo.permissionMode === 'edits') rec.editsAuto = true
     save(ctx, rec, true)
     note(ctx, rec, `Worktree ready: ${made.branch} in ${made.path}`) // the transcript's "Worktree created" row: where the thread went
+    if (included) note(ctx, rec, included)
     void ctx.audit.log('claude_code_worktree_handoff', rec.agentId, { sessionId: rec.id, branch: made.branch })
     return text(`Moved this session into ${made.path} on new branch ${made.branch}. Use that folder for every file and command from now on (cd there first). Edits you had not committed are still in the old folder.`)
   } catch (e) {

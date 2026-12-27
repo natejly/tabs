@@ -32,7 +32,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('>')
   const list = page.locator('.palette-list')
-  for (const t of ['Routines', 'New routine', 'New bot', 'New crew']) await expect(list.getByText(t, { exact: true }).first()).toBeVisible()
+  for (const t of ['Routines', 'New routine', 'New Bot', 'New crew']) await expect(list.getByText(t, { exact: true }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 })
 

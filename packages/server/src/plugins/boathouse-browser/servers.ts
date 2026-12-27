@@ -5,7 +5,7 @@ import { procEnv, type Proc } from '../claude-code/procs.js'
 export interface LocalServer { port: number; pid: number; name: string; cwd?: string; /** Started from a terminal or agent under this server. */ ours: boolean }
 
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash'])
-const SYSTEM = /^(ControlCe|rapportd|identitys|WiFiAgent|sharingd|AirPlayXP|Spotify|Dropbox|launchd|mDNSRespon|ssh|sshd|Tailscale)/i
+const SYSTEM = /^(ControlCe|rapportd|identitys|WiFiAgent|sharingd|AirPlayXP|Spotify|Dropbox|launchd|mDNSRespon|ssh|sshd|Tailscale|rustdesk|gnome-|kdeconnec|kioworker|xrdp|steam|syncthing|cups|avahi|systemd|discord|slack|firefox|chrome)/i // the second half: Linux's (remote desktop above all, its Stop would cut the owner off)
 const base = (c: string) => (c.trimStart().split(/\s+/)[0] ?? '').split('/').pop() ?? ''
 
 /** Parses `lsof -nP -iTCP -sTCP:LISTEN -Fpcn`: p<pid>, c<command>, n<host:port> lines. Only loopback, `*` and `localhost` listeners; ports under 1024 are left out. */

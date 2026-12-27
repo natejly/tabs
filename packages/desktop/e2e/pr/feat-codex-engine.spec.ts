@@ -46,10 +46,10 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await expect(view).toContainText('Codex 0.0.0')
   await expect(view).toContainText('Signed in with ChatGPT')
   await expect(page.getByRole('region', { name: 'Codex sessions' })).not.toContainText('Codex approve') // earlier specs in the worker leave stopped Codex sessions behind: this one's own has not started
-  await expect(page.getByRole('switch', { name: 'Use Codex for new coding sessions' })).toHaveCount(0) // the default engine is set in one place: Models > Coding agents
+  await expect(page.getByRole('switch', { name: 'Use Codex for new coding sessions' })).toHaveCount(0) // the default engine is set in one place: Settings > Coding
   await shot(page, 'app-view', theme)
 
-  // Settings > Models: the status card and the engine in the default select.
+  // Settings > Coding: the status card and the engine in the default select.
   await openSettingsPage(page, 'models')
   await openCodingAgents(page)
   const row = page.locator('[data-setting="models.codex"]')

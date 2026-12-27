@@ -80,7 +80,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
         <Button type="submit" form="add-routine-form" disabled={busy || !ready} aria-describedby={blocker ? 'add-routine-why' : undefined} loading={busy} variant="primary">{t('Save')}</Button>
       </>}
     >
-    <form id="add-routine-form" className="stack add-routine" aria-label={t('Add routine')} onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
+    <form id="add-routine-form" className="stack gap-4 add-routine" aria-label={t('Add routine')} onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
         <Field label={t('Bot or crew')}>{(id) => (

@@ -34,7 +34,7 @@ final class ScreenUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = args
             app.launch()
-            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 8), "\(args)"); XCTAssertFalse(app.buttons["Scan the QR code"].exists, "pairing sheet covers the chat")
+            XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).waitForExistence(timeout: 8), "\(args)"); XCTAssertFalse(app.buttons["Scan the QR code"].exists, "pairing sheet covers the chat")
             // Late transcript loads and images must not leave us above the newest message.
             sleep(3)
             XCTAssertFalse(app.buttons["Scroll to latest"].exists, "not at bottom: \(args)")
@@ -55,7 +55,7 @@ final class ScreenUITests: XCTestCase {
             XCTAssertTrue(cell.waitForExistence(timeout: 8), row)
             for _ in 0..<4 where !cell.isHittable { app.swipeUp() }
             cell.tap()
-            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5), row)
+            XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).waitForExistence(timeout: 5), row)
             sleep(4) // the late page lands at ~1.2 s, then images and markdown lay out
             let last = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'LATEST-MESSAGE-MARKER'")).firstMatch
             XCTAssertTrue(last.exists, "newest message not rendered: \(row)")
@@ -76,7 +76,7 @@ final class ScreenUITests: XCTestCase {
             XCTAssertTrue(cell.waitForExistence(timeout: 8), row)
             for _ in 0..<4 where !cell.isHittable { app.swipeUp() }
             cell.tap()
-            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5), row)
+            XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).waitForExistence(timeout: 5), row)
             let dots = app.descendants(matching: .any).matching(identifier: "typingIndicator")
             XCTAssertTrue(dots.firstMatch.waitForExistence(timeout: 4), row)
             XCTAssertEqual(dots.count, n, row)
@@ -89,7 +89,7 @@ final class ScreenUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiPreviewFixtures", "-uiPreviewLongHistory", "-uiPreviewCrew"]
         app.launch()
-        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).waitForExistence(timeout: 8))
         sleep(4)
         XCTAssertTrue(app.descendants(matching: .any)["speakerAvatar"].firstMatch.exists, "no sender avatar")
         XCTAssertTrue(app.staticTexts.matching(identifier: "speakerName").firstMatch.exists, "no sender name")

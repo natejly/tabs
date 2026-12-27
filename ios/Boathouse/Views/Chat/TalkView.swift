@@ -16,6 +16,11 @@ struct TalkView: View {
     @State private var pause = VoiceStore.pause
     @State private var feed = ReplyFeed()
     @State private var asked: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Very large text needs the room the picture and buttons take.
+    private var large: Bool { typeSize.isAccessibilitySize }
+    private var shrink: CGFloat { large ? 0.65 : 1 }
 
     var body: some View {
         // A ZStack (not a Group) so the lifecycle below belongs to the call, not to whichever layout is showing.
@@ -122,16 +127,16 @@ struct TalkView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(botName).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text(botName).font(.headline).foregroundStyle(Theme.text)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text("Voice call · \(TalkMachine.elapsed(ctx.date.timeIntervalSince(hands.started)))").font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
+                        Text("Voice call · \(TalkMachine.elapsed(ctx.date.timeIntervalSince(hands.started)))").font(.caption).foregroundStyle(Theme.text3).monospacedDigit()
                     }
                 }
                 Spacer(minLength: 0)
                 iconButton("gearshape", "Voice settings", on: showSettings) { showSettings.toggle() }
                 iconButton("chevron.down", "Minimize call", on: false) { state.talkMinimized = true }
             }
-            .padding(.leading, 20).padding(.trailing, 8).frame(height: 48)
+            .padding(.leading, 20).padding(.trailing, 8).frame(minHeight: 48)
             ScrollView {
                 VStack(spacing: 0) {
                     if let p = hands.problem { problem(p).padding(.horizontal, 16).padding(.bottom, 8) }
@@ -139,11 +144,12 @@ struct TalkView: View {
                         CallRings(hands: hands, color: mate, mode: look == .listening ? .listening : look == .speaking ? .speaking : look == .thinking ? .thinking : .still)
                         BotCrewmate(agent: state.agent(agentId), size: 220, fixed: callMood)
                     }
-                    .frame(height: 320)
+                    .scaleEffect(shrink)
+                    .frame(height: 320 * shrink)
                     .onTapGesture { if look == .speaking { hands.interrupt() } }
                     VStack(spacing: 6) {
-                        Text(label).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-                        Text(caption).font(.system(size: 15)).foregroundStyle(Theme.text3).multilineTextAlignment(.center).lineLimit(3)
+                        Text(label).font(.title.bold()).foregroundStyle(Theme.text)
+                        Text(caption).font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center).lineLimit(3)
                             .frame(minHeight: 46, alignment: .top)
                     }
                     .padding(.horizontal, 24).accessibilityElement(children: .combine)
@@ -155,9 +161,9 @@ struct TalkView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.page.ignoresSafeArea())
+        .background(Theme.bg.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
-            ScrollView { settings.padding(16) }.presentationDetents([.medium, .large]).background(Theme.page)
+            ScrollView { settings.padding(16) }.presentationDetents([.medium, .large]).background(Theme.bg)
                 .environment(state).preferredColorScheme(Appearance.scheme(Appearance.theme))
         }
     }
@@ -166,17 +172,17 @@ struct TalkView: View {
         let shown = VoiceThread.visible(hands.lines).filter { $0.who != .status }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("TRANSCRIPT").font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3)
+                Text("TRANSCRIPT").font(.caption.weight(.semibold)).tracking(1.3).foregroundStyle(Theme.text3)
                 Spacer()
-                Button(showThread ? "Close" : "Open") { showThread.toggle() }
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Color(mateOf: state.agent(agentId))).frame(minHeight: 32)
+                Button { showThread.toggle() } label: { Text(showThread ? "Close" : "Open").tapTarget() }
+                    .font(.footnote.weight(.medium)).foregroundStyle(Color(mateOf: state.agent(agentId)))
                     .accessibilityLabel(showThread ? "Close full transcript" : "Open full transcript")
             }
             if showThread { thread } else {
-                if shown.isEmpty { Text("Nothing said yet").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+                if shown.isEmpty { Text("Nothing said yet").font(.footnote).foregroundStyle(Theme.text3) }
                 ForEach(shown.suffix(2)) { l in
-                    (Text(l.who == .user ? "You " : "\(botName) ").font(.system(size: 13, weight: .medium)).foregroundColor(l.who == .user ? Theme.text : Color(mateOf: state.agent(agentId)))
-                     + Text(l.text).font(.system(size: 13)).foregroundColor(Theme.text3))
+                    (Text(l.who == .user ? "You " : "\(botName) ").font(.footnote.weight(.medium)).foregroundColor(l.who == .user ? Theme.text : Color(mateOf: state.agent(agentId)))
+                     + Text(l.text).font(.footnote).foregroundColor(Theme.text3))
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -189,15 +195,15 @@ struct TalkView: View {
     }
 
     private var controls: some View {
-        HStack(alignment: .center, spacing: 28) {
+        HStack(alignment: .center, spacing: large ? Metrics.gutter : 28) {
             control(hands.muted ? "mic.slash.fill" : "mic.fill", hands.muted ? "Unmute" : "Mute", on: hands.muted) { Haptics.nudge(); hands.muted.toggle() }
             VStack(spacing: 6) {
                 Button { end() } label: {
-                    Image(systemName: "phone.down.fill").font(.system(size: 28)).foregroundStyle(.white)
-                        .frame(width: 72, height: 72).background(Theme.bad, in: Circle())
+                    Image(systemName: "phone.down.fill").font(.title).foregroundStyle(Theme.bg)
+                        .frame(width: large ? 64 : 72, height: large ? 64 : 72).background(Theme.bad, in: Circle())
                 }
                 .accessibilityLabel("End call")
-                Text("End").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                Text("End").font(.caption).foregroundStyle(Theme.text3)
             }
             control(hands.speaker ? "speaker.wave.3.fill" : "speaker.fill", hands.speaker ? "Speaker" : "Phone", on: hands.speaker) { Haptics.nudge(); hands.toggleSpeaker() }
         }
@@ -206,13 +212,13 @@ struct TalkView: View {
     private func control(_ icon: String, _ text: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         VStack(spacing: 6) {
             Button(action: action) {
-                Image(systemName: icon).font(.system(size: 24)).foregroundStyle(on ? Theme.page : Theme.text)
-                    .frame(width: 64, height: 64)
+                Image(systemName: icon).font(.title2).foregroundStyle(on ? Theme.bg : Theme.text)
+                    .frame(width: large ? 56 : 64, height: large ? 56 : 64)
                     .background(on ? Theme.text : Theme.card, in: Circle())
                     .overlay(Circle().strokeBorder(on ? Theme.text : Theme.border, lineWidth: 1))
             }
             .accessibilityLabel(text).accessibilityAddTraits(on ? .isSelected : [])
-            Text(text).font(.system(size: 12)).foregroundStyle(Theme.text3)
+            Text(text).font(.caption).foregroundStyle(Theme.text3)
         }
     }
 
@@ -298,7 +304,7 @@ struct TalkView: View {
             iconButton("gearshape", "Voice settings", on: showSettings) { showSettings.toggle() }
             iconButton(hands.muted ? "mic.slash.fill" : "mic.fill", hands.muted ? "Unmute" : "Mute", on: hands.muted) { Haptics.nudge(); hands.muted.toggle() }
             Button { end() } label: {
-                Image(systemName: "phone.down.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.accentFg)
+                Image(systemName: "phone.down.fill").font(.body.weight(.semibold)).foregroundStyle(Theme.bg)
                     .frame(width: 44, height: 44).background(Theme.bad, in: Circle())
             }
             .accessibilityLabel("End call")
@@ -307,7 +313,7 @@ struct TalkView: View {
 
     private func iconButton(_ icon: String, _ label: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(on ? Theme.accent : Theme.text2)
+            Image(systemName: icon).font(.body).foregroundStyle(on ? Theme.accent : Theme.text2)
                 .frame(width: 44, height: 44).background(on ? Theme.accentSoft : Color.clear, in: Circle())
                 .contentShape(Circle())
         }

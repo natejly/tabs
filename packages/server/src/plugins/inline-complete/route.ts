@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import type { ProviderInfo } from '@boathouse/protocol'
 import { z } from 'zod'
 import { denyCli, denyNonOwner } from '../../auth.js'
-import { BudgetError, HaltedError, type Completion } from '../../claude.js'
+import { HaltedError, type Completion } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { allProviders } from '../../providers/keys.js'
 import { log } from '../../log.js'
@@ -11,7 +11,7 @@ import { runFilters, DEFAULT_NEVER_IN } from './filters.js'
 import { Flights, isAbort } from './flight.js'
 import { buildRows, chooseModel, suggestModel, type ModelRow } from './models.js'
 import { postProcess, systemFor, trimAfter, trimBefore } from './prompt.js'
-import { dailyUsdOf, DEFAULT_DAILY_USD, SOURCE, Spend } from './spend.js'
+import { SOURCE, Spend } from './spend.js'
 import { Stats } from './stats.js'
 
 export const ID = 'inline-complete'
@@ -33,7 +33,8 @@ export const bodySchema = z.object({
 export type Body = z.infer<typeof bodySchema>
 const testSchema = z.object({ model: z.string().min(1).max(200) }).strict()
 
-export type Paused = 'off' | 'slow' | 'cap' | 'budget'
+/** `cap`: today's request count is used up. */
+export type Paused = 'off' | 'slow' | 'cap'
 export type Outcome =
   | { status: 200; body: { text: string; model: string; strategy: string; ms: number } }
   | { status: 204 }
@@ -72,7 +73,6 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     rowsMemo = { at, rows: r }
     return r
   }
-  const dailyUsd = (): number => dailyUsdOf(setting('dailyUsd') ?? DEFAULT_DAILY_USD)
   const off = (surface: Body['surface']): boolean => (surface === 'editor' ? setting('editors') === false : surface === 'terminal' ? false : setting('composers') === false)
 
   /** A call under the abort signal and the 2.5 s timeout. */
@@ -93,9 +93,8 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     }
   }
 
-  /** Budget and halt refusals are silent: `429`. Anything else a client throws is "nothing to show". */
+  /** A halt refusal is silent: `429`. Anything else a client throws is "nothing to show". */
   const failure = (e: unknown): Outcome => {
-    if (e instanceof BudgetError) return { status: 429, body: { paused: 'budget', until: spend.until() } }
     if (e instanceof HaltedError) return { status: 429, body: { paused: 'off' } }
     return { status: 204 }
   }
@@ -107,8 +106,7 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     if (!chosen.model) return { status: 429, body: { paused: 'off' } }
     const model = chosen.model
     if (stats.slow(model)) return { status: 429, body: { paused: 'slow' } }
-    if (spend.paused(dailyUsd())) return { status: 429, body: { paused: 'cap', until: spend.until() } }
-    if (ctx.usage.check(undefined, { source: SOURCE, model })) return { status: 429, body: { paused: 'budget', until: spend.until() } }
+    if (spend.paused()) return { status: 429, body: { paused: 'cap', until: spend.until() } }
     const f = runFilters(ctx, { prefix: body.prefix, suffix: body.suffix, path: body.path, neverIn: String(setting('neverIn') ?? DEFAULT_NEVER_IN) })
     if (f.drop) return { status: 204 }
     if (body.mode === 'next-prompt' && !body.recent?.length) return { status: 204 }
@@ -138,11 +136,11 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     }
   }
 
-  /** "Test this model": one fixed sample through the same client path, no filters, in the ledger and the cap. */
+  /** "Test this model": one fixed sample through the same client path, no filters, in the ledger and the daily count. */
   async function test(model: string): Promise<{ ok: boolean; ms: number; strategy?: string; truncated?: boolean; error?: string }> {
     const row = (await rows()).find((r) => r.id === model)
     if (!row || row.speed === 'unsupported') return { ok: false, ms: 0, error: row?.reason ?? 'unsupported' }
-    if (spend.paused(dailyUsd())) return { ok: false, ms: 0, error: 'cap' }
+    if (spend.paused()) return { ok: false, ms: 0, error: 'cap' }
     const t0 = clock.now()
     try {
       const out = await callModel({ model, prompt: SAMPLE.prefix, suffix: SAMPLE.suffix, system: systemFor('line'), maxTokens: 64, stop: ['\n\n'] }, new AbortController().signal)
@@ -152,7 +150,7 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     } catch (e) {
       const ms = clock.now() - t0
       stats.measured(model, ms, false)
-      return { ok: false, ms, error: e instanceof BudgetError ? 'budget' : e instanceof TimeoutError ? 'timeout' : 'failed' }
+      return { ok: false, ms, error: e instanceof TimeoutError ? 'timeout' : 'failed' }
     } finally {
       spend.forget()
     }
@@ -163,13 +161,12 @@ export function createEngine(ctx: Ctx, deps: Deps = {}) {
     const chosen = chooseModel(all, setting('model'))
     const sug = suggestModel(all)
     const s = spend.today()
-    const cap = dailyUsd()
-    const paused: Paused | undefined = !chosen.model ? 'off' : stats.slow(chosen.model) ? 'slow' : spend.paused(cap) ? 'cap' : undefined
+    const paused: Paused | undefined = !chosen.model ? 'off' : stats.slow(chosen.model) ? 'slow' : spend.paused() ? 'cap' : undefined
     return {
       items: all.map((r) => (chosen.auto && r.id === chosen.model ? { ...r, auto: true as const } : r)),
       ...(chosen.auto && chosen.model ? { auto: chosen.model } : {}),
       ...(sug ? { suggest: sug.id } : {}),
-      usage: { calls: s.calls, usd: s.usd, capUsd: cap, ...(paused ? { paused } : {}) },
+      usage: { calls: s.calls, usd: s.usd, ...(paused ? { paused } : {}) },
     }
   }
 

@@ -115,9 +115,9 @@ test('Full: no top-left pill; the right chip is the selected Bot and opens the c
   const openChat = async () => { await chip.click(); if (narrow) { expect(await currentLayout(page)).toBe('hidden') } else await expect(page.locator('.cs-chat.drawer')).toHaveCount(1); await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible() } // the floating chat window (a narrow window: the chat as the view)
   const back = async () => { if (narrow) await setLayout(page, 'full'); else { await page.keyboard.press('Escape'); await expect(page.locator('.cs-chat.drawer')).toHaveCount(0) } }
   await openChat(); await back()
-  // A tab without a web toolbar: the chip is still there.
+  // The New tab: its toolbar has no Bot chip of its own, so the rail's chip is still the one.
   await openNewTab(page)
-  await expect(page.locator('.stage-item:not(.kept) .wtb')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .wtb .wtb-agent')).toHaveCount(0)
   await expect(chip).toContainText('Bot 02')
   await shot(page, 'full-newtab', size)
   // Simulated macOS native full screen: the chip and its window still work.

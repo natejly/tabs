@@ -6,6 +6,8 @@ const shortUrl = (t: unknown) => { const s = String(t ?? ''); return s.length > 
 const short = (t: unknown) => { const s = String(t ?? ''); return s.length > 24 ? `${s.slice(0, 24)}…` : s }
 /** The element's own name (set by prepare, never by the model), one line and capped. A bare ref id means nothing to the owner. */
 export const nameOf = (i: Record<string, unknown>): string => { const s = String(i._target ?? '').replace(/\s+/g, ' ').trim(); return s.length > 40 ? `${s.slice(0, 40)}…` : s }
+/** What a fill puts where (set by prepare). */
+export const filled = (i: Record<string, unknown>): { name: string; text: string }[] => (Array.isArray(i._fields) ? (i._fields as { name: string; text: string }[]) : [])
 export const label = (i: Record<string, unknown>): string => {
   const n = nameOf(i)
   const at = n ? ` "${n}"` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : typeof i.x === 'number' && typeof i.y === 'number' ? ` at (${i.x}, ${i.y})` : ''
@@ -14,6 +16,7 @@ export const label = (i: Record<string, unknown>): string => {
     case 'tab_new': return i.url ? `New tab ${shortUrl(i.url)}` : 'New tab'
     case 'click': return `Click${at || ' an element'}`
     case 'type': return `${i.append ? 'Add' : 'Type'} "${short(i.text)}"${at ? ` into${at}` : ''}`
+    case 'fill': return `Fill ${filled(i).length} fields`
     case 'key': return `Press ${short(i.keys)}`
     case 'take_owner_tab': return `Take over your ${String(i._site ?? 'site')} tab`
     case 'give_tab': return i._allowed === true ? 'Hand the tab back to you' : `Open ${String(i._site ?? 'this page')} for you`
@@ -52,7 +55,7 @@ const note = (i: Record<string, unknown>): string | undefined => [
 export function presentBrowser(i: Record<string, unknown>, o: { taskGrantable?: boolean; opens?: string }): Presentation {
   return {
     title: "Use the Bot's browser?",
-    fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
+    fields: [{ label: 'Action', value: label(i) }, ...filled(i).map((f) => ({ label: f.name.slice(0, 40) || 'Field', value: short(f.text) })), ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
       // Only when approving really mints a usable grant (not Ask, blocked, tainted, sensitive): never promise what the gate won't honour.
       ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, it can also scroll, read, ${o.opens ?? 'open pages'} and use navigation keys on ${i._host}. Clicks, sends, submits, purchases and form typing still ask. Ends with the task or Stop all.` }] : [])],
     warning: note(i),

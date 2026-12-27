@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// The coding tab's transcript drawn as: grouped work lines, the settled-turn fold, a live row, subagent cards with nested calls, thoughts, inline approval.
+// The coding tab's transcript drawn as grouped work lines, the settled-turn fold, a live row, subagent cards with nested calls, thoughts, inline approval.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
 const SHOTS = process.env.SHOT_DIR
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })

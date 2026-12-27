@@ -67,7 +67,9 @@ final class SSEParserTests: XCTestCase {
             log.append(1)
         }
         q.add { log.append(2) }
-        try? await Task.sleep(nanoseconds: 150_000_000)
+        let done = expectation(description: "the queue is empty") // not a fixed wait: a busy machine is late
+        q.add { done.fulfill() }
+        await fulfillment(of: [done], timeout: 10)
         XCTAssertEqual(log, [1, 2])
     }
 }

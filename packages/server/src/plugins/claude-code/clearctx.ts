@@ -23,12 +23,15 @@ export function clearRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/clear', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const id = c.req.param('id')
-    const words = (z.object({ prompt: z.string().optional() }).parse(await c.req.json().catch(() => ({}))).prompt ?? '').trim()
+    const b = z.object({ prompt: z.string().optional(), keepTitle: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})))
+    const words = (b.prompt ?? '').trim()
     if (!sessions(ctx).get(id)) throw new HttpError(404, 'No such session')
     // A process waiting between turns is closed quietly (the next message resumes it); a turn in flight is not cut.
     if (sessions(ctx).get(id)!.live && !closeIdle(ctx, id)) throw new HttpError(409, 'A turn is running. Stop it or let it finish, then /clear.')
     const s = sessions(ctx).get(id)!
+    const title = s.title
     clearRec(s, words)
+    if (b.keepTitle && !words) s.title = title
     save(ctx, s, true)
     addEvent(ctx, id, { kind: 'note', text: CLEARED_NOTE })
     if (words) {

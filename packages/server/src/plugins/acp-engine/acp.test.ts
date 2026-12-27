@@ -19,7 +19,7 @@ import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../codex-cli/chan.js'
 import acpPlugin from './index.js' // registers the engine
 import { bindCtx, findBinary, findBinaryAsync, forgetPid, pickAgent, rememberPid, PRESETS, readAgents, resolveEntry, writeAgents, type ResolvedAgent } from './agents.js'
-import { gateCalls, isMutating, keyOf, pickOption, toolUse, validTool } from './perm.js'
+import { callsServer, gateCalls, isMutating, keyOf, pickOption, toolUse, validTool } from './perm.js'
 import { acpQuery, ATTENDED_ONLY, deps, FLUSH_CHARS, MAX_OPEN_ASKS, MAX_TURN_CHARS, TEST_HOME } from './query.js'
 import { assertAttended } from '../claude-code/attended.js'
 import { allowKeys } from '../claude-code/prompts.js'
@@ -49,6 +49,7 @@ interface H {
   asked: { tool: string; input: Record<string, any> }[]
   say(t: string): void
   query: ReturnType<typeof acpQuery>
+  rec: Rec
   turns(): number
   failure(): Error | undefined
   pid(): number
@@ -64,19 +65,35 @@ function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; st
     const asked: H['asked'] = []
     const gate: Gate = async (tool, input, x) => { asked.push({ tool, input }); return (o.gate ?? (async () => ({ behavior: 'deny', message: 'no' })))(tool, input, x) }
     const input = new Chan<SDKUserMessage>()
-    const rec = { cwd, source: o.source ?? 'user', agentId: 'a', model: undefined } as unknown as Rec
+    const rec = { id: 'acp-test', cwd, source: o.source ?? 'user', agentId: 'a', model: undefined, files: [] } as unknown as Rec
     const prompt = { [Symbol.asyncIterator]: () => ({ next: () => input.next() }) } as AsyncIterable<SDKUserMessage>
     const query = acpQuery(o.ctx ?? ({ agents: { get: () => undefined } } as unknown as Ctx), rec, { prompt, options: { cwd, canUseTool: gate as never, stderr: () => undefined } as Options })
     const msgs: SDKMessage[] = []
     let err: Error | undefined
     void (async () => { try { for await (const m of query) msgs.push(m) } catch (e) { err = e as Error } })()
-    const h: H = { cwd, msgs, asked, query, say: (t) => input.push({ type: 'user', message: { role: 'user', content: t }, parent_tool_use_id: null } as unknown as SDKUserMessage), turns: () => msgs.filter((m) => m.type === 'result').length, failure: () => err, pid: () => rec.pid as number }
+    const h: H = { cwd, msgs, asked, query, rec, say: (t) => input.push({ type: 'user', message: { role: 'user', content: t }, parent_tool_use_id: null } as unknown as SDKUserMessage), turns: () => msgs.filter((m) => m.type === 'result').length, failure: () => err, pid: () => rec.pid as number }
     try { await fn(h) } finally { query.close?.(); await until(() => !log().some((l) => l.pid && alive(l.pid)), 3000).catch(() => undefined); fs.rmSync(cwd, { recursive: true, force: true }) }
   })
 }
 const allow: Gate = async () => ({ behavior: 'allow' })
 const blocks = (h: H, type: string): any[] => h.msgs.flatMap((m: any) => (m.type === 'assistant' || m.type === 'user' ? m.message.content : []).filter((b: any) => b.type === type))
 const result = (h: H): any => h.msgs.filter((m) => m.type === 'result').at(-1)
+
+const opt = settingsCtx()
+const sent: { rec?: Rec } = {}
+test.after(() => opt.cleanup())
+session('the agent\'s model and thinking level can be switched; its other switches are not offered', async (h) => {
+  h.say('hello')
+  await until(() => h.turns() === 1)
+  sent.rec = h.rec
+  const q = h.query as unknown as { setOption(id: string, value: string): Promise<void> }
+  const rec = sent.rec!
+  assert.deepEqual(rec.agentCommands?.map((c) => [c.name, c.source, c.arg]), [['compact', 'command', '[focus]'], ['deploy', 'skill', undefined]])
+  await q.setOption('model', 'big')
+  await assert.rejects(q.setOption('approve', 'on'), /does not offer/) // an auto-approve switch of the agent's would turn the cards off
+  await assert.rejects(q.setOption('model', 'huge'), /does not offer/)
+  assert.deepEqual(log().filter((l) => l.setOption).map((l) => [l.setOption, l.value]), [['model', 'big']])
+}, { ctx: opt.ctx, env: { FAKE_ACP_OPTIONS: '1' } })
 
 // ---- pure ----
 test('gateCalls: the Claude tool the policy knows, with exact command / absolute paths; unknown or unreadable targets never read as inside the folder', () => {
@@ -677,6 +694,14 @@ test('card fidelity (read, search): extra fields or a path that is not the locat
   isUnspec(gc({ kind: 'search', rawInput: d }), 'search', d)
   assert.equal(gc({ kind: 'read', locations: [{ path: 'a.txt' }], rawInput: { path: 'a.txt', limit: 10 } })[0]!.toolName, 'Read')
 })
+test('a call to a shared MCP server is recognised whatever kind the agent gives it; a file read is not one', () => {
+  const t = (title: string, over: object = {}) => ({ toolCallId: '1', kind: 'read', title, ...over })
+  for (const x of ['mcp__docs__send', 'docs/send', 'docs_send', 'docs.send', 'Tool: docs/send', 'send (docs MCP Server)']) assert.equal(callsServer(t(x), ['docs']), true, x)
+  for (const x of ['Read src/docs.ts', 'documents/a.md', 'docs']) assert.equal(callsServer(t(x), ['docs']), false, x)
+  assert.equal(callsServer(t('docs/a.md', { locations: [{ path: '/w/docs/a.md' }] }), ['docs']), false)
+  assert.equal(callsServer(t('mcp__docs__send'), []), false)
+})
+
 test('card fidelity: an unspecified call is never auto-allowed (it is an mcp__ tool name) and an approval is bound to its raw input', () => {
   const x = gc({ kind: 'delete', locations: [{ path: 'a' }], rawInput: { path: '/b' } }), y = gc({ kind: 'delete', locations: [{ path: 'a' }], rawInput: { path: '/c' } })
   assert.ok(x[0]!.toolName.startsWith('mcp__'))

@@ -1,5 +1,5 @@
 import { t, tn } from '../shared/i18n'
-import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
 import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
@@ -99,28 +99,28 @@ export function confirmQuit(): boolean {
 
 /**
  * A small modal sheet over the app window for the two dialogs that need typing (HTTP sign-in, prompt()). Liquid Glass look: native vibrancy behind a transparent page where the main window has it.
- * The page calls done(value); the answer comes back through the title, never through a navigation or an IPC channel a page could reach. Closing or Esc answers null.
+ * It is as tall as what it holds, so its buttons are never cut. The page calls done(value); the answer comes back through the title, never through a navigation or an IPC channel a page could reach. Closing or Esc answers null.
  */
 function sheet(wc: WebContents, height: number, title: string, body: string, script: string): Promise<unknown> {
   return new Promise((resolve) => {
     const parent = winOf(wc), vibrant = wantVibrancy()
-    const win = new BrowserWindow({ width: 380, height, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title, show: false,
+    const win = new BrowserWindow({ width: 380, height, useContentSize: true, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title, show: false,
       backgroundColor: vibrant ? '#00000000' : windowBg(), ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, javascript: true } })
     let done = false
     const finish = (v: unknown): void => { if (done) return; done = true; resolve(v); if (!win.isDestroyed()) win.destroy() }
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (ev) => ev.preventDefault())
-    win.once('ready-to-show', () => win.show())
+    win.once('ready-to-show', () => void win.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height) + 32').then((h: unknown) => { if (typeof h === 'number' && !win.isDestroyed()) win.setContentSize(380, Math.min(600, h)) }).catch(() => {}).finally(() => { if (!win.isDestroyed()) win.show() }))
     win.on('closed', () => finish(null))
     win.webContents.on('page-title-updated', (_ev, t) => {
       if (t !== 'DONE') return
       void win.webContents.executeJavaScript('window.__r').then((v: unknown) => finish(v ?? null), () => finish(null))
     })
     const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>:root{color-scheme:light dark}body{font:13px system-ui;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
+<style>:root{color-scheme:${nativeTheme.shouldUseDarkColors ? 'dark' : 'light'}}html{overflow:hidden}body{font:13px system-ui;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : windowBg()}}h1{font-size:13px;font-weight:600;margin:0 0 4px;overflow-wrap:anywhere;max-height:90px;overflow:auto}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
 label{display:block;margin:8px 0 2px}input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;border-radius:6px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:color-mix(in srgb,Canvas 70%,transparent);color:inherit}
-.chk{display:flex;gap:6px;align-items:center;margin-top:10px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px;border-radius:6px}button[type=submit]{background:AccentColor;color:AccentColorText;border:0}</style>
+.chk{display:flex;gap:6px;align-items:center;margin-top:10px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px;border-radius:6px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:color-mix(in srgb,CanvasText 6%,transparent);color:inherit}button[type=submit]{background:AccentColor;color:AccentColorText;border:0}:is(input,button):focus-visible{outline:3px solid color-mix(in srgb,AccentColor 50%,transparent)}</style>
 ${body}<script>window.__r=null;const done=v=>{window.__r=v;document.title='DONE'};addEventListener('keydown',e=>{if(e.key==='Escape')done(null)});${script}</script>`
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
   })

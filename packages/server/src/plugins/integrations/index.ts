@@ -68,7 +68,7 @@ const lapseId = (id: string) => `integration-lapse:${id}`
 onLapse((ctx, rec) => {
   if (!rec.integration) return
   const name = rec.name
-  try { ctx.inbox.publish({ id: lapseId(rec.id), pluginId: 'integrations', agentId: '', kind: 'info', title: `${name} needs you to sign in again`, summary: 'Open Settings > Integrations to sign in.', href: `settings:integrations/${rec.id}`, actionable: false }) } catch (e) { log.warn('integrations', `lapse notice failed: ${errMsg(e).slice(0, 100)}`) }
+  try { ctx.inbox.publish({ id: lapseId(rec.id), pluginId: 'integrations', agentId: '', kind: 'info', title: `${name} needs you to sign in again`, summary: 'Open Settings > Connections to sign in.', href: `settings:integrations/${rec.id}`, actionable: false }) } catch (e) { log.warn('integrations', `lapse notice failed: ${errMsg(e).slice(0, 100)}`) }
   void push(ctx, 'owner', { title: 'Tabs', message: `${name} needs you to sign in again` }).catch(() => {}) // best effort; the result is ignored
 })
 onSignedIn((ctx, rec) => {
