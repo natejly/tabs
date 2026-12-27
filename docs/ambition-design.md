@@ -57,7 +57,7 @@ Because the verdict appears on the card in chat, the owner can see how the resul
 
 ### 4. Range via crew
 
-On `big` turns at `high`, the note adds this instruction: split the work by field. Hand each field's method to a `task` worker, run one red-team `task` worker that tries to break the result, and fold the results back together. Nothing new is spawned automatically. The existing worker caps (`subagentMaxConcurrent`, crew cost brakes) still bound the cost.
+On `big` turns at `high`, the note adds this instruction: split the work by field. Hand each field's method to a `task` worker, run one red-team `task` worker that tries to break the result, and fold the results back together. Nothing new is spawned automatically. The existing worker cap (`subagentMaxConcurrent`) still bounds how many run at once.
 
 ### 5. Depth defaults
 

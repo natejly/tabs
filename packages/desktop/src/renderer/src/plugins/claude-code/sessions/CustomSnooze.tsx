@@ -19,12 +19,12 @@ export function CustomSnooze({ title, onPick, onClose }: { title: string; onPick
   const until = mode === 'at' ? new Date(at).getTime() : Date.now() + Number(n) * Number(unit) * 60_000
   const ok = Number.isFinite(until) && until > Date.now() && until < SNOOZE_FOREVER && (mode === 'at' || Number(n) >= 1)
   return (
-    <Dialog size="sm" title={`Snooze "${title}"`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button disabled={!ok} data-testid="snooze-custom-ok" onClick={() => onPick(until)}>{t('Snooze')}</Button></>}>
+    <Dialog size="sm" title={`Snooze "${title}"`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={!ok} data-testid="snooze-custom-ok" onClick={() => onPick(until)}>{t('Snooze')}</Button></>}>
       <div className="stack gap-3">
         <Select label={t('Snooze until')} value={mode} options={[{ value: 'in', label: t('For a length of time') }, { value: 'at', label: t('Until a date and time') }]} onChange={(v) => setMode(v as 'at' | 'in')} />
         {mode === 'at'
           ? <Field label={t('Wake at')}>{(id) => <input id={id} className="input" type="datetime-local" value={at} min={local(now)} onChange={(e) => setAt(e.target.value)} />}</Field>
-          : <div className="row gap"><Field label={t('For')}>{(id) => <input id={id} className="input tnum" type="number" min={1} value={n} onChange={(e) => setN(e.target.value)} />}</Field><Select label={t('Unit')} value={unit} options={UNITS} onChange={setUnit} /></div>}
+          : <div className="row gap ss-snooze-for"><Field label={t('For')}>{(id) => <input id={id} className="input tnum" type="number" min={1} value={n} onChange={(e) => setN(e.target.value)} />}</Field><Field label={t('Unit')}>{(id) => <Select id={id} label={t('Unit')} value={unit} options={UNITS} onChange={setUnit} />}</Field></div>}
       </div>
     </Dialog>
   )

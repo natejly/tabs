@@ -1,9 +1,11 @@
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure, IntegrationsResponse } from '@boathouse/protocol'
+import type { ImportResult } from './components/onboarding/sections/projectsLogic'
+import { type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
+import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
@@ -320,8 +322,7 @@ export const api = {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
       rows: u?.rows ?? [],
-      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
-      budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {} },
       breakdown: u?.breakdown,
     }
   },
@@ -332,8 +333,8 @@ export const api = {
   /** Other agents found on this Mac (Gemini, OpenCode, Kiro, Pi and the rest of the Other agents presets). */
   detectedAgents: () => req<{ agents: { id: string; name: string; command: string; path: string }[] }>('GET', '/api/provider-updates/detected'),
   removeAgyRuntime: () => req<{ ok: true }>('DELETE', '/api/provider-updates/antigravity/runtime'),
-  importScan: () => req<{ projects: { path: string; label: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
-  importProjects: (paths: string[], conversations?: boolean) => req<{ added: string[]; refused: string[]; conversations?: { imported: number; skipped: number } }>('POST', '/api/claude-code/repos/import', { paths, ...(conversations ? { conversations } : {}) }),
+  importScan: () => req<{ projects: { path: string; label: string; repository?: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
+  importProjects: (paths: string[], conversations?: boolean) => req<ImportResult>('POST', '/api/claude-code/repos/import', { paths, ...(conversations ? { conversations } : {}) }),
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
@@ -369,6 +370,7 @@ export const api = {
   restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
   routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
+  routineUsed: (id: string) => req<RoutineUsed>('GET', `/api/routines/${id}/usage`),
   createRoutine: (b: { code?: Routine['code']; gate?: string; agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
   updateRoutine: (id: string, b: { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
@@ -378,6 +380,8 @@ export const api = {
   routineDeliveries: (id: string) => req<HookDelivery[]>('GET', `/api/routines/${id}/webhook/deliveries`),
   regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
   plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
+  quietHours: () => req<QuietHours>('GET', '/api/apps/notify/quiet'),
+  saveQuietHours: (q: QuietHours) => req<QuietHours>('PUT', '/api/apps/notify/quiet', q),
   notifyConfig: () => req<NotifyView>('GET', '/api/apps/notify'),
   saveNotify: (b: { topic?: string; server?: string }) => req<NotifyView & { generatedTopic?: string; link?: string }>('PUT', '/api/apps/notify', b),
   removeNotify: () => req<unknown>('DELETE', '/api/apps/notify'),
@@ -418,7 +422,7 @@ export const api = {
   // generative UI (the `genui` plugin)
   genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
   genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
-  genuiState: async (id: string) => (await req<{ state: Record<string, unknown> }>('GET', `/api/genui/${id}/state`)).state,
+  genuiState: (id: string) => req<{ state: Record<string, unknown>; answered?: string }>('GET', `/api/genui/${id}/state`),
   saveGenuiState: (id: string, state: Record<string, unknown>) => req<{ state: Record<string, unknown> }>('PUT', `/api/genui/${id}/state`, { state }),
   sendGenui: (id: string, label: string, state?: Record<string, unknown>) => req<{ ok: true }>('POST', `/api/genui/${id}/send`, { label, ...(state ? { state } : {}) }),
   genuiVersions: (id: string) => req<{ version: number; createdAt: number; author: string; title: string }[]>('GET', `/api/genui/${id}/versions`),
@@ -630,7 +634,7 @@ export const api = {
   providerCaps: () => req<ModelCapsInfo[]>('GET', '/api/providers/caps'),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
-  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Devices code is the one a phone scans: only a code minted with `phone` may pair as one
+  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Serving code is the one a phone scans: only a code minted with `phone` may pair as one
   instance: () => req<InstanceInfo>('GET', '/api/instance'),
   renameDevice: (id: string, name: string | null) => req<{ id: string; label: string }>('PUT', `/api/devices/${id}/name`, { name }),
   setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${id}/commands`, { setting }),
@@ -667,6 +671,7 @@ export const api = {
   bookmarkAdd: (b: { kind?: 'url' | 'folder'; title?: string; url?: string; parent?: string; pos?: number }) => req<Bookmark>('POST', '/api/bookmarks', b),
   bookmarkEdit: (id: string, b: { title?: string; url?: string; parent?: string; pos?: number }) => req<Bookmark>('PATCH', `/api/bookmarks/${encodeURIComponent(id)}`, b),
   bookmarkDelete: (id: string) => req<{ ok: true }>('DELETE', `/api/bookmarks/${encodeURIComponent(id)}`),
+  bookmarkRemoveImported: () => req<{ removed: number }>('DELETE', '/api/bookmarks/import'),
   bookmarkImport: (rows: { title: string; url: string; path?: string }[]) => req<{ added: number }>('POST', '/api/bookmarks/import', { rows }),
   localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
   /** Linked servers' dev-server ports (each peer lists none while its Port forwarding setting is off) and the forwards open on this computer. */

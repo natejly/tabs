@@ -40,7 +40,7 @@ export const Crewmate = memo(function Crewmate({ shape, color, mood = 'idle', si
   const clip = `cm${useId()}`
   const eye = outline || photo ? hex : INK
   return (
-    <svg ref={svg} className={className ? `crewmate ${className}` : 'crewmate'} viewBox="-120 -120 240 240" width={size} height={size} role="img" aria-label={label ?? `${shape}, ${mood}`} style={{ display: 'block', overflow: 'visible', flex: 'none' }}>
+    <svg ref={svg} className={className ? `crewmate ${className}` : 'crewmate'} viewBox="-120 -120 240 240" width={size} height={size} role="img" aria-label={label ?? `${shape}, ${mood}`} data-mood={mood} style={{ display: 'block', overflow: 'visible', flex: 'none' }}>
       <g aria-hidden="true" role="presentation">
         {[0, 1, 2].map((i) => <circle key={i} data-c={`dot${i}`} r="5" fill={hex} opacity="0" />)}
         {[0, 1, 2, 3, 4, 5].map((i) => <circle key={i} data-c={`spark${i}`} r="1" fill={hex} opacity="0" />)}

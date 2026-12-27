@@ -1,12 +1,13 @@
 import type { CodeEvent } from './index.js'
 
-/** One checklist item of a coding session, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). `id` is a task-list id (TaskCreate), absent on a plain TodoWrite. */
-export type CodeTodo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string; id?: string }
+/** One checklist item of a coding session, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). */
+export type CodeTodo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
 
 /** Claude Code's task-list tools (they replaced TodoWrite): bookkeeping the checklist shows, so they are not transcript rows. `Task` (a subagent) and TaskOutput/TaskStop (background work) are not among them. */
 export const CODE_TASK_LIST_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
 
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+type Call = Extract<CodeEvent, { kind: 'tool_use' }>
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 const status = (v: unknown): CodeTodo['status'] | undefined => (v === 'pending' || v === 'in_progress' || v === 'completed' ? v : undefined)
 
@@ -17,70 +18,62 @@ export function codeTodosFrom(input: unknown): CodeTodo[] {
   return a.slice(0, 50).flatMap((t): CodeTodo[] => {
     const x = obj(t)
     const content = str(x.content)
-    return content ? [{ content, status: status(x.status) ?? 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}), ...(str(x.id) ? { id: str(x.id)! } : {}) }] : []
+    return content ? [{ content, status: status(x.status) ?? 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
   })
 }
 
-/** True for the list the server writes when the events a task list was built from are about to be trimmed (`input.snapshot`): it carries the task ids, so later TaskUpdate calls still find their task. */
-export const isChecklistSnapshot = (e: CodeEvent): boolean => e.kind === 'tool_use' && e.name === 'TodoWrite' && obj(e.input).snapshot === true
-
-type Item = { id: string; todo: CodeTodo }
 /**
- * The task list built from TaskCreate and TaskUpdate calls in order, on top of `seed` (a snapshot's items). A create's id is in its result ("Task #3 created");
- * until that arrives it is the next number. An update names its task by `taskId`; status `deleted` removes it. A call whose result is an error changed nothing.
+ * The calls the session's checklist is built from, oldest first: its latest TodoWrite and the TaskCreate / TaskUpdate calls since. A log that is cut must keep these.
+ * A subagent's calls are its own list, and a call that failed changed nothing.
  */
-function taskTodos(events: CodeEvent[], from: number, seed: CodeTodo[]): CodeTodo[] {
-  const items: Item[] = seed.flatMap((t) => (t.id ? [{ id: t.id, todo: t }] : []))
-  const created = new Map<string, Item>()
-  const undo = new Map<string, () => void>() // TaskUpdate call id -> put back what it changed
-  let n = items.reduce((m, it) => Math.max(m, Number(it.id) || 0), 0)
-  for (let i = from; i < events.length; i++) {
+export function codeChecklistCalls(events: readonly CodeEvent[]): Call[] {
+  const failed = new Set<string>()
+  const out: Call[] = []
+  for (let i = events.length - 1; i >= 0; i--) { // from the end, so a result is seen before its call
     const e = events[i]!
-    if (e.kind === 'tool_result') {
-      const it = created.get(e.toolUseId)
-      const m = /Task #(\d+)/.exec(e.tail)
-      if (it && m && !e.isError) { it.id = m[1]!; n = Math.max(n, Number(m[1])) }
-      else if (it && e.isError) { const at = items.indexOf(it); if (at >= 0) items.splice(at, 1) }
-      if (e.isError) undo.get(e.toolUseId)?.()
-      undo.delete(e.toolUseId)
-      continue
-    }
-    if (e.kind !== 'tool_use' || e.agent) continue
-    const x = obj(e.input)
-    if (e.name === 'TaskCreate') {
-      const content = str(x.subject) ?? str(x.description)
-      if (!content) continue
-      const it: Item = { id: String(++n), todo: { content, status: 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) } }
-      items.push(it); created.set(e.id, it)
-    } else if (e.name === 'TaskUpdate') {
-      const at = items.findIndex((it) => it.id === String(x.taskId ?? ''))
-      if (at < 0) continue
-      const it = items[at]!
-      const was = it.todo
-      if (x.status === 'deleted') { items.splice(at, 1); undo.set(e.id, () => { if (!items.includes(it)) items.splice(Math.min(at, items.length), 0, it) }); continue }
-      it.todo = { ...was, ...(status(x.status) ? { status: status(x.status)! } : {}), ...(str(x.subject) ? { content: str(x.subject)! } : {}), ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }
-      undo.set(e.id, () => { it.todo = was })
-    }
+    if (e.kind === 'tool_result' && e.isError) failed.add(e.toolUseId)
+    if (e.kind !== 'tool_use' || e.agent || failed.has(e.id)) continue
+    if (e.name === 'TodoWrite' || e.name === 'TaskCreate' || e.name === 'TaskUpdate') out.push(e)
+    if (e.name === 'TodoWrite') break
   }
-  return items.slice(0, 50).map((it) => ({ ...it.todo, id: it.id }))
+  return out.reverse()
 }
 
-/**
- * The session's live checklist: its own latest TodoWrite, or the task list it has built since with TaskCreate / TaskUpdate (a subagent's list is its own).
- * Statuses are only what the engine wrote: nothing is completed by a turn ending, a session stopping or any other call succeeding.
- */
-export function codeChecklist(events: CodeEvent[]): CodeTodo[] {
-  let write = -1, task = -1
-  for (let i = events.length - 1; i >= 0 && (write < 0 || task < 0); i--) {
-    const e = events[i]!
-    if (e.kind !== 'tool_use' || e.agent) continue
-    if (write < 0 && e.name === 'TodoWrite') write = i
-    if (task < 0 && (e.name === 'TaskCreate' || e.name === 'TaskUpdate')) task = i
+/** The task list. A create's id is in its result ("Task #3 created"); until that arrives it is the next number. An update names its task by `taskId`; status `deleted` removes it. */
+function taskTodos(calls: Call[], events: readonly CodeEvent[]): CodeTodo[] {
+  const creates = new Set(calls.flatMap((c) => (c.name === 'TaskCreate' ? [c.id] : [])))
+  const ids = new Map<string, string>()
+  for (const e of events) {
+    if (e.kind !== 'tool_result' || !creates.has(e.toolUseId)) continue
+    const m = /Task #(\d+)/.exec(e.tail)
+    if (m) ids.set(e.toolUseId, m[1]!)
   }
-  const w = write >= 0 ? (events[write] as Extract<CodeEvent, { kind: 'tool_use' }>) : undefined
-  const base = w ? codeTodosFrom(w.input) : []
-  if (task > write) return taskTodos(events, write + 1, w && isChecklistSnapshot(w) ? base : [])
-  return base
+  const items = new Map<string, CodeTodo>()
+  let n = 0
+  for (const c of calls) {
+    const x = obj(c.input), activeForm = str(x.activeForm)
+    if (c.name === 'TaskCreate') {
+      const content = str(x.subject) ?? str(x.description)
+      if (!content) continue
+      const id = ids.get(c.id) ?? String(n + 1)
+      if (ids.has(c.id) && items.has(id)) { items.clear(); n = 0 } // the numbers started again (the conversation was cleared): a new list
+      n = Math.max(n, Number(id))
+      items.set(id, { content, status: 'pending', ...(activeForm ? { activeForm } : {}) })
+      continue
+    }
+    const id = String(x.taskId ?? ''), was = items.get(id)
+    if (!was) continue
+    if (x.status === 'deleted') items.delete(id)
+    else items.set(id, { ...was, ...(str(x.subject) ? { content: str(x.subject)! } : {}), ...(status(x.status) ? { status: status(x.status)! } : {}), ...(activeForm ? { activeForm } : {}) })
+  }
+  return [...items.values()]
+}
+
+/** The session's live checklist: its latest TodoWrite, or the task list it has built since. Statuses are only what the engine wrote: a turn ending, a session stopping or another call succeeding completes nothing. */
+export function codeChecklist(events: readonly CodeEvent[]): CodeTodo[] {
+  const calls = codeChecklistCalls(events)
+  const write = calls[0]?.name === 'TodoWrite' ? calls.shift()! : undefined
+  return calls.length ? taskTodos(calls, events) : write ? codeTodosFrom(write.input) : []
 }
 
 /** "2 of 5" plus the item in progress, for the checklist's collapsed line. */

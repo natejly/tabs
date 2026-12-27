@@ -45,11 +45,16 @@ test('glass tabs: skin differs from glass-off, behaviour is Chrome\'s', async ({
   const offNew = await page.locator('.stage-open').first().evaluate((e) => getComputedStyle(e).outlineStyle)
   await setClass(page, 'glass', true)
   const on = await skin(page, '.top-rail .bs-tab.on')
-  expect(on.radius).not.toBe(off.radius)
-  expect(on.image).not.toBe(off.image) // the sheen
-  expect(on.image).not.toBe('none')
-  expect(on.outline).toContain('solid')
-  expect(offNew).not.toBe('solid') // the keyline is glass-only
+  // The front tab is Chrome's joined shape with glass on or off (2026-12-25, the owner's request): round top, open foot, no sheen, no keyline.
+  expect(on.radius).toBe(off.radius)
+  expect(on.radius).toBe('10px 0px')
+  expect(on.image).toBe('none')
+  expect(on.outline).toContain('none')
+  expect((await page.locator('.top-rail .bs-tab.on').boundingBox())!.height).toBe(35)
+  // + rests plain in both, and is a circle under glass
+  expect(offNew).not.toBe('solid')
+  expect(await page.locator('.stage-open').first().evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe('solid')
+  expect(parseFloat(await page.locator('.stage-open').first().evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(14)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-glass.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
 
   // new-tab button is 28px, pinned tab keeps its narrow width, active tab is 28px high

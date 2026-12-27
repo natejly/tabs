@@ -60,11 +60,13 @@ export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggesta
 
 const SEEN_KEY = 'plugins.installedSeen'
 const WAS_READY_KEY = 'plugins.wasReady'
+/** Set once the Bots that predate `forEveryBot` have been caught up. */
+const CAUGHT_UP_KEY = 'plugins.everyBot'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
-/** Installable and not opted out with `autoEnable: false`: turned on for every Bot when first seen. */
-export const autoInstalled = (m: PluginManifest): boolean => installable(m) && m.autoEnable !== false
+/** A connection (installed, or flagged `everyBot`): every Bot gets it, existing and later, until the owner turns it off for one (`Agent.pluginsOff`). */
+export const forEveryBot = (m: PluginManifest): boolean => m.autoEnable !== false && (installable(m) || !!m.everyBot)
 
 /** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it, which is every plugin a Bot can use (anything with its own per-Bot switch). The app-wide switch still decides whether it does anything: a package starts off for the whole app after install. */
 export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || startsOn(m)
@@ -146,7 +148,7 @@ export class Plugins {
     checkSafety(m)
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
-    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); if (m.autoEnable !== false) this.enableForAll(m) }
+    if (this.seen && forEveryBot(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); this.enableForAll(m) }
   }
   unregister(id: string): void {
     this.map.delete(id)
@@ -154,37 +156,48 @@ export class Plugins {
   }
 
   /**
-   * Installed apps (accounts, MCP servers, packages) are on for every Bot. Storage stays an allowlist (`agent.plugins`), so an
-   * explicit per-Bot disable is simply absence. To tell "never chosen" from "chose off", a kv set of installable ids already
-   * seen is kept: an id is auto-enabled only the first time it appears. The first boot with no set seeds it from what is
-   * installed now and enables them only for Bots still on the exact old default list (anything else may be an explicit choice).
-   * Call once after boot registration (recover()); later register() calls handle live installs.
+   * Connections are on for every Bot. Storage stays an allowlist (`agent.plugins`); what the owner turned off is remembered in `agent.pluginsOff`,
+   * which is what tells "never had it" from "chose off". A kv set of ids already handed out means each is added only the first time it appears.
+   * The first boot after `forEveryBot` ignores that set, so Bots holding an older, smaller list catch up. Call once after boot registration.
    */
   syncInstalled(): void {
-    const raw = kvGet(this.ctx.db, SEEN_KEY)
-    const prev = new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+    const caughtUp = !!kvGet(this.ctx.db, CAUGHT_UP_KEY)
+    if (!caughtUp) this.recordPastOffs()
+    const prev = new Set<string>(caughtUp ? (JSON.parse(kvGet(this.ctx.db, SEEN_KEY) ?? '[]') as string[]) : [])
     this.seen = prev
-    // (computer was a built-in default until it went off by default, so the pre-flip list still counts as "never customized".)
-    // First boot: a Bot whose list is exactly the old built-in defaults was never customized, so it gets installed apps; others are left alone.
-    const old = new Set(this.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && m.id !== CORE_PLUGIN).map((m) => m.id))
-    // A Bot made since opt-in plugins left the starting list holds the same set minus them; it is just as untouched.
-    const oldGeneral = new Set([...old].filter((i) => !this.get(i)?.optIn))
-    const same = (a: Agent, set: Set<string>) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === set.size && a.plugins.every((i) => i === CORE_PLUGIN || set.has(i))
-    const isOld = (a: Agent) => same(a, old) || same(a, oldGeneral)
-    const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
-    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); if (m.autoEnable !== false) this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
+    for (const m of this.list()) if (forEveryBot(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m) }
     this.saveSeen()
+    kvSet(this.ctx.db, CAUGHT_UP_KEY, '1')
   }
+  /** Switches the owner flipped before `pluginsOff` existed are in the audit log (Settings' per-Bot switch is audited): the latest one per Bot and app counts. */
+  private recordPastOffs(): void {
+    const last = new Map<string, { agentId: string; pluginId: string; on: boolean }>()
+    for (let before: string | undefined; ; ) {
+      const page = this.ctx.audit.list({ kinds: ['app_toggled'], limit: 1000, ...(before ? { before } : {}) }) // newest first
+      for (const e of page) {
+        const pluginId = String(e.data.pluginId), key = `${e.agentId}\n${pluginId}`
+        if (e.agentId && !last.has(key)) last.set(key, { agentId: e.agentId, pluginId, on: e.data.enabled === true })
+      }
+      if (page.length < 1000) break
+      before = page[page.length - 1]!.id
+    }
+    for (const x of last.values()) {
+      const a = this.ctx.agents.get(x.agentId)
+      if (a && !x.on && !this.idsFor(a).includes(x.pluginId)) this.ctx.agents.switchedOff(a.id, [x.pluginId])
+    }
+  }
+  /** Ids every Bot gets: for a Bot whose list was written by another Bot. */
+  everyBotIds(): string[] { return this.list().filter(forEveryBot).map((m) => m.id) }
   private seen?: Set<string>
   private saveSeen(): void { kvSet(this.ctx.db, SEEN_KEY, JSON.stringify([...this.seen!])) }
-  /** Add `m` (and the plugins/skills it bundles) to every Bot's allowlist. */
-  enableForAll(m: PluginManifest, only?: (a: Agent) => boolean): void {
+  /** Add `m` (and the plugins/skills it bundles) to the allowlist of every Bot the owner has not turned it off for. */
+  enableForAll(m: PluginManifest): void {
     const b = this.view(m).bundle?.(this.ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]
     for (const a of this.ctx.agents.list()) {
-      if (a.kind !== 'bot' || (only && !only(a))) continue
-      const cur = this.idsFor(a)
-      this.ctx.agents.update(a.id, { plugins: [...new Set([...cur, ...ids])], ...(b.skills ? { skills: [...new Set([...(a.skills ?? []), ...b.skills])] } : {}) })
+      if (a.kind !== 'bot' || a.pluginsOff?.includes(m.id)) continue
+      const cur = a.plugins ?? this.idsFor(a) // the stored list: the read-time union of Core is not written into it
+      this.ctx.agents.update(a.id, { plugins: [...new Set([...cur, ...ids.filter((i) => !a.pluginsOff?.includes(i))])], ...(b.skills ? { skills: [...new Set([...(a.skills ?? []), ...b.skills])] } : {}) })
     }
   }
   /** Ask plugin `id` to run its `serve` hook; runs under its own scoped ctx (see `PluginManifest.serve`). */

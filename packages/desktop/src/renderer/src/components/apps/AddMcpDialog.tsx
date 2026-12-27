@@ -91,9 +91,9 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
 
   const ready = !!name.trim() && (kind === 'url' ? !!url.trim() && !urlErr : !!command.trim())
   return (
-    <Modal title={t('Add MCP server')} onClose={onClose} footer={
+    <Modal title={preset ? t('Add {name}', { name: preset.name }) : t('Add a custom server')} onClose={onClose} footer={
       <>
-        <Button onClick={onClose}>{t('Cancel')}</Button>
+        <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
         {review || local
           ? <Button disabled={busy} loading={busy} onClick={add} variant="primary">{t('Add')}</Button>
           : needsSignIn && canLocal

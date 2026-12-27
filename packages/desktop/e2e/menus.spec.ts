@@ -177,7 +177,7 @@ test.describe('select-like controls', () => {
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)
     await sweepSelects(page, page.locator('.settings-body'))
-    await go(page, 'New bot')
+    await go(page, 'New Bot')
     const modal = page.getByRole('dialog')
     await expect(modal).toBeVisible()
     await expectInside(modal, page, 'Bot editor inside the window')
@@ -234,7 +234,7 @@ test.describe('dialogs', () => {
     await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Dev mode adds the longest form
     await page.reload()
     await page.locator('.rail').waitFor()
-    await go(page, 'New bot')
+    await go(page, 'New Bot')
     const modal = page.getByRole('dialog')
     await expectInside(modal, page, 'Bot editor inside the window')
     const foot = modal.getByRole('button').last()

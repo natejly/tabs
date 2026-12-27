@@ -12,7 +12,7 @@ import { AUTONOMY, botsWithOwnLevel, displayedAutonomy } from '../lib/nav'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { Activity } from './Activity'
-import { Sec, type Save } from './common'
+import { MoreBlocks, Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
 
@@ -20,27 +20,8 @@ import { t } from '../../../shared/i18n'
 const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-function KillSwitch() {
-  const { halted, stopAll, resume } = useApp()
-  const [err, setErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const kill = async (fn: () => Promise<void>) => {
-    setErr(null); setBusy(true)
-    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <div className="field" data-setting="health.kill-switch">
-      <div className="row gap-3">
-        <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
-        <span className="grow item-title">{halted ? t('Stopped') : t('Running')}</span>
-        {halted
-          ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">{t('Resume')}</Button>
-          : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">{t('Stop all')}</Button>}
-      </div>
-      {err && <div className="error-text" role="alert">{err}</div>}
-    </div>
-  )
-}
+/** Room kept for Secrets (none saved yet) and Backups (off) while they load, so what is below does not jump. */
+const VAULT_H = 177, BACKUP_H = 105
 
 function LocalExecution() {
   const [local, setLocal] = useState<PermissionLevel | null>(null)
@@ -56,7 +37,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('Whether a Bot may run commands on the computer you are using. Each paired computer, including the server, has its own choice under Settings > Connections > Paired devices.')}>
+      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('The most this computer allows, whatever the levels below say.')}>
         {(id) => (
           <>
             <select
@@ -93,15 +74,30 @@ function LocalExecution() {
 }
 
 
-/** Stop all Bots: its own card. */
-function StopAll() {
+/** Stop all Bots: one row with its status and button. */
+function KillSwitch() {
+  const { halted, stopAll, resume } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const kill = async (fn: () => Promise<void>) => {
+    setErr(null); setBusy(true)
+    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
   return (
-    <Sec title={t('Stop everything')}>
-      <SettingRow label={t('Stop all Bots')} desc={t('Stops every Bot, denies waiting approvals and pauses routines.')}>
-        <KillSwitch />
-      </SettingRow>
-    </Sec>
+    <SettingRow setting="health.kill-switch" label={t('Stop all Bots')} desc={t('Also denies waiting approvals and pauses routines.')}>
+      <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
+      <span>{halted ? t('Stopped') : t('Running')}</span>
+      {halted
+        ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">{t('Resume')}</Button>
+        : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">{t('Stop all')}</Button>}
+      {err && <span className="error-text" role="alert">{err}</span>}
+    </SettingRow>
   )
+}
+
+/** Its own card, so the emergency control stands apart (SETTINGS_PATHS.stopAll names it). */
+function StopAll() {
+  return <Sec title={t('Stop everything')}><KillSwitch /></Sec>
 }
 
 /** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules follow. */
@@ -125,7 +121,7 @@ export function SafetyPage({ save }: { save: Save }) {
       <Sec title={t('What Bots can do')}>
         {custom && (
           <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            {t('Some areas have custom permissions{v0}. They are set under Approvals by area below.', { v0: customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
+            {t('Some areas have custom permissions{v0}. They are set under More, Approvals by area.', { v0: customLocal ? ` (commands on this computer: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
         )}
         <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
@@ -140,11 +136,13 @@ export function SafetyPage({ save }: { save: Save }) {
         <TrustedDomains save={save} />
       </Sec>
       <Sec title={t('Your data')}>
-        <AppViewBlock id="vault" />
-        <AppViewBlock id="backup" />
+        <AppViewBlock id="vault" height={VAULT_H} />
+        <AppViewBlock id="backup" height={BACKUP_H} />
       </Sec>
-      <SecretProviders />
-      <ApprovalTuning save={save} />
+      <MoreBlocks key={custom ? 'custom' : 'level'} defaultOpen={custom}>
+        <SecretProviders />
+        <ApprovalTuning save={save} />
+      </MoreBlocks>
       {devMode && <Activity />}
     </>
   )
@@ -156,15 +154,18 @@ export function ApprovalTuning({ save }: { save: Save }) {
   return (
     <>
       <Sec title={t('Approvals by area')}>
+        <LocalExecution />
         <ApprovalSection save={save} />
         {settings.autonomyOverride && (
-          <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('You changed an area by hand, so the level reads Custom. Turn off to return to the level.')}>
+          <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('Turn off to return to the level.')}>
             <Switch checked label={t('Custom settings')} onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
         )}
-        <LocalExecution />
       </Sec>
-      <Sec title={t('Your rules')}><AutoReview save={save} /></Sec>
+      <Sec title={t('Your rules')}>
+        <p className="hint">{t('Checked whenever Tabs decides whether to ask you. A Bot set to run everything without asking skips them.')}</p>
+        <AutoReview save={save} />
+      </Sec>
     </>
   )
 }
@@ -194,11 +195,13 @@ function TrustedDomains({ save }: { save: Save }) {
 
 function ApprovalSection({ save }: { save: Save }) {
   const { settings } = useApp()
+  // An area is changed when it differs from the chosen level; with no custom areas there is nothing to reset.
+  const level = settings.autonomyOverride ? { approvalModes: autonomyPatch(settings.autonomy).approvalModes } : settings
   return (
     <>
       <p className="hint">{t('How each kind of action is handled. Changing one by hand makes the level Custom.')}</p>
       {SURFACES.map((s: Surface) => (
-        <SettingRow key={s} setting={`autonomy.mode.${s}`} label={SURFACE_TITLES[s]}>
+        <SettingRow key={s} setting={`autonomy.mode.${s}`} defaults={level} label={s === 'box_shell' ? t('Run a command on the Bot\'s computer') : SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ autonomyOverride: true, approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>{t('Unknown ({v0})', { v0: settings.approvalModes[s] })}</option>}
@@ -259,7 +262,7 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
   return (
     <div className="stack gap" data-setting={setting}>
       <div className="row gap"><span className="grow item-title">{title}</span><span className="hint tnum">{rules.length}/{AUTO_REVIEW_LIMITS.maxRules}</span></div>
-      <span className="hint">{t('Write a rule in plain words, one per line.')}</span>
+      <span className="hint">{t('Write one rule at a time, in plain words.')}</span>
       {rules.length > 0 && (
         <ul className="plain">
           {rules.map((r, i) => (
@@ -292,7 +295,7 @@ export function ResumeSetting() {
   const { autoResume } = useRecovery()
   const [err, setErr] = useState<string | null>(null)
   return (
-    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens.')}>
+    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('Work that was cut off, when Tabs reopens.')}>
       {(id) => (
         <>
           <select id={id} aria-label={t('Unfinished work')} value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
@@ -306,9 +309,9 @@ export function ResumeSetting() {
   )
 }
 
-type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean }
+type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean; note?: string }
 
-/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default; needs a node-run server (macOS). */
+/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default. */
 export function ServiceSetting() {
   const [st, setSt] = useState<ServiceState | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -317,11 +320,12 @@ export function ServiceSetting() {
   if (!st) return null
   const run = (p: Promise<ServiceState>) => { setBusy(true); setErr(null); p.then(setSt).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   return (
-    <SettingRow setting="autonomy.service" label={t('Keep running after quit')} desc={st.supported ? t('Runs the Tabs server as a background service that starts at login, so quitting the app does not stop work.') : st.why}>
+    <SettingRow setting="autonomy.service" label={t('Keep running after quit')} desc={st.supported ? t('A background service keeps work going.') : st.why}>
       {() => (
         <>
           <Switch label={t('Keep running after quit')} checked={st.installed} disabled={!st.supported || busy} onChange={(on) => run(req<ServiceState>('PUT', '/api/recovery/service', { installed: on }))} />
           {st.installed && <Button size="sm" disabled={busy} onClick={() => run(req<ServiceState>('POST', '/api/recovery/service/restart', {}))}>{t('Restart service')}</Button>}
+          {st.note && <p className="hint">{st.note}</p>}
           {err && <span className="error-text"> {err}</span>}
         </>
       )}

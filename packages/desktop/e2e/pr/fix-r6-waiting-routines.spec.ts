@@ -110,7 +110,7 @@ test('routines: Undo survives a click on the toast body; Add routine stays on De
   })
 })
 
-test('a routine suggestion offers Make it a routine, prefilled', async ({ page, env }) => {
+test('a routine suggestion offers Edit first, prefilled', async ({ page, env }) => {
   const call = api(env)
   const name = `R6 Suggester ${[...String(Date.now() % 100000)].map((d) => 'abcdefghij'[+d]).join('')}` // one fresh Bot per project: a repeat suggestion on the same Bot is refused
   const bot = await call('POST', '/api/agents', { name })
@@ -119,7 +119,7 @@ test('a routine suggestion offers Make it a routine, prefilled', async ({ page, 
   await call('POST', '/api/sendPrompt', { agentId: bot.id, messageId: crypto.randomUUID(), text: 'r6 sugg' })
   const card = page.getByRole('group', { name: /New routine: Weekday digest/ })
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Make it a routine' }).click()
+  await card.getByRole('button', { name: 'Edit first' }).click()
   const dlg = page.getByRole('dialog', { name: 'Add routine' })
   await expect(dlg.getByLabel('Name')).toHaveValue('Weekday digest')
   await expect(dlg.getByLabel('What should the Bot do?')).toHaveValue('Summarise my unread email.')

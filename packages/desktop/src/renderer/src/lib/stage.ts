@@ -164,6 +164,8 @@ function reduce(s: StageState, a: StageAction): StageState {
         ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}), ...(a.item.preview ? {} : { preview: undefined }) } : i)) } // opening it for real keeps it
         : { ...s, items: placeOpened(s.items, { ...a.item, id }) }
       if (a.focus === false) return { ...next, mru: next.mru.includes(id) ? next.mru : [...next.mru, id] } // a background tab is the least recently viewed
+      // Opened beside while the empty pane has the keyboard: it fills that pane.
+      if (a.beside && s.shown && s.pane !== null && s.split && !inGroup(s, id)) return stageReducer(next, { t: 'fillPane', index: s.pane, id })
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
       if (a.beside && s.shown && s.current && s.current !== id && !inGroup(s, id)) {
         const cur = s.current // an explicit split: it replaces any other group
@@ -468,6 +470,8 @@ stageSubscribe(() => { // coming to the front is seeing it; a closed tab is gone
   if (hit) unseenEmit()
 })
 export const isUnseen = (id: string): boolean => unseen.has(id)
+/** Marks a tab that is not in front as having something new. */
+export const markUnseen = (id: string): void => { const s = get(); if (!unseen.has(id) && has(s, id) && !(s.current === id && s.shown)) { unseen.add(id); unseenEmit() } }
 let snapKey = '', snap: ReadonlySet<string> = new Set()
 function unseenSnap(): ReadonlySet<string> { const k = [...unseen].join('\n'); if (k !== snapKey) { snapKey = k; snap = new Set(unseen) } return snap }
 export const useUnseenTabs = (): ReadonlySet<string> => useSyncExternalStore((f) => (unseenSubs.add(f), () => void unseenSubs.delete(f)), unseenSnap)

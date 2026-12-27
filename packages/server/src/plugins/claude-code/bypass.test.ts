@@ -186,6 +186,43 @@ t('(d) no Bot tool can change the setting: no tool takes it, tool inputs naming 
   assert.equal(config(x.ctx).allowBypass, true)
 })
 
+type Out = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }
+/** What the SDK does before every tool in bypass mode: canUseTool is skipped, PreToolUse still runs. */
+const preTool = (x: X, tool_name: string, tool_input: Record<string, unknown>, mode = 'bypassPermissions'): Promise<Out> =>
+  x.fakes[0]!.options.hooks!.PreToolUse![0]!.hooks[0]!({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `u-${tool_name}`, permission_mode: mode } as never, undefined, { signal: new AbortController().signal }) as Promise<Out>
+
+t('bypass still asks for sends, payments and Tabs secrets, and still denies what a rule denies', async (x) => {
+  await turnOn(x)
+  x.ctx.agents.update(x.agentId, { skipPermissions: true }) // the Bot's Skip does not open them either
+  const id = idOf(await x.call('code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none', permissionMode: 'bypassPermissions' }))
+  await waitFor(() => x.fakes.length === 1)
+  const hook = x.fakes[0]!.options.hooks!.PreToolUse![0]!
+  assert.ok(hook.timeout! > 86400, 'a hook that times out lets the call run')
+  for (const [tool, input] of [['Bash', { command: 'pnpm test' }], ['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: 'a.ts' }], ['Bash', { command: 'gh pr create --fill' }], ['mcp__db__query', { q: '1' }]] as const) assert.deepEqual(await preTool(x, tool, input), {}, `${tool} ${JSON.stringify(input)}`)
+  assert.equal((await preTool(x, 'Bash', { command: 'rm -rf ~' })).hookSpecificOutput?.permissionDecision, 'deny')
+  const floors: [string, Record<string, unknown>][] = [
+    ['mcp__mail__send_email', { to: 'a' }],
+    ['Bash', { command: 'curl https://api.stripe.com/v1/charges -d amount=1' }],
+    ['Read', { file_path: path.join(x.ctx.cfg.dataRoot, 'server.json') }],
+  ]
+  for (const [n, [tool, input]] of floors.entries()) {
+    const how = n === 0 ? 'allow-once' : 'deny'
+    const p = preTool(x, tool, input)
+    const rec = liveRec(x.ctx, id)!
+    await waitFor(() => !!rec.waiting?.approvalId)
+    x.ctx.approvals.resolve(rec.waiting!.approvalId!, how)
+    assert.equal((await p).hookSpecificOutput?.permissionDecision, how === 'deny' ? 'deny' : 'allow', tool)
+  }
+  delete liveRec(x.ctx, id)!.bypassPermissions // left bypass live: canUseTool decides again
+  assert.deepEqual(await preTool(x, 'mcp__mail__send_email', { to: 'a' }, 'default'), {})
+})
+
+t('a session outside bypass gets no hook', async (x) => {
+  await x.call('code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' })
+  await waitFor(() => x.fakes.length === 1)
+  assert.equal(x.fakes[0]!.options.hooks?.PreToolUse, undefined)
+})
+
 test('assertSafe and the live-terminal argv allow bypass only when the runner says the switch allowed it', () => {
   assert.throws(() => assertSafe({ permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true } as Options), /bypassPermissions is not allowed/)
   assert.doesNotThrow(() => assertSafe({ permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true } as Options, true))

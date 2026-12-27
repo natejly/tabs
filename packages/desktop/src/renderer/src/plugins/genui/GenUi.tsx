@@ -1,5 +1,6 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { errText } from '../../api'
+import { Icon } from '../../components/icons'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox, Tabs as UiTabs } from '../../ui'
 import { Image, Link, useOpen } from './safe'
@@ -19,6 +20,8 @@ export interface GenUiProps {
   onSend?(label: string, state?: Vars): Promise<unknown> | void
   streaming?: boolean
   agentId?: string
+  /** The message a button already sent for this version: send buttons stop, and the widget says so. */
+  answered?: string
   /** Built in a turn that read untrusted content: links ask "Open <host>?" first. */
   tainted?: boolean
 }
@@ -31,6 +34,7 @@ interface Ctx {
   streaming: boolean
   agentId?: string
   tainted?: boolean
+  answered: boolean
   set(sets: Vars, resets: string[]): void
   send(label: string, state?: Vars): Promise<unknown> | void
   /** Elements this render pass may still create (shared by every node; Each can fan out without bound otherwise). */
@@ -187,6 +191,8 @@ function Button({ el, p, ctx }: CP) {
   const alive = useRef(true)
   const o = useOpen(ctx)
   useEffect(() => () => { alive.current = false }, [])
+  const sends = (a: Expr): boolean => (a.k === 'Comp' && (a.name === 'ToAssistant' || a.args.some(sends))) || (a.k === 'Arr' && a.els.some(sends))
+  const spent = ctx.answered && !!el.props.action && sends(el.props.action)
   const click = async () => {
     setErr(null)
     if (!el.props.action) return
@@ -202,7 +208,7 @@ function Button({ el, p, ctx }: CP) {
   }
   return (
     <span className="gu-button">
-      <UiButton type="button" loading={busy} disabled={busy} onClick={() => void click()} variant={p.variant === 'primary' ? 'primary' : p.variant === 'danger' ? 'danger' : undefined}>{show(p.label)}</UiButton>
+      <UiButton type="button" loading={busy} disabled={busy || spent} onClick={() => void click()} variant={p.variant === 'primary' ? 'primary' : p.variant === 'danger' ? 'danger' : undefined}>{show(p.label)}</UiButton>
       {err && <span className="gu-err" role="alert">{err}</span>}
       {o.confirm}
     </span>
@@ -218,7 +224,7 @@ const IMPL: Record<string, ComponentType<CP>> = {
 const SAVE_MS = 600
 
 /** Draws a BUI spec. Holds `$var` state; evaluation never throws except "Too heavy to draw" for the affected subtree. */
-export function GenUi({ spec, data, initialState, onState, onSend, streaming = false, agentId, tainted = false }: GenUiProps) {
+export function GenUi({ spec, data, initialState, onState, onSend, streaming = false, agentId, tainted = false, answered }: GenUiProps) {
   const parse = useMemo(() => parseBui(spec, { complete: !streaming }), [spec, streaming])
   const clean = useMemo(() => cleanData(data), [data])
   const [vars, setVars] = useState<Vars>(() => cleanData(initialState ?? {}) as Vars)
@@ -234,7 +240,7 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
   }, [vars, streaming])
 
   const ctx: Ctx = {
-    state, data: clean, streaming, agentId, tainted,
+    state, data: clean, streaming, agentId, tainted, answered: answered !== undefined,
     set: (sets, resets) => setVars((cur) => {
       const n = bag()
       for (const k of Object.keys(cur)) if (!resets.includes(k)) n[k] = cur[k]
@@ -246,7 +252,8 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
   }
   return (
     <div className="gu genui" data-streaming={streaming || undefined}>
-      {parse.root ? <Node el={parse.root} ctx={ctx} depth={0} /> : streaming ? <Skel tall /> : <p className="hint">{t('Nothing to show.')}</p>}
+      {parse.root ? <Node el={parse.root} ctx={ctx} depth={0} /> : streaming ? <Skel tall /> : <p className="hint">{t('This could not be drawn.')}</p>}
+      {answered !== undefined && <p className="gu-answered" role="status"><Icon name="check" size={13} /> <span className="truncate">{t('Answered: {answer}', { answer: answered })}</span></p>}
     </div>
   )
 }

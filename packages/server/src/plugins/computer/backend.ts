@@ -171,7 +171,7 @@ export const appleBackend: ComputerBackend = {
     if (args[0] === 'info') return { reply: { stdout: String(totalmem()), stderr: '', combined: '', code: 0 } }
     // ponytail: no `container rename`. Legacy grokbot-box names are Docker's; an Apple container is created under its boathouse name.
     if (args[0] === 'rename') return { reply: { stdout: '', stderr: 'container rename is not supported', combined: '', code: 1 } }
-    // ponytail: unverified against a live `container` CLI; `volume ls -q` -> `volume list --quiet`.
+    // `volume ls -q` -> `volume list --quiet` (checked on container 1.8.0, see apple-container.live.test.ts).
     if (args[0] === 'volume' && args[1] === 'ls') return { args: ['volume', 'list', '--quiet'] }
     if (args[0] === 'rm') return { args: ['delete', ...args.slice(1)] }
     if (args[0] === 'volume' && args[1] === 'rm') return { args: ['volume', 'delete', ...args.slice(2).filter((a) => a !== '-f')] }

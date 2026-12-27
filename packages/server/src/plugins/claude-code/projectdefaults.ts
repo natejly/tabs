@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { getConfig as pullsConfig } from '../pulls/ghrun.js'
 import { parseRemote } from './forge/detect.js'
 import { git } from './git.js'
+import { readRootProjectFile } from './rootfile.js'
 import { config, repoOf, type Rec } from './store.js'
 
 const NAME = /^[\w.-]{1,64}$/
@@ -53,15 +54,17 @@ export function rowsFor(ctx: Ctx, repo: CodeRepo | undefined, ws: 'new' | 'curre
 
 /** One value as new sessions of this project get it; env and built-in layers fill in. */
 export function effective(ctx: Ctx, repoId: string | undefined, key: ProjectScalar, ws: 'new' | 'current' = 'new'): ProjectValue {
-  return resolveRow(key, defaultsOf(ctx, repoId) ?? {}, envValues(ctx, ws)).value
+  const env = envValues(ctx, ws)
+  if (key === 'submodules' && !env.submodules) { const r = repoId ? repoOf(ctx, repoId) : undefined; if (r && !r.machineId) env.submodules = readRootProjectFile(r.path).submodules } // under the owner's settings, over the built-in
+  return resolveRow(key, defaultsOf(ctx, repoId) ?? {}, env).value
 }
 
 /** A new session on an engine this project switched off is refused (running ones finish). */
 export function engineProblem(repo: CodeRepo | undefined, engine: CodeEngineId, label: string): string | undefined {
-  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > Project defaults, or pick another engine.` : undefined
+  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > New sessions, or pick another engine.` : undefined
 }
 
-/** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Tools alike. */
+/** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Connections alike. */
 export function dropOff<T extends Record<string, unknown>>(o: NonNullable<CodeProjectDefaults['mcp']>, servers: T): T {
   return Object.fromEntries(Object.entries(servers).filter(([n]) => o[n]?.enabled !== false)) as T
 }

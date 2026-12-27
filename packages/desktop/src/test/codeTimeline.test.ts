@@ -22,6 +22,15 @@ test('pairing: a result settles its call by id; failures keep the exit code and 
   assert.equal(stripAnsi('\u001b[1mhi\u001b[0m'), 'hi'); assert.equal(commandText("sh -c 'ls'"), 'ls')
 })
 
+test('a subagent\'s spoken text is a reply child of its card (open, markdown); its thinking is not', () => {
+  n = 0
+  const t = buildTimeline([use('A', 'Task', { subagent_type: 'w', description: 'job', prompt: 'p' }), ev({ kind: 'text', text: '# Found\n- a', agent: 'w', parent: 'A' }), ev({ kind: 'thinking', text: 'hmm', agent: 'w', parent: 'A' }), res('A', 'done')])
+  const card = works(t[0]!)[0]!
+  assert.equal(card.children!.length, 2)
+  assert.equal(card.children![0]!.reply, true); assert.equal(card.children![0]!.text, '# Found\n- a')
+  assert.equal(card.children![1]!.reply, undefined)
+})
+
 test('tools map to kinds, edits count +/- lines', () => {
   n = 0
   const t = buildTimeline([

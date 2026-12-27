@@ -21,7 +21,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: )/.test(b.text)) // the connection list, the serving-model line (providers, ambient) and the Web note (the Claude plan has no built-in search, so Web adds its own) are their own blocks, tested in v3.test.ts and providers/context.test.ts
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: |You are the owner's personal assistant, and this chat is a text thread)/.test(b.text)) // the connection list, the serving-model line (providers, ambient) and the Web note (the Claude plan has no built-in search, so Web adds its own) are their own blocks, tested in v3.test.ts and providers/context.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {
@@ -229,10 +229,10 @@ test('retired profile plugin id is stripped from Bots once; rooms untouched', as
   const a = ctx.agents.ensureMain().id
   new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  // 'code' is Core since 2992f8570 (read-time union), so stored lists no longer carry it
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  // 'code' is Core since b6e54dc7f (read-time union), so stored lists no longer carry it
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   cleanup()
 })
 

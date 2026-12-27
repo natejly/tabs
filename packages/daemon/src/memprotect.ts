@@ -1,21 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { setPriority, tmpdir, userInfo } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 // Linux memory-pressure protection: agent children run at lower priority and are the OOM killer's first pick,
 // and `service protect` (sudo) lowers the OOM score of the daemon's user manager and, on request, tailscaled and sshd.
 
-export const CHILD_NICE = 10
-export const CHILD_OOM_ADJ = 500
 export const PROTECT_OOM_ADJ = -900
 
-/** Best effort, Linux only: a child that cannot be reniced (gone, no /proc) simply runs as before. Raising a score needs no privilege. */
-export function deprioritize(pid: number, platform = process.platform, write: (file: string, v: string) => void = writeFileSync): void {
-  if (platform !== 'linux') return
-  try { setPriority(pid, CHILD_NICE) } catch { /* gone */ }
-  try { write(`/proc/${pid}/oom_score_adj`, String(CHILD_OOM_ADJ)) } catch { /* gone */ }
-}
+export { deprioritize } from '@boathouse/protocol/priority'
 
 export interface ProtectTarget { unit: string; adj: number }
 export const dropInPath = (unit: string) => `/etc/systemd/system/${unit}.d/boathouse-oom.conf`

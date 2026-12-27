@@ -13,7 +13,7 @@ const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:4'
 const MARK = 'ISOLATION_MARKER_VALUE'
 
 test('real box: the Bot\'s shell (user box) cannot read the browser profile, reach its DevTools, or become the browser user; the browser still works; deliver refuses the profile', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
-  const box = createDockerBox(IMAGE)
+  const box = createDockerBox(IMAGE, { lazyStart: true })
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
   Object.assign(box, { display, pipe: display.openPipe })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)

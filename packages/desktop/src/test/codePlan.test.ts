@@ -115,8 +115,3 @@ test('checklist: an item left in progress reads Not finished once nothing is run
   assert.equal(todosIdle('ready', 1), false)
   for (const p of ['ready', 'no_changes', 'failed', 'stopped', 'done'] as const) assert.equal(todosIdle(p, 0), true, p)
 })
-test('checklist: the server snapshot of a trimmed task list is the list, and is not drawn as an ACP plan card', () => {
-  const e = ev({ kind: 'tool_use', id: 'checklist-9', name: 'TodoWrite', input: { snapshot: true, todos: [{ id: '4', content: 'Read', status: 'completed' }, { id: '7', content: 'Write', status: 'in_progress' }] } }, { kind: 'tool_use', id: 'u', name: 'TaskUpdate', input: { taskId: '7', status: 'completed' } })
-  assert.deepEqual(todosOf(e).map((x) => [x.content, x.status]), [['Read', 'completed'], ['Write', 'completed']])
-  assert.equal(plans(e, 'acp').length, 0)
-})

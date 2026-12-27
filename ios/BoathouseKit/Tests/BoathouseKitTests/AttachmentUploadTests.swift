@@ -53,6 +53,16 @@ final class AttachmentUploadTests: XCTestCase {
         XCTAssertEqual(body.suffix(8), Data("\r\n--B--\r\n".utf8).suffix(8))
     }
 
+    func testDeleteCrewSendsFilesAsAQuery() async throws {
+        UploadStub.status = 200; UploadStub.body = "{}"
+        let cfg = URLSessionConfiguration.ephemeral; cfg.protocolClasses = [UploadStub.self]
+        let api = BoathouseAPI(baseURL: URL(string: "http://127.0.0.1:1")!, token: "t", session: URLSession(configuration: cfg))
+        try await api.deleteCrew("c1", files: true)
+        XCTAssertEqual(UploadStub.last?.url?.absoluteString, "http://127.0.0.1:1/api/crews/c1?files=delete") // in the path it was sent as %3F and the server answered "No such crew"
+        try await api.deleteCrew("c1")
+        XCTAssertEqual(UploadStub.last?.url?.absoluteString, "http://127.0.0.1:1/api/crews/c1")
+    }
+
     func testNameCannotBreakTheHeader() {
         XCTAssertEqual(AttachmentUpload.safeName("a\"b\r\nc.pdf"), "a_b__c.pdf")
         XCTAssertEqual(AttachmentUpload.safeName("../etc/x.txt"), ".._etc_x.txt")

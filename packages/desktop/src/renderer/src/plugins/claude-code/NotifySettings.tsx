@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, codeNotifyHow, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, codeNotifyMode, type CodeNotifyMode } from '@boathouse/protocol'
+import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, codeNotifyHow, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, codeNotifyMode, type CodeNotifyMode } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
@@ -7,6 +7,11 @@ import { schemaPatch } from '../SchemaSettings'
 import { t } from '../../../../shared/i18n'
 
 const OPTIONS = CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] }))
+export const ALERT_STYLES = [
+  ...CODE_NOTIFY_HOWS.map((value) => ({ value: value as string, label: CODE_NOTIFY_HOW_LABELS[value] })),
+  ...CODE_NOTIFY_HOWS.map((value) => ({ value: `${value}+toast`, label: `Toast in Tabs, else ${CODE_NOTIFY_HOW_LABELS[value].toLowerCase()}` })),
+]
+export const splitAlert = (v: string): { how: string; toast: boolean } => ({ how: v.replace('+toast', ''), toast: v.endsWith('+toast') })
 
 /** When a coding session tells the owner: system notification, push to the phone. Stored as the plugin's `notify` setting (owner only, like the rest of the plugin's settings). */
 export function NotifySettings() {
@@ -27,31 +32,32 @@ export function NotifySettings() {
     setReport(v)
     try { await api.patchSettings(schemaPatch('claude-code', 'codingReportTo', v)) } catch (e) { setReport(was); setErr(errText(e)) }
   }
+  // One control for how: the banner/sound choice, with or without an in-app toast while Tabs is in front (two stored settings).
   const [how, setHow] = useState('both')
   const [toast, setToast] = useState(false)
   useEffect(() => { void api.settings().then((s) => { setHow(codeNotifyHow(s.plugins?.['claude-code']?.notifyHow)); setToast(s.plugins?.['claude-code']?.notifyToast === true) }).catch(() => {}) }, [])
-  const setPref = async (key: 'notifyHow' | 'notifyToast', v: string | boolean) => {
+  const setStyle = async (value: string) => {
     setErr(null)
     const was = { how, toast }
-    if (key === 'notifyHow') setHow(String(v)); else setToast(v === true)
-    try { await api.patchSettings(schemaPatch('claude-code', key, v)) } catch (e) { setHow(was.how); setToast(was.toast); setErr(errText(e)) }
+    const next = splitAlert(value)
+    setHow(next.how); setToast(next.toast)
+    try {
+      if (next.how !== was.how) await api.patchSettings(schemaPatch('claude-code', 'notifyHow', next.how))
+      if (next.toast !== was.toast) await api.patchSettings(schemaPatch('claude-code', 'notifyToast', next.toast))
+    } catch (e) { setHow(was.how); setToast(was.toast); setErr(errText(e)) }
   }
   return (
-    <section className="stack gap-3" aria-label={t('Notifications')}>
-      <h3 className="code-group">{t('Notifications')}</h3>
-      <SettingRow setting="coding.notify" label={t('Notify me about coding sessions')} desc={`A system notification on this Mac and a push to your phone. Never on this Mac while you are looking at that session's tab (your phone still gets its push). Pending approvals always notify you, as set in ${SETTINGS_PATHS.phoneAlerts}.`}>
-        <Select label={t('Notify me about coding sessions')} value={mode} options={OPTIONS} onChange={(v) => void set(v as CodeNotifyMode)} />
+    <>
+      <SettingRow setting="coding.notify" label={t('Coding session alerts')} desc={t('A banner here and a push to your phone. Approvals always notify.')}>
+        <Select label={t('Coding session alerts')} value={mode} options={OPTIONS} onChange={(v) => void set(v as CodeNotifyMode)} />
       </SettingRow>
-      <SettingRow setting="coding.notify-how" label={t('How to tell me')} desc={t('On this Mac: a system banner, a sound, or both.')}>
-        <Select label={t('How to tell me')} value={how} options={CODE_NOTIFY_HOWS.map((value) => ({ value, label: CODE_NOTIFY_HOW_LABELS[value] }))} onChange={(v) => void setPref('notifyHow', v)} />
+      <SettingRow setting="coding.notify-how" label={t('Alert style')} desc={t('A toast is a message inside Tabs, shown while it is in front.')}>
+        <Select label={t('Alert style')} value={`${how}${toast ? '+toast' : ''}`} options={ALERT_STYLES} onChange={(v) => void setStyle(v)} />
       </SettingRow>
-      <SettingRow setting="coding.notify-toast" label={t('Toast instead of a banner while Tabs is in front')} desc={t('When you are in the app on another tab, a session that needs you, finishes or fails shows as a toast inside Tabs. Off: the system banner.')}>
-        <Select label={t('Toast instead of a banner while Tabs is in front')} value={toast ? 'on' : 'off'} options={[{ value: 'off', label: t('Banner') }, { value: 'on', label: t('Toast') }]} onChange={(v) => void setPref('notifyToast', v === 'on')} />
-      </SettingRow>
-      <SettingRow setting="coding.report-to" label={t('When a coding session you started finishes')} desc={t('The Bot that hosts it says in a sentence or two what the session found and what is left. This is one Bot turn.')}>
-        <Select label={t('When a coding session you started finishes')} value={report} options={[{ value: 'bot', label: t('Tell the Bot in its chat') }, { value: 'none', label: t('Don\'t') }]} onChange={(v) => void setRep(v)} />
+      <SettingRow setting="coding.report-to" label={t('When your session finishes')} desc={t('The Bot says what it found, in one short turn.')}>
+        <Select label={t('When your session finishes')} value={report} options={[{ value: 'bot', label: t('Tell the Bot in its chat') }, { value: 'none', label: t('Don\'t') }]} onChange={(v) => void setRep(v)} />
       </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}
-    </section>
+    </>
   )
 }

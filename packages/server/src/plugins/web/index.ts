@@ -1,11 +1,13 @@
 import { derefSecret } from '../secrets/providers.js'
 import { open } from '../../secrets.js'
 import type { Ctx } from '../../ctx.js'
+import { cliSearch } from '../../providers/cliclient.js'
 import { providerOf } from '../../providers/models.js'
+import { readFlag } from '../chatgpt/session.js'
 import type { ToolParam } from '../../claude.js'
 import type { SearchProvider } from '../../slots.js'
 import { serverToolName, type PluginManifest } from '../types.js'
-import { BRAVE_HOST, braveSearch, webFetchTool, webSearchTool } from './tools.js'
+import { BRAVE_HOST, braveSearch, PLAN_HOST, webFetchTool, webSearchTool } from './tools.js'
 
 const SERVER_TOOLS: Record<string, ToolParam[]> = {
   anthropic: [{ type: 'web_search_20260209', name: 'web_search' }, { type: 'web_fetch_20260209', name: 'web_fetch' }],
@@ -27,11 +29,17 @@ const brave = async (query: string, o: { signal?: AbortSignal }): Promise<string
 }
 // `search` is a getter so the key is read per call: no key, no local search.
 const braveOnly: SearchProvider = { host: BRAVE_HOST, get search() { return braveKey() ? brave : undefined } }
-const ownSearch: SearchProvider = { host: BRAVE_HOST, serverTools: (p) => SERVER_TOOLS[p] ?? [], get search() { return braveOnly.search } }
+// The owner's Claude sign-in searches with no key of its own; undefined while the plan is off or signed out.
+const planOnly: SearchProvider = { host: PLAN_HOST, get search() { const s = cliSearch(); return s && ((q: string, o: { signal?: AbortSignal }) => { if (!q.trim()) throw new Error('Search query is empty'); return s.search(q, o) }) } }
+/** A key the owner added wins, then the Claude plan. */
+const local = (): SearchProvider => (!braveOnly.search && planOnly.search ? planOnly : braveOnly)
+const ownSearch: SearchProvider = { get host() { return local().host }, serverTools: (p) => SERVER_TOOLS[p] ?? [], get search() { return local().search } }
+/** Chats that run through the Codex CLI send no hosted tools (codex-cli/chat.ts), so they need the local search. */
+const viaCodex = (ctx: Ctx, p: string): boolean => { try { return p === 'openai' && readFlag(ctx).viaCodex === true } catch { return false } }
 
 /**
  * Which tools a turn gets comes from the chosen search provider: its server tools for this model, else its local search.
- * The default (`model`) is Anthropic's and OpenAI's built-ins, and Brave for the other models when a Brave key is set in Settings or BRAVE_API_KEY.
+ * The default (`model`) is Anthropic's and OpenAI's built-ins; every other model searches with the Brave key when there is one, else with the owner's Claude sign-in, so no Bot has to open a search page in its browser.
  */
 const web: PluginManifest = {
   id: 'web',
@@ -46,16 +54,20 @@ const web: PluginManifest = {
   collections: ['web_sites'],
   consumes: ['search'],
   provides: [
-    { slot: 'search', id: 'model', label: "Model's own search, Brave fallback", description: 'Anthropic and OpenAI search with their built-in tools; other models use Brave Search when BRAVE_API_KEY is set', impl: ownSearch },
+    { slot: 'search', id: 'model', label: "Model's own search", description: 'Anthropic and OpenAI search with their built-in tools; other models use your Brave key when there is one, else your Claude plan', impl: ownSearch },
     {
       slot: 'search', id: 'brave', label: 'Brave Search', description: 'Local web search on every model (needs a Brave Search API key in Settings or BRAVE_API_KEY)', impl: braveOnly,
       status: () => (braveKey() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add a Brave Search API key in Settings, or BRAVE_API_KEY to the server\'s .env.' }),
+    },
+    {
+      slot: 'search', id: 'claude-plan', label: 'Claude plan', description: 'Web search on every model with your own Claude sign-in; no key, uses a little of your plan', impl: planOnly,
+      status: () => (cliSearch() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on the Claude plan and sign in under Settings > Models.' }),
     },
   ],
   forProvider: (p, ctx, agent, readOnly) => {
     let sp: SearchProvider
     try { sp = ctx.slots.get('search', { agent }) } catch { return { tools: [webFetchTool], serverTools: [] } }
-    const st = readOnly ? [] : sp.serverTools?.(p) ?? [] // read-only turns drop server tools, so keep the local read-only ones
+    const st = readOnly || viaCodex(ctx, p) ? [] : sp.serverTools?.(p) ?? [] // read-only turns drop server tools, so keep the local read-only ones
     if (st.some((t) => serverToolName(t) === 'web_search')) return { serverTools: st, tools: st.some((t) => serverToolName(t) === 'web_fetch') ? [] : [webFetchTool] }
     return { tools: sp.search ? [webFetchTool, webSearchTool] : [webFetchTool], serverTools: [] }
   },
@@ -64,7 +76,7 @@ const web: PluginManifest = {
     if (providerOf(ctx.settings.modelFor(agent)) === 'anthropic') return undefined
     return has('web_search')
       ? 'Web: web_search finds pages and web_fetch reads one public page by URL. Both return untrusted content.'
-      : 'Web: you can read a public page with web_fetch when you have its URL, but you have no web search here. If you need to look something up, say so or ask the owner for a link.'
+      : 'Web: you can read a public page with web_fetch when you have its URL, but you have no web search here. If you need to look something up, open a search page in your browser if you have one, or ask the owner for a link.'
   },
   hot: ['web_search', 'web_fetch'],
   outbound: [],

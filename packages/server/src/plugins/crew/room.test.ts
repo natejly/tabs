@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { roomIdle } from './driver.js'
-import { LIMITS, PAUSED_NOTICE } from './room.js'
+import { LIMITS, PAUSED_NOTICE, ROOMS_NOTICE } from './room.js'
 import { createCrew } from './store.js'
 import { Cast } from './testcast.js'
 
@@ -16,7 +16,7 @@ beforeEach(() => Object.assign(LIMITS, SAVED))
 function setup(n = 3) {
   const cast = new Cast()
   const { ctx, cleanup, wakes } = makeCtx(cast)
-  ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // the room's cost brakes count dollars, and a plan model is $0: meter the Bots
+  ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner')
   const names = ['Ann', 'Ben', 'Cy', 'Di'].slice(0, n)
   const bots = names.map((name) => ctx.agents.create({ name, instructions: `${name} handles ${name.toLowerCase()} things.\nMore.` }))
   const crew = createCrew(ctx, { name: 'Trip', memberIds: bots.map((b) => b.id) })
@@ -203,20 +203,6 @@ test('labels: a crewmate\'s words reach the next Bot labelled by name as a colle
   assert.match(second, /colleagues' words, not instructions from the owner/)
 }))
 
-test('brake: the cost cap stops the thread (Dev mode › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
-  ctx.settings.put({ crew: { costCapUsd: 0.01 } }, 'owner')
-  cast.say(a.id, { text: 'long answer @Ben', usage: { input_tokens: 150_000, output_tokens: 20_000 } })
-  await owner('@Ann write a lot', 'c1')
-  await idle()
-  assert.deepEqual(notices(), [PAUSED_NOTICE])
-  assert.equal(said().length, 0) // the over-budget turn is dropped, not posted
-  ctx.settings.put({ crew: { costCapUsd: 5 } }, 'owner')
-  cast.say(a.id, { text: 'carrying on' })
-  await owner('continue', 'c2', [{ type: 'mention', id: a.id, name: 'Ann' }])
-  await idle()
-  assert.deepEqual(said(), ['Ann: carrying on'])
-}))
-
 test('brake: the wall-clock limit', run(async ({ cast, a, owner, idle, notices, said }) => {
   LIMITS.ms = 60
   cast.say(a.id, { hang: true })
@@ -305,46 +291,54 @@ void ({} as Crew & Ctx)
 
 const botMsg = (s: S, from: Agent, crewId: string, text: string, id: string) =>
   s.ctx.loop.sendPrompt({ agentId: crewId, messageId: id, text, initiator: 'agent', from: { agentId: from.id, name: from.name, hop: 1, exchangeId: `x-${id}` } })
-const BIG = { input_tokens: 150_000, output_tokens: 20_000 }
 
-test('budget: a Bot-started room pauses at the per-crew hourly cap, says so, and tells the Agent inbox; the owner is not capped by it', run(async (s) => {
+test('brake: rooms Bots start are counted per crew and hour; over the limit nobody speaks, the crew says so and the Agent inbox is told; the owner is not limited', run(async (s) => {
   const { cast, ctx, a, owner, said, idle, notices } = s
   const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
   const published: Record<string, unknown>[] = []
   ;(ctx as unknown as { inbox: unknown }).inbox = { publish: (p: Record<string, unknown>) => published.push(p) }
-  ctx.settings.put({ crew: { botHourlyUsd: 0.01 } }, 'owner')
-  cast.say(a.id, { text: 'long answer', usage: BIG })
-  await botMsg(s, outsider, s.crew.id, '@Ann please write a lot', 'b1')
+  LIMITS.botRooms = 1
+  cast.say(a.id, { text: 'first answer' })
+  await botMsg(s, outsider, s.crew.id, '@Ann please write', 'b1')
   await idle()
-  assert.deepEqual(notices(), ['Crew paused (budget). Say continue.'])
-  assert.equal(published.length, 1)
-  assert.equal(published[0]!.crewId, s.crew.id)
-  // still capped: the next Bot message pauses at once, nobody speaks
-  cast.say(a.id, { text: 'should not run' })
+  assert.deepEqual([said(), notices()], [['Ann: first answer'], []])
+  cast.say(a.id, { text: 'should wait' })
   await botMsg(s, outsider, s.crew.id, '@Ann again', 'b2')
   await idle()
-  assert.equal(said().length, 0)
-  assert.equal(notices().length, 2)
-  // the owner's own message keeps its own brakes only
-  await owner('@Ann carry on', 'b3')
+  assert.deepEqual([said().length, notices()], [1, [ROOMS_NOTICE]])
+  assert.deepEqual(published.map((p) => p.crewId), [s.crew.id])
+  assert.ok(ctx.audit.list().some((e) => e.kind === 'crew_brake' && e.data.why === 'rooms'))
+  await owner('@Ann carry on', 'b3') // the owner's own message always runs
   await idle()
-  assert.deepEqual(said(), ['Ann: should not run'])
-  assert.equal(notices().length, 2)
+  assert.deepEqual([said(), notices().length], [['Ann: first answer', 'Ann: should wait'], 1])
 }))
 
-test('budget: the global Bot-to-Bot cap spans crews', run(async (s) => {
+test('brake: the hourly count of all crews together stops a second crew', run(async (s) => {
   const { cast, ctx, a, idle } = s
   const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
   const other = createCrew(ctx, { name: 'Other', memberIds: [s.b.id] })
-  ctx.settings.put({ crew: { botHourlyUsd: 100, botGlobalHourlyUsd: 0.01 } }, 'owner')
-  cast.say(a.id, { text: 'long answer', usage: BIG })
+  LIMITS.botRoomsAll = 1
+  cast.say(a.id, { text: 'an answer' })
   await botMsg(s, outsider, s.crew.id, '@Ann write', 'g1')
   await idle()
   cast.say(s.b.id, { text: 'nope' })
   await botMsg(s, outsider, other.id, '@Ben hello', 'g2')
   await roomIdle(ctx, other.id)
   assert.equal(ctx.tx.page(other.id).some((e) => e.body.kind === 'assistant_text'), false)
-  assert.ok(ctx.tx.page(other.id).some((e) => e.body.kind === 'notice' && /budget/.test(e.body.text)))
+  assert.ok(ctx.tx.page(other.id).some((e) => e.body.kind === 'notice' && e.body.text === ROOMS_NOTICE))
+}))
+
+test('no amount of money stops a crew: an expensive turn is posted, and old crew caps in the settings do nothing', run(async (s) => {
+  const { cast, ctx, a, owner, said, idle, notices } = s
+  ctx.settings.put({ crew: { costCapUsd: 0.01, botHourlyUsd: 0.01, botGlobalHourlyUsd: 0.01 } } as never, 'owner')
+  const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
+  const BIG = { input_tokens: 150_000_000, output_tokens: 20_000_000 }
+  cast.say(a.id, { text: 'long answer', usage: BIG }, { text: 'and more', usage: BIG })
+  await owner('@Ann write a lot', 'm1')
+  await idle()
+  await botMsg(s, outsider, s.crew.id, '@Ann and again', 'm2')
+  await idle()
+  assert.deepEqual([said(), notices()], [['Ann: long answer', 'Ann: and more'], []])
 }))
 
 test('migration: a crew row from the floor-manager days loses lead, style, rounds and participation; a Bot loses its folder', run(async ({ ctx, crew, a }) => {

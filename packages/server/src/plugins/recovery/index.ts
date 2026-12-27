@@ -13,8 +13,10 @@ import { dismissEntry, resumeEntry } from './resume.js'
 import { sync } from './sync.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import * as service from './service.js'
+import { autoResumeOf, mayAuto, settings } from './mode.js'
+import { isRecovering } from '../claude-code/runner.js'
 
-export type AutoResume = 'ask' | 'auto'
+export { autoResumeOf, type AutoResume } from './mode.js'
 const TICK_MS = 5000
 const SLEEP_GAP_MS = 2 * 60_000
 /** A14: a turn that keeps dying is auto-resumed this many boots, then held for the owner. */
@@ -32,11 +34,6 @@ export function stateOf(ctx: Ctx): St {
   }
   return st
 }
-
-const settings = (ctx: Ctx) => ctx.store<{ id: string; autoResume?: AutoResume }>('recovery_settings')
-export const autoResumeOf = (ctx: Ctx): AutoResume => (settings(ctx).get('main')?.autoResume === 'ask' ? 'ask' : 'auto') // an install that stored a value keeps it; unset resumes on its own (mayAuto still holds back 'careful')
-/** Unattended work needs an autonomy level that lets the Bot decide; 'careful' leaves it for the owner. */
-const mayAuto = (ctx: Ctx): boolean => autoResumeOf(ctx) === 'auto' && ctx.settings.get().autonomy !== 'careful'
 
 const toItem = (ctx: Ctx, e: JEntry): RecoveryItem => ({
   id: e.id, kind: e.kind === 'claude-code' && e.data.worker ? 'worker' : e.kind, title: e.title,
@@ -109,6 +106,7 @@ const recovery: PluginManifest = {
     void (async () => {
       for (const i of itemsOf(ctx)) {
         if (i.kind === 'turn' || i.kind === 'routine' || i.kind === 'task') continue // tasks: tasks.recover already woke the Bot
+        if (isRecovering(String(st.j.get(i.id)?.data.recId))) continue // the coding runner brings its own sessions back, with what was cut
         try { await resumeEntry(ctx, st.j, i.id) } catch (e) { log.warn('recovery', `[recovery] auto-resume ${i.id}: ${errMsg(e)}`) }
       }
       flush(ctx)
@@ -147,19 +145,19 @@ const recovery: PluginManifest = {
       settings(ctx).put({ id: 'main', autoResume: b.autoResume })
       return c.json({ autoResume: b.autoResume })
     })
-    // P28: the server as a login-start background service (macOS, off by default, needs a node-run server).
-    app.get('/api/recovery/service', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(service.status(ctx.cfg.dataRoot)) }) // names the plist path under the owner's home
+    // P28: the server as a login-start background service (macOS or Linux, off by default).
+    app.get('/api/recovery/service', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(service.status(ctx.cfg.dataRoot, ctx.cfg.port)) }) // names the plist path under the owner's home
     app.put('/api/recovery/service', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const b = (await c.req.json().catch(() => ({}))) as { installed?: unknown }
       if (typeof b.installed !== 'boolean') throw new HttpError(400, 'installed must be true or false')
       ctx.audit.log('server_service', undefined, { installed: b.installed })
-      return c.json(b.installed ? service.install(ctx.cfg.dataRoot, ctx.cfg.port) : service.uninstall(ctx.cfg.dataRoot))
+      return c.json(b.installed ? service.install(ctx.cfg.dataRoot, ctx.cfg.port) : service.uninstall(ctx.cfg.dataRoot, ctx.cfg.port))
     })
     app.post('/api/recovery/service/restart', (c) => {
       const no = denyNonOwner(c); if (no) return no
       ctx.audit.log('server_service', undefined, { restart: true })
-      return c.json(service.restart(ctx.cfg.dataRoot))
+      return c.json(service.restart(ctx.cfg.dataRoot, ctx.cfg.port))
     })
     app.post('/api/recovery/resume-all', async (c) => {
       const no = denyNonOwner(c); if (no) return no

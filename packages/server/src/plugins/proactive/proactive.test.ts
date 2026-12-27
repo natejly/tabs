@@ -128,3 +128,21 @@ test('a promise in a tainted turn creates no routine; the same reply untainted s
     assert.doesNotMatch(made[0]!.name, /[`$()]/)
   } finally { cleanup() }
 })
+
+test('a dated promise is scheduled for that day, once, and not when the Bot already scheduled it', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const say = (text: string, tools?: string[]) => proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text, messageId: 'm1', messageText: 'any news on the visa?', ...(tools ? { tools } : {}) })
+    say("I'll check back tomorrow at 3pm.", ['routine_create'])
+    assert.equal(ctx.scheduler.list(main.id).length, 0)
+    say("I'll check back tomorrow at 3pm.")
+    say("Yep, I'll remind you tomorrow at 3pm.") // restating it
+    say("I'll check back in 5 days.") // a second promise is its own follow-up
+    const made = ctx.scheduler.list(main.id)
+    assert.equal(made.length, 2)
+    const first = made.map((r) => (r.trigger.kind === 'once' ? r.trigger.at : 0)).sort((a, b) => a - b)[0]!
+    assert.ok(first - Date.now() > 9 * 3_600_000)
+    assert.match(made.map((r) => r.prompt).join('\n'), /check back tomorrow at 3pm/)
+  } finally { cleanup() }
+})

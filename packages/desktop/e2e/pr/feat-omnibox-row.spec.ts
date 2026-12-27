@@ -1,11 +1,12 @@
 import http from 'node:http'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { shotsDir } from '../shots'
 import { gotoUrl, openBotChipMenu } from '../stage'
 
 // The web tab's toolbar row is Chrome-like: back, forward, reload, the omnibox pill, then one agent button (Ask / driving). The New tab page draws the same pill.
 // Local fixtures only; a search never leaves the machine (the webview's loadURL is stubbed to record the address).
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/omnibox-row'
+const SHOTS = shotsDir('omnibox-row')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
@@ -21,14 +22,13 @@ let scriptBefore = ''
 test.afterEach(async ({ env }) => { if (scriptBefore) writeFileSync(env.fakeScript, scriptBefore); scriptBefore = ''; await fetch(`${env.url}/api/approvals/deny-all`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } }).catch(() => {}) })
 test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeover, the New tab pill, the webview fills its slot', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(180_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
   const ntp = page.getByTestId('newtab').getByTestId('omnibox')
   await expect(ntp).toBeVisible() // the New tab page draws the same pill
-  await expect(ntp.getByRole('combobox')).toHaveAttribute('placeholder', /^Search \w+.* or type a URL$/)
+  await expect(ntp.getByRole('combobox')).toHaveAttribute('placeholder', /^Search \w+.* or Tabs$/)
   await shot('newtab')
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
   const item = page.locator('.stage-item[data-kind="web"]:not(.kept)')
@@ -71,7 +71,7 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   // the agent button: its menu asks, hands over, or picks another Bot (a list, never text)
   const bots = (await call(env, 'GET', '/api/agents')) as { id: string; name: string; kind: string }[]
   const agent = item.locator('.wtb .wtb-agent')
-  const mine = ((await page.getByTestId('chat-identity').first().getAttribute('aria-label')) ?? '').replace(/ — details$/, '').replace(/, \d+ Bots?$/, '') // the selected Bot: the chip always shows it (the toolbar's in Split and Chat only; in Full the top rail's carries Ask and Hand off)
+  const mine = ((await page.getByTestId('chat-identity').first().getAttribute('aria-label')) ?? '').replace(/ — (details|chat)$/, '').replace(/, \d+ Bots?$/, '') // the selected Bot: the chip always shows it (the toolbar's in Split and Chat only; in Full the top rail's carries Ask and Hand off)
   const target = bots.find((b) => b.name === mine)!
   await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
   const t0 = (await call(env, 'GET', '/api/agents')).find((b: { id: string }) => b.id === target.id)

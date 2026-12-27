@@ -1,9 +1,9 @@
-import { mkdirSync } from 'node:fs'
 import { expect, test, shownChat } from '../fixtures'
+import { shotsDir } from '../shots'
 
 // PR 1.8: the Open box (⌘T) gets kind icons, one Computer group (screen, then coding sessions), New coding session, and ⇧↵ open beside.
 // The sessions are two `cli` tasks the page's /api/tasks answers with (no real coding agent runs); the box is the fixture's running stub.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/openbox-groups'
+const SHOTS = shotsDir('openbox-groups')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const stub = (agentId: string) => {
@@ -30,7 +30,6 @@ const stub = (agentId: string) => {
 // ⌘T is the New tab now (feat/newtab-wiring); the overlay only opens from a page's address. The rows model is shared and the New tab test below covers the groups, icons and pick modes.
 test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ opens beside, an open one is switched to, New coding session prefills', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` }) }
   await page.addInitScript(stub, env.throwaway)
   await page.reload(); await page.locator('.rail').waitFor()
@@ -119,7 +118,6 @@ test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ 
 
 test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Esc', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-newtab-${n}-${theme}.png` }) }
   // Tab jumps between groups, so the fixture needs two with rows: a Library file besides the Computer sessions.
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: env.throwaway, name: 'tab-jump.md', text: '# a' }) })
@@ -132,40 +130,39 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   const sel = root.locator('[aria-selected="true"]')
   await expect(root).toBeVisible()
   await expect(field).toBeFocused()
-  await expect(field).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
+  await expect(field).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
 
-  // Empty: Library, then Computer (no Chrome import in the fixture: no Bookmarks or Recent; an empty Favorites is not shown). Sentence case, no uppercase transform.
+  // Empty (no Chrome import in the fixture): the Bot's tiles, then cards for what there is: Running now, Library. An empty Favorites is not shown. Sentence case, no uppercase transform.
+  await expect(root.locator('.ntp-head h3', { hasText: 'Running now' })).toBeVisible()
   await expect(root.locator('.ntp-head h3', { hasText: 'Library' })).toBeVisible()
-  await expect(root.locator('.ntp-head h3', { hasText: 'Computer' })).toBeVisible()
   await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
+  await expect(root.locator('.ntp-head h3', { hasText: 'Favorites' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
-  expect(await root.locator('.ntp-card').count()).toBeLessThanOrEqual(4)
-  await expect(root.locator('.ntp-head-btn', { hasText: 'Library' })).toBeVisible()
-  await expect(root.getByRole('region', { name: 'Computer' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
-  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; it is the first Computer row
+  await expect(root.getByTestId('ntp-more-library')).toBeVisible()
+  await expect(root.getByRole('region', { name: 'Running now' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
+  await expect(root.getByRole('option', { name: /Fix flaky login test/ })).toHaveCount(0) // a finished session is history
+  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; the Coding sessions heading opens it
   const kinds = await root.locator('[data-kind]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))
   expect(kinds).toEqual(expect.arrayContaining(['code', 'computer']))
   for (const ico of await root.locator('.ntp-ico svg').all()) expect(await ico.getAttribute('width')).toBe('16')
   await shot('empty')
 
-  // Layout: the column is capped at 760 and centred; the Library grid is two columns, one below 560px of panel width.
+  // Layout: the column is capped at 880 and centred.
   const col = (await root.locator('.ntp-col').boundingBox())!, outer = (await root.boundingBox())!
-  expect(col.width).toBeLessThanOrEqual(760)
+  expect(col.width).toBeLessThanOrEqual(880.5)
   expect(Math.abs((col.x - outer.x) - (outer.x + outer.width - col.x - col.width))).toBeLessThan(24) // scrollbar aside
-  const cols = () => root.locator('.ntp-grid').evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length)
-  if ((await root.locator('.ntp-card').count()) > 1) {
-    expect(await cols()).toBe(2)
-    await root.evaluate((e) => { (e as HTMLElement).style.width = '500px' })
-    expect(await cols()).toBe(1)
-    await root.evaluate((e) => { (e as HTMLElement).style.width = '' })
-  }
 
-  // Keys: ↓ moves; Tab jumps to the first row of the next group and ⇧Tab back; focus stays in the field.
-  const first = await sel.innerText()
+  // Keys, empty box: nothing is chosen until an arrow; arrows then choose and focus stays in the field.
+  await expect(sel).toHaveCount(0)
   await page.keyboard.press('ArrowDown')
-  expect(await sel.innerText()).not.toBe(first)
-  await page.keyboard.press('Tab')
+  await expect(sel).toHaveCount(1)
+  const first = await sel.innerText()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => sel.innerText()).not.toBe(first)
   await expect(field).toBeFocused()
+
+  // Keys, typed: Tab jumps to the first row of the next group and ⇧Tab back; focus stays in the field.
+  await field.fill('fix')
   const groupOfSel = () => sel.evaluate((e) => e.closest('section')?.getAttribute('aria-label'))
   const g1 = await groupOfSel()
   await page.keyboard.press('Tab')
@@ -174,12 +171,14 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await page.keyboard.press('Shift+Tab')
   expect(await groupOfSel()).toBe(g1)
 
-  // Typed: Go first, matches narrow every group. Enter / ⇧↵ / ⌥↵ pick in three modes.
+  // Typed: what Enter does leads with no heading, matches narrow every group. Enter / ⇧↵ / ⌥↵ pick in three modes.
   await field.fill('fix')
-  await expect(root.locator('.ntp-head h3').first()).toHaveText('Go')
+  await expect(sel).toHaveCount(1)
+  await expect(root.locator('.ab-drop [role="option"]').first()).toHaveAttribute('aria-selected', 'true')
+  await expect(root.locator('.ab-drop .ntp-head h3', { hasText: /^Go$/ })).toHaveCount(0)
   await expect(root.getByRole('option', { name: /Fix flaky login test/ })).toBeVisible()
   await expect(root.getByRole('option', { name: /New coding session/ })).toHaveCount(0)
-  await expect(root.locator('.ntp-head h3', { hasText: 'Computer' })).toBeVisible()
+  await expect(root.locator('.ab-drop .ntp-head h3', { hasText: 'Coding sessions' })).toBeVisible()
   await shot('typed')
   const toFix = async () => { for (let i = 0; i < 12 && !/Fix checkout/.test(await sel.innerText()); i++) await page.keyboard.press('ArrowDown') }
   await toFix(); await page.keyboard.press('Enter')

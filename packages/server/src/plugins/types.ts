@@ -42,9 +42,9 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
-  /** Was kept out of a new Bot's starting list while new Bots started from a smaller set. New Bots get every plugin now; this only tells `syncInstalled` which stored lists date from then. */
-  optIn?: boolean
-  /** Installable apps are turned on for every Bot when first seen. `false` skips that, and keeps it out of a new Bot's list: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  /** A connection that is built in (Messages, the browser, coding engines): handed to every Bot like an installed app. */
+  everyBot?: true
+  /** Installed apps and `everyBot` plugins are turned on for every Bot when first seen. `false` skips that, and keeps it out of a new Bot's list: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
   autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
@@ -82,7 +82,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    */
   collections?: string[]
   /**
-   * Paired-device guard for a top-level settings namespace this plugin owns (key = the settings key, e.g. a spend-cap block): `(patch, stored) => true` when the patch LOOSENS it.
+   * Paired-device guard for a top-level settings namespace this plugin owns (key = the settings key): `(patch, stored) => true` when the patch LOOSENS it.
    * A non-owner PUT /api/settings that loosens any registered namespace is refused (403); tightening is allowed. Runs for every registered plugin, enabled or not.
    */
   deviceLoosens?: Record<string, (patch: Record<string, unknown>, stored: Record<string, unknown>) => boolean>
@@ -277,6 +277,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
   /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */
   disconnect?(ctx: Ctx): Promise<void>
+  /** Its `routes` serve `POST /api/apps/:id/connect` and `/disconnect` themselves (an answer `ConnectStep` cannot express): core passes those on instead of refusing. */
+  ownConnectRoutes?: true
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
   /** Whether the service answered at the last connect (absent = unknown, counts as reachable). Shown as `reachable` on the Apps row. */

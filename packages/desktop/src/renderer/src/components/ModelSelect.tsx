@@ -87,15 +87,15 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
 }
 
 /** One dropdown grouped by connected provider. `none` adds a first "Use default" option (value ''). */
-export function ModelSelect({ id, list, value, onChange, none, label }: {
-  id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
+export function ModelSelect({ id, list, value, onChange, none, label, saysOff }: {
+  id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string; saysOff?: boolean
 }) {
   const devMode = useAppOptional()?.devMode ?? false
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
   return (
     <ModelPicker id={id} label={label ?? t('Model')} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
-      groups={groupModels(list, devMode)} nameOf={modelName(list)} />
+      groups={groupModels(list, devMode)} nameOf={modelName(list)} saysOff={saysOff} />
   )
 }
 

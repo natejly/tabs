@@ -9,17 +9,19 @@ import type { PluginManifest } from '../types.js'
 import { isProfile, subModels, profileView } from './profiles.js'
 import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, pickAgent, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
+import { cachedModels } from './options.js'
 import { browse } from './registry.js'
 
-/** Any Agent Client Protocol agent as a coding engine ("Other agents", Settings > Models). The agent decides which actions it asks about (enforcesAsk false); the leak detector ends an Ask first session that skips a request. */
+/** Any Agent Client Protocol agent as a coding engine ("Other agents", Settings > Coding). The agent decides which actions it asks about (enforcesAsk false); the leak detector ends an Ask first session that skips a request. */
 registerEngine({
   id: 'acp' as CodeEngineId,
   enforcesAsk: false,
+  hostTools: true,
   hint: 'Tabs shows the owner a card for each tool call this agent asks permission for; the agent decides which calls it asks about. Combine related checks into ONE shell command instead of several.',
   admit(ctx) {
     if (ctx.plugins.isOff('acp-engine')) throw new HttpError(409, 'Other agents are off. Turn them on from the Plugins page, or change the coding engine.')
     const on = readAgents(ctx).filter((a) => a.enabled)
-    if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Models > Other agents, or change the coding engine.')
+    if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Coding > Other agents, or change the coding engine.')
     if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Tabs never installs agents.`)
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
@@ -27,7 +29,7 @@ registerEngine({
   // The model word of an other-agent session is the agent's id, then `/` and a sub-choice for a vendor profile (a Kiro agent, an fx backend and model), listed under the sub-choice's heading.
   status: async (ctx) => {
     const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command))
-    const models = (await Promise.all(on.map(async (a) => { const subs = await subModels(a.profile, findBinary(a.command)!); return subs.length ? subs.map((s) => ({ id: `${a.id}/${s.id}`, label: s.label, group: s.group })) : [{ id: a.id, label: a.label }] }))).flat()
+    const models = (await Promise.all(on.map(async (a) => { const subs = await subModels(a.profile, findBinary(a.command)!); return subs.length ? subs.map((s) => ({ id: `${a.id}/${s.id}`, label: s.label, group: s.group })) : [{ id: a.id, label: a.label }, ...(a.profile ? [] : cachedModels(ctx, a.id).map((m) => ({ id: `${a.id}/${m.id}`, label: m.label, group: a.label })))] }))).flat()
     return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, ...(on.length ? {} : { hint: 'Set up an agent in Settings → Models → Other agents.' }), models }
   },
   query: acpQuery,
@@ -55,7 +57,7 @@ const acp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
-  optIn: true,
+  everyBot: true,
   // The list is in this plugin's own collection, written only by the owner-only /api/acp/agents route (not settings.plugins, which a paired device can PUT).
   collections: ['acp_agents', 'acp_pids'],
   start: (ctx) => { bindCtx(ctx); return () => undefined },

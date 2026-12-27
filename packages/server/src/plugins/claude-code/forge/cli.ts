@@ -24,6 +24,9 @@ export function cliFor(bin: string, shapes: Pat[][], extraEnv: Record<string, st
   }
 }
 
+const INSTALL: Record<string, readonly [brew: string, page: string]> = { glab: ['glab', 'https://gitlab.com/gitlab-org/cli'], az: ['azure-cli', 'https://learn.microsoft.com/cli/azure/install-azure-cli'], tea: ['tea', 'https://gitea.com/gitea/tea'] }
+/** What to do about a missing host tool: the Homebrew line on a Mac, the tool's own install page elsewhere. */
+export const notInstalled = (cli: string, platform: string = process.platform): string => `${cli} is not installed. ${platform === 'darwin' ? `Install it with: brew install ${INSTALL[cli]![0]}` : `Install it from ${INSTALL[cli]![1]}`}`
 export const isMissing = (e: unknown): boolean => (e as { code?: unknown }).code === 'ENOENT'
 export const errText = (e: unknown): string => { const x = e as { stderr?: unknown; message?: string }; return String(x.stderr ?? x.message ?? '') }
 export const firstLine = (s: string, fallback: string): string => s.split('\n').find((l) => l.trim())?.trim().slice(0, 160) || fallback

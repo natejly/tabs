@@ -7,9 +7,10 @@ const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', 
 
 test('composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
-  // The labels are wrapped in t() for the interface language (P131, 8ebcdb55d); the source is t('Attach') / t('Attach files').
-  assert.match(src, /aria-label=\{pages\.length \? t\('Attach'\) : t\('Attach files'\)\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
-  assert.match(src, /<Tip label=\{pages\.length \? t\('Attach'\) : t\('Attach files'\)\}/)
+  // The labels are wrapped in t() for the interface language (P131, 2554dfa18); the source is t('Attach') / t('Attach files').
+  // A simple Bot chat keeps mode, model and context in the same menu, and the label says so.
+  assert.match(src, /pages\.length \? t\('Attach'\) : t\('Attach files'\)[\s\S]*?<Tip label=\{plusLabel\}/)
+  assert.match(src, /aria-label=\{plusLabel\}[\s\S]*?if \(!plusMenu\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
   assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
   assert.doesNotMatch(src, /mic-hint|prominent/)
@@ -30,8 +31,8 @@ test('composer: one mode chip replaces the Plan button; the cycle key is not Shi
   assert.doesNotMatch(readFileSync(new URL('../renderer/src/lib/composerMode.ts', import.meta.url), 'utf8'), /'Tab'/)
 })
 
-test('Bot editor: permission level offers the complete Settings scale', () => {
-  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission level'\)\}>/)
-  assert.match(editor, /PERMISSION_STEPS\.map/)
-  assert.match(editor, /chatStepPatch/)
+test('Bot editor: permission mode offers the chat menu choices, saved as the Bot\'s own value', () => {
+  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission mode'\)\}>/)
+  assert.match(editor, /LEVEL_ITEMS\.map/)
+  assert.match(editor, /modePatch\(next\), lasting: true/)
 })

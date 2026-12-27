@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { forPlatform } from '../../../../shared/platformWords'
 import { readVoices, seekTo, setRate, setVoice, skip, stop, togglePause, useReadState } from '../../lib/readAloud'
 import { READ_RATES, rateLabel } from '../../lib/readAloudText'
 import { Button, Select } from '../../ui'
@@ -25,7 +26,7 @@ export function ReadAloudBar() {
   const voices = readVoices()
   const options = useMemo(() => [
     { value: '', label: t('System default') },
-    ...voices.filter((v) => v.local).map((v) => ({ value: v.name, label: `${v.name} (${v.lang})`, group: 'On this Mac' })),
+    ...voices.filter((v) => v.local).map((v) => ({ value: v.name, label: `${v.name} (${v.lang})`, group: forPlatform('On this Mac') })),
     ...voices.filter((v) => !v.local).map((v) => ({ value: v.name, label: `${v.name} (${v.lang})`, group: 'Online voices' })),
   ], [voices.length]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!s.id) return null

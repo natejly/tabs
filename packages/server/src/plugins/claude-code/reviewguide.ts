@@ -13,7 +13,7 @@ import { secretReason } from './worktreefiles.js'
 
 /**
  * The review guide of a session's branch (docs/coding-orchestration.md row 23).
- * The FACTS are measured from git (commits, files by area, +/-, tests, risky paths, files the plan did not mention)
+ * Here the FACTS are measured from git (commits, files by area, +/-, tests, risky paths, files the plan did not mention)
  * and need no model; the narrative is optional, written only on the owner's press, and fed only the facts plus a capped, secret-scrubbed diff.
  */
 

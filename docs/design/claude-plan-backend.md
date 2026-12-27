@@ -199,7 +199,7 @@ Consequence: the voice budget in `docs/voice-latency.md` cannot absorb a spawn p
 | Context management | Boathouse's | Claude Code compacts on its own, so two histories can diverge |
 | Structured one-shots (`review`) | Yes | `--json-schema` (documented, untested) |
 | Usage | Exact, in ledger | `result.usage`; `total_cost_usd` is a [client-side estimate](https://code.claude.com/docs/en/headless) |
-| Budget and halt guards | `withGuards` (`claude.ts:296`) | **Not on this path.** Must be rebuilt in the engine |
+| Halt guard | `withGuards` (`claude.ts`) | **Not on this path.** Must be rebuilt in the engine. (The budget guard was removed later, with all spending limits) |
 | Provider fallback | Available | None |
 | Non-Claude models, per-task routing | Via router | Claude only; `--model` per process |
 

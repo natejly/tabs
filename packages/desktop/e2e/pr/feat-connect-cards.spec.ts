@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // Ask a Bot for something that needs an unconnected app (scripted fake model calls `suggest` for Google): exactly one Connect card, no setup prose.
-// And the first-run wizard's "Connect your apps" step shows and can be skipped. Fake provider only; nothing connects to Google.
+// And the setup page's Apps row opens, lists apps and closes. Fake provider only; nothing connects to Google.
 type Env = { url: string; token: string; fakeScript: string }
 const call = async (env: Env, method: string, path: string, body?: unknown): Promise<any> => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -48,16 +48,15 @@ test('asking for an unconnected app shows exactly one Connect card, again later 
   } finally { restore() }
 })
 
-test('the setup wizard has a skippable "Connect your apps" step before "Meet your first Bot"', async ({ page, env, boot }) => {
+test('the setup page has an Apps row that opens in place and can be left alone', async ({ page, env, boot }) => {
   await call(env, 'POST', '/api/onboarding/reset')
   await call(env, 'POST', '/api/onboarding/progress', { step: 'apps' })
   await boot()
   try {
-    await expect(dlg(page)).toBeVisible()
-    await expect(dlg(page).getByRole('heading', { name: 'Connect your apps' })).toBeVisible()
-    await expect(dlg(page).getByText('Step 4 of 5')).toBeVisible()
-    await dlg(page).getByRole('button', { name: 'Do this later' }).click()
-    await expect(dlg(page).getByLabel('Bot name')).toBeVisible() // next: Meet your first Bot
-    await expect.poll(async () => (await call(env, 'GET', '/api/onboarding')).wizardSkipped).toContain('apps')
+    const apps = dlg(page).locator('li[data-section="apps"]')
+    await expect(apps.getByTestId('setup-apps')).toBeVisible()
+    await apps.getByRole('button', { name: 'Done' }).click()
+    await expect(apps.getByTestId('setup-apps')).toHaveCount(0)
+    await expect.poll(async () => (await call(env, 'GET', '/api/onboarding')).wizardStep).toBe('welcome')
   } finally { await call(env, 'POST', '/api/onboarding/complete') }
 })

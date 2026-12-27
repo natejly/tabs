@@ -9,7 +9,7 @@ import { liveRec, resume, steer } from './runner.js'
 import { config, sessions } from './store.js'
 
 /**
- * delegate_task `machine` (target computer): the helper runs on another computer, in that computer's copy of the project (the same name).
+ * delegate_task `machine`: the helper runs on another computer, in that computer's copy of the project (the same name).
  *  - a computer this server drives through its daemon: an ordinary session of this server, on that computer (no worktree there);
  *  - a computer with its own linked Tabs server: the helper is started there and owned there; this server keeps a record, and its end wakes the parent like a local helper's.
  */

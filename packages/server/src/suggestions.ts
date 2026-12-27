@@ -181,7 +181,7 @@ export class Suggestions {
         return { result: { pluginId: m.id, state: st.state, connect: `boathouse://connect/${m.id}` }, note: 'needs connection', detail: `${m.name} is enabled, but its tools are unavailable until the owner connects it. ${ctx.plugins.connectNote(m, st.state === 'needs_connection' ? st.hint : undefined)}` }
       }
       case 'agent': {
-        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: p.plugins } : {}) }
+        const input = { name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: [...new Set([...p.plugins, ...ctx.plugins.everyBotIds()])] } : {}) } // a Bot picks tools for a new Bot, never takes the owner's connections from it
         const a = ctx.agents.create(input)
         ctx.plugins.agentCreated(a, input)
         return { result: { agentId: a.id }, detail: `Created Bot "${a.name}" (id ${a.id}).` }

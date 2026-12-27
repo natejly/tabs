@@ -1,12 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { shotsDir } from '../shots'
 import { openNewTab, openSessions, setLayout } from '../stage'
 
 // Coding tab polish: ⌘T has no Bookmarks and ends with Start coding session; no floating Pinned card on canvases; the Sessions panel reads "Coding";
 // the session's model, branch and cost sit in the composer bar; Details is open by default in a wide window (closed in a narrow one) and has no Open in Cursor.
 // The session and its routes are STUBBED (as feat-cc-details-panel.spec.ts); the canvas comes from the fake provider.
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/coding-polish'
+const SHOTS = shotsDir('coding-polish')
 const TSX = `import { Section, Table } from 'boathouse/canvas'
 export default function Canvas() {
   return <Section id="s1" title="Venue shortlist"><Table columns={['Venue', 'Capacity']} rows={[['Lakehouse', 40], ['Mill Hall', 60]]} /></Section>
@@ -14,9 +15,8 @@ export default function Canvas() {
 `
 const tag = (size: { width: number }, theme: string) => `${size.width < 1000 ? '900' : '1600'}-${theme}`
 
-test('New tab: no Bookmarks, Favorites only with items, Start coding session last, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
+test('New tab: no Bookmarks or Favorites, Start coding session a tile above the cards, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -36,7 +36,7 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // ⌘T before anything is starred: no Favorites group at all, no Bookmarks, Library, then Start coding session at the bottom
+  // ⌘T before anything is starred: no Favorites group at all, no Bookmarks; Start coding session is a tile above the Library card
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openNewTab(page)
   const root = page.getByTestId('newtab')
@@ -46,16 +46,17 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   await expect(root.getByText(/Nothing starred yet/)).toHaveCount(0)
   const start = root.getByTestId('ntp-start-coding')
   await expect(start).toBeVisible()
-  const lastSec = (await root.locator('.ntp-sec').last().boundingBox())!, startBox = (await start.boundingBox())!
-  expect(startBox.y, 'Start coding session is below every group').toBeGreaterThanOrEqual(lastSec.y + lastSec.height - 1)
+  const libCard = (await root.locator('.ntp-sec[data-id="library"]').boundingBox())!, startBox = (await start.boundingBox())!
+  expect(startBox.y + startBox.height, 'Start coding session is above the cards').toBeLessThanOrEqual(libCard.y + 1)
   await page.screenshot({ path: `${SHOTS}/newtab-${tag(size, theme)}.png` })
 
-  // pin the canvas: it is a Favorite on ⌘T, and the canvas itself shows no floating Pinned card (Unpin stays in the More menu)
+  // pin the canvas: it is in the New tab's Library like any other item, and the canvas itself shows no floating Pinned card (Unpin stays in the More menu)
   const cv = (await call('GET', `/api/canvases?agentId=${agent.id}`))[0]
   await call('POST', `/api/canvases/${cv.id}/pin`, { pinned: true })
-  await page.keyboard.press('Escape') // closes the empty New tab; ⌘T opens a fresh one that reads the pin
+  await page.keyboard.press('Escape') // closes the empty New tab; ⌘T opens a fresh one
   await page.keyboard.press('ControlOrMeta+t')
-  await expect(page.getByTestId('newtab').locator('section[aria-label="Favorites"]').getByText('Venue shortlist')).toBeVisible()
+  await expect(page.getByTestId('newtab').locator('section[aria-label="Library"]').getByText('Venue shortlist')).toBeVisible()
+  await expect(page.getByTestId('newtab').locator('section[aria-label="Favorites"]')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Kite canvas"]')
@@ -104,7 +105,6 @@ for (const state of ['idle', 'running'] as const) {
   test(`session tab (${state}): model, branch and cost in the composer bar, Details by window width, no Open in Cursor, tab titled Coding`, async ({ page, env, theme, size }, info) => {
     test.setTimeout(120_000)
     info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-    mkdirSync(SHOTS, { recursive: true })
     const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
     await stubSession(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId, state)
     await page.evaluate(() => localStorage.removeItem('boathouse.cc.details'))
@@ -162,7 +162,7 @@ for (const state of ['idle', 'running'] as const) {
     const panel = page.getByTestId('code-details')
     if (size.width >= 1100) {
       await expect(panel).toBeVisible()
-      await expect(page.getByTestId('dp-machine')).toContainText('MacBook Pro')
+      await expect(page.getByTestId('ct-host')).toContainText('MacBook Pro') // the header names the computer; the panel doesn't repeat it
       await expect(page.getByRole('button', { name: 'Show the folder in Finder' })).toHaveCount(await page.getByRole('button', { name: 'Show the folder in Finder' }).count()) // present only when the desktop shell offers it
       await expect(page.getByTestId('dp-open-in')).toHaveCount(0)
       await expect(panel).not.toContainText('Open in')

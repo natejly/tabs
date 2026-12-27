@@ -30,7 +30,7 @@ const look = <T>(p: Promise<T>) => lookupTimeout(p, lookup.ms)
 const unloaded = (noun: string, ids: string[], action: string, why?: string): Presentation => ({
   title: `Details unavailable for ${plural(ids.length, noun)}?`,
   summary: `Requested: ${action}`,
-  warning: "Couldn't confirm what this will change. Check the ids below before approving.",
+  warning: "Couldn't confirm what this will change. Check the ids in Details before you approve.",
   fields: [{ label: 'Details', value: ids.join(', ') + (why ? ` (${why})` : '') }],
 })
 

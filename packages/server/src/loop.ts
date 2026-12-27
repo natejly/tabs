@@ -33,6 +33,7 @@ import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest }
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
+import { breaksOwnerRule } from './automode.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, setStopped, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import type { RunEvent } from './plugins/types.js'
@@ -43,10 +44,10 @@ import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
-import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
+import { checkable, turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { stopNotices } from './stopNotice.js'
-import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, exitOf, VERIFY_NUDGE, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 /** Skip permissions for this chat: the Bot's own switch, or a plugin's per-chat grant (a workflow or mission step with Full access). */
 const skipOf = (ctx: Ctx, t: Target, source: unknown): boolean => skipSource(source as string) && (!!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions || ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } }))
@@ -115,6 +116,8 @@ interface Queued {
   steer?: boolean
   /** Send now (⌘Enter): the steer also cuts the model step in flight, and is taken even before the step's tool calls run. */
   now?: boolean
+  /** Send now already put the owner's bubble in the transcript (see `sentNow`): reading it later must not move it. */
+  placed?: boolean
   /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
   turnModel?: string
   /** The plugin that supplied `turnModel` (audited as `<id>.escalated`). */
@@ -222,6 +225,8 @@ class Guard {
   recovered = new Set<string>()
   promises = 0
   planNudges = 0
+  /** The one "check your work" note of a turn. */
+  verifyNudged = false
   cutoffs = 0
   /** A mid-stream connection failure is continued once per turn. */
   resumed = false
@@ -292,8 +297,6 @@ export interface ConversationOpts {
   native?: { at: number; content: Content }
   /** Final text is handed here instead of being posted to the transcript (a driver posts it itself, in its own order). Thinking is not posted either. */
   hold?: (text: string) => void
-  /** Called with the estimated USD of each model round (a driver's own spend brake). */
-  onUsage?: (usd: number) => void
   /** Another thread than the Bot's own: plugins' `context` hooks get this id (a shared thread). */
   thread?: string
   /** A.2: the plan card and checkpoint of an earlier turn continue in this one (a resumed turn, or Build after submit_plan). */
@@ -596,13 +599,13 @@ export class Loop {
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
-    // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it.
+    // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it. One sent with send-now is a normal bubble from the start (see `sentNow`).
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed && !req.now ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
-    if (routed) { q.steer = true; if (req.now) q.now = true }
+    if (routed) { q.steer = true; if (req.now) { q.now = true; q.placed = true } }
     if (sided) { this.startSide({ ...agent, currentSessionId: here }, q, this.liveTurns(agent.id, here)); return { dispatched: true, mode: 'started' } }
     return this.place(agent, q, carry)
   }
@@ -853,8 +856,20 @@ export class Loop {
     const was = q.held || q.steer
     q.held = false
     q.steer = false
-    const e = was ? this.ctx.tx.get(q.messageId) : undefined
-    if (was) this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+    if (!was || q.placed) return // Send now placed it already: it stays where the owner sent it
+    const e = this.ctx.tx.get(q.messageId)
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+  }
+
+  /** Send now: the owner's bubble stops waiting at once and sits after the entry that is newest now, a normal bubble on every client. The queue still holds the message as a steer that cuts the step in flight; a Stop before it is read marks it Not sent. */
+  private sentNow(q: Queued): void {
+    q.held = false
+    q.steer = true
+    q.now = true
+    if (q.placed) return
+    q.placed = true
+    const e = this.ctx.tx.get(q.messageId)
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
   }
 
   /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */
@@ -913,16 +928,16 @@ export class Loop {
         return true
       }
       if (waiting.steer && action === 'now') { // already typed into the running turn: just cut the step in flight so it is read now
-        if (!waiting.now) { waiting.now = true; this.save(agentId); this.abortSteer(run.sid, agentId, true) }
+        const cut = !waiting.now
+        this.sentNow(waiting)
+        this.save(agentId)
+        if (cut) this.abortSteer(run.sid, agentId, true)
         return true
       }
       const q = run.queue.splice(i, 1)[0]!
       this.save(agentId)
       if (action === 'cancel') { this.ctx.approvals.withdrawSteer(agentId, messageId); this.unsent(q); this.steerGone(run); this.changed(agentId); return true }
-      this.release(q)
-      q.steer = true
-      q.now = true // "Send now": it cuts the step in flight too
-      this.ctx.tx.update(messageId, { steering: true })
+      this.sentNow(q) // "Send now": it cuts the step in flight too
       await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
       return true
     }
@@ -938,8 +953,7 @@ export class Loop {
       if ((chat && run.sid !== chat) || !this.mainLive(run.sid)) continue
       const hit = run.queue.filter((q) => q.initiator === 'user' && !q.now)
       for (const q of hit) {
-        if (!q.steer) { q.held = false; q.steer = true; this.ctx.tx.update(q.messageId, { queued: false, steering: true }) }
-        q.now = true
+        this.sentNow(q)
         this.ctx.approvals.steer(agentId, { id: q.messageId, text: q.text }, run.sid)
         this.onSteer(agent, run.turnAt, q, run.sid)
       }
@@ -1266,7 +1280,7 @@ export class Loop {
    */
   async runTurn(
     t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -1571,7 +1585,7 @@ export class Loop {
 
     // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
     // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
-    const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
+    const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'verify' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       this.put(signal, t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
@@ -1682,7 +1696,6 @@ export class Loop {
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
         const usd = billing === 'subscription' ? 0 : estimateUsd(model, used)
         acc.usd += usd
-        o.onUsage?.(usd)
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
@@ -1768,6 +1781,12 @@ export class Loop {
             guard.planNudges++
             if (!quiet && !/[.!?]\s+\S/.test(finalText.trim())) superseded = finalText // a one-line announcement is redundant after the follow-up; anything longer stays
             nudge('plan', planNudge(open.map((s) => s.content)), round)
+            continue
+          }
+          // Ending on an unchecked change: ask once to check it. A question to the owner is left alone.
+          if (!guard.verifyNudged && checkable(guard.calls) && !/\?\s*$/.test(finalText.trim()) && this.outcomeOf(o, turn, end, finalText)?.outcome === 'unverified') {
+            guard.verifyNudged = true
+            nudge('verify', VERIFY_NUDGE, round)
             continue
           }
         }
@@ -1959,7 +1978,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      guard.calls.push({ name: u.name, input, output: output.slice(0, 4000), isError, status: s, wrote: s === 'done' && wroteBy(u.name, surface, input, def?.readOnly), ...(output === EXPIRED_REASON ? { expired: true } : {}) }) // ponytail: output cut at 4 kB, so a verifier that greps past it misses
+      guard.calls.push({ name: u.name, input, output: output.slice(0, 4000), ...(typeof input.command === 'string' ? { exit: exitOf(output) } : {}), isError, status: s, wrote: s === 'done' && wroteBy(u.name, surface, input, def?.readOnly), ...(output === EXPIRED_REASON ? { expired: true } : {}) }) // ponytail: output cut at 4 kB, so a verifier that greps past it misses
       if (s === 'done') {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
       }
@@ -2058,20 +2077,24 @@ export class Loop {
         if (macLevel === 'never') return finish('error', macNever(hostName), true)
         const skipOn = skipOf(ctx, t, source)
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
+        // The owner's "Never allow" rules hold for every gated call, however it would have run (the Bot decides, a plan, a standing grant, always-allow). A hit asks, like the danger list. Only Skip permissions passes them by.
+        const never = ctx.settings.get().autoReview.blockInstructions
+        const ruled = never.length > 0 && !skipOn && mode !== 'blocked' && await breaksOwnerRule(ctx, { toolName: u.name, surface: gateSurface, input: def.autoSeesInput ? input : auditView(def.auditRedact, input) as Record<string, unknown>, agentId: t.agent.id, rules: never, unattended: source !== 'user' })
+        const caught = !!hit || ruled
         // A tainted turn asks (prompt injection) unless the Bot's Skip is on: Skip waives taint, only the floors (send, payment, force-push, vault, takeover) still ask. A screen click is not classified; it follows the surface mode.
-        const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
+        const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: caught, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
         const autoVet = gd.kind === 'decide' && (source === 'user' || !skipOn) && mode !== 'blocked' && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan' && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
-        } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
+        } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: caught, hard })) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'sandbox' }) // no-network sandbox, writes only to versioned files
         } else if (gd.kind === 'decide' && !autoVet && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
-          const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
-          const force = gd.force // sends always ask; a danger-list hit asks even when the Bot decides the rest
+          const askAnyway = ruled || tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
+          const force = gd.force || ruled // sends always ask; a danger-list hit asks even when the Bot decides the rest
           if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
           // Why it was forced: this turn's own reads, the chat's earlier reads (turn.sources is then empty), or a gateWhenTainted soft taint.
           if (tainted && !skipOn) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources], reason: outbound && turn.tainted ? 'turn' : (outbound && turn.chatPrior) || (carry && !softTaint) ? 'chat' : 'soft', chatSources: [...(turn.chat ?? [])] })
@@ -2079,12 +2102,12 @@ export class Loop {
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
-          const macChat = onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
+          const macChat = onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !caught && !floor
           // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
-          const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
+          const grantable = !tainted && !destructive && !caught && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
           const standing = grantable && source === 'user' && !o.scripted && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
           // An owner-minted waiver (the tool's own task grant) holds in a worker too: the owner clicked that run's own card. Same limits as a standing grant, plus no forced ask.
-          const taskOk = taskGrantLimits({ tainted: !!tainted, hit: !!hit, floor: !!floor, policy, blocked: mode === 'blocked', vault: !!def.vault, source })
+          const taskOk = taskGrantLimits({ tainted: !!tainted, hit: caught, floor: !!floor, policy, blocked: mode === 'blocked', vault: !!def.vault, source })
           const taskGranted = taskOk && !destructive && !gd.force && !autoVet && !!def.taskGrant?.(input)
           // A plugin's per-call waiver (a step's Auto-accept edits): the same limits as an owner-minted task grant, and no forced ask.
           const stepWaived = taskOk && !destructive && !gd.force && ctx.plugins.list().some((m) => { try { return !!m.waiveCard?.(ctx, t, def, input) } catch { return false } })
@@ -2092,7 +2115,7 @@ export class Loop {
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : stepWaived ? { reason: 'step-mode' } : {}) })
           // Auto may vet a forced card when nobody is present only if nothing the owner set or the kernel floors forced it: not a danger-list hit, an Ask the owner chose, a floor, a destructive or irreversible call.
-          const ownerRule = !!hit || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
+          const ownerRule = caught || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
           const autoForced = !ownerRule && !floor && !destructive && !hard && mode !== 'blocked'
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact, autoSeesInput: def.autoSeesInput,
@@ -2100,7 +2123,7 @@ export class Loop {
             skip: skipOf(ctx, t, source), floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
-            grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
+            grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, ruleChecked: ruled ? 'hit' : 'clear', run: guard.turnId, ...over,
           })
           if (!skip) {
             const g = await ask()

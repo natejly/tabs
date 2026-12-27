@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { ScopedBot, useApp } from '../context'
 import { settleOpenSession } from '../plugins/claude-code/sessions/settleAdvance'
-import { Avatar, Button, modalOpen } from '../ui'
+import { Avatar, Button, modalOpen, Tooltip } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
@@ -13,14 +13,16 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { openBrowserWindow } from '../lib/webTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
-import { useInlineAsks } from '../lib/inlineAsks'
+import { useBarAsks, useInlineAsks } from '../lib/inlineAsks'
+import { approvalDetail } from '../lib/botApprovals'
+import { actionOf } from '../lib/browserStates'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
 import { inWebTab, isKeyLetter, keyInput, MODAL, tabArrow } from '../lib/keynav'
 import { webMeaning } from '../../../shared/appChords'
 import { layoutChord, narrowView } from '../lib/layoutKeys'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
-import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
+import { heldIds, KEEP_KINDS, keptTabs, parkReplaced, stableOrder, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
@@ -42,6 +44,7 @@ import { useChatLinks } from './useChatLinks'
 import { pinItemId, pinOfItem, usePinnedSites } from '../lib/pinnedSites'
 import { BrowserStateDriver } from './BrowserStateDriver'
 import { FloatingPreview } from './FloatingPreview'
+import { useAgentPages } from '../lib/useAgentPages'
 import { floatTab, unfloat, useFloat } from '../lib/floatPreview'
 import { useStageScope } from './useStageScope'
 import { useCloseItem } from './useCloseItem'
@@ -218,6 +221,7 @@ export function ChatStage() {
       if (now !== was && (was === 'hidden' || want)) setLayout(was) // nothing of this Bot's left to show: stay hidden rather than open a blank tab
     }
   }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
+  useAgentPages({ active: vis, ids, front, narrow, strip, roomy: bodyW >= STACK_BELOW, botId: selectedCrew ? null : selected?.id ?? null, mode: settings.agentPages ?? 'beside', autoFloat })
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
   // Items of Bots or crews that no longer exist go.
@@ -321,8 +325,10 @@ export function ChatStage() {
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.ids.includes(s.current)) return
         if ((e.target as HTMLElement | null)?.closest?.('.ct[data-esc-turn]') || document.querySelector(`[data-tab="${CSS.escape(s.current)}"] .ct[data-esc-turn]`)) return // a running coding tab: Esc interrupts its turn first (its own handler); a second Esc, once idle, leaves the split
-        if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
+        if ((e.target as HTMLElement | null)?.closest?.('.ntp-tab, [data-own-esc]')) return // the New tab's field: Esc clears it, then closes the tab (its own rule); an empty pane's launcher also hands the keyboard back
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
+        const from = e.target as HTMLElement | null
+        if (from && s.split.ids.some((id) => { const i = itemOf(s, id); return !!i && !!tabKindOf(i.kind)?.escBack?.(i, from) })) { e.preventDefault(); return } // the pane beside hands the keyboard back first
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
@@ -399,7 +405,12 @@ export function ChatStage() {
   const { held } = useBotWeb()
   const hold = heldIds(st.items, held)
   const streams = useMemo(() => streamPanes(ids, front), [ids.join('|'), front]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id) || i.id === floating) // item order is stable: React never moves a mounted page's node (that would reload it)
+  const park = useRef<{ items: StageItem[]; parked: StageItem[] }>({ items: st.items, parked: [] })
+  if (park.current.items !== st.items) park.current = { items: st.items, parked: parkReplaced(park.current.parked, park.current.items, st.items, (i) => !!tabKindOf(i.kind)?.keepReplaced) }
+  const order = useRef<string[]>([])
+  const byId = new Map([...st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id) || i.id === floating), ...park.current.parked].map((i) => [i.id, i]))
+  order.current = stableOrder(order.current, [...byId.keys()])
+  const mounted = order.current.map((id) => byId.get(id)!) // first-drawn order: React never moves a mounted view's node (that would reload a page, or reset a scroll)
 
   const divide = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -463,9 +474,9 @@ export function ChatStage() {
           {on_ && <NeedsToast chatShown={chatOver || !(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         {on_ && (narrow || strip) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill. Avatar only (the name is in the label and tooltip). A click toggles the window (it stays up until closed); the window folds back into this tab. A narrow window has no window to float: a press goes back to Chat only.
-          <button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} aria-pressed={strip ? drawer : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} title={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else setDrawer((d) => !d) }}>
+          <Tooltip label={t('Show chat with {name}', { name: ownerBot.name })} shortcut={`${MAC ? '⌘' : 'Ctrl+'}L`} side={left ? 'right' : 'left'}><button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} aria-pressed={strip ? drawer : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else setDrawer((d) => !d) }}>
             <Avatar agent={ownerBot} size={26} />
-          </button>
+          </button></Tooltip>
         )}
         {floatItem_ && <FloatingPreview item={floatItem_} />}
         {drag && on_ && front && <SplitDrop target={body} group={real} panes={panes} paneRects={paneRects} current={front} dragId={drag.id} />}
@@ -482,7 +493,7 @@ export function ChatStage() {
 function focusPaneEl(slot: number): void {
   requestAnimationFrame(() => {
     const el = document.querySelector<HTMLElement>(`.stage-body [data-slot="${slot}"]`)
-    const t = el?.querySelector<HTMLElement>('.pane-picker input, webview, textarea, [contenteditable="true"], .xterm-helper-textarea, input')
+    const t = el?.querySelector<HTMLElement>('[data-area-focus], .pane-picker input, webview, textarea, [contenteditable="true"], .xterm-helper-textarea, input')
     ;(t ?? el)?.focus()
   })
 }
@@ -493,10 +504,16 @@ const paneBox = (rect: PaneRect) => ({ style: { left: `${rect.left * 100}%`, top
 /** The empty pane of a grid: the picker for its tab. */
 function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number; rect: PaneRect; focused: boolean; active: boolean; bots: ReadonlySet<string>; shown: ReadonlySet<string> }) {
   const b = paneBox(rect)
+  const st = useStage()
+  const host = (st.split?.ids ?? []).map((id) => itemOf(st, id)).find((i) => i && tabKindOf(i.kind)?.launcher)
+  const Launch = host && tabKindOf(host.kind)!.launcher
+  const [search, setSearch] = useState(false)
   return (
     <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label={t('Empty pane')} style={b.style}
       onPointerDownCapture={() => { if (!focused) stageDispatch({ t: 'focusPane', index: slot }) }}>
-      <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />
+      {Launch && !search
+        ? <Launch tab={host!} focused={focused && active} search={() => setSearch(true)} />
+        : <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />}
     </div>
   )
 }
@@ -510,6 +527,8 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   const host = useFloat().host
   const hidden = slot < 0 && !floating
   const count = floating ? 1 : panes // the floating preview is a pane of one
+  const left = useRef(false) // it has been behind another: coming back is instant, not a fade in from blank
+  if (hidden) left.current = true
   const parentLive = useViewActive()
   const props: TabViewProps = useMemo(() => ({
     tab: item, focused, close: () => close(item.id),
@@ -527,7 +546,7 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   const b = grid ? paneBox(rect!) : null
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
   const el = (
-    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind}
+    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind} data-seen={left.current || undefined}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} tabIndex={-1} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...b?.style }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>
@@ -541,7 +560,7 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   return floating ? (host ? createPortal(el, host) : null) : el
 })
 
-/** "<Bot> needs you: <one line> · Open", at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
+/** "<Bot> wants to <click Add to cart> on <site> · Open" (else "<Bot> needs you: <one line>"), at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
 function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void }) {
   const { agents, selectedId, select } = useApp()
   const st = useStage()
@@ -559,16 +578,24 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
     return () => { live = false; clearInterval(t) }
   }, [key, vis])
   const inline = useInlineAsks() // asks a tab in front already shows itself; any other ask still gets the toast
-  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
+  const barred = useBarAsks() // the Bot's page in front asks it in its own bar
+  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && !barred.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
-  const hitId = hit?.approvalId
+  const hitId = hit?.approvalId, hitBot = hit?.agentId
+  const [said, setSaid] = useState<{ id: string; act: ReturnType<typeof actionOf> } | null>(null) // the same words as the bar on the Bot's page; read before the toast shows, so its line never changes under the eye
+  useEffect(() => {
+    if (!hitId || !hitBot) return
+    let live = true
+    approvalDetail(hitBot, hitId).then(({ body, labels }) => actionOf(body?.presentation?.fields, labels), () => null).then((act) => { if (live) setSaid({ id: hitId, act }) })
+    return () => { live = false }
+  }, [hitId, hitBot])
   // A heads-up, not a fixture: after a few seconds it hands over to the bell instead of sitting on the Stage for as long as the ask is open.
   useEffect(() => {
     if (!hitId) return
     const t = setTimeout(() => setGone((g) => new Set([...g, hitId])), 6000)
     return () => clearTimeout(t)
   }, [hitId])
-  if (!hit || !bot) return null
+  if (!hit || !bot || said?.id !== hit.approvalId) return null
   const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)
   const open = () => {
     select(bot.id)
@@ -578,8 +605,8 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   return (
     <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
       <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
-      <span className="stage-toast-text truncate">{t('{name} needs you: {line}', { name: bot.name, line })}</span>
-      <Button size="sm" className="stage-toast-open" onClick={open}>{t('Open')}</Button>
+      <span className="stage-toast-text truncate">{!said.act ? t('{name} needs you: {line}', { name: bot.name, line }) : said.act.site ? t('{name} wants to {act} on {site}', { name: bot.name, act: said.act.action, site: said.act.site }) : t('{name} wants to {act}', { name: bot.name, act: said.act.action })}</span>
+      <Button size="sm" variant="primary" onClick={open}>{t('Open')}</Button>
       <Button variant="ghost" size="sm" icon="x" aria-label={t('Dismiss')} onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
     </div>
   )
