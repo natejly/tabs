@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { commands as screenAgent } from '../renderer/src/plugins/screenagent/slash'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -23,6 +24,20 @@ test('aliases and advanced filtering', () => {
   assert.equal(findCommand('screen', true)?.name, 'screen')
   assert.deepEqual(matchCommands('ne', false).map((c) => c.name), ['clear'])
   assert.deepEqual(matchCommands('zz', true), [])
+})
+
+test('a command behind a switch is offered only while the switch is on', (t) => {
+  // Plugin commands load through Vite's glob, which node has not got: put this one in by hand.
+  const own = COMMANDS.includes(screenAgent[0]!) ? 0 : COMMANDS.push(...screenAgent)
+  t.after(() => { if (own) COMMANDS.splice(own - screenAgent.length, screenAgent.length) })
+  const on = { plugins: { screenagent: { enabled: true } } }
+  for (const off of [undefined, {}, { plugins: {} }, { plugins: { screenagent: {} } }, { plugins: { screenagent: { enabled: false } } }]) {
+    assert.equal(findCommand('screenagent', true, off), undefined)
+    assert.deepEqual(matchCommands('screena', true, off), [])
+  }
+  assert.equal(findCommand('screenagent', false, on)?.name, 'screenagent')
+  assert.deepEqual(matchCommands('screena', false, on).map((c) => c.name), ['screenagent'])
+  assert.equal(findCommand('stop', false)?.name, 'stop') // a command without a switch needs no settings
 })
 
 const M = [{ id: 'anthropic:claude-sonnet-5-5', label: 'Sonnet 5.5 · Anthropic' }, { id: 'openai:gpt-x', label: 'GPT X · OpenAI' }]

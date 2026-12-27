@@ -17,7 +17,7 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
-| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
+| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `server-release.mjs` (the server alone, signed, for a Linux server; docs/shipping.md), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
 
 ## Processes at runtime
 
@@ -83,7 +83,7 @@ Settings > General > Logins for Bots > "Copy logins from my Chrome" is the only 
 
 ## Database migrations and backups
 
-Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. A daily copy is checked first (`PRAGMA integrity_check`, as in a restore, in `dbcheck.worker.ts`, a worker thread); one that fails is kept as `.bad` (the last one only), no older copy is deleted, and `lastBackupProblem` tells plugins until a later copy passes (the health plugin reports it). Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
+Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. Without a schema step, the first start of a packaged build that this database has not seen writes `server-pre-build-<old>-to-<new>-<timestamp>.db` instead, because plugin `migrate` hooks change data too. The names are version and commit (`buildInfo`), and the builds that have run are kept in the database (`builds` in `settings`), so going back to a build and forward again makes no second copy. It is checked before it counts, and the newest 3 are kept. When it cannot be made (it has to leave 2 GB free), the server logs why and starts without it. A run from source has no commit and makes none. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. A daily copy is checked first (`PRAGMA integrity_check`, as in a restore, in `dbcheck.ts`, on a worker thread); one that fails is kept as `.bad` (the last one only), no older copy is deleted, and `lastBackupProblem` tells plugins until a later copy passes (the health plugin reports it). Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
 
 ## Where to read more
 
@@ -98,3 +98,4 @@ Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MI
 - `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
 - `docs/cloud-sync.md`: Tabs Cloud. `docs/cli.md`: the `tabs` command.
 - `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.
+- `docs/screen-agent.md`: the screen agent for Bot computers (the `screenagent` plugin, off by default).

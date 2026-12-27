@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { test } from 'node:test'
 import { summariesIdle, INDEX_TOKENS } from './plugins/core/ctxindex.js'
 import { createFile, files, writeFile } from './plugins/files/tools.js'
@@ -7,7 +8,7 @@ import { mem } from './plugins/optmem/optmem.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import type { ToolCtx } from './tools/types.js'
 import { readRange } from './tools/range.js'
-import { guideText } from './plugins/core/guide.js'
+import { GUIDE_SKILL, guideSkill, guideText, migrateGuide } from './plugins/core/guide.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { Ctx } from './ctx.js'
 
@@ -111,6 +112,33 @@ test('untrusted items are never summarized by a model, never quoted, and searchi
   assert.equal(c.turn.tainted, true)
   assert.ok(c.turn.sources.has('web'))
   m.cleanup()
+})
+
+test('ctx_search finds text in the files of a skill and names the file, one line per skill; index line and summary stay with the first page', async () => {
+  const m = mk(true, () => ({ summary: 'S', openWhen: 'o' }))
+  try {
+    migrateGuide(m.ctx)
+    const { body, files } = guideSkill()
+    const find = async (q: string) => (await m.run('ctx_search', { q, kind: 'skill' })).split('\n').filter((l) => l.startsWith(`[${GUIDE_SKILL}] `))
+    for (const q of ['whisper', 'xlsx', 'pdf export', 'imported memories', 'undo']) {
+      const lines = await find(q)
+      assert.equal(lines.length, 1, q)
+      const file = / - in (\S+\.md): /.exec(lines[0]!)?.[1]
+      assert.ok(file && q.split(' ').some((w) => files[file]!.toLowerCase().includes(w)), `${q}: ${lines[0]}`)
+    }
+    // Every section, the last ones too: by its own title.
+    for (const [f, t] of Object.entries(files)) assert.equal((await find(/^## (.*)/.exec(t)![1]!)).length, 1, f)
+    const line = (await m.sys()).at(-1)!.split('\n').find((l) => l.startsWith(`[${GUIDE_SKILL}] `))!
+    assert.ok(Number(/~(\d+) tok/.exec(line)![1]) < est(body) * 1.1, line) // what opening the skill costs, not all its files
+    await summariesIdle(m.ctx)
+    const asked = m.claude.reviews.length
+    assert.ok(asked > 0)
+    fs.appendFileSync(`${m.ctx.skills.dir(GUIDE_SKILL)}/vault.md`, 'one more line')
+    m.ctx.skills.acceptChanges(GUIDE_SKILL)
+    const realNow = Date.now; Date.now = () => realNow() + 11 * 60_000
+    try { await m.sys(); await summariesIdle(m.ctx) } finally { Date.now = realNow }
+    assert.equal(m.claude.reviews.length, asked, 'a changed section is no reason to pay for a new summary')
+  } finally { m.cleanup() }
 })
 
 test('cache stability: a small edit changes the inlined prompt but not the index prompt', async () => {

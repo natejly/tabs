@@ -8,7 +8,7 @@ import { createCrew } from '../crew/store.js'
 import { Cast, type Step } from '../crew/testcast.js'
 import type { PluginManifest } from '../types.js'
 import { createMission, doneDecision, forkMission, patchMission, pauseMission, recordStepDone, recoverMissions, replanDecision, resumeMission, reviewStep, startMission, stopMission, tick, tuning } from './runner.js'
-import { missions, viewOf } from './store.js'
+import { hasWork, missions, viewOf } from './store.js'
 
 const saved = { ...tuning }
 const sent: Record<string, unknown>[] = []
@@ -607,4 +607,11 @@ test('sec-7-09: the plan card lists each step workspace and baseRef; a worktree 
     assert.equal(s.step(v.id, 's1').worktree, undefined)
     assert.equal(fs.existsSync(path.join(s.ctx.cfg.dataRoot, 'mission-worktrees')), false, 'no worktree was made')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}))
+
+test('a step waits for its background job, but not for one being stopped: that sends no result, and its computer may not answer for a long time', run(async (s) => {
+  const { task } = s.ctx.tasks.start(s.a.id, 'build', 'npm run build', undefined, { sessionId: 'step1', where: 'box', watchPid: true, boxAgentId: s.a.id })
+  assert.equal(hasWork(s.ctx, 'step1'), true)
+  s.ctx.tasks.cancel(task.id)
+  assert.deepEqual([s.ctx.tasks.get(task.id)!.status, hasWork(s.ctx, 'step1')], ['running', false])
 }))

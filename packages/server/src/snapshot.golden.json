@@ -550,7 +550,7 @@
       },
       {
         "name": "skill",
-        "description": "Load one of your enabled skills (listed in your instructions): its instructions and the files that ship with it. Scripts never run by themselves; run them on your computer if the skill says so.",
+        "description": "Load an enabled skill (listed in your instructions): its text and file list. Scripts never run by themselves; run them on your computer if the skill says so.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -561,6 +561,27 @@
           },
           "required": [
             "name"
+          ]
+        }
+      },
+      {
+        "name": "skill_file",
+        "description": "Read a file of an enabled skill, by the path the skill tool lists.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Skill name"
+            },
+            "path": {
+              "type": "string",
+              "description": "Path in the skill"
+            }
+          },
+          "required": [
+            "name",
+            "path"
           ]
         }
       },
@@ -1424,7 +1445,7 @@
       },
       {
         "name": "skill",
-        "description": "Load one of your enabled skills (listed in your instructions): its instructions and the files that ship with it. Scripts never run by themselves; run them on your computer if the skill says so.",
+        "description": "Load an enabled skill (listed in your instructions): its text and file list. Scripts never run by themselves; run them on your computer if the skill says so.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1435,6 +1456,27 @@
           },
           "required": [
             "name"
+          ]
+        }
+      },
+      {
+        "name": "skill_file",
+        "description": "Read a file of an enabled skill, by the path the skill tool lists.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Skill name"
+            },
+            "path": {
+              "type": "string",
+              "description": "Path in the skill"
+            }
+          },
+          "required": [
+            "name",
+            "path"
           ]
         }
       },
