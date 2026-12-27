@@ -10,7 +10,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { FAKE as FAKE_CLAUDE, rig } from '../claude-plan/rig.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec, setup } from './fakesdk.js'
+import { done, fakeCodex, Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
 import { classify } from './policy.js'
 import { cancelLogin, deps as authDeps, loginState, profileStatus, startLogin, submitCode } from './profileauth.js'
@@ -213,7 +213,8 @@ t('the Bot names an account by words: "work", "my work claude" as the engine; un
   assert.equal(r3.profile, undefined)
   await assert.rejects(prep(x, { profile: 'the school one' }), /Not started: no Claude Code account is called "the school one" \(there are: Default, Work, Personal\)\. Ask the owner/)
   await assert.rejects(prep(x, { profile: 'work or personal' }), /fits more than one|Not started/)
-  await assert.rejects(prep(x, { engine: 'codex', profile: 'work' }), /Not started: no Codex account is called "work"/) // a Claude account is not a Codex account
+  const undo = fakeCodex()
+  try { await assert.rejects(prep(x, { engine: 'codex', profile: 'work' }), /Not started: no Codex account is called "work"/) } finally { undo() } // a Claude account is not a Codex account
   const sum = tool(x).summary!(r as never, { ctx: x.ctx } as never)
   assert.match(sum, /Start Claude Code on the Work account in/)
   assert.equal(JSON.stringify(r).includes('"profile":"work"'), false) // the raw words are replaced by the id

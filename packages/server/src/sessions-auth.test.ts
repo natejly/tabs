@@ -28,7 +28,8 @@ test('auth surface: every non-public route is 401 without a token and with a bog
       for (const headers of [{} as Record<string, string>, { authorization: 'Bearer bogus' }]) {
         const res = await app.request(url, { method: r.method, headers })
         // /mcp checks loopback, Host and Origin before the token (#1088), so a bare request is refused with 403, not 401.
-        const want = r.path === '/mcp' || r.path === '/mcp/pair' ? 403 : 401
+        // /pair/tailnet (opt-in pairing without a code, 10f922ab4) takes no token: it checks for a direct tailnet socket first, so anyone else is 403 too.
+        const want = r.path === '/mcp' || r.path === '/mcp/pair' || r.path === '/pair/tailnet' ? 403 : 401
         if (res.status !== want) bad.push(`${r.method} ${r.path} -> ${res.status} (${Object.keys(headers).length ? 'bogus' : 'none'})`)
         res.body?.cancel().catch(() => {})
       }

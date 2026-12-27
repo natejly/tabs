@@ -139,6 +139,8 @@ export interface ToolDef {
   endsTurn?: boolean
   /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
   awaitsOwner?: (output: string) => boolean
+  /** The result is a text that code may change and write back (a file, a canvas). When it is too long to give to a script whole, the call fails and says this (how to read less) instead of leaving out the middle. */
+  noCut?: string
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
   keepImages?: boolean
   /** This tool reports the current state of something (a page, a file). Returns the key of what a call looked at (e.g. the tab); once a newer result for the same key exists, older ones leave the model's history as a short note. `undefined`: not an observation. */

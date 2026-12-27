@@ -48,7 +48,7 @@ struct WorkView: View {
             snoozeButtons(s)
         }
         .parityChrome("Coding")
-        .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource()) }
+        .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource(), limited: state.limited) }
         .refreshable { await load() }
         .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(5)) } }
         .sheet(isPresented: $newSession) { NewCodeSessionSheet { Task { await load() } } }
@@ -180,10 +180,10 @@ struct WorkView: View {
 
     @ViewBuilder private var missionsSection: some View {
         Section {
-            Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty)
+            Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty).opacity(state.crews.crews.isEmpty ? 0.4 : 1)
             if let missionNote { Text(missionNote).font(.footnote).foregroundStyle(Theme.text3) }
             ForEach(missions.filter(\.isOpen)) { m in MissionRowView(m: m, crew: state.crew(m.crewId)?.name) { await load() } }
-        } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you.") }
+        } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you." + (state.crews.crews.isEmpty ? " Make a crew first." : "")) }
     }
 
     @ViewBuilder private var crewsSection: some View {
@@ -291,6 +291,7 @@ private struct MissionRowView: View {
 /// Live over the events stream (`events/stream`, reconnecting); the session row and the waiting card are polled. The Mac stays the owner of the session.
 struct CodeSessionView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     var onChange: () -> Void = {}
     @State private var row: CodeSessionRow?
@@ -392,9 +393,9 @@ struct CodeSessionView: View {
                 }.padding(.horizontal, 16).padding(.vertical, 8)
             }
             // While one waits, new rows must not push the command off screen.
-            .onChange(of: rows.last?.id) { _, last in if let last, approval == nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
+            .onChange(of: rows.last?.id) { _, last in if let last, approval == nil { proxy.scrollTo(last, anchor: .bottom) } }
             .onChange(of: partial) { _, p in if p != nil, approval == nil { proxy.scrollTo("partial", anchor: .bottom) } }
-            .onChange(of: approval?.approvalId) { _, a in if a != nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("approval", anchor: .top) } } }
+            .onChange(of: approval?.approvalId) { _, a in if a != nil { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { proxy.scrollTo("approval", anchor: .top) } } }
         }
     }
 

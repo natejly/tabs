@@ -47,6 +47,7 @@ const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
 const POOL_MS = 5 * 60_000
 const REVIEW_MS = 120_000
+const SWAP_LOG_MS = 60 * 60_000
 const RESULT_CAP = 8000
 /** The current turn's results and inputs are kept whole up to this (above the largest spill preset, 60k); SEED_CAP still bounds the whole write to stdin. */
 const TURN_CAP = 100_000
@@ -61,6 +62,9 @@ function checkArgs(args: string[]): void {
     if (/^--permission-mode=/.test(a) || (a === '--permission-mode' && args[i + 1] !== 'default')) throw new Error('only --permission-mode default is allowed')
   })
 }
+
+/** Whether two ids are the same model: a `[1m]` choice and a dated snapshot (`claude-haiku-4-5-20251001`) are the model they are named for. */
+export const sameModel = (a: string, b: string): boolean => { const plain = (x: string): string => x.replace(/^claude-cli:/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, ''); return plain(a) === plain(b) }
 
 /** The locked argv of a long-lived session. `extra` exists so a test can prove a forbidden flag is refused. */
 export function buildArgs(o: { mcpConfig: string; sysFile: string; model: string; effort?: Effort; extra?: string[] }): string[] {
@@ -271,6 +275,20 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   const locks = new Map<string, Promise<unknown>>()
   /** Live review children, so Stop all can reach them (they have no Session). */
   const reviews = new Set<AbortController>()
+  /** When an answer on another model was last logged, per asked and answering model: a chat would log it at every step. */
+  const swaps = new Map<string, number>()
+  /** The CLI says which model ran, and swaps some itself (a retired one for its successor). When none of `ran` is the one asked for, log it: the chat still shows the model that was picked. */
+  function noteModel(asked: string, ran: unknown[]): void {
+    const ids = ran.filter((x): x is string => typeof x === 'string' && x !== '').map((x) => x.slice(0, 80))
+    if (!ids.length || ids.some((x) => sameModel(x, asked))) return
+    const k = `${asked}\0${ids.join()}`
+    if (Date.now() - (swaps.get(k) ?? 0) < SWAP_LOG_MS) return
+    swaps.set(k, Date.now())
+    log.warn('claude-plan', 'Claude Code answered on another model than the one asked for', { asked: asked.replace(/^claude-cli:/, ''), ran: ids.join(', ') })
+  }
+  /** The context window the CLI itself works with, per model, as its last answer said. One too old to know a model takes 200k, and past that it would summarise the chat on its own, before we compact. */
+  const windows = new Map<string, number>()
+  const windowOf = (model: string): number => Math.min(contextWindow(model), windows.get(model) ?? Infinity)
   /** A stop the owner must see that landed after its message was already returned (a rate limit right behind message_stop): the chat's next call gets it. */
   const sticky = new Map<string, Error>()
 
@@ -394,6 +412,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     switch (e?.type) {
       case 'message_start': {
         if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Tabs')) // e.g. it answered an unknown tool itself
+        noteModel(s.reqModel, [e.message?.model])
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
         reportUsage(h, s.msg.usage)
@@ -491,6 +510,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'allowed' && i?.isUsingOverage !== true && planOut) planOut = 0; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i), 'plan_limit', noteOut(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
+        const w = Number(ev.modelUsage?.[s.reqModel.replace(/^claude-cli:/, '')]?.contextWindow)
+        if (w > 0) windows.set(s.reqModel, w)
         if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
@@ -628,8 +649,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       if (mode === 'seed' && why === 'new') why = 'history'
     }
     // Compact: any call boundary is safe, since a seed carries the pending tool results and the loop never re-runs a tool. A session already seeded big must grow 25% before it compacts again.
-    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * contextWindow(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
-      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: contextWindow(model), messages: msgs.length })
+    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * windowOf(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
+      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: windowOf(model), messages: msgs.length })
       mode = 'seed'; why = 'compact'
     }
     if (mode === 'seed') {
@@ -740,6 +761,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       }
       if (!j) throw new ProviderError('Claude plan', undefined, 'the Claude CLI returned no result')
       deps.onAuth(true)
+      noteModel(req.model, Object.keys(j.modelUsage ?? {})) // a one-shot answer names no model, but its usage is filed under each one the CLI called: helpers too, so only a run without the asked one counts
       const u = j.usage ?? {}
       const t: Tokens = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, serverTools: 0 }
       req.onUsage?.(t)

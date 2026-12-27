@@ -726,6 +726,14 @@ extension TaskItem {
 }
 
 public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var at: Double; public var outcome: String; public var text: String? }
+/// One entry of GET /api/routines/:id/runs. `status`: running, ok, queued, failed or skipped.
+public struct RoutineRun: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var startedAt: Double
+    public var endedAt: Double?
+    public var status: String
+    public var summary: String?
+}
 public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var agentId: String
@@ -799,7 +807,7 @@ public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
 public struct PairCompleteRequest: Codable, Sendable { public var code: String; public var label: String; public var platform: String }
 /// `expiresAt` (ms since epoch, sliding 30 days) is absent from older servers.
 public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
-public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double?; /** "owner" when this token acts as the owner (paired with `pnpm pair --owner`); absent on a limited device. */ public var grant: String?; public var isOwner: Bool { grant == "owner" } }
+public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double?; /** "owner" when this token acts as the owner (paired with `pnpm pair --owner --phone`); absent on a limited device. */ public var grant: String?; public var isOwner: Bool { grant == "owner" } }
 /// GET /api/devices row; mirrors protocol `Device`. `kind` is phone|computer|home.
 public struct Device: Codable, Sendable, Identifiable { public var id: String; public var label: String; public var platform: String; public var kind: String; public var online: Bool; public var lastSeen: Double; public var canRunAgents: Bool; public var revocable: Bool; public var expiresAt: Double?; /** "owner" acts as the owner, "device" is limited; nil on rows without one (the home computer). */ public var grant: String? }
 /// POST /api/devices/me/refresh: the rotated token (the old one dies in ~60s).
