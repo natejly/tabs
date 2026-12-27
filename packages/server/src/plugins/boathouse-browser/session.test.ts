@@ -25,6 +25,12 @@ test('keyEvent: other combinations', () => {
   assert.throws(() => B.keyEvent(''), /must name a key/); assert.throws(() => B.keyEvent('banana'), /Unknown key/)
 })
 
+test('keyEvent: a clipboard chord carries no key code, so Chromium on Linux and Windows pastes and copies nothing', () => {
+  for (const c of ['ctrl+v', 'meta+v', 'ctrl+shift+v', 'ctrl+c', 'ctrl+x', 'shift+Insert', 'ctrl+Insert', 'shift+Delete']) assert.equal(B.keyEvent(c).windowsVirtualKeyCode, 0, c)
+  assert.deepEqual([B.keyEvent('ctrl+v').key, B.keyEvent('ctrl+v').code], ['v', 'KeyV'], 'the page still sees which key')
+  for (const [c, vk] of [['v', 86], ['shift+v', 86], ['ctrl+k', 75], ['Delete', 46], ['Insert', 45]] as const) assert.equal(B.keyEvent(c).windowsVirtualKeyCode, vk, c)
+})
+
 test('pressKey sends keyDown with text for a typed character, rawKeyDown for a shortcut, and keyUp without text', async () => {
   const sent: { method: string; params: any }[] = []
   const s = { sids: new Map([['t1', 'sid']]), cdp: { send: async (method: string, params: any) => (sent.push({ method, params }), {}) } } as unknown as B.Session

@@ -14,7 +14,7 @@ export function updateLine(s: DesktopUpdateStatus | null): string {
     case 'available': return t('Tabs {version} is available.', { version: s.next ?? t('update') })
     case 'downloading': return s.percent !== undefined ? t('Downloading {version}, {percent}%…', { version: s.next ?? t('the update'), percent: Math.round(s.percent) }) : t('Downloading {version}…', { version: s.next ?? t('the update') })
     case 'ready': return t('Tabs {version} is ready. Restart to install it.', { version: s.next ?? t('update') })
-    case 'manual': return s.manual === 'unpackaged' ? t('This is a development build; it does not update itself.') : s.manual === 'track' ? t('This prerelease build has nothing newer on the Stable track yet.') : t('No update feed is set up for this copy. Get new builds from the releases page.')
+    case 'manual': return s.manual === 'linux' ? (s.next ? t('A newer build is available. To get it, run this in a terminal: {how}', { how: s.how ?? '' }) : t('This copy updates from its source folder: run {how} in a terminal.', { how: s.how ?? '' })) : s.manual === 'unpackaged' ? t('This is a development build; it does not update itself.') : s.manual === 'track' ? t('This prerelease build has nothing newer on the Stable track yet.') : t('No update feed is set up for this copy. Get new builds from the releases page.')
     case 'error': return t('Could not check: {error}', { error: s.error ?? t('unknown error') })
     default: return s.checkedAt ? t('Last checked {time}.', { time: clock(s.checkedAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : t('Not checked yet.')
   }

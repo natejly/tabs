@@ -5,8 +5,8 @@ const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Fil
 
 const openApps = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await enableDevMode(page) // the Core card is a built-in feature: Dev mode, Engines & Macs
-  await openSettingsPage(page, 'Engines & Macs')
+  await enableDevMode(page) // the Core card is a built-in feature: Dev mode, Engines & plugins
+  await openSettingsPage(page, 'Engines & plugins')
   await page.locator('.app-card').first().waitFor({ timeout: 30_000 }) // cold start: the plugin list loads after the tab opens
 }
 const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
@@ -27,7 +27,7 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   for (const n of ['Your computer', 'Code mode']) await expect(coreRow(page, n).locator('summary')).toContainText('on for new Bots')
   await expect(coreRow(page, 'Bot computers (containers)').locator('summary')).toContainText('off for new Bots') // #637: renamed, and off until the owner turns it on
   for (const n of ['Memory', 'Web']) await expect(coreRow(page, n).locator('.badge', { hasText: 'Always on' })).toBeVisible()
-  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: 'Connections', exact: true }).click()
   const coreIds = new Set(((await get('/api/apps')) as { id: string; includes?: { id: string }[] }[]).flatMap((r) => r.includes ?? []).map((i) => i.id))
   const off = ((await get('/api/plugins/manage')) as { id: string; name: string; kind: string; app?: boolean; defaultOn?: boolean }[]).find((r) => r.defaultOn === false && r.kind === 'builtin' && !r.app && !r.id.startsWith('pkg:') && !coreIds.has(r.id))
   if (off) await expect(card(page, off.name).locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()
@@ -66,7 +66,7 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
   const api = async (path: string) => (await fetch(env.url + path, { headers: h })).json() as Promise<any>
   const create = async (name: string, uncheck?: string) => {
     await page.getByRole('button', { name: 'Search', exact: true }).click()
-    await page.getByRole('option', { name: 'New bot', exact: true }).click()
+    await page.getByRole('option', { name: 'New Bot', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await dlg.getByRole('button', { name: /^Skip/ }).click()
     const tools = dlg.getByRole('group', { name: 'Tools' })

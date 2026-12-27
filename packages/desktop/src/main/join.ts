@@ -41,10 +41,11 @@ export async function mintJoinBundle(d: MintDeps, label = 'Phone'): Promise<Join
     try {
       const r = await post(base, token, reach)
       if (r.status === 401 || r.status === 403) return skip('This computer is not allowed to add devices there')
-      const j = (await r.json().catch(() => null)) as { code?: string; expiresAt?: number } | null
+      const j = (await r.json().catch(() => null)) as { code?: string; url?: string; expiresAt?: number } | null
       if (!r.ok || !j?.code) return skip(`Failed (${r.status})`)
-      nodes.push({ name: b.name, url: reach, code: j.code })
-      included.push({ name: b.name, url: reach })
+      const at = j.url || reach // the server names itself when it can: an iPhone refuses plain http to a bare number
+      nodes.push({ name: b.name, url: at, code: j.code })
+      included.push({ name: b.name, url: at })
       expiresAt = Math.min(expiresAt, j.expiresAt ?? (d.now ?? Date.now)() + FIVE_MIN)
     } catch { skip('Not answering') }
   }))

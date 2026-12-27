@@ -6,13 +6,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
+    "./datalock": "./src/datalock.ts",
     "./clishim": "./src/clishim.ts",
     "./browsershim": "./src/browsershim.ts",
     "./joinlink": "./src/joinlink.ts",
     "./loginpath": "./src/loginpath.ts",
     "./redact": "./src/redact.ts",
+    "./csv": "./src/csv.ts",
     "./scriptjson": "./src/scriptjson.ts",
-    "./chromecrypto": "./src/chromecrypto.ts"
+    "./chromecrypto": "./src/chromecrypto.ts",
+    "./linuxbrowser": "./src/linuxbrowser.ts",
+    "./priority": "./src/priority.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

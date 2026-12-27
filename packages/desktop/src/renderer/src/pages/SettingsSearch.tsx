@@ -1,15 +1,18 @@
+import { emit } from '../lib/bus'
+import { openAppNext } from '../lib/tour'
 import { SETTINGS_PAGE_LABELS, searchRemoved, searchSettings, type SettingsEntry } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { useDismiss } from '../ui/index'
 import { Icon } from '../components/icons'
 import { setAppsFilter } from '../lib/appsFilter'
+import { connectionApp } from '../lib/plugins'
 import { flashSetting } from '../lib/settingsFocus'
-import { revealCodingAgents } from '../components/CodingAgents'
+import { macHost } from '../../../shared/platformWords'
 import type { BotTab, SettingsPage } from '../lib/nav'
 import { msg, t } from '../../../shared/i18n'
 
-const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions: msg('Permissions'), memory: msg('Memory'), routines: msg('Routines'), spending: msg('Spending'), computer: msg('Computer') }
+const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions: msg('Permissions'), memory: msg('Memory'), routines: msg('Routines'), computer: msg('Computer') }
 /** Section names, in the words the page list uses. */
 export const PAGE_LABELS: Record<SettingsPage, string> = SETTINGS_PAGE_LABELS
 /** Where a row lives, for the results list: a page, or "On each Bot › <tab>". */
@@ -25,12 +28,12 @@ export function SettingsSearch() {
   const [active, setActive] = useState(0)
   const list = useId()
   const box = useRef<HTMLDivElement>(null)
-  const onApps = page === 'connections' || page === 'integrations'
+  const onApps = page === 'connections'
   useEffect(() => { setAppsFilter(onApps ? q : ''); return () => setAppsFilter('') }, [q, onApps])
-  const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 12), [q, devMode])
+  const hits = useMemo(() => searchSettings(q).filter((x) => (x.tier !== 'dev' || devMode) && (!x.macOnly || macHost())).slice(0, 12), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])
   useEffect(() => setActive(0), [q])
-  // Shortcut: ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
+  // ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -53,9 +56,9 @@ export function SettingsSearch() {
       if (bot) setEditor({ agent: bot, tab: botTabOfSection(x.section), more: x.section === 'bot/model' || x.section === 'bot/permissions' })
       return
     }
-    revealCodingAgents(x.id)
+    if (x.section === 'connections') { openAppNext(connectionApp(x.id)); emit('apps:open') } // open the app the row is drawn on, or close an open one
     setPage(x.section as SettingsPage)
-    flashSetting(x.id)
+    flashSetting(x.id === 'apps.tools' ? 'apps.list' : x.id) // "What it can do" is on each connected app's page: pick the app there
   }
   const showing = open && !!q.trim()
   const optId = (i: number) => `${list}-${i}`
@@ -64,7 +67,7 @@ export function SettingsSearch() {
     <div className="set-search" role="search" ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <Icon name="search" size={14} />
       <input ref={input} type="search" role="combobox" aria-label={t('Search settings')} aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
-        placeholder={onApps ? t('Search settings, apps and skills') : t('Search settings')} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}
+        placeholder={t('Search settings')} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             if (!hits.length) return

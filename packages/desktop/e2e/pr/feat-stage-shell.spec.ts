@@ -38,7 +38,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.keyboard.press(`${MOD}+t`)
   const box = page.getByTestId('newtab') // ⌘T is the New tab: a tab with a large field, not an overlay
   await expect(box.getByRole('combobox')).toBeFocused()
-  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
+  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
   await shot('open-box')
 
   // New browser page: always works, not Dev-mode only.
@@ -76,7 +76,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.keyboard.press(`${MOD}+Shift+BracketRight`)
   const b = await cur()
   expect(b).not.toBe(a)
-  const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (ab11f51b7); with one web tab or none it falls back to the most recent
+  const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (9dfc2db68); with one web tab or none it falls back to the most recent
   await page.keyboard.press('Control+Tab')
   expect(await cur()).toBe(strip.length > 1 ? strip[(strip.indexOf(b!) + 1) % strip.length] : a)
   // Details (the Bot pill's name), Library and Computer (the New tab) are ordinary tabs; the front tab is remembered per Bot.

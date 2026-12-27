@@ -1,11 +1,12 @@
 import { dateClock } from '../lib/timeFormat'
 import { useEffect, useState } from 'react'
 import type { OwnerSite } from '@boathouse/protocol'
-import { Button, Modal, SegmentedControl } from '../ui'
+import { Button, EmptyState, Modal, SegmentedControl } from '../ui'
 import { Favicon } from './Favicon'
 import { openWebTab } from '../lib/webTab'
 import { on } from '../lib/bus'
 import { t } from '../../../shared/i18n'
+import './bookmarksbar.css'
 
 const when = (at: number): string => (at ? dateClock(at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
@@ -13,7 +14,7 @@ const when = (at: number): string => (at ? dateClock(at, { month: 'short', day: 
 export function HistoryDialog({ botId }: { botId?: string }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
-  const [rows, setRows] = useState<OwnerSite[]>([])
+  const [found, setRows] = useState<OwnerSite[] | null>(null) // null until the first answer: no "No pages yet" flash
   const [sure, setSure] = useState(false)
   const [scope, setScope] = useState<'bot' | 'all'>('all')
   useEffect(() => on('open-history', () => { setQ(''); setSure(false); setOpen(true) }), [])
@@ -24,28 +25,30 @@ export function HistoryDialog({ botId }: { botId?: string }) {
     return () => { dead = true }
   }, [open, q, scope, botId])
   if (!open) return null
+  const rows = found ?? []
   const o = window.desktop.chromeOwner
   const close = () => setOpen(false)
   return (
     <Modal title={t('History')} size="lg" onClose={close} footer={
       <>
-        <span className="hint">{rows.length ? `${rows.length} page${rows.length === 1 ? '' : 's'}` : t('No pages')}</span>
+        {rows.length > 0 && <span className="hint">{`${rows.length} page${rows.length === 1 ? '' : 's'}`}</span>}
         <span className="spacer" />
         <Button type="button" disabled={!rows.length && !q && !sure} onClick={() => { if (!sure) { setSure(true); return } void o?.clearHistory().then(() => { setRows([]); setSure(false) }) }}>{sure ? t('Click again to clear all history') : t('Clear history')}</Button>
       </>
     }>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input className="ui-field ui-input" style={{ flex: 1 }} type="search" aria-label={t('Search history')} placeholder={t('Search history')} value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
+      <div className="bm-tools">
+        <input className="ui-field ui-input" type="search" aria-label={t('Search history')} placeholder={t('Search history')} value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
         {botId && <SegmentedControl label={t('History scope')} value={scope} options={[{ value: 'bot', label: t('This Bot') }, { value: 'all', label: t('Everything') }]} onChange={setScope} />}
       </div>
-      <ul className="history-list" aria-label={t('Visited pages')} style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, maxHeight: '55vh', overflow: 'auto' }}>
+      {found && !rows.length && <EmptyState title={q.trim() ? t('No pages match') : t('No pages yet')} />}
+      <ul className="history-list" aria-label={t('Visited pages')} hidden={!rows.length}>
         {rows.map((r) => (
-          <li key={r.url} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Button type="button" variant="ghost" style={{ flex: 1, minWidth: 0, justifyContent: 'flex-start' }} onClick={() => { if (botId) openWebTab(botId, r.url); close() }}>
-              <Favicon url={r.url} size={16} /><span className="truncate" style={{ marginLeft: 8 }}>{r.title || r.url}</span><span className="hint truncate" style={{ marginLeft: 8 }}>{r.url.replace(/^https?:\/\//, '')}</span>
+          <li key={r.url}>
+            <Button type="button" variant="ghost" className="bm-row-t" onClick={() => { if (botId) openWebTab(botId, r.url); close() }}>
+              <Favicon url={r.url} size={16} /><span className="truncate">{r.title || r.url}</span>{r.title && <span className="bm-row-sub truncate">{r.url.replace(/^https?:\/\//, '')}</span>}
             </Button>
-            <span className="hint">{when(r.at)}</span>
-            <Button type="button" variant="ghost" size="sm" icon="x" aria-label={`Remove ${r.title || r.url} from history`} onClick={() => void o?.forget(r.url).then(() => setRows((x) => x.filter((y) => y.url !== r.url)))} />
+            <span className="hint history-at">{when(r.at)}</span>
+            <Button type="button" variant="ghost" size="sm" icon="x" aria-label={`Remove ${r.title || r.url} from history`} onClick={() => void o?.forget(r.url).then(() => setRows((x) => x && x.filter((y) => y.url !== r.url)))} />
           </li>
         ))}
       </ul>

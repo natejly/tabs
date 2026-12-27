@@ -17,8 +17,8 @@ import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
-import { osHtmlFile, osLinkTarget } from './links'
-import { askPairRequest, joinNodes } from './pairing'
+import { argvTargets, osHtmlFile, osLinkTarget } from './links'
+import { askPairRequest, joinNodes, watchOffers } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -141,8 +141,9 @@ async function serveCanvas(url: string): Promise<Response> {
       return new Response(withRtcStub(tsxShell(js)) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
     }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
+    // A Bot's html page reaches nothing (no CDN scripts either: a script address can carry data out), like its thumbnail and PDF.
     return new Response(withRtcStub(html) + HEIGHT_SCRIPT, {
-      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': SNIPPET_CSP, 'x-content-type-options': 'nosniff' },
     })
   } catch {
     return new Response('Unavailable', { status: 502 })
@@ -156,8 +157,8 @@ function open(): BrowserWindow {
     if (lifecycle.isQuitting) return
     e.preventDefault()
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // anything holding the mic must let go
-    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
-    void meetingsSlot.onClose().then((keep) => { if (!keep) hideWindow(win) }) // stay alive in the tray; a full screen window leaves full screen first (an empty Space otherwise)
+    // While recording, ask first; "Stop and close" hides only once the microphone is off.
+    void meetingsSlot.onClose().then((keep) => { if (!keep && !win.isDestroyed()) hideWindow(win) }) // stay alive in the tray; a full screen window leaves full screen first (an empty Space otherwise)
   })
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
@@ -214,12 +215,12 @@ function navigate(view: string) {
 
 /** A boathouse://pair link that arrived before the app was ready. */
 let pendingPair: { url: string; code: string } | null = null
-/** The link's code is never used: the user reads the host here, then types the code in Settings > Devices, where pairWithHome asks for the final confirmation. */
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Serving, where pairWithHome asks for the final confirmation. */
 async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
   const host = new URL(p.url).host
-  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Serving.`, buttons: ['Open Serving', 'Cancel'], defaultId: 1, cancelId: 1 }
   if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
 }
 
@@ -236,25 +237,34 @@ async function handleJoinLink(link: string) {
   await (mainWindow ? dialog.showMessageBox(mainWindow, msg) : dialog.showMessageBox(msg))
 }
 
+/** A link the OS handed us: open-url on macOS, the command line elsewhere. */
+function handleLink(url: string): void {
+  const p = parsePairLink(url)
+  const os = osLinkTarget(url) // http(s) from another app (Tabs as the default browser), a draft link, a sign-in handoff
+  const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
+  if (os) navigate(os)
+  else if (p) void handlePairLink(p)
+  else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
+  else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+  else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
+  else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
+  else if (inbox) navigate('chat')
+  else showMain()
+}
+
+function openArgs(argv: readonly string[]): void {
+  const { links, files } = argvTargets(argv)
+  links.forEach(handleLink)
+  for (const f of files) navigate(`htmlfile:${f}`)
+}
+
 disableDnsPrefetch() // before ready: see previewGuard.ts BLINK_SETTINGS
 if (!e2e && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  if (!e2e) app.on('second-instance', showMain)
-  app.on('open-url', (e, url) => {
-    e.preventDefault()
-    const p = parsePairLink(url)
-    const os = osLinkTarget(url) // http(s) from another app (Tabs as the default browser), a draft link, a sign-in handoff
-    const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
-    if (os) navigate(os)
-    else if (p) void handlePairLink(p)
-    else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
-    else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
-    else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
-    else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
-    else if (inbox) navigate('chat')
-    else showMain()
-  })
+  app.on('second-instance', (_e, argv) => { showMain(); if (process.platform !== 'darwin') openArgs(argv.slice(1)) }) // never fires in e2e: no lock is taken
+  if (process.platform !== 'darwin') openArgs(process.argv.slice(1)) // cold start
+  app.on('open-url', (e, url) => { e.preventDefault(); handleLink(url) })
   // A local .html file opened with Tabs (Finder, or a browser choice): a page tab.
   app.on('open-file', (e, file) => { const f = osHtmlFile(file); if (!f) return; e.preventDefault(); navigate(`htmlfile:${f}`) })
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
@@ -326,6 +336,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     void ready
       .then(() => {
         taps.pairrequest.add((r) => void askPairRequest(r))
+        watchOffers()
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()

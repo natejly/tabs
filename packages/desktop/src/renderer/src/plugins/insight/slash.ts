@@ -11,7 +11,7 @@ export const commands: Command[] = [
     async run(_, e) { e.notify((await insightApi.toggleMark(e.agentId)).marked ? 'Marked as wrong' : 'Mark removed') },
   },
   {
-    name: 'job', args: 'save <name> | <name>', description: 'Save your last message as a job, or run a saved job',
+    name: 'job', args: '<name>', description: 'Save your last message as a job, or run a saved job',
     prepare: async () => { jobs = await insightApi.jobs().catch(() => jobs) },
     complete: (typed) => (/^save\b/i.test(typed) ? [] : jobs.filter((j) => j.name.toLowerCase().includes(typed.toLowerCase())).map((j) => ({ value: j.name, label: j.botName }))),
     async run(a, e) {

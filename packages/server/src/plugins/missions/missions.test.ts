@@ -8,7 +8,7 @@ import { createCrew } from '../crew/store.js'
 import { Cast, type Step } from '../crew/testcast.js'
 import type { PluginManifest } from '../types.js'
 import { createMission, doneDecision, forkMission, patchMission, pauseMission, recordStepDone, recoverMissions, replanDecision, resumeMission, reviewStep, startMission, stopMission, tick, tuning } from './runner.js'
-import { missions, viewOf } from './store.js'
+import { hasWork, missions, viewOf } from './store.js'
 
 const saved = { ...tuning }
 const sent: Record<string, unknown>[] = []
@@ -29,7 +29,7 @@ function setup() {
   sent.length = 0
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast, new FakeBox(), [sender])
-  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, model: 'openai:gpt-6.1-sol' }, 'owner') // an untainted send runs unasked; a tainted one still asks. The mission budget counts dollars and a plan model is $0, so meter the Bots
+  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, model: 'openai:gpt-6.1-sol' }, 'owner') // an untainted send runs unasked; a tainted one still asks. A plan model is $0, so meter the Bots: what a mission spent is shown
   ctx.plugins.start()
   const main = ctx.agents.ensureMain()
   const bots = ['Kite', 'Ann', 'Ben', 'Cy'].map((name) => ctx.agents.create({ name, instructions: `${name} works on the crew's tasks.` }))
@@ -269,43 +269,37 @@ test('stop needs confirm, aborts, is terminal, and a stopped mission forks with 
   assert.notEqual(fork.id, id)
 }))
 
-test('budget: spent past the cap pauses the work at Needs you (budget); raising the cap lets it go on', run(async (s) => {
+const oldBudget = { totalUsd: 1, dailyUsd: 1 }
+test('money never pauses a mission: a mission stored with a cap, far past it, keeps working', run(async (s) => {
+  const id = await launch(s, [planStep('Long', 'Ann'), planStep('Next', 'Ben', { dependsOn: ['Long'] })], { review: false })
+  missions(s.ctx).put({ ...s.get(id), budget: oldBudget } as never)
+  s.cast.say(s.a.id, done('one done')); s.cast.say(s.b.id, done('two done'))
+  s.ctx.usage.record({ agentId: s.lead.id, sessionId: s.get(id).leadThreadId, model: 'openai:gpt-6.1-sol', tokens: { input: 20_000_000, output: 6_000_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  assert.ok(viewOf(s.ctx, s.get(id)).spentUsd > 50)
+  await tick(s.ctx)
+  await waitFor(() => s.step(id, 's2').status === 'done')
+  assert.ok(!viewOf(s.ctx, s.get(id)).events.some((e) => e.kind === 'budget_hit'))
+}))
+
+test('a mission an old cap had stopped goes on after the update: running again, its card closed', run(async (s) => {
   const id = await launch(s, [planStep('Long', 'Ann')], { review: false })
-  patchMission(s.ctx, id, { budget: { totalUsd: 1, dailyUsd: 100 } }) // the app-wide daily limit ($5) is a separate guard and must stay clear
-  s.cast.say(s.a.id, { hang: true })
-  await tick(s.ctx)
-  await waitFor(() => s.cast.active === 1)
-  const thread = s.step(id, 's1').sessionId!
-  s.ctx.usage.record({ agentId: s.a.id, sessionId: thread, model: 'openai:gpt-6.1-sol', tokens: { input: 200_000, output: 60_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
-  const spent = viewOf(s.ctx, s.get(id)).spentUsd
-  assert.ok(spent > 1 && spent < 4, `spent ${spent}`)
-  await tick(s.ctx)
-  const m = s.get(id)
-  assert.equal(m.status, 'needs_you')
-  assert.equal(m.need?.kind, 'budget')
-  assert.equal(m.plan[0]!.status, 'pending')
-  assert.ok(viewOf(s.ctx, m).events.some((e) => e.kind === 'budget_hit'))
-  assert.throws(() => resumeMission(s.ctx, id), /Raise the cap/)
-  await s.ctx.loop.idle(s.a.id) // the aborted turn must be gone before the next script line is queued
-  s.cast.say(s.a.id, done('later'))
-  patchMission(s.ctx, id, { budget: { totalUsd: 3, dailyUsd: 100 } })
-  assert.equal(s.get(id).status, 'running')
+  const cardEntryId = s.ctx.tx.add(s.crew.id, s.crew.threadSessionId, { kind: 'widget', pluginId: 'missions', type: 'missions.need', data: { missionId: id, kind: 'budget', title: 'x', text: 'Spent $2', actions: [{ id: 'raise', label: 'Raise cap' }] }, fallback: 'x', state: 'active' }, s.lead.id).entryId
+  missions(s.ctx).put({ ...s.get(id), budget: oldBudget, status: 'needs_you', need: { kind: 'budget', text: 'Spent $2', cardEntryId } } as never)
+  s.cast.say(s.a.id, done('finished'))
+  recoverMissions(s.ctx)
+  assert.deepEqual([s.get(id).status, s.get(id).need], ['running', undefined])
+  assert.equal((s.ctx.tx.get(cardEntryId)!.body as { state: string }).state, 'done')
   await waitFor(() => s.step(id, 's1').status === 'done')
 }))
 
-test('budget counts workers a step spawns: a `task` worker pushes spend over the cap and the mission goes to Needs you (budget)', run(async (s) => {
+test('what a mission spent counts the workers a step spawns (a `task` worker)', run(async (s) => {
   const id = await launch(s, [planStep('Dig', 'Ann')], { review: false })
-  patchMission(s.ctx, id, { budget: { totalUsd: 1, dailyUsd: 100 } })
   // Ann starts a worker (a copy of her), which spends; the step itself spends next to nothing.
   s.cast.say(s.a.id, { tool: { name: 'task', input: { description: 'dig', prompt: 'dig deep', background: false } } }, { usage: { input_tokens: 20_000_000, output_tokens: 3_000_000 }, text: 'found it' }, { hang: true })
   await tick(s.ctx)
   await waitFor(() => viewOf(s.ctx, s.get(id)).spentUsd > 1)
   const rows = s.ctx.db.prepare("SELECT session_id FROM usage_calls WHERE agent_id=? AND session_id LIKE 'sub:%'").all(s.a.id)
   assert.ok(rows.length >= 1, 'the worker recorded usage under its own sub: session')
-  assert.equal(viewOf(s.ctx, s.get(id)).spentUsd > 1, true)
-  await tick(s.ctx)
-  await waitFor(() => s.get(id).need?.kind === 'budget')
-  assert.equal(s.get(id).status, 'needs_you')
 }))
 
 test('restart: a running step with no unfinished irreversible call goes back to pending; one with a call that never recorded a result goes to Needs you (interrupted)', run(async (s) => {
@@ -391,8 +385,7 @@ test('hub topic missions carries the whole MissionView on every change', run(asy
   assert.ok(seen.length >= 3)
   const last = seen.at(-1)!
   assert.equal(last.id, id)
-  assert.deepEqual(Object.keys(last).filter((k) => ['spentUsd', 'spentTodayUsd', 'events', 'plan', 'budget', 'leadThreadId'].includes(k)).sort(), ['budget', 'events', 'leadThreadId', 'plan', 'spentTodayUsd', 'spentUsd'])
-  assert.deepEqual(seen.find((v) => v.status === 'running')!.budget, { totalUsd: 5, dailyUsd: 2 })
+  assert.deepEqual(Object.keys(last).filter((k) => ['spentUsd', 'spentTodayUsd', 'events', 'plan', 'leadThreadId'].includes(k)).sort(), ['events', 'leadThreadId', 'plan', 'spentTodayUsd', 'spentUsd'])
 }))
 
 test('all steps done: the lead is asked to check done-when, the owner marks it done (or says not yet and the lead replans)', run(async (s) => {
@@ -446,8 +439,9 @@ test('patching: steps are editable only while planning or reviewing the plan; bu
   startMission(s.ctx, id)
   const late = await app.request(`/api/missions/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ steps }) })
   assert.equal(late.status, 409)
-  const budget = await app.request(`/api/missions/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ budget: { totalUsd: 9 } }) })
-  assert.deepEqual(((await budget.json()) as MissionView).budget, { totalUsd: 9, dailyUsd: 2 })
+  const old = await app.request(`/api/missions/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ budget: { totalUsd: 9 } }) }) // an older app may still send a budget
+  assert.equal(old.status, 200)
+  assert.deepEqual(((await old.json()) as MissionView & { budget: object }).budget, { totalUsd: 0, dailyUsd: 0 }) // only so that app can draw the row; nothing reads it
 }))
 
 const del = (s: S, id: string) => createApp(s.ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
@@ -588,23 +582,6 @@ test('pause stops the coding sessions a step started, and their usage counts aga
   assert.equal(sessions(s.ctx).get('cc2')?.state, 'queued') // another thread's session is left alone
 }))
 
-test('the budget block runs while the mission waits on a review: a step still running behind it is stopped at the cap', run(async (s) => {
-  const id = await launch(s, [planStep('Fast', 'Ann', { review: true }), planStep('Slow', 'Ben')], { start: false })
-  patchMission(s.ctx, id, { budget: { totalUsd: 1, dailyUsd: 100 }, steps: s.get(id).draft!.steps.map((x) => ({ ...x, review: x.id === 's1' })) })
-  startMission(s.ctx, id)
-  s.cast.say(s.a.id, { hang: true })
-  s.cast.say(s.b.id, { hang: true })
-  await tick(s.ctx)
-  recordStepDone(s.ctx, s.step(id, 's1').sessionId!, { summary: 'ready', files: [] })
-  assert.equal(s.get(id).status, 'needs_you')
-  assert.equal(s.step(id, 's2').status, 'running') // Slow keeps going behind the review card
-  s.ctx.usage.record({ agentId: s.b.id, sessionId: s.step(id, 's2').sessionId!, model: 'openai:gpt-6.1-sol', tokens: { input: 200_000, output: 60_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
-  await tick(s.ctx)
-  assert.ok(viewOf(s.ctx, s.get(id)).events.some((e) => e.kind === 'budget_hit'))
-  assert.equal(s.step(id, 's2').status, 'pending') // stopped at the cap
-  assert.equal(s.get(id).need?.kind, 'review') // the owner's open question was not replaced
-}))
-
 test('a mission step prompt is scripted: "on my Mac" in the brief does not become the chat\'s Mac approval', run(async (s) => {
   const id = await launch(s, [planStep('Look', 'Ann', { brief: 'Do the lookup on my Mac' })], { review: false })
   s.cast.say(s.a.id, done())
@@ -630,4 +607,11 @@ test('sec-7-09: the plan card lists each step workspace and baseRef; a worktree 
     assert.equal(s.step(v.id, 's1').worktree, undefined)
     assert.equal(fs.existsSync(path.join(s.ctx.cfg.dataRoot, 'mission-worktrees')), false, 'no worktree was made')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}))
+
+test('a step waits for its background job, but not for one being stopped: that sends no result, and its computer may not answer for a long time', run(async (s) => {
+  const { task } = s.ctx.tasks.start(s.a.id, 'build', 'npm run build', undefined, { sessionId: 'step1', where: 'box', watchPid: true, boxAgentId: s.a.id })
+  assert.equal(hasWork(s.ctx, 'step1'), true)
+  s.ctx.tasks.cancel(task.id)
+  assert.deepEqual([s.ctx.tasks.get(task.id)!.status, hasWork(s.ctx, 'step1')], ['running', false])
 }))

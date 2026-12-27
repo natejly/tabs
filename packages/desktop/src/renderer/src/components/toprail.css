@@ -5,19 +5,19 @@
 /* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
 .top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); }
 .top-rail button, .top-rail input, .top-rail [role='tab'] { -webkit-app-region: no-drag; }
-/* Tabs in the scrollers: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip still punched a no-drag hole in the bar beside it (over the Bot pill's column, the window row). Nothing inside a scroller is a region of its own; each tab's (and each group chip's) .bs-hit is its no-drag box, cut to the strip's visible part (lib/stripHit.ts). A tab drags as a tab (reorder, hand off), never as the window. */
+/* The tabs are kept out of the window-drag area by one box: their scroller's own, which hugs them. (A box per tab, cut to the strip by script, was measured while a tab was still sliding: the tab then lay in the drag area, where no press reaches the page.) Nothing inside a scroller is a region of its own: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip would punch a no-drag hole in the bar beside it. A tab drags as a tab (reorder, hand off), never as the window. */
+.top-rail :is(.bs-scroll, .bs-bot-list) { -webkit-app-region: no-drag; }
 .top-rail .bs-scroll *, .top-rail .bs-bot-list * { -webkit-app-region: initial; } /* initial = no region; Chromium rejects a literal "none" */
-.top-rail :is(.bs-scroll, .bs-bot-list) :is(.bs-tab, .bs-gh) > .bs-hit { position: absolute; top: 0; bottom: 0; left: var(--hit-l, 0px); right: var(--hit-r, 0px); pointer-events: none; -webkit-app-region: no-drag; }
-.top-rail :is(.bs-scroll, .bs-bot-list) :is(.bs-tab, .bs-gh)[data-off] > .bs-hit { display: none; }
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
 .tr-chat { padding-bottom: 3px; } /* the 41px row's centre is 20.5; the lights, toggle and pill share 19 (main/frame.ts TOP_RAIL_CENTRE) */
 .tr-chat.left { justify-content: flex-start; }
 .tr-chat:has(.tr-pages) { max-width: calc(clamp(136px, 16vw, 276px) + 68px); } /* the "N pages" chip gets its own room, or it runs over the first panel icon */
 .tr-chat .chat-id, .tr-bot .chat-id { flex: 0 1 auto; min-width: 0; }
-.top-rail[data-layout='hidden'] .tr-chat { max-width: none; } /* the pill's column is the whole chat there (1fr): the cap would pin it left of centre */
+.top-rail[data-layout='hidden'] .tr-chat { max-width: none; padding-left: max(var(--s-2), var(--tr-clear), var(--row-end, var(--s-2))); } /* the pill's column is the whole chat there (1fr): the cap would pin it left of centre, and so would the window buttons its right end stops at (--row-end) */
 .tr-bot { min-width: 0; max-width: clamp(120px, 16vw, 220px); display: flex; align-items: center; margin-right: 0; } /* Full: the Bot chip at the right end */
 .tr-chat .chat-id, .tr-bot .chat-id { position: static; transform: none; max-width: min(100%, 260px); /* long names ellipsize in every layout, Hidden included (its column is uncapped) */ height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); -webkit-app-region: no-drag; }
+:is(.tr-chat, .tr-bot) .chat-id:hover { background-image: linear-gradient(var(--hv-fill), var(--hv-fill)); } /* over its opaque fill */
 /* ---- The tab strip, Chrome style ----
    The strip sits on the rail's foot (rail 41px, panel from y=40: it is pulled 1px up under the strip). A tab is 35px tall; the active one is the Stage's own surface, drawn to the rail's foot so it covers the panel's top border: no gap or line between it and the page. Its top corners are round (--bs-r) and its foot flares outward into the panel edge (the ::before / ::after quarter-discs below: a radial-gradient painting the surface colour outside a circle, crisp in light and dark), so it reads as part of the toolbar row under it. No ink bar: the shape and the shared surface mark it, as in Chrome. The rest have no fill; hover is a rounded pill, and a thin divider parts two resting tabs. */
 .top-rail { --bs-r: 10px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); /* room the lights + sidebar toggle need, from the rail's left edge */ }
@@ -39,11 +39,11 @@
 .top-rail .bs-bot { align-items: flex-end; min-width: 140px; margin-bottom: 0; } /* the Bot's tabs give way first (flex-shrink 8 against the owner's 1) but one stays reachable */
 .top-rail .bs-bot-list { gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; scroll-padding-inline: var(--bs-r); }
 
-/* A tab: no fill; hover is a detached 28px pill 6px clear of the toolbar. 232px wide, all shrinking alike down to 32px (the active one holds 56px), then the strip scrolls, as in Chrome. */
+/* A tab: no fill; hover is a detached 28px pill 6px clear of the toolbar. 232px wide, all shrinking alike down to 32px (the active one holds 120px, so its name can be read), then the strip scrolls, as in Chrome. */
 .top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 232px; width: 232px; min-width: 32px; max-width: 232px; height: 28px; margin: 0 0 7px; padding: 0; box-sizing: border-box; border-radius: var(--r-card); background: transparent; box-shadow: none; color: var(--text-3); } /* a resting tab is dimmed, the selected one is full strength (below), so the selected one reads without colour */
 .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab:not(.on):hover::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: clamp(0px, calc((100cqw - 20px) / 3), 10px); /* Chrome's corner radius on narrow tabs (chrome-visual-018); a pseudo-element's container is its tab */ background: var(--tab-hover-bg); pointer-events: none; } /* Chrome keeps the text colour on hover */
 .top-rail .bs-group .bs-tab:hover { background: var(--tab-hover-bg); }
-.top-rail .bs-tab.on { min-width: 56px; }
+.top-rail .bs-tab.on { min-width: 120px; }
 .top-rail .bs-tab .bs-body { padding: 0 4px 0 8px; gap: 8px; font-size: var(--t-13); font-weight: 400; }
 .top-rail .bs-title { white-space: nowrap; overflow: hidden; min-width: 0; text-overflow: clip; } /* the icon (.bs-ico) and the × never shrink; the label gives way */
 /* Chrome's FADE_TAIL: the tail fades only when the text does not fit (BrowserStrip.tsx sets data-fade from a measurement); a name that fits has no mask and no ellipsis. */
@@ -56,8 +56,6 @@
 .top-rail .bs-scroll[data-cut-l][data-cut-r] { -webkit-mask-image: linear-gradient(to right, transparent 24px, var(--black) 56px, var(--black) calc(100% - 56px), transparent calc(100% - 24px)); mask-image: linear-gradient(to right, transparent 24px, var(--black) 56px, var(--black) calc(100% - 56px), transparent calc(100% - 24px)); }
 .top-rail .bs-scroll { scroll-snap-type: x proximity; }
 .top-rail .bs-scroll :is(.bs-tab, .bs-group) { scroll-snap-align: start; }
-.top-rail .bs-scroll .bs-gh { scroll-snap-align: start; } /* a group snaps at its chip, not at its first tab: that snap hid the chip of a group at the cut edge */
-.top-rail .bs-scroll .bs-gh + :is(.bs-tab, .bs-group) { scroll-snap-align: none; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; }
 /* The close ×: a 16px circle on every tab (dimmer on a resting one, browserstrip.css), round fill on hover; a resting tab under 64px drops it (below). */
 .top-rail .bs-x { position: static; flex: none; width: 24px; min-width: 24px; height: 24px; margin: 0 2px 0 0; padding: 0; border-radius: var(--radius-full); opacity: 1; }
@@ -76,19 +74,21 @@
 .top-rail .bs-ud, .top-rail .bs-new { top: 10px; right: 12px; }
 
 /* The active tab, and a split group while one of its chips is active: the Stage's surface, joined to it. */
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: 0; padding-bottom: 7px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; box-shadow: none; }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: 0; padding-bottom: 7px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; box-shadow: none; }
 .top-rail .bs-tab.on .bs-body { font-weight: 500; }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on:hover { background: var(--bs-bg); }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::after, .top-rail .bs-group[data-on]::before, .top-rail .bs-group[data-on]::after { content: ''; position: absolute; bottom: 0; width: var(--bs-r); height: var(--bs-r); opacity: 1; right: auto; top: auto; pointer-events: none; }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail .bs-group[data-on]::before { left: calc(-1 * var(--bs-r)); background: radial-gradient(circle at 0 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::after, .top-rail .bs-group[data-on]::after { right: calc(-1 * var(--bs-r)); left: auto; background: radial-gradient(circle at 100% 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on:hover { background: var(--bs-bg); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::before, .top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::after, .top-rail .bs-group[data-on]::before, .top-rail .bs-group[data-on]::after { content: ''; position: absolute; bottom: 0; width: var(--bs-r); height: var(--bs-r); opacity: 1; right: auto; top: auto; pointer-events: none; }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::before, .top-rail .bs-group[data-on]::before { left: calc(-1 * var(--bs-r)); background: radial-gradient(circle at 0 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::after, .top-rail .bs-group[data-on]::after { right: calc(-1 * var(--bs-r)); left: auto; background: radial-gradient(circle at 100% 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
 /* The first tab sits flush on the panel's left edge: no flare there, the foot is square. */
 .top-rail .bs-list > .bs-tab.on:first-child::before, .top-rail .bs-list > .bs-group[data-on]:first-child::before { display: none; }
+/* ...and the panel's own corner is square under it, or its curve leaves a notch between the tab and the toolbar. */
+html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout='full'], [data-side='left']:not([data-layout='hidden'])) .bs-list > :is(.bs-tab.on, .bs-group[data-on]):first-child) .main { border-top-left-radius: 0; }
 .top-rail .bs-tab.on .bs-under { bottom: 7px; }
 .top-rail .bs-tab.on .bs-dot { border-color: var(--bs-bg); }
 
 /* A split is one joined pill (Chrome's split tabs): both chips share it, and the pill joins the page like the active tab does while one of its chips is the front one. The front chip is a raised inner chip. */
-.top-rail .bs-group { position: relative; isolation: isolate; align-self: flex-end; flex: 0 1 400px; min-width: min-content; height: 28px; margin-bottom: 7px; padding: 2px; gap: 2px; box-sizing: border-box; border-radius: var(--r-card); background: var(--tab-hover-bg); box-shadow: none; }
+.top-rail .bs-group { position: relative; isolation: isolate; align-self: flex-end; flex: 0 1 auto; min-width: calc(94px + 34px * var(--panes, 2)); /* it shrinks with the other tabs, down to its chips' own minimums: 120px for the front one, 32px for the rest, the gaps and the padding */ height: 28px; margin-bottom: 7px; padding: 2px; gap: 2px; box-sizing: border-box; border-radius: var(--r-card); background: var(--tab-hover-bg); box-shadow: none; }
 .top-rail .bs-group[data-on] { height: 35px; padding: 2px 4px 7px; border-radius: var(--bs-r) var(--bs-r) 0 0; }
 .top-rail .bs-group .bs-tab, .top-rail .bs-group .bs-tab.on { height: 100%; margin: 0; padding: 0; align-self: stretch; border-radius: 8px; background: transparent; box-shadow: none; z-index: auto; }
 .top-rail .bs-group .bs-tab.on { background: var(--tab-hover-bg); color: var(--text); }
@@ -97,10 +97,28 @@
 .top-rail .bs-group:not([data-on]) .bs-tab + .bs-tab::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); }
 .top-rail .bs-group[data-on] .bs-tab.on .bs-dot { border-color: transparent; }
 
-/* Your own tab groups (browserstrip.css "User tab groups") in the rail: a group gives way with the strip so its tabs stay as wide as the loose ones, and the chip lines up with the 28px tabs, which sit 7px off the rail's foot.
-   Flex shrinks an item by its base size times its factor, and the group's base holds a chip that cannot shrink: the factor is the share of the base that is tabs (--n of them at 232px, the chip taken as 64px), so each grouped tab loses what a loose tab does. */
-.top-rail .bs-ug { flex: 0 calc(232 * var(--n, 1) / (64 + 232 * var(--n, 1))) auto; min-width: 0; }
-.top-rail .bs-gh { align-self: flex-end; margin-bottom: 11px; }
+/* Tabs in one of your groups: half a tab wide (down to the icon alone), flush together over the group's tinted band (.bs-ug::before). The front tab is wider so its title shows. The columns come from lib/tabGroups.ts groupColumns. */
+.top-rail .bs-ug { --g-min: 32px; --g-max: 116px; --g-front-min: 128px; --g-front-max: 168px; display: grid; grid-auto-flow: column; align-items: end; flex: 0 1 auto; }
+.top-rail .bs-ug > .bs-tab { width: auto; min-width: 0; max-width: none; z-index: 1; }
+.top-rail .bs-ug > .bs-tab.on { z-index: 2; }
+.top-rail .bs-ug > .bs-tab.on:not([data-pinned]) { min-width: var(--g-front-min); } /* a held, squished tab picked next still shows its name */
+/* Closing with the mouse holds every width (lib/stripMotion.ts holdWidths): the columns then follow the held tabs. */
+.top-rail .bs-ug:has(> .bs-tab[data-held]) { flex: none; grid-template-columns: none !important; grid-auto-columns: max-content; }
+.top-rail .bs-ug > .bs-tab::after, .top-rail .bs-tab:has(+ .bs-ug)::after { content: none; }
+.top-rail .bs-ug > .bs-tab:not(.on):hover::before { border-radius: var(--r-card); background: color-mix(in srgb, var(--tg) 24%, transparent); }
+.top-rail .bs-ug > .bs-tab:not(.on) { color: var(--text-2); }
+.top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-x { display: none; } /* a resting grouped tab gives the room to its name */
+/* ...so its sound and recording marks move to that edge, with room kept after the name. Icon-only tabs keep the rule above (64px). */
+@container (min-width: 65px) { .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within) .bs-alerts { right: 6px; } }
+@container (min-width: 73px) {
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-alerts) .bs-body { padding-right: 26px; }
+  .top-rail .bs-ug > .bs-tab:not(.on):not(:hover):not(:focus-within):has(.bs-rec):has(.bs-aud) .bs-body { padding-right: 44px; }
+}
+.top-rail .bs-ug > .bs-ghw { margin-bottom: 11px; align-self: end; }
+.top-rail .bs-ug::after { content: none; } /* the band says it: an underline at the rail's foot would float clear of it */
+/* A group snaps as one, from its chip: a member's own snap point would pull a group at the strip's edge past its name. */
+.top-rail .bs-scroll .bs-ug { scroll-snap-align: start; }
+.top-rail .bs-scroll .bs-ug > .bs-tab { scroll-snap-align: none; }
 
 /* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 7px; }
@@ -119,7 +137,27 @@
 .tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 400; -webkit-app-region: no-drag; }
 .tr-pages:hover { background: var(--surface-hover); }
 
-/* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller at y=0; the no-drag box follows. */
+/* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller, which (with its no-drag box) starts at y=0 here. */
+.native-fs .top-rail :is(.bs-scroll, .bs-bot, .bs-bot-list) { align-self: stretch; }
+.native-fs .top-rail .bs-sep { margin-top: 6px; } /* its box now starts 6px higher: still level with the tabs */
 .native-fs .top-rail .bs-tab .bs-body { position: relative; }
 .native-fs .top-rail .bs-tab .bs-body::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; }
-.native-fs .top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab > .bs-hit { top: -10px; }
+
+/* ---- The chat runs to the window's top ----
+   The Bot's chat pane starts behind the window row (40px), so its text scrolls to the window's edge; the pill and the row's buttons float over it on the panel's own surface. The Stage beside it, a site, a crew's own header, a banner above the chat, the
+   Full window and the narrow drawer keep the row above them. .main stops clipping here, so each column rounds its own corners. */
+.app:not([data-site]) .main:not(:has(> .banner)):has(.cs-chat:not(.strip, .over, [hidden])):not(:has(.cs-chat .chat-bar)) {
+  overflow: visible;
+  .cs-chat { --row-over: 40px; margin-top: calc(-1 * var(--row-over)); background: var(--bg); border-radius: var(--radius-panel); overflow: hidden; }
+  .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
+  /* A rounded corner never touches another: where the chat and the Stage meet, the facing corners are square; only the outer ones (on the window) stay round. */
+  .chat-stage[data-stage='on'] .cs-chat { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .chat-stage[data-stage='on'] .stage { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .cs-chat { border-radius: var(--radius-panel); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .stage { border-radius: var(--radius-panel); border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
+  /* the find bar starts under the row's buttons, not behind them, and takes over the space the messages kept for the row */
+  .cs-chat .chat > .find-bar { margin-top: var(--row-over); }
+  .cs-chat .chat > .find-bar ~ .transcript-wrap { --row-over: 0px; }
+}
+.top-rail[data-layout='hidden'] .tr-right { height: auto; margin-bottom: 3px; padding: 0; background: var(--bg); border-radius: var(--radius-md); }

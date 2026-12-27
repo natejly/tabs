@@ -6,7 +6,7 @@ import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
 import { Coll, kvGet } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
-import { UNAVAILABLE, autoCached, classifierInput, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
+import { UNAVAILABLE, autoCached, classifierInput, autoFloor, autoRemember, breaksOwnerRule, classify, type AutoVerdict } from './automode.js'
 import { isDestructive } from './destructive.js'
 import { skipFloor, skipSource, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
@@ -53,7 +53,7 @@ function commandIntent(cmd: string): string {
     case 'mv': return arg ? `Move ${arg}` : 'Move files'
     case 'curl': case 'wget': { try { return `Fetch ${new URL(args.find((a) => /^https?:/.test(a)) ?? '').host}` } catch { return 'Fetch a URL' } }
     case 'python': case 'python3': case 'node': case 'tsx': return arg ? `Run ${arg}` : `Run ${prog}`
-    default: return `Run \`${prog}\``
+    default: return `Run ${prog}`
   }
 }
 
@@ -177,6 +177,8 @@ interface ApprovalRec {
 /** A pending owner-turn card as stored for a restart (`approval_resume`, db.ts migration 3). `digest` is the card's actionHash. */
 interface ResumeRow { approval_id: string; bot_id: string; agent_id: string; session: string; tool_use_id: string; tool_name: string; surface: string; digest: string; source: string; forced: number; created_at: number; expires_at: number; state: 'pending' | 'approved' | 'consumed' | 'closed' }
 export const OUTCOME_UNKNOWN = 'The owner approved this call, but the server restarted while it was running, so it is not known whether it finished. It was not repeated. Check whether it happened before doing anything else, and do not just run it again.'
+/** Who is asking, on the card of a run the owner did not start by typing. A plugin's own `card.context` wins. */
+const UNATTENDED_FROM: Partial<Record<Initiator, string>> = { routine: 'From a routine', heartbeat: 'From a check-in', agent: 'Asked for by another Bot' }
 /** A card with no clock (`noExpiry`). */
 const NO_EXPIRY_MS = 10 * 365 * 24 * 3600_000
 /** Touch ID approvals expire after 2 minutes. */
@@ -304,7 +306,7 @@ export class Approvals {
   private boxChats = new Set<string>()
   /** The owner's "always approve in this chat" choices. */
   chatRules = new ChatRules()
-  chatRuleHit = (chat: string, botId: string, toolName: string, input: Record<string, unknown>, surface: Surface): ChatRule | undefined => { const s = scopeFor(toolName, input, surface); return s && this.chatRules.match(chat, botId, toolName, s) }
+  chatRuleHit = (chat: string, botId: string, toolName: string, input: Record<string, unknown>, surface: Surface, folder?: string): ChatRule | undefined => { const s = scopeFor(toolName, input, surface, folder); return s && this.chatRules.match(chat, botId, toolName, s) }
   chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
   revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
@@ -394,6 +396,8 @@ export class Approvals {
     autoOnly?: boolean
     /** The owning plugin's `risk.floors` entry; consulted after the kernel's own floors, so it can only add one. */
     pluginFloor?: SkipFloor
+    /** The loop already held this call against the owner's "Never allow" rules (a hit comes in as `force`). */
+    ruleChecked?: 'clear' | 'hit'
     /** Every reason `force` is set is one Auto may vet when nobody is present (untrusted content read, a default Ask, a non-floor outbound): set by the loop only. Attended turns ignore it. */
     autoForced?: boolean
     /** An owner-authored rule applies (danger list, an Ask the owner set): Auto never vets the call, attended or not. */
@@ -407,6 +411,8 @@ export class Approvals {
     turnTainted?: boolean
     /** The caller asserts nothing forces the owner for this call: the owner may "always approve" its scope in this chat. */
     chatRule?: boolean
+    /** Where the call runs, when its input does not say (a coding session's folder): an "always in this chat" rule holds only there. */
+    folder?: string
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
@@ -430,7 +436,7 @@ export class Approvals {
     const strict = p.strict || !!floor // a floor card is never waived by an always-allow surface or a chat rule
     if (mode === 'auto-review' && !ctx.settings.reviewFor(ctx.agents.get(t.agent.id) ?? t.agent)) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
-    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && !floor && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface) : undefined
+    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && !floor && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface, p.folder) : undefined
     const chat = `${t.tAgentId}:${t.tSessionId}`
     const hashOf = (input: Record<string, unknown>) => actionHash({ tool: p.toolName, surface: p.surface, bot: t.agent.id, chat, input })
     const hash = hashOf(p.input)
@@ -442,6 +448,7 @@ export class Approvals {
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
     let autoDown = false
+    const neverAllow = ctx.settings.get().autoReview.blockInstructions
     const unattendedSrc = p.source === 'routine' || p.source === 'agent' || p.source === 'task' // not heartbeat: it only reads
     if ((p.source === 'user' || unattendedSrc) && !skipOn && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
       const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor ?? p.pluginFloor
@@ -450,12 +457,12 @@ export class Approvals {
       const owner = unattendedSrc && !p.ownerContext ? [] : ownerTexts(ctx, t.tAgentId, 3) // a routine's chat history is not what the run came from
       // The key carries the last owner message, so a new instruction does not inherit an old allow; a tainted or unattended call is never cached.
       const cacheable = !p.turnTainted && !unattendedSrc
-      const cacheKey = `${hash}:${crypto.createHash('sha256').update(owner.at(-1) ?? '').digest('hex').slice(0, 16)}`
+      const cacheKey = `${hash}:${crypto.createHash('sha256').update(JSON.stringify([owner.at(-1) ?? '', neverAllow])).digest('hex').slice(0, 16)}`
       if (floor || forced) log({ verdict: 'ask', reason: floor ? `floor:${floor}` : 'forced' })
       else if (cacheable && autoCached(cacheKey)) { log({ verdict: 'allow', reason: 'cached' }, true); return { ok: true, authorizedBy: 'auto-mode' } }
       else {
         // The classifier never sees text the acting model wrote about its own call (a caller intent, a command's `description`): only what the input itself says.
-        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.autoSeesInput ? p.input : p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id })
+        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.autoSeesInput ? p.input : p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id, neverAllow })
         log(autoV)
         // No key (or the check timed out): the card itself says so, as a quiet note.
         if (autoV.reason === UNAVAILABLE) autoDown = true
@@ -468,6 +475,12 @@ export class Approvals {
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
     }
+    // "Never allow" also holds where calls run unasked: an always-allow area asks when a rule forbids the call (or the check could not run). Only the owner's Skip permissions passes it by.
+    let ruleHit = p.ruleChecked === 'hit'
+    if (neverAllow.length && !p.ruleChecked && !skipOn && !strict && mode === 'always-allow') {
+      ruleHit = await breaksOwnerRule(ctx, { toolName: p.toolName, surface: p.surface, input: p.autoSeesInput ? p.input : p.auditInput ?? p.input, agentId: t.agent.id, rules: neverAllow, unattended: unattendedSrc })
+      if (ruleHit) mode = 'needs-approval'
+    }
     let d = decide(p.surface, strict ? 'needs-approval' : mode)
     if (d.outcome === 'review') {
       const rr = await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id })
@@ -478,8 +491,9 @@ export class Approvals {
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
+    if (ruleHit && !note) note = 'Asked because of your "Never allow" rules.'
     if (autoDown && !note) note = 'Auto check couldn\'t run, so it asked you.'
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? p.presentation?.title ?? SURFACE_TITLES[p.surface], /* a client that reads only `title` (iOS) gets the card's own title, not the surface class */ summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? p.presentation?.title ?? SURFACE_TITLES[p.surface], /* a client that reads only `title` (iOS) gets the card's own title, not the surface class */ summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.source && UNATTENDED_FROM[p.source] ? { context: UNATTENDED_FROM[p.source] } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
@@ -558,7 +572,7 @@ export class Approvals {
       open.add(approvalId)
       if (!this.pushed.has(p.run)) {
         this.pushed.set(p.run, open)
-        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}`, evenQuiet: true })).catch(() => {})
       }
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })

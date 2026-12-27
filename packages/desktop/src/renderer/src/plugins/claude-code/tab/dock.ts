@@ -16,7 +16,7 @@ export const clampDock = (h: number, avail: number): number => Math.round(Math.m
 export const readDockH = (): number => { try { const n = Number(localStorage.getItem(H_KEY)); return Number.isFinite(n) && n > 0 ? n : DOCK_DEFAULT } catch { return DOCK_DEFAULT } }
 export const writeDockH = (h: number): void => { try { localStorage.setItem(H_KEY, String(Math.round(h))) } catch { /* private window */ } }
 
-const shells = new Map<string, string>() // session id -> its dock shell id
+const shells = new Map<string, Set<string>>() // session id -> the shells its dock started
 const opened = new Set<string>() // sessions whose dock is showing (survives the tab remounting)
 export const dockWasOpen = (sid: string): boolean => opened.has(sid)
 export const setDockOpen = (sid: string, on: boolean): void => { if (on) opened.add(sid); else opened.delete(sid) }
@@ -28,17 +28,20 @@ export const orphans = (tracked: Iterable<string>, items: { kind: string; ref: s
 export async function ensureShell(sid: string): Promise<string> {
   const known = shells.get(sid)
   const list = await viewApi.shells(sid)
-  if (known && list.some((x) => x.id === known && x.live)) return known
+  const live = list.find((x) => known?.has(x.id) && x.live)
+  if (live) return live.id
   const sh = await viewApi.startShell(sid)
-  shells.set(sid, sh.id)
+  trackShell(sid, sh.id)
   return sh.id
 }
+/** A shell started from the dock dies with the session's tab, like the first one. */
+export const trackShell = (sid: string, shellId: string): void => void (shells.get(sid) ?? shells.set(sid, new Set()).get(sid)!).add(shellId)
 
 stageSubscribe(() => {
   if (!shells.size) return
   for (const sid of orphans(shells.keys(), stageGet().items)) {
-    const id = shells.get(sid)!
+    const ids = shells.get(sid)!
     shells.delete(sid); opened.delete(sid)
-    void viewApi.closeShell(sid, id).catch(() => {})
+    for (const id of ids) void viewApi.closeShell(sid, id).catch(() => {})
   }
 })

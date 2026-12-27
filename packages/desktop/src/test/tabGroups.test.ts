@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { dropGroup, placeBeforeGroup, addToGroup, gather, moveGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { groupColumns, dropGroup, placeBeforeGroup, addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -33,38 +33,12 @@ test('tab groups: dropping on the chip joins at the start; dropping past the las
   assert.equal(dropGroup([g], ['a', 'b', 'c'], 'b', true), g)
 })
 
-test('tab groups: a selection of several tabs makes, joins and leaves a group in one step', () => {
-  resetTabGroups()
-  const a = newGroup('bot', ['t1', 't3', 't1'])
-  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1', 't3']], 'every selected tab, once')
-  const b = newGroup('bot', ['t3', 't4'])
-  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1'], ['t3', 't4']], 't3 left its old group for the new one')
-  addToGroup(a, ['t4', 't5', 't1'])
-  assert.deepEqual(tabGroups().map((g) => [g.id, g.tabs]), [[a, ['t1', 't4', 't5']], [b, ['t3']]])
-  removeFromGroup(['t3', 't4', 'nope'])
-  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1', 't5']], 'the emptied group is gone')
-  assert.deepEqual(JSON.parse(mem.get('boathouse.browser.groups')!).map((g: { tabs: string[] }) => g.tabs), [['t1', 't5']], 'saved under the strip\'s key')
-  removeFromGroup(['t1', 't5'])
-  assert.equal(tabGroups().length, 0)
-})
-
-test('tab groups: gather pulls scattered members into one run where the first sits', () => {
-  assert.deepEqual(gather(['a', 'b', 'c', 'd', 'e'], ['d', 'b']), ['a', 'b', 'd', 'c', 'e'])
-  assert.deepEqual(gather(['a', 'b', 'c'], ['a', 'b']), ['a', 'b', 'c'], 'already together')
-  assert.deepEqual(gather(['a', 'b'], ['z']), ['a', 'b'], 'no member in the strip')
-})
-
-test('tab groups: dragging the chip moves the whole group, and never into another group', () => {
-  const g = { id: 'g', botId: 'b', name: '', color: 'blue' as const, collapsed: false, tabs: ['b', 'c'] }
-  const h = { ...g, id: 'h', tabs: ['e', 'f', 'x'] }
-  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'x', 'y']
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', 'd', true), ['a', 'd', 'b', 'c', 'e', 'f', 'x', 'y'], 'after a loose tab')
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', 'a', false), ['b', 'c', 'a', 'd', 'e', 'f', 'x', 'y'], 'before a loose tab')
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', null), ['a', 'd', 'e', 'f', 'x', 'y', 'b', 'c'], 'the end of the strip')
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', 'e', true), ['a', 'd', 'b', 'c', 'e', 'f', 'x', 'y'], 'the first half of another group: before all of it')
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', 'f', true), ['a', 'd', 'e', 'f', 'x', 'b', 'c', 'y'], 'the second half: after all of it')
-  assert.deepEqual(moveGroup(ids, [g, h], 'h', 'b', false), ['a', 'e', 'f', 'x', 'b', 'c', 'd', 'y'])
-  assert.deepEqual(moveGroup(ids, [g, h], 'g', 'c', false), ids, 'onto one of its own tabs: nothing moves')
-  assert.deepEqual(moveGroup(['b', 'a', 'c'], [g], 'g', 'c', true), ['b', 'c', 'a'], 'own tab: scattered members are pulled together')
-  assert.deepEqual(moveGroup(ids, [g, h], 'nope', 'a'), ids)
+test('tab groups: columns keep every member at least icon wide, the front one wider, and a collapsed group only the front one', () => {
+  const m = (on = false, pinned = false, panes = 0) => ({ on, pinned, panes })
+  assert.equal(groupColumns([m(), m(true), m(false, true)], false), 'max-content minmax(var(--g-min), var(--g-max)) minmax(var(--g-front-min), var(--g-front-max)) 64px')
+  assert.equal(groupColumns([m(), m(true), m(false, true)], true), 'max-content minmax(0px, 0px) minmax(var(--g-front-min), var(--g-front-max)) minmax(0px, 0px)')
+  assert.equal(groupColumns([m(false, false, 2), m()], true), 'max-content minmax(0px, 0px)', 'a resting split chip is not drawn, so it has no column')
+  // a split chip shrinks down to its panes' own minimums, as a loose split does
+  assert.equal(groupColumns([m(false, false, 2), m()], false), 'max-content minmax(calc(94px + 34px * 2), 400px) minmax(var(--g-min), var(--g-max))')
+  assert.equal(groupColumns([m(true, false, 3)], true), 'max-content minmax(calc(94px + 34px * 3), 400px)')
 })

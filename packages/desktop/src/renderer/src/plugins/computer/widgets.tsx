@@ -66,7 +66,7 @@ function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
     return () => { off = true; clearInterval(t); if (cur) URL.revokeObjectURL(cur) }
   }, [id, viewActive])
   if (!url) return null
-  return <button type="button" className="wg-shot" onClick={onOpen} aria-label={t('Take control of the screen')}><img src={url} alt={t('The bot\'s screen')} /></button>
+  return <button type="button" className="wg-shot" onClick={onOpen} aria-label={t('Take over the screen')}><img src={url} alt={t('The bot\'s screen')} /></button>
 }
 
 function Handoff({ data, state, act }: WidgetProps) {
@@ -81,7 +81,7 @@ function Handoff({ data, state, act }: WidgetProps) {
       {state === 'active' && (
         <Actions>
           <ActionButton primary label={t('Open screen')} onClick={() => { grantScreen(id); requestPane('Computer') }} />
-          <ActionButton label={t('Take control')} onClick={take} />
+          <ActionButton label={t('Take over')} onClick={take} />
           <ActionButton label={t('Cancel')} onClick={() => void act('cancel')} />
         </Actions>
       )}
@@ -89,4 +89,18 @@ function Handoff({ data, state, act }: WidgetProps) {
   )
 }
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'computer.newfiles': NewFiles, 'computer.handoff': Handoff }
+/** A Bot wants its computer and it is off. Only this button (or asking in chat) starts it. */
+function Start({ data, state, note, act }: WidgetProps) {
+  const vm = Number(data?.vmGb ?? 0)
+  return (
+    <Card label={t('Computer is off')}>
+      <Row><strong className="wg-title">{t('Start {name}\'s computer?', { name: String(data?.bot ?? '') })}</strong></Row>
+      <Row><span className="wg-meta-line">{t('It starts a Linux container on this computer, using up to {gb} GB of memory and 2 processor cores. The first start downloads a few GB.', { gb: Number(data?.memoryGb ?? 2) })}</span></Row>
+      {vm > 0 && <Row><span className="wg-meta-line">{t('If Docker is not running, its virtual machine starts too, with up to {gb} GB of memory.', { gb: vm })}</span></Row>}
+      {note && <Row><span className="wg-meta-line" role="status">{note}</span></Row>}
+      {state === 'active' && <Actions><ActionButton primary label={t('Start the computer')} onClick={() => void act('start')} /></Actions>}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'computer.newfiles': NewFiles, 'computer.handoff': Handoff, 'computer.start': Start }

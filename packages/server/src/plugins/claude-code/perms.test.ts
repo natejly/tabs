@@ -73,7 +73,7 @@ t('an ask creates an approval card in the owning Bot chat and one urgent ntfy pi
   await new Promise((r) => setTimeout(r, 0))
   assert.equal(x.pushes.length, 1)
   assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
-  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://chat/${x.agentId}`, id: `approval:${id}` })
+  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://chat/${x.agentId}`, id: `approval:${id}`, evenQuiet: true })
   assert.ok(events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && e.text === 'Waiting for approval: Bash'))
   x.ctx.approvals.resolve(id, 'deny')
   await p
@@ -336,7 +336,7 @@ test('autoAllowed: a lone & backgrounds the next command, so it is never covered
 t('always-chat: offered for gray-free calls, remembered for this chat; secrets and out-of-worktree writes never offered', async (x) => {
   const p = x.use('Bash', { command: 'git status' })
   const id = await pending(x)
-  assert.equal(x.approvals()[0]!.body.chatScope, 'Claude Code Bash: git status*')
+  assert.equal(x.approvals()[0]!.body.chatScope, 'Claude Code Bash: git status* in /tmp')
   x.ctx.approvals.resolve(id, 'always-chat')
   assert.equal((await p).behavior, 'allow')
   assert.equal(x.approvals().length, 1)

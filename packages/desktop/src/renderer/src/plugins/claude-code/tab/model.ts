@@ -1,4 +1,5 @@
-import { type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { CODE_TASK_LIST_TOOLS, codeChecklist, codeTodoSummary, codeTodosFrom, type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type CodeTodo, type EntryBody } from '@boathouse/protocol'
+import type { StatusKind } from '../status'
 import { isStatusNote, visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -40,7 +41,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
 }
 
 export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** The subagent's own model, as its messages reported it. */ model?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
-export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string; model?: string }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; /** A subagent's spoken message (a text event), not its thinking: shown open, as markdown. */ reply?: true; agent?: string; parent?: string; model?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
@@ -63,12 +64,12 @@ export type Row =
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
-  /** A system divider: context compacted, a fresh session after /clear, a handoff (timeline dividers). */
+  /** A system divider: context compacted, a fresh session after /clear, a handoff. */
   | ({ kind: 'divider'; seq: number } & Divider)
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
 /** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
-export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Cut off by a restart and not continued: Resume while the session is closed. */ resume?: true; /** The worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
 /** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
 export function dividerOf(text: string): Divider | undefined {
   let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
@@ -79,6 +80,8 @@ export function dividerOf(text: string): Divider | undefined {
   if ((m = /^Compacting the context (before its cache expires|after .+ idle)$/.exec(text))) return { text: 'Compacting\u2026', detail: m[1]!, pending: true }
   if ((m = /^Compaction failed(?:: ([\s\S]*))?$/.exec(text))) return { text: 'Compaction failed', ...(m[1] ? { detail: short(m[1], 120) } : {}) }
   if ((m = /^Usage limit reached\. (Retry after|Snoozed until) (.+)$/.exec(text))) return { text: 'Usage limit reached', detail: `${m[1]} ${m[2]}`, limit: true }
+  if ((m = /^Interrupted by a restart: ([\s\S]+)$/.exec(text))) return { text: 'Interrupted by a restart', ...(m[1] === 'Resume continues it' ? {} : { detail: m[1]! }) /* the button says it */, ...(/Resume/.test(m[1]!) ? { resume: true } : {}) }
+  if ((m = /^Background work stopped by a restart: (.+)$/.exec(text))) return { text: 'Background work stopped by a restart', detail: m[1]! }
   if ((m = /^Forked from "([\s\S]*)" \(session (\S+)\)/.exec(text))) return { text: 'Forked from conversation', detail: m[1]!, open: m[2]! }
   if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
   if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
@@ -118,7 +121,7 @@ export function boundaries(events: CodeEvent[]): { turnEnd: number; dead: number
   let turnEnd = -1, dead = -1
   for (const e of events) {
     if (e.kind === 'result') turnEnd = e.seq
-    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^Server restarted/.test(e.text))) dead = e.seq
+    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^(?:Server restarted|Interrupted by a restart|Background work stopped by a restart)/.test(e.text))) dead = e.seq
   }
   return { turnEnd, dead }
 }
@@ -146,7 +149,7 @@ const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.
 /** A held message takes its chronological place when it is delivered (where the log says so), not where it was typed. */
 const toEnd = (rows: Row[], r: Row): void => { const i = rows.indexOf(r); if (i >= 0) { rows.splice(i, 1); rows.push(r) } } // held ones are pinned last later, by the timeline
 
-export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
+export function buildRows(events: CodeEvent[], o: { engine?: string; /** The owner stopped: what waits keeps waiting although nothing runs. */ paused?: boolean } = {}): Row[] {
   const rows: Row[] = []
   const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
   const byId = new Map<string, ToolRow>()
@@ -159,7 +162,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, reply: true, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text, at: e.at }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
@@ -244,7 +247,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       }
     }
   }
-  if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
+  if (seenStatus && !busy && !o.paused) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
   if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }
@@ -254,63 +257,18 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   return rows
 }
 
-/** One checklist item, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). */
-export type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
-export function todosFrom(input: unknown): Todo[] {
-  const a = obj(input).todos
-  if (!Array.isArray(a)) return []
-  return a.slice(0, 50).flatMap((t): Todo[] => {
-    const x = obj(t)
-    const content = str(x.content)
-    return content ? [{ content, status: x.status === 'in_progress' || x.status === 'completed' ? x.status : 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
-  })
-}
-/** Claude Code's task-list tools (they replaced TodoWrite): bookkeeping the checklist shows, so they are not transcript rows. `Task` (a subagent) and TaskOutput/TaskStop (background work) are not among them. */
-export const TASK_LIST_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
-/**
- * The task list built from TaskCreate and TaskUpdate calls in order. A create's id is in its result ("Task #3 created"); until that arrives it is the next number.
- * An update names its task by `taskId`; status `deleted` removes it.
- */
-function taskTodos(events: CodeEvent[], from: number): Todo[] {
-  const items: { id: string; todo: Todo }[] = []
-  const created = new Map<string, { id: string; todo: Todo }>()
-  let n = 0
-  for (let i = from; i < events.length; i++) {
-    const e = events[i]!
-    if (e.kind === 'tool_result') { const it = created.get(e.toolUseId), m = /Task #(\d+)/.exec(e.tail); if (it && m && !e.isError) { it.id = m[1]!; n = Math.max(n, Number(m[1])) } else if (it && e.isError) items.splice(items.indexOf(it), 1); continue }
-    if (e.kind !== 'tool_use' || e.agent) continue
-    const x = obj(e.input)
-    if (e.name === 'TaskCreate') {
-      const content = str(x.subject) ?? str(x.description)
-      if (!content) continue
-      const it = { id: String(++n), todo: { content, status: 'pending' as const, ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) } }
-      items.push(it); created.set(e.id, it)
-    } else if (e.name === 'TaskUpdate') {
-      const at = items.findIndex((it) => it.id === String(x.taskId ?? ''))
-      if (at < 0) continue
-      if (x.status === 'deleted') { items.splice(at, 1); continue }
-      const cur = items[at]!.todo
-      items[at]!.todo = { ...cur, ...(x.status === 'pending' || x.status === 'in_progress' || x.status === 'completed' ? { status: x.status } : {}), ...(str(x.subject) ? { content: str(x.subject)! } : {}), ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }
-    }
-  }
-  return items.slice(0, 50).map((it) => it.todo)
-}
-/** The live checklist: the session's own latest TodoWrite, or the task list it has built since with TaskCreate / TaskUpdate (a subagent's list is its own). */
-export function todosOf(events: CodeEvent[]): Todo[] {
-  let write = -1, task = -1
-  for (let i = events.length - 1; i >= 0 && (write < 0 || task < 0); i--) {
-    const e = events[i]!
-    if (e.kind !== 'tool_use' || e.agent) continue
-    if (write < 0 && e.name === 'TodoWrite') write = i
-    if (task < 0 && (e.name === 'TaskCreate' || e.name === 'TaskUpdate')) task = i
-  }
-  if (task > write) return taskTodos(events, write + 1)
-  return write >= 0 ? todosFrom((events[write] as Extract<CodeEvent, { kind: 'tool_use' }>).input) : []
-}
-/** "2 of 5 done" plus the item in progress, for the checklist's collapsed line. */
-export function todoSummary(todos: Todo[]): { done: number; total: number; current?: string } {
-  const cur = todos.find((t) => t.status === 'in_progress')
-  return { done: todos.filter((t) => t.status === 'completed').length, total: todos.length, ...(cur ? { current: cur.activeForm ?? cur.content } : {}) }
+// The checklist is read in the protocol package: the server reads the same list (the hand-off digest, and what a long log must keep).
+export type Todo = CodeTodo
+export const todosFrom = codeTodosFrom
+export const TASK_LIST_TOOLS = CODE_TASK_LIST_TOOLS
+export const todosOf = codeChecklist
+export const todoSummary = codeTodoSummary
+/** No turn, ask or agent is running, so nothing is working on an item still marked in progress. Asks the header's status, not the stored phase: that one says 'running' for every live session, also between turns. */
+export const todosIdle = (status: StatusKind, agentsUp: number): boolean => agentsUp === 0 && status !== 'running' && status !== 'needs-you' && status !== 'waiting'
+/** What the collapsed line says next to the count: the item in progress (`unfinished` when nothing is working on it), or that all are done. Never "done" for an item the engine left open. */
+export function todoHead(todos: Todo[], idle: boolean): { done: number; total: number; current?: string; unfinished: boolean; allDone: boolean } {
+  const s = todoSummary(todos)
+  return { ...s, unfinished: idle && !!s.current, allDone: s.total > 0 && s.done === s.total }
 }
 
 /** The text of the latest plan an engine proposed (Claude's ExitPlanMode, Codex's plan item). */

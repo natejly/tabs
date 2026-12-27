@@ -4,10 +4,10 @@ import Foundation
 public enum ThemeSync {
     public static let fallback = "dark"
     public static func local(theme server: String?) -> String {
-        guard let s = server, ThemeCatalog.theme(s) != nil else { return fallback }
-        return s
+        guard let s = server, let t = ThemeCatalog.theme(s) else { return fallback }
+        return t.id
     }
-    public static func server(theme local: String) -> String { ThemeCatalog.theme(local) != nil ? local : fallback }
+    public static func server(theme local: String) -> String { ThemeCatalog.theme(local)?.id ?? fallback }
     public static func local(accent server: String?) -> String { server.flatMap { ThemeCatalog.accent($0) }?.id ?? "default" }
     /// Readable text on an accent: the theme's preferred fg, else the other one.
     public static func accentFg(on accent: UInt32, preferDark: Bool) -> UInt32 {

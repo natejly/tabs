@@ -35,7 +35,7 @@ export interface ImportRow { title: string; url: string; /** Where Chrome had it
  */
 export function planImport(rows: Bookmark[], items: ImportRow[], fresh: () => string, now: number): Bookmark[] {
   const all = [...rows], made: Bookmark[] = []
-  const add = (b: Omit<Bookmark, 'pos' | 'at'>): Bookmark => { const r: Bookmark = { ...b, pos: nextPos(all, b.parent), at: now }; all.push(r); made.push(r); return r }
+  const add = (b: Omit<Bookmark, 'pos' | 'at'>): Bookmark => { const r: Bookmark = { ...b, pos: nextPos(all, b.parent), at: now, imported: true }; all.push(r); made.push(r); return r }
   const folder = (parent: string, name: string): string => all.find((r) => r.kind === 'folder' && r.parent === parent && r.title === name)?.id ?? add({ id: fresh(), kind: 'folder', parent, title: name }).id
   for (const it of items.slice(0, MAX_IMPORT)) {
     const url = cleanUrl(it.url); if (!url) continue
@@ -46,4 +46,11 @@ export function planImport(rows: Bookmark[], items: ImportRow[], fresh: () => st
     add({ id: fresh(), kind: 'url', parent, title: cleanTitle(it.title, url), url })
   }
   return made
+}
+
+/** The ids "Remove imported data" takes out: imported addresses, then imported folders left with nothing of the owner's in them. */
+export function importedIds(rows: Bookmark[]): string[] {
+  const gone = new Set(rows.filter((r) => r.imported && r.kind === 'url').map((r) => r.id))
+  for (let grew = true; grew;) { grew = false; for (const f of rows) if (f.imported && f.kind === 'folder' && !gone.has(f.id) && rows.every((r) => r.parent !== f.id || gone.has(r.id))) { gone.add(f.id); grew = true } }
+  return [...gone]
 }

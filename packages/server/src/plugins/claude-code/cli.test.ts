@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { beforeEach, test } from 'node:test'
-import { resetCliCache, resolveClaudeCli } from './cli.js'
+import { newerVersion, resetCliCache, resolveClaudeCli } from './cli.js'
 
 const mk = (have: string[], shell?: string) => ({ shell: () => shell, bundled: () => undefined, home: '/h', ok: (p: string) => have.includes(p) })
 beforeEach(resetCliCache)
@@ -37,6 +37,20 @@ test('bundled beats shell and common paths; override beats bundled', () => {
   const d = { ...mk(['/b/claude', '/x/claude', '/s/claude', '/usr/local/bin/claude'], '/s/claude'), bundled: () => '/b/claude' }
   assert.equal(resolveClaudeCli(undefined, d), '/b/claude')
   assert.equal(resolveClaudeCli('/x/claude', d), '/x/claude')
+})
+test('the newer of the bundled and the installed CLI runs, so a model only the installed one knows can be used', () => {
+  const at = (installed?: string, bundled?: string) => { resetCliCache(); return resolveClaudeCli(undefined, { ...mk(['/b/claude', '/s/claude'], '/s/claude'), bundled: () => '/b/claude', version: (p) => (p === '/s/claude' ? installed : bundled) }) }
+  assert.equal(at('2.1.358', '2.1.307'), '/s/claude')
+  assert.equal(at('2.1.99', '2.1.307'), '/b/claude')
+  assert.equal(at('2.1.307', '2.1.307'), '/b/claude')
+  assert.equal(at(undefined, '2.1.307'), '/b/claude')
+  assert.deepEqual([newerVersion('2.2.0', '2.1.999'), newerVersion('3.0.0', '2.9.9'), newerVersion('2.1.9', '2.1.10')], [true, true, false])
+})
+test('beside a bundled CLI, a missing installed one is looked for once, not on every call', () => {
+  let calls = 0
+  const d = { shell: () => (calls++, undefined), bundled: () => '/b/claude', home: '/h', ok: (p: string) => p === '/b/claude' }
+  for (let i = 0; i < 3; i++) assert.equal(resolveClaudeCli(undefined, d), '/b/claude')
+  assert.equal(calls, 1)
 })
 test('a non-executable bundled path falls back to the installed CLI', () => {
   assert.equal(resolveClaudeCli(undefined, { ...mk(['/s/claude'], '/s/claude'), bundled: () => '/b/claude' }), '/s/claude')

@@ -2,11 +2,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
-import { PROJECT_COLORS } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS, PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyCli, denyNonOwner, trackSession, bearerOf } from '../../auth.js'
+import { ownerSeen } from '../../ownerseen.js'
+import { denyCli, denyNonOwner, isCli, trackSession, bearerOf } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
 import { subscribeEvents } from './eventstream.js'
@@ -25,30 +26,34 @@ import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addPeerRepo, addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
 import { discard, refresh, sharedWorktree } from './finish.js'
+import { sideChatsOf } from './sidelife.js'
 import { buildReport } from './report.js'
-import { addBot, removeBot } from './control.js'
+import { addBot, removeBot, sendTo } from './control.js'
 import { sessionPages } from './browsermcp.js'
+import { declineWithReply } from './declinereply.js'
 import { ownerSendWith } from './routes.attach.js'
 import { sendOnce } from './sendonce.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
 import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
-import { commandHash, isAutomatic, readProjectFile } from './projectfile.js'
+import { Action, commandHash, isAutomatic, readProjectFile } from './projectfile.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
+import { answerAside } from './asides.js'
 import { removeTaskRepos } from './taskfolder.js'
 import { dropImages } from './toolimages.js'
 import { dropMedia } from './sendmedia.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 import { diffTarget } from './diffrepo.js'
+import { keepStarting } from './unsent.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
 export function safeDir(p: string): string | undefined {
@@ -64,7 +69,7 @@ const absDir = z.string().max(1000) // safeDir is checked in the route, only for
 const Rules = z.object({ enabled: z.boolean(), inactiveDays: z.number().int().min(1).max(3650).optional(), settledDays: z.number().int().min(1).max(3650).optional(), onMerged: z.boolean().optional(), noCommits: z.boolean().optional(), keep: z.enum(['uncommitted', 'files', 'tracked']).optional() })
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), projectScriptHashes: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(30).optional(), layoutApproved: z.object({ create: z.string().regex(/^[0-9a-f]{64}$/).optional(), remove: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), projectScriptHashes: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(50).optional(), actions: z.array(Action).max(30).optional(), layoutApproved: z.object({ create: z.string().regex(/^[0-9a-f]{64}$/).optional(), remove: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
   cleanup: z.union([z.literal('off'), Rules]).optional(), sparsePaths: z.array(z.string().regex(SPARSE_PATH)).max(50).optional(),
   folders: z.array(z.string().max(1000)).max(128).optional(), // tracked folders (multirepo.ts): kept through a whole-config save; added and removed only by their own routes
 })
@@ -92,10 +97,11 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
-const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional() })
+const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional(), option: z.object({ id: z.string().min(1).max(120), value: z.string().min(1).max(120) }).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
-const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
+const RehomeBody = BotBody.extend({ from: z.string().min(1).max(100) })
+const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(120_000), steer: z.boolean().optional(), hold: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(CODE_ATTACH_LIMITS.perMessage).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
+const Resume = z.object({ prompt: z.string().max(120_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
   if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
@@ -141,7 +147,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (p.data.scratchRoot && p.data.scratchRoot !== config(ctx).scratchRoot) { const m = scratchRootProblem(ctx.cfg.dataRoot, p.data.scratchRoot); if (m) throw new HttpError(400, `scratchRoot: ${m}`) }
     if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     const wasBypass = config(ctx).allowBypass === true
-    saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
+    const { defaultMode } = config(ctx) // only routes.permdefault.ts changes it: the schema drops it from this body
+    saveConfig(ctx, { ...p.data, ...(defaultMode ? { defaultMode } : {}), permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     void cleanupTick(ctx, true).catch(() => {}) // a rule change takes effect now, not at the next hour
     if ((p.data.allowBypass === true) !== wasBypass) ctx.audit.log('code_bypass_setting', undefined, { allowBypass: p.data.allowBypass === true, by: 'owner' })
     if (wasBypass && p.data.allowBypass !== true) await endBypassAll(ctx)
@@ -226,7 +233,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
     const s = get(c.req.param('id'))
     const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
-    const r = await sendOnce(s.id, b.clientId, () => ownerSendWith(ctx, s, b))
+    const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0]) // a Bot's shell is not the owner typing
+    if (!cli) ownerSeen(ctx)
+    const r = await sendOnce(s.id, b.clientId, () => (!cli && declineWithReply(ctx, s, b) ? Promise.resolve({ queued: false }) : ownerSendWith(ctx, s, b)))
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.
@@ -241,6 +250,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, BotBody)
     return c.json({ bots: addBot(ctx, get(c.req.param('id')), b.botId, 'owner') } satisfies CodeBotsRes)
   })
+  app.post('/api/claude-code/sessions/:id/rehome', async (c) => { // "Send to" another Bot: it becomes the home and the sender leaves
+    const no = denyNonOwner(c) ?? denyCli(c); if (no) return no // the session takes the new home's permission mode, so this is a trust setting
+    const b = await body(c, RehomeBody)
+    return c.json({ bots: sendTo(ctx, get(c.req.param('id')), b.botId, b.from) } satisfies CodeBotsRes)
+  })
   app.delete('/api/claude-code/sessions/:id/bots/:botId', (c) => {
     const no = ownerOrPhone(c); if (no) return no
     return c.json({ bots: removeBot(ctx, get(c.req.param('id')), c.req.param('botId')) } satisfies CodeBotsRes)
@@ -254,22 +268,30 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (!b) return c.json(null)
     return c.json(b)
   })
-  // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
+  // Stop the current turn, keep the session (queued messages wait, paused). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/resume-now', (c) => {
+  app.post('/api/claude-code/sessions/:id/resume-now', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    resumeNow(ctx, get(c.req.param('id')).id)
+    await resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
-  // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
+  // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut). Also Resume for a paused queue.
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
+  })
+  // Answer or dismiss a question the agent asked without stopping (asides.ts).
+  app.post('/api/claude-code/sessions/:id/aside', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const b = await c.req.json<{ askId?: unknown; answers?: unknown }>().catch(() => ({ askId: undefined, answers: undefined }))
+    if (typeof b.askId !== 'string') throw new HttpError(400, 'Which question?')
+    await answerAside(ctx, get(c.req.param('id')).id, b.askId, Array.isArray(b.answers) ? b.answers.map(String) : undefined)
+    return c.json({ ok: true })
   })
   // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
   app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {
@@ -333,12 +355,29 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote && s.vcs !== 'none') /* plain folders have no git to report; */ /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
+  /** Everything Tabs holds for a session, gone. */
+  const forget = (id: string): void => {
+    ctx.inbox.retract(`code:${id}`)
+    sessions(ctx).del(id)
+    dropAll(ctx, id)
+    dropJobFiles(ctx, id)
+    dropImages(ctx, id)
+    dropMedia(ctx, id)
+    keepStarting(ctx, id, undefined)
+    ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
+    dropFromIndex(ctx, id)
+  }
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
     if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
     await settled(s.id) // a measure still reading git (a Stop just before) would save the record again after the delete
+    for (const k of sideChatsOf(ctx, s)) { // its side chats go first: one still on disk would count as sharing the worktree and keep it
+      await stop(ctx, k.id, true)
+      await settled(k.id)
+      forget(k.id)
+    }
     const rp = repoOf(ctx, s.repoId)
     let kept: string | undefined // a worktree git refused to remove (dirty, unmerged): unlocked so it is the owner's plain folder, and reported
     const wtQ = c.req.query('worktree') // the delete dialog's choice; absent (a Bot, a script) follows the setting
@@ -352,15 +391,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       else await git(rp.path, ['worktree', 'prune']).catch(() => {})
     }
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
-    ctx.inbox.retract(`code:${s.id}`)
-    sessions(ctx).del(s.id)
-    dropAll(ctx, s.id)
-    dropJobFiles(ctx, s.id)
-    dropImages(ctx, s.id)
-    dropMedia(ctx, s.id)
-    ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    forget(s.id)
     if (c.req.query('purge') === '1' && s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.del(s.sdkSessionId, { dir: sdkCwd(s) }).catch(() => {}) // the owner asked to delete Claude Code's own transcript too; an adopted original is never touched
-    dropFromIndex(ctx, s.id)
     return c.json({ ok: true, ...(kept ? { kept } : {}) })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {
@@ -392,6 +424,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       const partial = (sid: string, text: string | null) => { if (sid === s.id) send('partial', { text }) } // token streaming: the turn's text so far, never stored
       codeBus.on('partial', partial)
       stream.onAbort(() => void codeBus.off('partial', partial))
+      const output = (sid: string, o: { id: string; text: string }) => { if (sid === s.id) send('output', o) } // a running command's tail (liveoutput.ts), never stored
+      codeBus.on('output', output)
+      stream.onAbort(() => void codeBus.off('output', output))
       stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)

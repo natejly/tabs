@@ -52,6 +52,7 @@ export async function searchThemes(f: Fetcher, o: { q?: string; sort?: Sort; off
   for (const x of Array.isArray(j.extensions) ? (j.extensions as Record<string, unknown>[]) : []) {
     const ns = str(x.namespace, 80), name = str(x.name, 80)
     if (!NAME.test(ns) || !NAME.test(name)) continue
+    if (/\bicons?\b/i.test(`${str(x.displayName, 120)} ${name}`)) continue // an icon pack has no colours to install
     const files = (x.files ?? {}) as Record<string, unknown>
     const icon = str(files.icon, 500)
     items.push({ ext: extOf(ns, name), name: str(x.displayName, 120) || name, description: str(x.description, 300), version: str(x.version, 40), downloads: num(x.downloadCount), rating: num(x.averageRating), ratings: num(x.reviewCount), updated: str(x.timestamp, 40), url: pageUrl(ns, name), ...(/^https:\/\/open-vsx\.org\//.test(icon) ? { icon } : {}) })

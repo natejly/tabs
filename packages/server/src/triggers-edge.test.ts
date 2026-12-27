@@ -386,7 +386,7 @@ test('GET /api/plugins carries each plugin\'s declared triggers (the Add routine
   } finally { t.cleanup() }
 })
 
-test('boot catch-up: a daily routine due during downtime fires once when under 12 h overdue, else a notice (A15)', async () => {
+test('boot catch-up: a daily routine due during downtime fires once when under 12 h overdue, else a Run now card (A15)', async () => {
   const t = mk([[text('hi')]])
   try {
     const recent = t.ctx.scheduler.create(t.main, { name: 'recent', prompt: 'p', cron: '0 9 * * *' })
@@ -400,7 +400,7 @@ test('boot catch-up: a daily routine due during downtime fires once when under 1
     assert.equal(t.claude.calls.length, 1)
     assert.ok(get(t.ctx, recent.id).lastRunAt)
     assert.equal(get(t.ctx, old.id).lastRunAt, null)
-    assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /"old"/.test(e.body.text)))
+    assert.ok(t.ctx.inbox.list().some((i) => i.title === 'old did not run: it was due while the app was closed' && i.actions?.[0]?.label === 'Run now'))
     assert.ok((get(t.ctx, old.id).nextRunAt ?? 0) > Date.now())
     t.ctx.scheduler.stop()
   } finally { t.cleanup() }

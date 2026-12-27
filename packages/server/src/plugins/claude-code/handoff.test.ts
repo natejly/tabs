@@ -399,9 +399,9 @@ h('L4: a continue whose new session cannot start prunes the copied checkpoint re
   await beginTurn(x.src.cwd, x.src.id); await endTurn(x.src.cwd, x.src.id)
   const before = (await refs(x.src.cwd, x.src.id)).length
   assert.ok(before > 0)
-  const orig = x.ctx.usage.check
-  x.ctx.usage.check = (() => ({ message: 'over budget', scope: 'global', key: 'k' })) as never // the budget gate refuses the new session's start
-  try { await assert.rejects(continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY), /over budget/) } finally { x.ctx.usage.check = orig }
+  const get = x.ctx.settings.get.bind(x.ctx.settings)
+  x.ctx.settings.get = () => Object.defineProperty({ ...get() }, 'disabledSkills', { get() { throw new Error('No start today') } }) // read by the start itself, after the refs were copied
+  try { await assert.rejects(continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY), /No start today/) } finally { x.ctx.settings.get = get }
   const still = sessions(x.ctx).get(x.src.id)!
   assert.equal(still.continuedOn, undefined)
   assert.ok(events(x.ctx, x.src.id).some((e) => e.kind === 'note' && /Continue on Codex failed/.test(e.text)))

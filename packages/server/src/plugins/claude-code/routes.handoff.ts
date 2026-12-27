@@ -27,7 +27,7 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrPhone(ctx, c); if (no) return no
     return c.json({ engines: await engineOptions(ctx) } satisfies CodeEnginesRes)
   })
-  // The global default coding engine (Settings > Models). Was PUT /api/opencode/default-engine.
+  // The global default coding engine (Settings > Coding). Was PUT /api/opencode/default-engine.
   app.get(`${B}/default-engine`, (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json({ engine: defaultEngine(ctx) ?? 'claude-code' })

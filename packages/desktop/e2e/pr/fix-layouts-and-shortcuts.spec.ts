@@ -3,11 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 import { currentLayout, gotoUrl } from '../stage'
 
 // One window layout (Chat only, Split, Full) for every Bot, set by ⌘⌥1/2/3 (also from a focused web page); the Bot name opens the chat in Full; ⌘W on the last tab goes to Chat only and never switches
 // Bots; ⌘⇧T reopens a closed tab; Ctrl+Tab steps through the tabs in strip order; a narrow window stays narrow when it enters Full. Local fixture pages only.
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/layouts-after'
+const SHOTS = shotPath('layouts-and-shortcuts')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const PAGES: Record<string, string> = { '/': 'Page One', '/two': 'Page Two', '/three': 'Page Three' }
 let srv: Server, base = ''
@@ -203,7 +204,7 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   await expect.poll(async () => (await front()).trim()).toBe(order[at]!)
 })
 
-test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focused; the More menu lists them', async ({ page, env, size: vp }) => {
+test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focused; the toolbar has them, the ⋯ menu does not repeat them', async ({ page, env, size: vp }) => {
   test.skip(vp.width < 1000, 'wide layouts')
   await openWeb(page, '/')
   const wtb = page.locator('.wtb')
@@ -218,10 +219,13 @@ test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focuse
   await app(page)
   await page.keyboard.press(`${MOD}+BracketLeft`)
   await expect(page.locator('.bs-tab', { hasText: 'Page One' })).toBeVisible()
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  const bar = page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb')
+  await expect(bar.getByRole('button', { name: 'Forward', exact: true })).toBeEnabled() // there is a page to go forward to after ⌘[
+  await expect(bar.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await bar.getByRole('button', { name: 'More', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'More' })
-  await expect(menu.getByRole('menuitem', { name: /^Back/ })).toContainText(process.platform === 'darwin' ? '⌘[' : 'Ctrl+[')
-  await expect(menu.getByRole('menuitem', { name: /^Forward/ })).toContainText(process.platform === 'darwin' ? '⌘]' : 'Ctrl+]')
+  await expect(menu.getByRole('menuitem', { name: /^Find in page/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /^(Back|Forward)/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   // outside web tabs they do nothing
   await page.keyboard.press(`${MOD}+t`)
@@ -261,7 +265,7 @@ test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I
   await page.keyboard.press('Shift+?')
   const sheet = page.locator('.cheat')
   await expect(sheet).toBeVisible()
-  for (const t of ['Chat only', 'Split', 'Full', 'Reopen the last closed tab', 'Next / previous tab, in strip order']) await expect(sheet).toContainText(t)
+  for (const t of ['Chat only', 'Split', 'Full', 'Reopen the last closed tab', 'Next / previous tab']) await expect(sheet).toContainText(t)
   for (const t of ['focus page', 'Focus page', 'side panel', 'Recent Bots', 'Hide panel']) await expect(sheet).not.toContainText(t)
 })
 

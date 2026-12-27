@@ -2,6 +2,8 @@
 
 Apple's [`container`](https://github.com/apple/container) runs each Linux container as its own lightweight VM on Apple silicon. Boathouse can use it as a second sandbox backend beside Docker. Docker stays the default. The live view still opens the screen by exec'ing `socat` onto the guest's loopback VNC port and the browser's DevTools socket, so Take control does not need a different stream.
 
+> Update, 2026-12-21: `container` 1.8.0 is now installed on this Mac through Homebrew, and the full Bot image, the screen and teardown were run live. Results and commands are in [integrations-handoff.md](integrations-handoff.md#apple-container-live-check--2026-12-21). The text below is the earlier evaluation, written before the CLI was installed. Where it says "not checked against a live CLI", the live run has since covered run, exec, inspect, list, stop, delete, volume list and volume delete. Two things it did not know: Homebrew does ship the CLI now, and `container build` needs Rosetta unless `[build] rosetta = false` is set in `~/.config/container/config.toml`.
+
 This Mac is macOS 26.6.2 (build 25G83), arm64. `container` is not on `PATH`. It was not installed: the signed package needs an administrator password, and this evaluation did not run `sudo`.
 
 ## Install

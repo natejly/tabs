@@ -6,7 +6,8 @@ import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
 import { setupState, startSetup } from './setup.js'
-import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
+import { asksOf, doneAsk, skipAsk } from './asks.js'
+import { busyHeld, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
@@ -34,20 +35,20 @@ const boathouseBrowser: PluginManifest = {
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
   tools: [browserTool], hot: [], outbound: [],
   // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
-  defaultEnabled: true, suggestable: false, listed: true,
-  guide: "boathouse_browser browses in your own tabs (in the owner's app, or in a browser on the server when this Bot is set to run in the cloud, which keeps going when their laptop is closed), with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). When you need to be signed in somewhere, call request_login (site, why) to ask to use the owner's login. On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
+  everyBot: true, defaultEnabled: true, suggestable: false, listed: true,
+  guide: "boathouse_browser browses in your own tabs (in the owner's app, or on the server when this Bot runs in the cloud, which keeps going when their laptop is closed), with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>) or allows a request_login (site, why). On a sign-in wall call handoff (reason login); do not type credentials.",
   untrusted: [NAME],
   status: ready,
   provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (Chrome on the server computer, own profile)", impl: B.hostBrowser, status: ready }],
   settings: { fields: [
-    { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
-    { key: 'backend', kind: 'select', label: 'Where it runs', desc: "The default for every Bot; a Bot can override it in its Browser tab. The server (cloud) runs on the server computer, keeps going when your laptop is closed, and still shows in the Browser tab. Automatic uses this app while one is connected, and the server otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'app', label: "This computer's app (watch and take over)" }, { value: 'cloud', label: 'The server (cloud): runs on the server computer, keeps going when your laptop is closed' }], default: 'auto' },
-    { key: 'serverDiscovery', kind: 'select', label: 'List local dev servers', desc: 'Lists the servers listening on this computer on the New tab, with a Stop button. Turn off to stop scanning.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
-    { key: 'portForwarding', kind: 'select', label: 'Let linked servers forward this computer\'s dev-server ports (unverified)', desc: 'Off (default): no. Dev servers only: a server you linked may list the dev servers listening here and open them on its own localhost, through the link. Any port: it may also forward a port it types (127.0.0.1 only, 1024 and up). Needs a linked server (Devices); built against fakes. The tunnel itself is in the Devices plugin (devices/ports.ts).', options: [{ value: 'on', label: 'Dev servers only' }, { value: 'any', label: 'Any port' }, { value: 'off', label: 'Off' }], default: 'off' },
-    { key: 'terminalBrowserShim', kind: 'select', label: 'Pages a terminal command opens become tabs (unverified)', desc: 'Off (default): a command that opens a page does what it did before. On: terminals on a Linux server or on a linked computer get a BROWSER command that opens the page as a tab here. New terminals only; macOS terminals keep their own open.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'off' },
-    { key: 'phoneWatch', kind: 'toggle', label: 'Let a paired phone watch Bot browsers', desc: 'Off (default): only this computer sees a Bot\'s browser. On: a paired iPhone may watch it, one picture a second, read only (it can show a page you are signed in to). Not verified on a device yet.', default: false },
-    { key: 'phoneControl', kind: 'toggle', label: 'Let a paired phone take control of Bot browsers', desc: 'Off (default): a watching phone cannot click, type, answer dialogs or send files. On: it can, after it takes control of the browser (the Bot stops while it holds). Needs the setting above. Not verified on a device yet.', default: false },
-    { key: 'remoteSessionUrl', kind: 'text', label: 'Address other computers use to reach this server', desc: "Empty (default): a coding session that runs on another computer has no browser tool. Set it (a Tailscale or https address of this server, like http://100.99.2.50:4000) and that session's claude gets this Bot's browser through the server, with every call still asking you as usual. Not verified on a second computer yet.", default: '' },
+    { key: 'window', kind: 'select', label: 'Browser window', desc: 'Hidden runs in the background, so you cannot take over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
+    { key: 'backend', kind: 'select', label: 'Where it runs', desc: 'A Bot can choose its own. The server keeps going when your laptop is closed.', options: [{ value: 'auto', label: 'Automatic' }, { value: 'app', label: 'This computer' }, { value: 'cloud', label: 'The server' }], default: 'auto' },
+    { key: 'serverDiscovery', kind: 'select', label: 'List local dev servers', desc: 'Show servers running on this computer on the New tab.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
+    { key: 'portForwarding', kind: 'select', label: 'Share dev server ports with linked servers', desc: 'Lets a linked server open dev servers running here.', options: [{ value: 'on', label: 'Dev servers only' }, { value: 'any', label: 'Any port' }, { value: 'off', label: 'Off' }], default: 'off' },
+    { key: 'terminalBrowserShim', kind: 'select', label: 'Pages a terminal command opens become tabs', desc: 'Sign-in and dev server pages from a terminal open as tabs.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
+    { key: 'phoneWatch', kind: 'toggle', label: 'Let a paired phone watch Bot browsers', desc: 'A paired iPhone sees one picture a second, signed-in pages included.', default: false },
+    { key: 'phoneControl', kind: 'toggle', label: 'Let a paired phone take control of Bot browsers', desc: 'Needs watching on. The Bot pauses while the phone drives.', default: false },
+    { key: 'remoteSessionUrl', kind: 'text', label: 'Server address for other computers', desc: 'Gives coding sessions on other computers this Bot\'s browser. Empty means off.', default: '' },
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
@@ -95,9 +96,9 @@ const boathouseBrowser: PluginManifest = {
     async act(ctx, item, action) {
       const id = item.agentId
       if (item.id.startsWith(ASK_PREFIX)) return answer(ctx, item.id, action.id)
-      if (action.id === 'done') handBack(ctx, id)
+      if (action.id === 'done') { if (!doneAsk(ctx, id)) handBack(ctx, id) }
       else if (action.id === OFFER_ACTION) await useLogin(ctx, id)
-      else if (action.id === 'cancel') cancelHandoff(ctx, id)
+      else if (action.id === 'skip' || action.id === 'cancel') skipAsk(ctx, id) // 'cancel': a card posted before Skip existed
       else throw new HttpError(400, 'Unknown action')
     },
   },
@@ -139,6 +140,17 @@ const boathouseBrowser: PluginManifest = {
       pokeAll(ctx)
       return c.json({ held: holds(ctx, id, at) })
     })
+    // The page card's and tab bar's answers to a waiting handoff. A stale or repeated press is not an error: `ok` false.
+    app.post('/api/boathouse-browser/:id/ask', async (c) => {
+      const id = bot(c.req.param('id')).id
+      const { ask, action } = z.object({ ask: z.string().max(64), action: z.enum(['done', 'skip', 'login']) }).parse(await c.req.json().catch(() => ({})))
+      let ok = false
+      if (action === 'done') ok = doneAsk(ctx, id, ask)
+      else if (action === 'skip') ok = skipAsk(ctx, id, ask)
+      else if (asksOf(ctx, id).some((a) => a.id === ask && a.login)) { await useLogin(ctx, id); ok = true }
+      pokeAll(ctx)
+      return c.json({ ok })
+    })
     // The Browser tab's "Start browser": opens the Bot's browser (optionally on a public page the owner typed; the guard proxy still applies).
     app.post('/api/boathouse-browser/:id/open', async (c) => {
       const id = bot(c.req.param('id')).id
@@ -156,7 +168,7 @@ const boathouseBrowser: PluginManifest = {
       await shareSite(ctx, bot(c.req.param('id')).id, site)
       return c.json({ ok: true })
     })
-    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await ctx.plugins.call('chromeimport', 'revokeSite', bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) }))
+    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await signOutSite(ctx, bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) })) // its saved password too: this list does not show that one is left
     // Where this Bot's browser runs: its own pick over the global default. A running browser keeps going until it stops, unless nobody is using it (then it restarts where asked).
     app.get('/api/boathouse-browser/:id/backend', (c) => { const id = bot(c.req.param('id')).id; return c.json({ backend: overrideOf(ctx, id) ?? null, effective: backendOf(ctx, id), global: globalBackend(ctx), running: B.browsersOf(ctx).sessions.has(id) ? (B.browsersOf(ctx).sessions.get(id)!.l.desktop ? 'app' : 'cloud') : null, appConnected: relayOf(ctx).connected() }) })
     app.put('/api/boathouse-browser/:id/backend', async (c) => {

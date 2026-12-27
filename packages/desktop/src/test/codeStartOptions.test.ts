@@ -29,7 +29,7 @@ const has = (h: string, label: string) => h.includes(`aria-label="${label}"`)
 test('toCcOptions: nothing set sends nothing', () => {
   assert.equal(toCcOptions(EMPTY_CC), undefined)
   // blank text, whitespace lines, the default mode and unset selects are all "nothing"
-  assert.equal(cc({ mode: 'default', thinking: '', deny: '  \n \n', sysText: '   ', addDirs: '\n', env: '# only a comment\n', maxTurns: ' ', budget: '', autocompact: '' }), undefined)
+  assert.equal(cc({ mode: 'default', thinking: '', deny: '  \n \n', sysText: '   ', addDirs: '\n', env: '# only a comment\n', maxTurns: ' ', autocompact: '' }), undefined)
 })
 
 test('toCcOptions: every field maps to its CodeCcOptions key, trimmed and parsed', () => {
@@ -55,7 +55,6 @@ test('toCcOptions: every field maps to its CodeCcOptions key, trimmed and parsed
   assert.deepEqual(cc({ settings: '/x/settings.json' }), { settings: '/x/settings.json' })
   assert.deepEqual(cc({ settingSources: ['local', 'user'] }), { settingSources: ['user', 'local'] }, 'in Claude Code order')
   assert.deepEqual(cc({ maxTurns: ' 12 ' }), { maxTurns: 12 })
-  assert.deepEqual(cc({ budget: '2.5' }), { maxBudgetUsd: 2.5 })
   assert.deepEqual(cc({ autocompact: 'auto' }), { autocompact: 'auto' })
   for (const k of ['sandbox', 'bare', 'restricted', 'safeMode', 'disableSlashCommands', 'brief', 'promptSuggestions', 'forwardSubagentText', 'debug', 'strictMcp', 'continueLatest'] as const) {
     assert.deepEqual(cc({ [k]: true }), { [k]: true }, k)
@@ -64,9 +63,9 @@ test('toCcOptions: every field maps to its CodeCcOptions key, trimmed and parsed
 })
 
 test('toCcOptions: a full form', () => {
-  assert.deepEqual(cc({ mode: 'dontAsk', thinking: '16384', fallbackModel: 'claude-haiku-4-5', agent: 'reviewer', outputStyle: 'Learning', tools: ['Read'], deny: 'Bash(git push *)', sysText: 'Terse.', addDirs: '/a', pluginDirs: '/p', env: 'A=1', mcpConfig: '/m.json', settings: '/s.json', settingSources: ['project'], maxTurns: '5', budget: '3', autocompact: 'auto', sandbox: true, strictMcp: true }), {
+  assert.deepEqual(cc({ mode: 'dontAsk', thinking: '16384', fallbackModel: 'claude-haiku-4-5', agent: 'reviewer', outputStyle: 'Learning', tools: ['Read'], deny: 'Bash(git push *)', sysText: 'Terse.', addDirs: '/a', pluginDirs: '/p', env: 'A=1', mcpConfig: '/m.json', settings: '/s.json', settingSources: ['project'], maxTurns: '5', autocompact: 'auto', sandbox: true, strictMcp: true }), {
     mode: 'dontAsk', thinking: { type: 'enabled', budgetTokens: 16384 }, fallbackModel: 'claude-haiku-4-5', agent: 'reviewer', outputStyle: 'Learning', tools: ['Read'], disallowedTools: ['Bash(git push *)'], systemPrompt: { mode: 'append', text: 'Terse.' },
-    addDirs: ['/a'], pluginDirs: ['/p'], env: { A: '1' }, mcpConfig: '/m.json', settings: '/s.json', settingSources: ['project'], maxTurns: 5, maxBudgetUsd: 3, autocompact: 'auto', sandbox: true, strictMcp: true,
+    addDirs: ['/a'], pluginDirs: ['/p'], env: { A: '1' }, mcpConfig: '/m.json', settings: '/s.json', settingSources: ['project'], maxTurns: 5, autocompact: 'auto', sandbox: true, strictMcp: true,
   })
 })
 
@@ -79,7 +78,7 @@ test('line helpers: trimmed unique lines, NAME=value parsing, absolute paths', (
 
 test('checkCc: the rules the server checks show before sending', () => {
   assert.deepEqual(checkCc(EMPTY_CC), {})
-  assert.deepEqual(checkCc(form({ addDirs: '/ok\nC:\\Users\\me', pluginDirs: '/p', mcpConfig: '/m.json', settings: '/s.json', env: 'MY_FLAG=1\nDEBUG_LEVEL=2', maxTurns: '1000', budget: '0.5', deny: 'Bash(rm -rf *)' })), {})
+  assert.deepEqual(checkCc(form({ addDirs: '/ok\nC:\\Users\\me', pluginDirs: '/p', mcpConfig: '/m.json', settings: '/s.json', env: 'MY_FLAG=1\nDEBUG_LEVEL=2', maxTurns: '1000', deny: 'Bash(rm -rf *)' })), {})
   // paths
   assert.match(checkCc(form({ addDirs: '/ok\nrelative/dir' })).addDirs!, /Not an absolute path: relative\/dir/)
   assert.match(checkCc(form({ addDirs: '~/code' })).addDirs!, /not ~/)
@@ -99,7 +98,6 @@ test('checkCc: the rules the server checks show before sending', () => {
   assert.match(checkCc(form({ env: `BIG=${'x'.repeat(4001)}` })).env!, /too long/)
   // numbers
   for (const v of ['0', '1.5', '1001', '-3', 'x']) assert.ok(checkCc(form({ maxTurns: v })).maxTurns, `max turns ${v}`)
-  for (const v of ['0', '-1', '1000.5', 'x']) assert.ok(checkCc(form({ budget: v })).budget, `budget ${v}`)
   // sizes
   assert.match(checkCc(form({ deny: Array.from({ length: 51 }, (_, i) => `Bash(x${i})`).join('\n') })).deny!, /At most 50/)
   assert.match(checkCc(form({ deny: `Bash(${'x'.repeat(200)})` })).deny!, /over 200/)
@@ -122,7 +120,7 @@ test('CcStartOptions: selects for models, agents and output styles from the caps
   assert.match(h, /Claude Code asks before edits and commands/, "the chosen mode's hint")
   assert.ok(h.includes('>Read<') && h.includes('>Bash<'), 'a checkbox per reported tool')
   assert.ok(!h.includes('mcp__github__search'))
-  for (const l of ['Extra deny rules', 'Environment', 'Extra folders', 'Plugin folders', 'MCP config file', 'Settings file', 'Setting sources', 'Max turns', 'Budget (USD)']) assert.ok(h.includes(`>${l}<`), l)
+  for (const l of ['Extra deny rules', 'Environment', 'Extra folders', 'Plugin folders', 'MCP config file', 'Settings file', 'Setting sources', 'Max turns']) assert.ok(h.includes(`>${l}<`), l)
   for (const l of ['Sandbox', 'Bare', 'Restricted', 'Safe mode', 'Disable slash commands', 'Brief (SendUserMessage)', 'Prompt suggestions', 'Subagent text', 'Debug log', 'Only listed MCP servers', 'Continue the most recent conversation']) assert.ok(h.includes(l), l)
   assert.match(h, /costs a model call per turn/)
   assert.match(h, /runs in the current checkout/)

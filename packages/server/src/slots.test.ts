@@ -35,7 +35,7 @@ test('chosen: Bot override, then Settings, then the slot default', () => {
 test('status: an unknown id is "not installed"; get throws SlotError and never returns another provider', () => {
   const { ctx, cleanup } = mk([plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] }), plug('pb', { provides: [prov('search', 'b', { impl: { search: async () => 'B' } as never })] })], { search: 'a' })
   assert.deepEqual(ctx.slots.status('search'), { state: 'needs_connection', hint: 'no key', provider: 'a' })
-  assert.throws(() => ctx.slots.get('search'), (e: unknown) => e instanceof SlotError && /Web search provider "a" is not available: no key\. Choose another in Settings > Engines & Macs \(Dev mode\)\./.test(e.message))
+  assert.throws(() => ctx.slots.get('search'), (e: unknown) => e instanceof SlotError && /Web search provider "a" is not available: no key\. Choose another in Settings > Engines & plugins \(Dev mode\)\./.test(e.message))
   ctx.settings.put({ capabilities: { search: 'nope' } }, 'owner')
   assert.deepEqual(ctx.slots.status('search'), { state: 'error', error: 'not installed', provider: 'nope' })
   assert.throws(() => ctx.slots.get('search'), /"nope" is not available: not installed/)
@@ -59,7 +59,7 @@ test('status: a provider on a plugin the owner turned off says so, not "not inst
 
 test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Engines & Macs (Dev mode).' })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Engines & plugins (Dev mode).' })
   const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cons'] })
   assert.ok(!buildSnapshot(ctx, main).defs.some((d) => d.name === 'cons_tool'))
   cleanup()
@@ -166,7 +166,7 @@ test('a SlotError from a route is 503 provider_unavailable', async () => {
   assert.equal(r.status, 503)
   const b = (await r.json()) as { error: string; message: string }
   assert.equal(b.error, 'provider_unavailable')
-  assert.match(b.message, /Settings > Engines & Macs/)
+  assert.match(b.message, /Settings > Engines & plugins/)
   cleanup()
 })
 
@@ -184,7 +184,7 @@ test('no computer paired: the consumer hint has no provider advice and no platfo
   assert.doesNotMatch(h, /Choose or fix a provider|Not available on this platform/)
   cleanup()
   const b = mk([plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] }), plug('cons', { consumes: ['search'] })], { search: 'a' })
-  assert.match((b.ctx.plugins.status(b.ctx.plugins.get('cons')!) as { hint: string }).hint, /Choose or fix a provider in Settings > Engines & Macs \(Dev mode\)\./)
+  assert.match((b.ctx.plugins.status(b.ctx.plugins.get('cons')!) as { hint: string }).hint, /Choose or fix a provider in Settings > Engines & plugins \(Dev mode\)\./)
   b.cleanup()
 })
 
@@ -247,8 +247,8 @@ test('a client-slot provider resolves per request: darwin -> touchid, web -> pas
 
 test('auto reports "Choose one" on a tie between providers naming the same platform', async () => {
   const { app, ctx, cleanup } = routes([plug('t1', { provides: [prov('secure-approval', 'one', { platforms: ['darwin'] })] }), plug('t2', { provides: [prov('secure-approval', 'two', { platforms: ['darwin'] })] })])
-  assert.deepEqual(await slotRow(app, 'secure-approval', 'darwin').then((r) => [r.resolved, r.reason]), [undefined, 'Choose one in Settings > Engines & Macs (Dev mode)'])
-  assert.deepEqual(ctx.slots.resolve('secure-approval', { client: 'darwin' }), { reason: 'Choose one in Settings > Engines & Macs (Dev mode)' })
+  assert.deepEqual(await slotRow(app, 'secure-approval', 'darwin').then((r) => [r.resolved, r.reason]), [undefined, 'Choose one in Settings > Engines & plugins (Dev mode)'])
+  assert.deepEqual(ctx.slots.resolve('secure-approval', { client: 'darwin' }), { reason: 'Choose one in Settings > Engines & plugins (Dev mode)' })
   cleanup()
 })
 

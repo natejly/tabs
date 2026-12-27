@@ -125,7 +125,7 @@ test('poller: the position does not move past mail whose event was dropped, and 
   } finally { t.cleanup() }
 })
 
-test('A5: one routine over budget does not re-deliver the same mail to the other routine every poll', async () => {
+test('A5: one routine that has to wait does not re-deliver the same mail to the other routine every poll', async () => {
   const t = setup(Array.from({ length: 6 }, () => [text('q')]))
   try {
     const b = t.ctx.agents.create({ name: 'Bot B' } as never).id

@@ -1,6 +1,6 @@
 // boathouse-daemon: pair this computer with Boathouse servers and keep its daemon running. Run through bin/boathouse-daemon (any directory, no pnpm).
 //   join <url> <code> | join <boathouse://join link>   list   remove <url|number>   status   start   stop   restart   service install|uninstall|status   install-cli
-import { existsSync, lstatSync, mkdirSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -154,7 +154,7 @@ async function cmdJoin(f: Flags): Promise<number> {
     if (v.hint) out(`    ${v.hint}`)
     if (v.reason === 'timeout' && d.standalone) out(`    Daemon log: ${serviceInstalled(serviceSpec(f.dataRoot)) ? serviceSpec(f.dataRoot).logFile : join(f.dataRoot, 'logs', 'daemon.log')}`)
   }
-  if (allOk) out(`\nDone. On the server, this computer is listed in Settings > Connections > Paired devices and can run tools (host_shell and the rest) and coding sessions.`)
+  if (allOk) out(`\nDone. On the server, this computer is listed in Settings > Serving > Paired devices and can run tools (host_shell and the rest) and coding sessions.`)
   return allOk ? 0 : 1
 }
 
@@ -197,8 +197,8 @@ async function cmdRemove(f: Flags): Promise<number> {
   try {
     const r = await fetch(`${e.url}/api/devices/me`, { method: 'DELETE', headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(10_000) })
     await r.body?.cancel().catch(() => {})
-    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Connections > Paired devices.`)
-  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Connections > Paired devices.`) }
+    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Serving > Paired devices.`)
+  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Serving > Paired devices.`) }
   return 0
 }
 
@@ -312,6 +312,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isMain = (): boolean => { try { return !!process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } } // realpath: a server runs it through a link, /opt/tabs/current
+if (isMain()) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { err(`boathouse-daemon: ${(e as Error).message}`); process.exit(1) })
 }

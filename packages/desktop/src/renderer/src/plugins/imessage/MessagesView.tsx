@@ -88,7 +88,7 @@ export function MessagesView(_: { plugin: AppRow }) {
     <>
       <Sec title={t('Permissions')}>
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {perm && !available && <div className="card imsg-off"><strong>{t('Needs Tabs running on your Mac')}</strong>{perm.hint && <span className="hint">{perm.hint}</span>}</div>}
+        {perm && !available && <div className="card imsg-off"><strong>{t('Needs Tabs running on a Mac')}</strong>{perm.hint && <span className="hint">{perm.hint}</span>}</div>}
         {perm && (
           <ul className={`list${available ? '' : ' imsg-greyed'}`} aria-label={t('Permission status')}>
             {rows.map((r) => <PermissionRow key={r.key} row={r} hostApp={perm.status?.hostApp} />)}

@@ -8,7 +8,7 @@ import type { Entry } from '@boathouse/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
-import { installFake, init, Gate } from './fakesdk.js'
+import { fakeCodex, installFake, init, Gate } from './fakesdk.js'
 import { mem } from './memory.js'
 import { stop } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
@@ -63,17 +63,23 @@ test('a. "fix the failing test in login-app": starts, zero cards of any kind, in
   assert.match(r.out[0]!, /^Started session/)
   assert.deepEqual([r.cards.length, r.approvals.length], [0, 0])
   const s = sessions(w.ctx).list()[0]!
-  // Bot-started sessions default to a fresh worktree since 3648b9966 (security review); only owner-started ones may use the checkout itself.
+  // Bot-started sessions default to a fresh worktree since 0e0a17752 (security review); only owner-started ones may use the checkout itself.
   assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/'), !!s.madeWt, s.cwd !== w.repos['login-app']], ['login-app', undefined, true, true, true])
 }))
 
-test('b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched', () => world(async (w) => {
+test('b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched', async (t) => { t.after(fakeCodex()); await world(async (w) => {
   const r = await w.say('use codex to add a dark mode toggle, go hard', [['code', { action: 'start', repo: 'login-app', prompt: 'Add a dark mode toggle.', title: 'Dark mode', engine: 'codex', effort: 'go hard' }]])
   assert.match(r.out[0]!, /^Started session .* on Codex\. Codex has no effort setting/)
   assert.equal(r.approvals.length, 0)
   assert.equal(sessions(w.ctx).list()[0]!.engine, 'codex')
   assert.equal(w.ctx.agents.get(w.id)!.codingEngine, undefined)
-}))
+}) })
+
+test('b2. "use codex" with no Codex on this computer: nothing starts, no card, and the Bot is told how to install it and to ask before using Claude Code', async (t) => { t.after(fakeCodex({ missing: true })); await world(async (w) => {
+  const r = await w.say('use codex to add a dark mode toggle', [['code', { action: 'start', repo: 'login-app', prompt: 'Add a dark mode toggle.', title: 'Dark mode', engine: 'codex' }]])
+  assert.equal(r.out[0], 'Not started: Codex is not installed. Install it with `brew install codex` (or `npm i -g @openai/codex`), then run `codex login` in Terminal. Ask the owner whether to use Claude Code instead.')
+  assert.deepEqual([r.cards.length, r.approvals.length, sessions(w.ctx).list().length], [0, 0, 0])
+}) })
 
 test('c. a new folder is one Allow card; Allow starts it; nothing before', () => world(async (w) => {
   const fresh = mk('brand-new')

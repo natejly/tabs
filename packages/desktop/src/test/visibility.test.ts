@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { isSettledCard, decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle } from '../renderer/src/lib/visibility'
+import { isSettledCard, decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle, toolCalls, toolCallsPatch, zenPatch } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -49,7 +49,8 @@ test('simple chat hides thinking and routine noise; Dev mode shows all', () => {
   assert.equal(visibleEntry(session, true), false)
   const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
   assert.equal(visibleEntry(partial, false), false)
-  assert.equal(visibleEntry(partial, true), true)
+  assert.equal(visibleEntry(partial, true), false) // "When finished" holds in Dev mode too
+  assert.equal(visibleEntry(e({ kind: 'assistant_text', text: 'One.\n\nTwo', streaming: true }), true, true, false, true), true)
   for (const text of ['Working on it', 'On it.', 'Checking now', 'Working on it in the main chat']) {
     assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), false), false, text)
     assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), true), true, text)
@@ -127,7 +128,7 @@ test('NO_REPLY never shows: hidden entry, stripped text', async () => {
   const e = (text: string, streaming = false) => ({ seq: 1, entryId: 'e', agentId: 'a', createdAt: 1, updatedSeq: 1, body: { kind: 'assistant_text', text, streaming } }) as never
   assert.equal(visibleEntry(e('NO_REPLY'), true), false)
   assert.equal(visibleEntry(e('NO_', true), true), false)
-  assert.equal(visibleEntry(e('No problem', true), true), true)
+  assert.equal(visibleEntry(e('No problem'), true), true)
   assert.equal(replyText({ text: 'Done. NO_REPLY' }), 'Done.')
 })
 
@@ -254,4 +255,28 @@ test('sentRecord is one plain line with recipient and subject', () => {
   assert.equal(sentRecord(o({ to: ['Alex <alex@x.com>'], subject: 'Re: offsite plan' })), 'Sent to Alex — Re: offsite plan')
   assert.equal(sentRecord(o({ to: ['a@x.com', 'b@x.com'], preview: 'hello there' })), 'Sent to a@x.com +1 — hello there')
   assert.equal(sentRecord(o({ summary: 'Message to Sam' })), 'Sent — Message to Sam')
+})
+
+test('tool calls per surface keep what the old switches and filter meant', () => {
+  assert.equal(toolCalls({}, 'bot'), 'hidden')
+  assert.equal(toolCalls({}, 'code'), 'all')
+  const old = { showBotToolCalls: true, toolCallFilter: 'failures' } as const
+  assert.equal(toolCalls(old, 'bot'), 'failures')
+  assert.equal(toolCalls(old, 'code'), 'failures')
+  assert.equal(toolCalls({ toolCallFilter: 'failures' }, 'bot'), 'hidden')
+  // choosing on one surface leaves the other alone
+  const next = { ...old, ...toolCallsPatch('bot', 'all') }
+  assert.equal(toolCalls(next, 'bot'), 'all')
+  assert.equal(toolCalls(next, 'code'), 'failures')
+  assert.equal(toolCalls({ ...next, ...toolCallsPatch('code', 'hidden') }, 'code'), 'hidden')
+})
+
+test('Zen on and off again brings the failures choice back', () => {
+  const old = { showBotToolCalls: true, toolCallFilter: 'failures' } as const
+  const on = { ...old, ...zenPatch(old, true) }
+  assert.equal(on.toolCallFilter, 'zen')
+  const off = { ...on, ...zenPatch(on, false) }
+  assert.equal(off.toolCallFilter, 'all')
+  assert.equal(toolCalls(off, 'bot'), 'failures')
+  assert.equal(toolCalls(off, 'code'), 'failures')
 })

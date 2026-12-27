@@ -147,7 +147,7 @@ test('prompt carries the canvas guide for every Bot (part of Core), even with a 
 test('migration adds canvas to Bots with docs once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added
@@ -260,5 +260,36 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   assert.match(r.html, /url\(data:image\/png;base64,/)
   assert.ok(r.html.includes('https://e.com/y.png'))
   assert.equal(plain(r.html).includes(png.toString('base64')), false)
+  const large = `data:image/png;base64,${'A'.repeat(9 * 1_048_576)}` // a picture of several MB: one regex match over it overflows the stack
+  assert.equal(plain(`<img src="${large}"><p>a</p><img src="${large}"><img src="data:image/gif;base64,AAAA">`), '<img src="data:image/png;base64,..."><p>a</p><img src="data:image/png;base64,..."><img src="data:image/gif;base64,AAAA">')
   await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))
+
+test('embedImages reads every way markup names a picture, and leaves what is not a name alone', () => {
+  const D = 'data:image/png;base64,cGlj'
+  const run = (html: string) => { const r = embedImages(html, (p) => (/^(a|b|it's|a \(1\))\.png$/.test(p) ? { mime: 'image/png', bytes: Buffer.from('pic') } : undefined)); return [r.html, r.embedded, r.missing] }
+  for (const [html, out, n] of [
+    ['<img src=a.png>', `<img src=${D}>`, 1],
+    ['<IMG alt="x > y" SRC=a.png width=9>', `<IMG alt="x > y" SRC=${D} width=9>`, 1],
+    [`<img src="it's.png">`, `<img src="${D}">`, 1],
+    ['<img srcset="a.png 1x,b.png 2x" src="a.png">', `<img srcset="${D} 1x,${D} 2x" src="${D}">`, 3],
+    ["<source srcset='a.png, b.png 640w'>", `<source srcset='${D}, ${D} 640w'>`, 2],
+    ['<svg><image x="1" href="a.png"/><image xlink:href=\'b.png\'/><feImage href="a.png"/></svg>', `<svg><image x="1" href="${D}"/><image xlink:href='${D}'/><feImage href="${D}"/></svg>`, 3],
+    ['<video poster="a.png"></video>', `<video poster="${D}"></video>`, 1],
+    ['<img style="background:url(a.png)" data-src="b.png">', `<img style="background:url(${D})" data-src="${D}">`, 2],
+    ['<style>p{background:url( "a (1).png" )}i{background:url( b.png )}</style>', `<style>p{background:url( "${D}" )}i{background:url(${D})}</style>`, 2],
+    ['<script>pic.src = "a.png"</script>', `<script>pic.src = "${D}"</script>`, 1],
+  ] as const) assert.deepEqual(run(html), [out, n, []], html)
+  for (const html of ['<a href="a.png">open</a>', '<image href="#a"/>', '<img alt="the src=a.png one">', `<img srcset="${D} 2x" src=https://e.com/a.png>`, '<img src="">', `<script>x.innerHTML = '<img src="' + name + '">'</script>`]) assert.deepEqual(run(html), [html, 0, []], html)
+  const gone = '<img src=1.png><img srcset="2.png 2x, 3.png"><image href="4.png"/><video poster=5.png></video>'
+  assert.deepEqual(run(gone), [gone, 0, ['1.png', '2.png', '3.png', '4.png', '5.png']], 'each one is listed')
+})
+
+test('embedImages takes a hostile page in one go: text that only starts to name a picture, over and over', () => {
+  for (const part of ['url(', 'url("', "url('", 'url( ', 'src="', 'src= ', '<img ', '<img "', `<img "'`, '<img a="', '<img src=a ', '<img srcset="1 ']) for (const [open, close] of [['', ''], ['<img ', '>']]) {
+    const html = open + part.repeat(Math.floor(200_000 / part.length)) + close, from = process.cpuUsage()
+    embedImages(html, () => undefined)
+    const { user, system } = process.cpuUsage(from)
+    assert.ok(user + system < 1_000_000, `${open}${part} took ${Math.round((user + system) / 1000)} ms`) // about 20 ms, unless the time grows with the square of the length
+  }
+})

@@ -1,9 +1,14 @@
 import Foundation
 
 public struct OutboxFile: Codable, Equatable, Sendable {
+    /// The stored copy's name: numbered, so two files with one name can sit in one folder.
     public var name: String
     public var mime: String
-    public init(name: String, mime: String) { self.name = name; self.mime = mime }
+    /// The name the owner picked (nil in a queue saved by an older version).
+    public var original: String?
+    public init(name: String, mime: String, original: String? = nil) { self.name = name; self.mime = mime; self.original = original }
+    /// What the server and the Bot are told: never the stored copy's number.
+    public var shown: String { original ?? name.replacingOccurrences(of: #"^\d+-"#, with: "", options: .regularExpression) }
 }
 
 public struct OutboxItem: Codable, Equatable, Sendable, Identifiable {
@@ -229,7 +234,7 @@ public actor Outbox {
         for (i, f) in files.enumerated() {
             let name = "\(i)-\(Self.clean(f.name))"
             try? FileManager.default.copyItem(at: f.url, to: dir.appendingPathComponent(name))
-            stored.append(OutboxFile(name: name, mime: f.mime))
+            stored.append(OutboxFile(name: name, mime: f.mime, original: f.name))
         }
         let item = OutboxItem(messageId: messageId, agentId: agentId, text: text, images: images, attachmentFiles: stored, createdAt: now.timeIntervalSince1970 * 1000, replyTo: replyTo, mode: Self.name(mode))
         list.append(item)
@@ -321,8 +326,8 @@ public actor Outbox {
             do {
                 var item = list[idx]
                 for (i, f) in item.attachmentFiles.enumerated() where i >= item.uploaded.count {
-                    uploading = f.name
-                    let ref = try await sender.upload(agentId: item.agentId, fileURL: filesDir(item.messageId).appendingPathComponent(f.name), name: f.name, mime: f.mime)
+                    uploading = f.shown
+                    let ref = try await sender.upload(agentId: item.agentId, fileURL: filesDir(item.messageId).appendingPathComponent(f.name), name: f.shown, mime: f.mime)
                     guard let j = list.firstIndex(where: { $0.messageId == id }) else { break }
                     list[j].uploaded.append(ref); save()
                     item = list[j]

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeCaps, CodeControl, CodeEvent, CodeSession, CodeSetup } from '@boathouse/protocol'
 import type { MenuEntry } from '../renderer/src/ui'
 import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, compact, contextChip, ctxLine, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
-import { PartialRow, showSuggestion, StatusLine, SuggestionChip, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
+import { PartialRow, showSuggestion, StatusLine, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
 import { ElicitCard, elicitContent, elicitLink, elicitStart } from '../renderer/src/plugins/claude-code/tab/ElicitCard'
 import { Tasks } from '../renderer/src/plugins/claude-code/tab/Tasks'
 import { ToolThumbs } from '../renderer/src/plugins/claude-code/tab/ToolThumbs'
@@ -29,11 +29,10 @@ test('controls menu: every submenu and item, each one control op', () => {
   let dir = 0
   const menu = (o: Partial<CodeSession>, c: CodeCaps | null | undefined) => ccMenu({ s: s(o), caps: c, run: (x) => ops.push(x), addDir: () => dir++ })
   const items = menu({ ccMode: 'plan', cc: { thinking: { type: 'enabled', budgetTokens: 16384 }, autocompact: 'auto' } }, caps)
-  assert.deepEqual(labels(items), ['Mode · Plan mode', 'Thinking · 16k tokens', 'Output style · Explanatory', 'Fast mode', 'Auto-compact', '-', 'Compact now', 'Reload plugins', 'MCP servers', 'Add a folder…'])
-  const mode = group(items, 'Mode')
-  assert.deepEqual(mode.sub.map((x) => x !== 'sep' && x.label), ['Normal', 'Accept edits', 'Plan mode', "Don't ask"])
-  assert.deepEqual(mode.sub.map((x) => x !== 'sep' && 'checked' in x && x.checked), [false, false, true, false])
-  leaf(mode.sub, 'Accept edits').onSelect()
+  assert.deepEqual(labels(items), ['Plan mode', 'Thinking · 16k tokens', 'Output style · Explanatory', 'Fast mode', 'Auto-compact', '-', 'Compact now', 'Reload plugins', 'MCP servers', 'Add a folder…'])
+  const plan = leaf(items, 'Plan mode') as Leaf // the permission modes are the Permissions menu's
+  assert.equal(plan.checked, true)
+  plan.onSelect()
   const think = group(items, 'Thinking')
   assert.deepEqual(think.sub.map((x) => x !== 'sep' && x.label), ['Default', 'Adaptive', 'Off', '4k tokens', '16k tokens', '32k tokens'])
   assert.equal((leaf(think.sub, '16k tokens') as Leaf).checked, true)
@@ -54,7 +53,7 @@ test('controls menu: every submenu and item, each one control op', () => {
   leaf(items, 'Add a folder…').onSelect()
   assert.equal(dir, 1)
   assert.deepEqual(ops, [
-    { op: 'mode', value: 'acceptEdits' }, { op: 'thinking', value: 0 }, { op: 'thinking', value: null }, { op: 'thinking', value: 4096 }, { op: 'thinking', value: 32768 },
+    { op: 'mode', value: 'default' }, { op: 'thinking', value: 0 }, { op: 'thinking', value: null }, { op: 'thinking', value: 4096 }, { op: 'thinking', value: 32768 },
     { op: 'outputStyle', value: 'Learning' }, { op: 'fast', value: true }, { op: 'fast', value: false }, { op: 'autocompact', value: false }, { op: 'compact' }, { op: 'reloadPlugins' },
     { op: 'mcpReconnect', name: 'github' }, { op: 'mcpToggle', name: 'github', enabled: false }, { op: 'mcpToggle', name: 'linear', enabled: true },
   ])
@@ -65,7 +64,7 @@ test('controls menu: every submenu and item, each one control op', () => {
   assert.deepEqual(labels(group(running, 'Output style').sub), ['default'])
   assert.deepEqual(labels(group(running, 'MCP servers').sub), ['Loading…'])
   assert.deepEqual(labels(group(menu({}, null), 'MCP servers').sub), ['None reported'])
-  assert.equal(group(menu({}, null), 'Mode').label, 'Mode · Normal')
+  assert.equal((leaf(menu({}, null), 'Plan mode') as Leaf).checked, false)
   assert.equal(ccModeOf(s({ cc: { mode: 'acceptEdits' } })), 'acceptEdits')
   assert.equal(thinkingLabel({ thinking: { type: 'adaptive' } }), 'Adaptive')
 })
@@ -94,8 +93,6 @@ test('suggestion chip: only with an empty box and no turn; picking it hands the 
   assert.equal(showSuggestion({ suggestion: 'Run the tests' }, 'typing', false), false)
   assert.equal(showSuggestion({ suggestion: 'Run the tests' }, '', true), false)
   assert.equal(showSuggestion({}, '', false), false)
-  const h = html(createElement(SuggestionChip, { text: 'Run the tests', onPick: () => {} }))
-  assert.match(h, /data-testid="ct-suggest"/); assert.match(h, /Suggested/); assert.match(h, /Run the tests/)
 })
 
 test('bash mode: "!cmd" on a Claude Code session runs, anything else sends', () => {
@@ -204,7 +201,7 @@ test('model chip: Claude Code\'s own model list with a Default entry, and only t
 test('details: the Claude Code section shows the mode, options, caps, tokens, context and the setup', () => {
   assert.deepEqual(ccWords({ thinking: { type: 'adaptive' }, agent: 'planner', addDirs: ['/a'], debug: true, sandbox: true }), ['thinking adaptive', 'agent planner', '1 more folder', 'debug', 'sandbox'])
   const facts = html(createElement(CcFacts, { s: { ccMode: 'acceptEdits', cc: { debug: true } }, caps }))
-  for (const w of ['Accept edits', 'debug', '2.1.0', 'Explanatory', 'Tools', 'MCP servers', 'Slash commands', 'Agents', 'Skills', 'Plugins']) assert.ok(facts.includes(w), w)
+  for (const w of ['Auto-accept edits', 'debug', '2.1.0', 'Explanatory', 'Tools', 'MCP servers', 'Slash commands', 'Agents', 'Skills', 'Plugins']) assert.ok(facts.includes(w), w)
   assert.ok(!facts.includes('cache read') && !facts.includes('Context:'), 'tokens and context moved to Usage')
   assert.match(facts, /data-testid="dp-cc-tools"[^>]*>.*Tools.*>3</)
   assert.match(html(createElement(CcFacts, { s: {}, caps: undefined })), /Loading what Claude Code reports/)

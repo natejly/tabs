@@ -25,9 +25,10 @@ test('setup shows the starter shortcuts as key caps; See all shortcuts opens the
   await page.getByRole('button', { name: 'Skip setup' }).click()
 })
 
-test('Settings > Shortcuts lists every group from the same registry', async ({ page }) => {
-  await openSettingsPage(page, 'Shortcuts')
-  for (const g of ['Go to', 'Tabs', 'Layout', 'Chat', 'Coding session (the tab in front)']) await expect(page.getByRole('heading', { name: g, exact: true })).toBeVisible()
-  await expect(page.locator('.cheat-row', { hasText: 'New tab' }).locator('kbd').first()).toHaveText(/⌘\s?T|Ctrl\s?T/)
+test('Settings > Keybindings has one list, the one you can change', async ({ page }) => {
+  await openSettingsPage(page, 'Keybindings')
+  const row = page.locator('.settings-page').getByRole('button', { name: /New tab/ }).first()
+  await expect(row).toHaveText(/⌘\s?[NT]|Ctrl\s?\+?\s?[NT]/)
+  await expect(page.locator('.settings-page .cheat-row')).toHaveCount(0) // the read-only copy lives on the `?` sheet only
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/settings-${test.info().project.name}.png` }) }
 })

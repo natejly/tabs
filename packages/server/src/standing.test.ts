@@ -242,7 +242,7 @@ test('web_fetch / web_search: a trusted host skips the taint ask; untrusted host
     assert.deepEqual(ctx.settings.get().trustedDomains, ['example.org', 'other.io'])
     // web_search: gates until the provider host (Brave) is trusted
     assert.equal(webSearchTool.taintGate!({ query: 'x' }, c), true)
-    assert.equal(webSearchTool.rememberLabel!({}), 'Always allow api.search.brave.com')
+    assert.equal(webSearchTool.rememberLabel!({}), 'Always allow web search')
     webSearchTool.approved!({ query: 'x' }, { ...c, always: true })
     assert.ok(!ctx.settings.get().trustedDomains.includes('api.search.brave.com')) // approved only remembers the chat
     addTrustedSite(ctx, webSearchTool.alwaysSite!({ query: 'x' }, c)!)

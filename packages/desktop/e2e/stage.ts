@@ -16,7 +16,14 @@ export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 
   else if (name === 'Library') { await openNewTab(page); await page.getByTestId('ntp-more-library').click() } // Show library: the New tab becomes the Library tab
   else { await showChat(page); const c = shownChat(page).box; await c.fill('/screen'); await c.press('Enter') } // the New tab's "<Bot>'s computer" row opens the computer tab; the Computer panel is the /screen command
   await panel.waitFor()
+  if (name === 'Details') await openFolds(panel)
   return panel
+}
+
+/** Bot settings, Computer and logins and Past threads start folded in Details; specs look inside them, so they are opened here. */
+export async function openFolds(panel: Locator): Promise<void> {
+  const shut = panel.locator('.bd-fold-head[aria-expanded="false"]')
+  for (let n = await shut.count(); n > 0; n--) await shut.first().click()
 }
 
 /** ⌘T: the New tab (the rail has no + button), with its page showing. */

@@ -52,7 +52,7 @@ test('details panel: toggles, shows its sections, opens the diff from Changes, p
   else { await expect(panel).toHaveCount(0); await tab.getByTestId('ct-details-toggle').click() } // closed in a narrow one
   await expect(panel).toBeVisible()
   expect((await panel.boundingBox())!.width).toBeLessThan(300)
-  await expect(page.getByTestId('dp-machine')).toContainText('MacBook Pro')
+  await expect(page.getByTestId('ct-host')).toContainText('MacBook Pro') // the header names the computer; the panel doesn't repeat it
   await expect(page.getByTestId('dp-open-in')).toHaveCount(0) // no Open in Cursor row
   await expect(panel).not.toContainText('Open in')
   await expect(page.getByTestId('dp-add-script')).toContainText('Add project script')

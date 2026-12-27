@@ -30,7 +30,7 @@ export function groupRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/repos/:id/icon`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const f = await repoIcon(ctx, c.req.param('id'))
-    if (!f) return c.json({ error: 'No icon' }, 404)
+    if (!f) return c.body(null, 204) // most projects have none, and every row asks: a 404 would log an error in the app's console for each
     return new Response(fs.readFileSync(f.file), { headers: { 'content-type': f.type, 'cache-control': 'private, max-age=60', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } })
   })
 }

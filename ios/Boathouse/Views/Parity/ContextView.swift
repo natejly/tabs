@@ -157,8 +157,9 @@ private struct SourceRow: View {
                     Text(source.label).font(.subheadline).foregroundStyle(Theme.text).lineLimit(expanded ? nil : 1)
                     Spacer()
                     Text(formatTokens(source.tokens)).font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
-                    Text(pct(source.tokens, window)).font(.caption.monospacedDigit()).foregroundStyle(Theme.text3).frame(width: 36, alignment: .trailing)
+                    Text(pct(source.tokens, window)).font(.caption.monospacedDigit()).foregroundStyle(Theme.text3).frame(minWidth: 36, alignment: .trailing)
                 }
+                .frame(minHeight: Metrics.tap).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if expanded {

@@ -4,7 +4,7 @@ import { baseOf, dirOf } from './filetree'
 import { hideEmptyRuns } from './library'
 import { scoped } from './workspace'
 
-/** The Library tab's two layouts: the thumbnail grid ("Canvas") or a Finder-like folders-and-files list. */
+/** The Library tab's two layouts: the thumbnail grid ("Grid") or a Finder-like folders-and-files list. */
 export type LibraryView = 'canvas' | 'list'
 const KEY = 'boathouse.libraryView'
 
@@ -47,9 +47,10 @@ export function listEntries(items: readonly LibraryItem[], tree: TreeLike | null
 /** Breadcrumb segments for a folder path: `a/b` is `[a, a/b]`. */
 export const crumbs = (dir: string): { name: string; path: string }[] => dir.split('/').filter(Boolean).map((name, i, all) => ({ name, path: all.slice(0, i + 1).join('/') }))
 
-const KIND: Record<string, string> = { docx: 'Word document', doc: 'Word document', xlsx: 'Excel spreadsheet', xls: 'Excel spreadsheet', pptx: 'PowerPoint', ppt: 'PowerPoint', pdf: 'PDF document', md: 'Markdown', txt: 'Plain text', csv: 'CSV', json: 'JSON', html: 'HTML', png: 'PNG image', jpg: 'JPEG image', jpeg: 'JPEG image', gif: 'GIF image', webp: 'WebP image', svg: 'SVG image', heic: 'HEIC image', mp3: 'MP3 audio', m4a: 'Audio', wav: 'Audio', mp4: 'Video', mov: 'Video' }
+const KIND: Record<string, string> = { docx: 'Word document', doc: 'Word document', xlsx: 'Excel spreadsheet', xls: 'Excel spreadsheet', pptx: 'PowerPoint', ppt: 'PowerPoint', pdf: 'PDF document', md: 'Markdown', txt: 'Plain text', csv: 'CSV', json: 'JSON', html: 'HTML', png: 'PNG image', jpg: 'JPEG image', jpeg: 'JPEG image', gif: 'GIF image', webp: 'WebP image', svg: 'SVG image', heic: 'HEIC image', mp3: 'MP3 audio', m4a: 'Audio', wav: 'Audio', aac: 'Audio', flac: 'Audio', ogg: 'Audio', opus: 'Audio', aiff: 'Audio', mp4: 'Video', mov: 'Video', m4v: 'Video', webm: 'Video', mkv: 'Video', avi: 'Video' }
 /** The Kind column: "Word document", "Folder", "Canvas"; else the category ("Code", "Images"). */
 export function kindLabel(i: Pick<LibraryItem, 'kind' | 'title' | 'mime' | 'open'>): string {
+  if (i.open?.type === 'ui') return 'Widget'
   if (i.kind === 'canvas') return 'Canvas'
   if (i.kind === 'google') return /spreadsheet/.test(i.mime ?? '') ? 'Google Sheet' : /presentation/.test(i.mime ?? '') ? 'Google Slides' : 'Google Doc'
   const ext = /\.([a-z0-9]+)$/i.exec(i.title)?.[1]?.toLowerCase() ?? ''

@@ -14,7 +14,7 @@ const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:4'
 const ck = (host: string, name: string, over: Partial<ChromeCookie> = {}): ChromeCookie => ({ host, name, value: `fixture-${name}`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: Math.floor(Date.now() / 1000) + 86_400, ...over })
 
 test('real box browser: fixture cookies are injected over CDP, read back by CDP, replaced on re-import, and removed by revoke', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
-  const box = createDockerBox(IMAGE)
+  const box = createDockerBox(IMAGE, { lazyStart: true })
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
   Object.assign(box, { display, pipe: display.openPipe })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
@@ -62,7 +62,7 @@ test('real box browser: fixture cookies are injected over CDP, read back by CDP,
 })
 
 test('real box: Default/Cookies is a link into RAM, no regular cookie file is on disk, and the RAM file holds the DB after a setCookies', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
-  const box = createDockerBox(IMAGE)
+  const box = createDockerBox(IMAGE, { lazyStart: true })
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
   Object.assign(box, { display, pipe: display.openPipe })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)

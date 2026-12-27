@@ -114,6 +114,8 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
   if (id === 'claude-code') for (const f of found) { if (taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, arg: f.arg ?? '[arguments]', action: 'send', kind: f.source === 'builtin' ? 'engine' : f.source }) } // Claude Code's own commands (builtin) after the files: what it reports it has
   // Codex has no `/skill` command: its skills are named with `$name`, so the menu row writes that into the box.
   else if (id === 'codex') for (const f of found) { if (f.source !== 'skill' || f.invoke === 'agent' || taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, action: 'skill', kind: 'skill' }) }
+  // An ACP agent's own commands go to it as typed; its skills are named with `$name`.
+  else if (id === 'acp') for (const f of found) { if (taken.has(f.name)) continue; taken.add(f.name); rest.push(f.source === 'skill' ? { name: f.name, desc: f.desc, action: 'skill', kind: 'skill' } : { name: f.name, desc: f.desc, arg: f.arg, action: 'send', kind: 'engine' }) }
   return [...own, ...rest]
 }
 

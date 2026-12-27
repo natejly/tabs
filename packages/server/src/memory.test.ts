@@ -136,7 +136,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     mem(ctx).append(a, 'Owner is a vegetarian')
     await run(ctx, a, 'm1', 'go')
     const parent = claude.calls[0]!
-    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: )/.test((b as { text: string }).text)) // connection list, serving-model line and Web note have their own blocks
+    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: |You are the owner's personal assistant, and this chat is a text thread)/.test((b as { text: string }).text)) // connection list, serving-model line and Web note have their own blocks
     const pn = parent.tools.map((t) => (t as { name: string }).name)
     assert.ok(pn.includes('memory_note') && pn.includes('memory_recall'))
     assert.equal(parent.system.length, 3)
@@ -151,7 +151,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     ctx.agents.update(a, { plugins: ['core'] })
     claude['script'].push([text('plain')])
     await run(ctx, a, 'm2', 'again')
-    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: )/.test((b as { text: string }).text)).length, 3)
+    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: |You are the owner's personal assistant, and this chat is a text thread)/.test((b as { text: string }).text)).length, 3)
     assert.equal(out(ctx, a, 'k1')?.status, 'done')
   })
 })

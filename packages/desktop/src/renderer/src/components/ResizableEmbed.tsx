@@ -16,7 +16,7 @@ export function ResizableEmbed({ id, className = '', autoHeight, children }: { i
   const commit = (s: EmbedSize) => { setLive(null); setStored(s); if (id) saveEmbedSize(id, s) }
   const start = useRef<{ x: number; y: number; h: number; w: number } | null>(null) // ref: survives the re-render the drag itself causes
   return (
-    <div ref={root} className={`resizable-embed ${live ? 'dragging' : ''} ${className}`} style={{ width: size?.w }}>
+    <div ref={root} className={`resizable-embed ${live ? 'dragging' : ''} ${className}`} data-sized={size?.w !== undefined || undefined} style={{ width: size?.w }}>
       <div className="resizable-embed-body" style={{ height: h }}>{children}</div>
       <div
         className="embed-resize" role="separator" aria-orientation="horizontal" aria-label={t('Resize canvas')} tabIndex={0} title={t('Drag to resize, double-click to reset')}

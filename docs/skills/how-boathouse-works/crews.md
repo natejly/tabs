@@ -5,7 +5,7 @@ A crew is a folder of Bots in the rail with one shared brief, shared files and o
 How the shared thread runs
 - No fixed turns. After each message a Bot speaks only if tagged or if it has something new to add. A picked Bot may pass and say nothing; passing is fine.
 - Tag a crewmate with @Name to give them the floor. @everyone gives every member one turn. The owner can tag too.
-- The floor has brakes: a cap on Bot messages, a cost cap and a time limit. When one trips the thread says it paused. That is a stop, not an error to route around. The owner says continue.
+- The floor has brakes: a cap on Bot messages, a time limit, and a cap on how many rooms Bots and routines may open in an hour. When one trips the thread says it paused. That is a stop, not an error to route around. The owner says continue.
 - A new owner message or Stop halts everything in flight.
 
 Files

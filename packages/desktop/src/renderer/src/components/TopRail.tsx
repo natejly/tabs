@@ -46,11 +46,13 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const full = layout !== 'hidden' && (narrow || strip) // the Stage has the window; the chat is one of its tabs
   const members = selectedCrew ? selectedCrew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? []) : []
   void crews
-  const cols = layout === 'hidden' ? '1fr' : full ? 'auto 1fr' : left ? `${stageW}px 1fr` : `1fr ${stageW}px` // hidden: the pill is centred over the whole chat; the right controls overlay its end
+  const cols = layout === 'hidden' ? '1fr' : full ? 'auto 1fr' : left ? `${stageW}px 1fr` : `1fr calc(${stageW}px + var(--s-2) - var(--row-end, var(--s-2)))` // the window buttons (Windows, Linux) sit over the Stage's column, so the row ends before the panel does; hidden: the pill is centred over the whole chat; the right controls overlay its end
   const showDetails = () => { const id = selectedCrew?.id ?? selected?.id; if (id) openPanel(id, 'Details') } // a normal tab: opened, or focused if it is already there; a hidden Stage comes back with it in front
   const pillClick = full ? onChat : showDetails // Full has no chat on screen: its name is the way to it; Details stays in the menu
+  const pillShows = full ? 'Chat' as const : 'Details' as const
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
+  const ownArrows = webItem || (st.shown && st.items.find((i) => i.id === st.current)?.kind === 'newtab') // a page and the New tab have Back and Forward in their own toolbar
   const hist = useStageHistory((id) => { const i = st.items.find((x) => x.id === id); return !!i && bots.has(i.botId) })
   const profiles = useWebProfiles()
   const [plus, setPlus] = useState<{ x: number; y: number } | null>(null)
@@ -68,8 +70,8 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const pill = (
     <>
       {selectedCrew
-          ? <BotPillMenu crew={selectedCrew} members={members} onShow={pillClick} />
-          : selected && <BotPillMenu agent={selected} extra={full && bar?.url ? [{ label: `Ask ${selected.name} about this page`, icon: 'chat', onSelect: bar.act.ask }, { label: `Hand this tab to ${selected.name}`, icon: 'share', onSelect: bar.act.hand }] : []} onShow={pillClick} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+          ? <BotPillMenu crew={selectedCrew} members={members} onShow={pillClick} shows={pillShows} />
+          : selected && <BotPillMenu agent={selected} extra={full && bar?.url ? [{ label: `Ask ${selected.name} about this page`, icon: 'chat', onSelect: bar.act.ask }, { label: `Hand this tab to ${selected.name}`, icon: 'share', onSelect: bar.act.hand }] : []} onShow={pillClick} shows={pillShows} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
     </>
   )
   const rail = (
@@ -88,7 +90,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
         )}
         {layout === 'hidden' && openBtn}
         <div className="tr-right">
-          {layout !== 'hidden' && !webItem && <><Button variant="ghost" icon="arrowLeft" className="tr-hist" aria-label={t('Back')} tip="Back" shortcut={`${MOD}[`} disabled={!hist.back} onClick={() => emit('stage-history', { dir: -1 })} /><Button variant="ghost" icon="arrowRight" className="tr-hist" aria-label={t('Forward')} tip="Forward" shortcut={`${MOD}]`} disabled={!hist.forward} onClick={() => emit('stage-history', { dir: 1 })} /></>}
+          {layout !== 'hidden' && !ownArrows && <><Button variant="ghost" icon="arrowLeft" className="tr-hist" aria-label={t('Back')} tip="Back" shortcut={`${MOD}[`} disabled={!hist.back} onClick={() => emit('stage-history', { dir: -1 })} /><Button variant="ghost" icon="arrowRight" className="tr-hist" aria-label={t('Forward')} tip="Forward" shortcut={`${MOD}]`} disabled={!hist.forward} onClick={() => emit('stage-history', { dir: 1 })} /></>}
           {full && <><div className="tr-bot">{pill}</div></>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={(e) => { const kb = e.currentTarget.matches(':focus-visible'); setLayout(l); if (kb) setTimeout(() => document.querySelector<HTMLElement>('.tr-right .tr-layout')?.focus(), 60) }} />)} {/* the other layouts, one click each; ⌘⇧B cycles. The buttons remount per layout, so a keyboard user's focus moves to the first one instead of falling to the page */}
         </div>

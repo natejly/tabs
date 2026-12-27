@@ -61,8 +61,7 @@ export class Scheduler {
       if (r.reminder) void this.ctx.triggers.fireRoutine(r.id)
       else if (now - r.nextRunAt < CATCH_UP_MS) this.fire(r.id)
       else {
-        const a = this.ctx.agents.get(r.agentId)
-        if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `Routine "${r.name}" was due while the app was closed and was skipped.` })
+        this.ctx.triggers.missed(r)
         this.coll.put({ ...r, nextRunAt: this.jobs.get(r.id)?.nextRun()?.getTime() ?? null }) // so the next boot does not report it again
       }
     }
@@ -205,7 +204,7 @@ export class Scheduler {
   private fire(id: string, manual = false): void {
     const r = this.get(id)
     if (!r || (!this.ctx.agents.get(r.agentId) && !this.ctx.plugins.threadDriver(r.agentId))) return
-    // Bot routines run isolated; thread routines hand their prompt to the owning driver. fireRoutine handles overlap, budget, halt and errors.
+    // Bot routines run isolated; thread routines hand their prompt to the owning driver. fireRoutine handles overlap, pauses, halt and errors.
     void this.ctx.triggers.fireRoutine(id, undefined, { manual })
   }
 

@@ -116,14 +116,31 @@ export class Agents {
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     // An old client flipping Skip/Auto alone keeps the chat level honest: Skip is 'high', anything else drops the override.
-    if (patch.autonomy !== undefined) { if (next.autoBase === undefined) next.autoBase = a.autoMode !== false; next.autonomy = patch.autonomy }
+    if (patch.autonomy !== undefined) {
+      if (next.autoBase === undefined) next.autoBase = a.autoMode !== false
+      next.autonomy = patch.autonomy
+      if (patch.lasting && !patch.skipPermissions) { next.autonomyBase = patch.autonomy; next.autoBase = next.autoMode !== false } // Bot settings: this is the Bot's own value, not a per-chat pick
+    }
     else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
-    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins, a.plugins)
+    if (patch.plugins !== undefined) {
+      next.plugins = this.cleanPlugins(patch.plugins, a.plugins)
+      const off = a.pluginsOff?.filter((p) => !next.plugins!.includes(p)) // turned on again by anyone: no longer "off"
+      off?.length ? (next.pluginsOff = off) : delete next.pluginsOff
+    }
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
     this.hub.publish('agent', next)
     return next
+  }
+
+  /** The owner turned these off for this Bot: a connection made again later does not come back on. */
+  switchedOff(id: string, plugins: string[]): void {
+    const a = this.get(id)
+    if (!a || !plugins.length) return
+    const next = { ...a, pluginsOff: [...new Set([...(a.pluginsOff ?? []), ...plugins])] }
+    this.coll.put(next)
+    this.hub.publish('agent', next)
   }
 
   /** Per-surface "always" resolution. */
@@ -206,7 +223,7 @@ export class Agents {
   private dropModes(a: Agent): void {
     delete a.planMode // plan mode never carries into a new chat
     if (a.skipPermissions) return // Skip is the owner's setting: only an owner PATCH (audited) turns it off, never a restart, new chat or Start fresh
-    delete a.autonomy
+    if (a.autonomyBase) a.autonomy = a.autonomyBase; else delete a.autonomy
     a.autoMode = a.autoBase ?? a.autoMode !== false // a per-chat pick (Ask, Act, Skip) flips the flag as a side effect: the Bot's own value comes back; an explicit Normal stays
     delete a.autoBase
   }

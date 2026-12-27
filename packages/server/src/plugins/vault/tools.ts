@@ -18,7 +18,7 @@ export const requests = new Map<string, { agentId: string; name: string; kind: S
 export const VAULT_GUIDE = `Vault: saved secrets you can use but never read.
 - Write {{vault:name}} where the secret goes, in vault_http headers/body or a box_shell command; the server fills it in. Never ask the owner to type a secret in chat.
 - vault_list shows the names and where each may be used. If one is missing, call vault_request: the owner types it into a private card.
-- Logins, cards and contacts have fields: {{vault:name.field}} (password and card number by default). To type one into the browser, call vault_fill (name, field, optional page-map ref).
+- Logins, cards and contacts have fields: {{vault:name.field}} (password and card number by default). To type one into the browser, call vault_fill.
 - A secret only works on the tools and sites the owner allowed; each use may need approval.`
 
 /** The page the owner sees: first http(s) tab. ponytail: assumes one real tab; pick by focus if multi-tab filling matters. */

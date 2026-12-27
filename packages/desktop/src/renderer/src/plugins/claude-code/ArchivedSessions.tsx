@@ -28,13 +28,13 @@ export function ArchivedSessions() {
   const rows = useMemo(() => (list ?? []).filter((s) => archivedMatch(s, labels[s.repoId] ?? s.repoId, q)).sort((a, b) => b.archivedAt! - a.archivedAt!), [list, labels, q])
   return (
     <section className="stack gap-3" aria-label={t('Archived sessions')} data-testid="archived-sessions">
-      <SettingRow setting="archive.sessions" label={t('Archived sessions')} desc={t('Archived sessions are out of the Sessions list and search, and take no new messages from you, a Bot or a routine until you unarchive them.')}>
+      <SettingRow setting="archive.sessions" label={t('Archived sessions')} desc={t('Hidden from lists and search. Unarchive to use one again.')}>
         <input className="input" type="search" placeholder={t('Search')} aria-label={t('Search archived sessions')} value={q} onChange={(e) => setQ(e.target.value)} />
       </SettingRow>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {list === null && <Skeleton lines={3} />}
       {list !== null && !rows.length && <EmptyState title={q.trim() ? t('No archived sessions match') : t('Nothing archived')} desc={q.trim() ? undefined : t('Archive a session from its ... menu in the Sessions list.')} />}
-      <ul className="list compact">
+      {rows.length > 0 && <ul className="list compact">
         {rows.map((s) => (
           <li key={s.id} className="row gap" data-session={s.id}>
             <span className="grow stack">
@@ -45,7 +45,7 @@ export function ArchivedSessions() {
             <Button variant="ghost" size="sm" icon="trash" aria-label={`Delete ${s.title}`} onClick={() => setDel(s)} />
           </li>
         ))}
-      </ul>
+      </ul>}
       {del && (
         <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>{t('Cancel')}</Button><Button variant="danger" onClick={() => void deleteSession(del.id).then(() => { setDel(null); void load() }).catch(notifyError)}>{t('Delete')}</Button></>}>
           <p>{t('The session and its transcript are removed. This cannot be undone. Its worktree folder and branch stay on disk.')}</p>

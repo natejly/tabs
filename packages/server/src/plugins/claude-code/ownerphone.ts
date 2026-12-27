@@ -9,6 +9,19 @@ export const ownerOrPhone = (ctx: Ctx, c: { get(k: string): unknown; json(b: unk
   return row && !row.revokedAt && (row.platform === 'ios' || p?.platform === 'ios') ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
 }
 
+/** Only the owner's own app changes a session's permissions: a phone is refused even when an owner code gave it full control (its token acts as the owner, `via` its device row). */
+export const denyPhone = (ctx: Ctx, c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
+  const p = c.get('principal') as { kind: string; via?: string; platform?: string } | undefined
+  const ios = p?.platform === 'ios' || (!!p?.via && ctx.store<{ id: string; platform: string }>('devices').get(p.via)?.platform === 'ios')
+  return ios ? c.json({ error: 'Only the home device can do that' }, 403) : undefined
+}
+/** The same refusal for a path about to be relayed to a linked server, which sees the link's token and not the phone. Decoded first, as the router there does. */
+export const denyPhoneMode = (ctx: Ctx, c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, path: string): Response | undefined => {
+  let p = path
+  try { p = decodeURIComponent(path) } catch { /* not valid escapes: matched as sent */ }
+  return /\/mode\/*$/.test(p) ? denyPhone(ctx, c) : undefined
+}
+
 /** What a paired phone may ask of a session another server owns: exactly the routes it may use on this server's own sessions (P05a). Anything else stays owner only. */
 export const PHONE_APPROVAL_PATH = /^\/api\/approvals\/[^/]+\/resolve$/
 export const PHONE_SESSION_PATH = /^\/api\/claude-code\/sessions\/[^/]+\/(events|events\/stream|approval|send|steer|model|interrupt|send-held|queued\/\d+|attachments\/[\w-]+|media\/[\w.-]+|tool-images\/[\w.-]+)$/

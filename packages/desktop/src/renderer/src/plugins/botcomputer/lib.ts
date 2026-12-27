@@ -4,8 +4,8 @@ export type Autonomy = 'report' | 'workspace' | 'full'
 export interface HostChoice { id: string; label: string; online: boolean; server: boolean; alwaysOn: boolean; canHost: boolean; reason?: string }
 export interface ProcView { id: string; pid: number; command: string; startedAt: number; status: string; bg: boolean; tail?: string }
 export interface ComputerInfo {
-  settings: { autonomy: Autonomy; dailyUsd: number; dailyMinutes: number; quotaMb: number; dailySummary: boolean; paused?: { reason: 'usd' | 'minutes' | 'disk' } }
-  status: { home: string; isolation: 'sandbox' | 'policy'; diskMb: number; quotaMb: number; minutesToday: number; dailyMinutes: number; spentUsd: number; processes: ProcView[]; pending: number }
+  settings: { autonomy: Autonomy; dailyMinutes: number; quotaMb: number; dailySummary: boolean; paused?: { reason: 'minutes' | 'disk' } }
+  status: { home: string; isolation: 'sandbox' | 'policy'; diskMb: number; quotaMb: number; minutesToday: number; dailyMinutes: number; processes: ProcView[]; pending: number }
   levels: Record<Autonomy, { label: string; says: string }>
   hosts: HostChoice[]
   hostId: string
