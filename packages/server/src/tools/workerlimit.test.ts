@@ -122,7 +122,7 @@ test('private asks and follow-ups to one worker count too; another Bot has its o
   })
 })
 
-test('only the owner’s own words reset the count, and starts over an hour old are not counted', async () => {
+test('only the owner’s own words reset the count', async () => {
   await rig(new Delegator(), async ({ ctx, id }) => {
     await say(ctx, id, 'go')
     await settled(ctx, id)
@@ -132,12 +132,55 @@ test('only the owner’s own words reset the count, and starts over an hour old 
     await settled(ctx, id)
     assert.equal(workers(ctx, id).length, 3)
     assert.equal(notices(ctx, id), 1)
+  })
+})
 
-    ctx.db.prepare("UPDATE tasks SET data=json_set(data,'$.startedAt',?)").run(Date.now() - 3_600_001)
+test('starts over an hour old are not counted, starts inside the hour are, however long ago the owner wrote', async () => {
+  await rig(new Delegator(), async ({ ctx, id }) => {
+    await say(ctx, id, 'go')
+    await settled(ctx, id)
+    const ago = (min: number) => Date.now() - min * 60_000
+    // The owner's message is the oldest of all: only the window can leave a start out.
+    ctx.db.prepare("UPDATE entries SET data=json_set(data,'$.createdAt',?) WHERE kind='user_message'").run(ago(180))
+    const started = ctx.db.prepare("UPDATE tasks SET data=json_set(data,'$.startedAt',?) WHERE id=?")
+    for (const [i, min] of [61, 61, 59].entries()) started.run(ago(min), workers(ctx, id)[i]!.id)
     await say(ctx, id, 'a job finished', { initiator: 'task' })
     await settled(ctx, id)
-    assert.equal(workers(ctx, id).length, 6)
+    assert.equal(workers(ctx, id).length, 3 + 2) // the one inside the hour still takes a place
     assert.equal(notices(ctx, id), 1) // the owner has been told since they last wrote
+  })
+})
+
+test('another chat of the same Bot has its own count and its own notice', async () => {
+  await rig(new Delegator(), async ({ ctx, id }) => {
+    await say(ctx, id, 'go')
+    await settled(ctx, id)
+    const first = ctx.agents.get(id)!.currentSessionId, second = ctx.agents.fresh(id).currentSessionId
+    await say(ctx, id, 'a job finished', { initiator: 'task' }) // not the owner: a message of theirs would reset the count by itself
+    await settled(ctx, id)
+    for (const sid of [first, second]) {
+      assert.equal(workers(ctx, id).filter((x) => x.sessionId === sid).length, 3)
+      assert.equal(ctx.tx.page(id, undefined, 500, sid).filter((e) => e.body.kind === 'notice' && e.body.text === WORKERS_NOTICE.id).length, 1)
+    }
+  })
+})
+
+test('the owner’s tap on Retry runs the failed job in a chat at its limit, and starts a new count like a message', async () => {
+  const retried = { description: 'fix the footer', prompt: 'fix it' }
+  await rig(new Delegator((said) => [said.includes('The owner tapped Retry') ? ['task', retried] : job]), async ({ ctx, id }) => {
+    await say(ctx, id, 'go')
+    await settled(ctx, id)
+    const { task } = ctx.tasks.start(id, 'subagent', retried.description, undefined, { sessionId: ctx.agents.get(id)!.currentSessionId })
+    ctx.tasks.finish(task.id, 'failed', 'No tools ran', false, undefined, { tool: 'task', input: retried })
+    await say(ctx, id, 'a job finished', { initiator: 'task' })
+    await settled(ctx, id)
+    assert.equal(workers(ctx, id).length, 3 + 1) // held
+    assert.equal(notices(ctx, id), 1)
+
+    assert.equal(ctx.tasks.retry(task.id), true)
+    await settled(ctx, id)
+    assert.deepEqual(workers(ctx, id).slice(4).map((x) => [x.title, x.status]), [['fix the footer', 'done'], ['improve it', 'done'], ['improve it', 'done']]) // the job itself, then the chain up to the limit again
+    assert.equal(notices(ctx, id), 2) // and the owner is told again
   })
 })
 

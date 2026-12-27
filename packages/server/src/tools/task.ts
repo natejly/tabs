@@ -15,8 +15,8 @@ import { S, str, type ToolCtx, type ToolDef } from './types.js'
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-/** The brake on a chain of workers, where each result starts the next. A count, never money. Tests shrink it.
- *  `starts`: most workers, private asks and follow-ups one chat may start per rolling hour with no message from the owner in between. */
+/** The brake on a chain of workers, where each result starts the next. A count, never money. It caps the pace: a chain slower than this keeps going. Tests shrink it.
+ *  `starts`: most workers, private asks and follow-ups one chat may start per rolling hour with no message or Retry from the owner in between. */
 export const WORKER_LIMITS = { starts: 40 }
 const HOUR = 3_600_000
 export const WORKERS_NOTICE = msgOf('Paused: many background jobs in a row. Say continue to keep going.')
@@ -28,11 +28,14 @@ function takeStart({ ctx, t, turn }: ToolCtx): void {
   const run = turn.source === 'routine'
   const chat = run ? { id: t.agent.id, sid: t.agent.currentSessionId } : { id: t.tAgentId, sid: t.tSessionId || t.agent.currentSessionId }
   const owner = ctx.tx.lastOwner(chat.id, chat.sid)
-  const since = Math.max(Date.now() - HOUR, (run ? turn.startedAt : owner?.createdAt) ?? 0)
-  const n = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.sessionId === t.tSessionId && x.startedAt >= since).length
+  const rows = ctx.tasks.list(t.tAgentId)
+  // A tap on Retry is the owner acting too. Its call runs in the Bot's own chat, whichever thread the failed worker was from, so any tap on this Bot's workers counts.
+  const tap = run ? 0 : Math.max(0, ...rows.map((x) => x.retriedAt ?? 0))
+  const since = Math.max(Date.now() - HOUR, (run ? turn.startedAt : owner?.createdAt) ?? 0, tap)
+  const n = rows.filter((x) => x.kind === 'subagent' && x.sessionId === t.tSessionId && x.startedAt >= since).length
   if (n < WORKER_LIMITS.starts) return
   const msg = run ? RUN_NOTICE : WORKERS_NOTICE, text = fillMsg(msg)
-  if (!ctx.tx.after(chat.id, owner?.seq ?? 0).some((e) => e.sessionId === chat.sid && e.body.kind === 'notice' && e.body.text === text)) {
+  if (!ctx.tx.after(chat.id, owner?.seq ?? 0).some((e) => e.sessionId === chat.sid && e.createdAt >= tap && e.body.kind === 'notice' && e.body.text === text)) {
     ctx.tx.add(chat.id, chat.sid, { kind: 'notice', text, msg })
     ctx.audit.log('worker_brake', t.agent.id, { chat: t.tAgentId, starts: n })
   }
