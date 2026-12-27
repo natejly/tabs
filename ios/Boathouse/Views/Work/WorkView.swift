@@ -48,7 +48,7 @@ struct WorkView: View {
             snoozeButtons(s)
         }
         .parityChrome("Coding")
-        .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource()) }
+        .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource(), limited: state.limited) }
         .refreshable { await load() }
         .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(5)) } }
         .sheet(isPresented: $newSession) { NewCodeSessionSheet { Task { await load() } } }
@@ -180,10 +180,10 @@ struct WorkView: View {
 
     @ViewBuilder private var missionsSection: some View {
         Section {
-            Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty)
+            Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty).opacity(state.crews.crews.isEmpty ? 0.4 : 1)
             if let missionNote { Text(missionNote).font(.footnote).foregroundStyle(Theme.text3) }
             ForEach(missions.filter(\.isOpen)) { m in MissionRowView(m: m, crew: state.crew(m.crewId)?.name) { await load() } }
-        } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you.") }
+        } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you." + (state.crews.crews.isEmpty ? " Make a crew first." : "")) }
     }
 
     @ViewBuilder private var crewsSection: some View {
