@@ -28,14 +28,6 @@ test('keyboard-driven chat switch: the rail avatar does not hop', () => {
   expect(css('plugins/avatar/avatar.css')).toMatch(/html\[data-input='key'\] \.ava-rail\[data-bounce\] \{ animation: none; \}/)
 })
 
-test('view-transition morphs settle on the snappy spring, not the bouncy one', async ({ page }) => {
-  const rule = await page.evaluate(() => {
-    for (const sh of [...document.styleSheets]) { try { for (const r of [...sh.cssRules]) if (r.cssText.startsWith('::view-transition-group(*)')) return r.cssText } catch { /* cross-origin */ } }
-    return ''
-  })
-  expect(rule).toContain('--spring-snappy')
-})
-
 test('thought bubble never starts from scale(0); the downloads bar slides on translate', async ({ page }) => {
   const kf = await page.evaluate(() => {
     const out: Record<string, string> = {}

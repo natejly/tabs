@@ -57,8 +57,8 @@ const toList = (v: string | string[] | undefined): string[] | undefined => {
 
 export interface Parsed { name: string; description: string; allowedTools?: string[]; body: string }
 /** K1 spec validation. `folder` is the directory name the skill must match. */
-export function validateSkillMd(src: string, folder: string, max = MAX_BODY): Parsed {
-  if (src.length > max) throw new Error(`SKILL.md is larger than ${max} characters`)
+export function validateSkillMd(src: string, folder: string): Parsed {
+  if (src.length > MAX_BODY) throw new Error(`SKILL.md is larger than ${MAX_BODY} characters`)
   const { meta, body } = parseFrontmatter(src)
   const name = typeof meta.name === 'string' ? meta.name : ''
   const description = typeof meta.description === 'string' ? meta.description.trim() : ''
@@ -262,16 +262,16 @@ export class Skills {
     return { installed, failed }
   }
 
-  private validateDir(dir: string, folder: string, max?: number): Parsed {
+  private validateDir(dir: string, folder: string): Parsed {
     const f = path.join(dir, 'SKILL.md')
     if (!fs.existsSync(f)) throw new Error('No SKILL.md in that folder')
-    return validateSkillMd(fs.readFileSync(f, 'utf8'), folder, max)
+    return validateSkillMd(fs.readFileSync(f, 'utf8'), folder)
   }
 
   private place(srcDir: string, folder: string, source: Skill['source'], replace: boolean): Skill {
     let parsed: Parsed
     try {
-      parsed = this.validateDir(srcDir, folder, source === 'builtin' ? Infinity : undefined) // the limit is for skills from elsewhere: when the app's own guide outgrew it, every start skipped the rest of the core migrations
+      parsed = this.validateDir(srcDir, folder)
     } catch (e) {
       throw new HttpError(400, `Install failed because ${(e as Error).message}. Fix the skill and try again.`)
     }

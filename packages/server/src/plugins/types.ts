@@ -27,6 +27,8 @@ export interface IndexItem {
   untrusted?: { source?: string }
   /** Summary shown until a model one exists (default: first line of text). */
   fallback?: string
+  /** Files the item only points at (a skill's sections). ctx_search looks in them and names the one that matched; they are not part of `text`, so not of the summary or the size either. Read only by a search. */
+  files?(): { name: string; text: string }[]
 }
 
 export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
