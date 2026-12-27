@@ -177,12 +177,14 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const el = list.current
     if (!el) return
     const mark = () => { el.toggleAttribute('data-cut-l', el.scrollLeft > 1); el.toggleAttribute('data-cut-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 1) }
-    // A tab still sliding (FLIP's transform) widens scrollWidth, and nothing resizes when it lands: measure again then. Endless ones (spinner, dot) are not waited for.
-    const settled = () => { mark(); const moving = el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity); if (moving.length) void Promise.allSettled(moving.map((a) => a.finished)).then(mark) }
+    // A tab still sliding (FLIP's transform) widens scrollWidth, and nothing resizes when it lands: measure again then, and again if a new slide began meanwhile. Endless ones (spinner, dot) are not waited for.
+    // The end of a transition is no better moment by itself: a tab's fill fading out in the middle of a slide left the fade on for good.
+    let gone = false
+    const settled = () => { if (gone) return; mark(); const moving = el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity); if (moving.length) void Promise.allSettled(moving.map((a) => a.finished)).then(settled) }
     settled()
-    el.addEventListener('scroll', mark, { passive: true }); el.addEventListener('transitionend', mark)
+    el.addEventListener('scroll', mark, { passive: true }); el.addEventListener('transitionend', settled)
     const ro = new ResizeObserver(settled); ro.observe(el)
-    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('transitionend', mark); ro.disconnect() }
+    return () => { gone = true; el.removeEventListener('scroll', mark); el.removeEventListener('transitionend', settled); ro.disconnect() }
   }, [tabs.length])
   // Tabs slide to their new place when one opens, closes or moves (FLIP, lib/stripMotion.ts).
   const lefts = useRef(new Map<string, number>())

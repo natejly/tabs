@@ -215,3 +215,17 @@ test('a tab let go in the slot the others opened lands there, in or out of the g
   await is(['Ant', 'Dog', 'Cat', 'Bee'], ['Cat', 'Bee'])
   await drag(page, tab(page, 'Bee'), 0.4, await xAt(page.getByTestId('new-tab-btn'), 0.5)); await is(['Ant', 'Dog', 'Cat', 'Bee'], ['Cat'])
 })
+
+test('the fade on a cut-off strip goes when nothing is cut off, whatever ends while a tab slides', async ({ page }) => {
+  await open(page, ['Ant', 'Bee'])
+  await settled(page)
+  // Joining a group makes two tabs smaller: the last tab slides in, and the old front tab's fill ends its own transition on the way.
+  await strip(page).evaluate((s) => {
+    const last = [...s.querySelectorAll('.bs-tab')].at(-1)!
+    last.animate([{ transform: 'translateX(120px)' }, { transform: 'none' }], 200)
+    setTimeout(() => last.dispatchEvent(new TransitionEvent('transitionend', { bubbles: true, propertyName: 'background-color' })), 40)
+    setTimeout(() => last.animate([{ transform: 'translateX(120px)' }, { transform: 'none' }], 200), 150) // and the next one starts before the first is over
+  })
+  await expect(strip(page)).toHaveAttribute('data-cut-r', '') // the slide is what it measured
+  await expect(strip(page)).not.toHaveAttribute('data-cut-r', /.*/, { timeout: 2000 })
+})
