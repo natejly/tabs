@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
+import type { ChromeGrant } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { loadConfig } from '../../config.js'
 import { createCtx } from '../../ctx.js'
@@ -13,7 +14,9 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { snapshots } from '../backup/engine.js'
 import { deps as backupDeps, localBackups } from '../backup/index.js'
 import type { KeyStore } from '../backup/crypto.js'
+import { signOutEverywhere } from '../boathouse-browser/copy.js'
 import { putPasswords, secretsFor } from '../boathouse-browser/vault.js'
+import { encrypt } from '../chromeimport/sealed.js'
 import { sealWeb, openWeb } from '../chromeimport/webshare.js'
 import vault from './index.js'
 import { deps, resetKeys, vaultKey } from './secure.js'
@@ -74,12 +77,21 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
       return { status: r.status, json: (await r.json().catch(() => ({}))) as any }
     }
   }
-  const fill = (ctx = old.ctx) => {
-    upsert(ctx, { name: 'site', kind: 'login', fields: { username: 'owner', password: PW } })
-    upsert(ctx, { name: 'visa', kind: 'card', fields: { number: '4111 1111 1111 1111', cvc: '123' } })
-    putPasswords(ctx, bot, 'example.com', [{ origin: 'https://example.com', username: 'owner', password: PW }])
-    sealWeb(ctx, bot, 'example.com', [{ host: 'example.com', name: 'sid', value: 'cookie-value-1', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }], { fileKey: true })
+  const fillVault = (ctx = old.ctx) => {
+    upsert(ctx, { name: 'site', kind: 'login', fields: { username: 'owner', password: PW } }, byName(ctx, 'site'))
+    upsert(ctx, { name: 'visa', kind: 'card', fields: { number: '4111 1111 1111 1111', cvc: '123' } }, byName(ctx, 'visa'))
   }
+  const shareWeb = (ctx = old.ctx) => sealWeb(ctx, bot, 'example.com', [{ host: 'example.com', name: 'sid', value: 'cookie-value-1', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }], { fileKey: true })
+  const fillBot = (ctx = old.ctx) => {
+    putPasswords(ctx, bot, 'example.com', [{ origin: 'https://example.com', username: 'owner', password: PW }])
+    shareWeb(ctx)
+    ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g1', agentId: bot, site: 'example.com', importedAt: Date.now(), cookieCount: 1, status: 'active', machine: 'a Browser tab', expiresAt: Date.now() + 9e8, source: 'web-tab' })
+  }
+  const fill = (ctx = old.ctx) => { fillVault(ctx); fillBot(ctx) }
+  /** The key to the copy of a Bot's logins on its computer. Only a Mac with its key writes one again. */
+  const boxKey = (ctx = old.ctx) => ctx.store<{ id: string; agentId: string; k: string; at: number }>('chromeimport_keys').put({ id: bot, agentId: bot, k: encrypt(ctx, []).k, at: Date.now() })
+  /** The folder gets another path: its key is still in the Keychain, under the name of the old one. */
+  const rename = () => { const right = kc.items.get(nameOf(old.root))!; kc.items.delete(nameOf(old.root)); kc.items.set(nameOf('/the/old/path'), right); resetKeys(); return right }
   const backUp = async () => {
     assert.equal((await api(old.ctx)('PUT', '', { enabled: true, mode, passphrase: mode === 'passphrase' ? PASS : undefined, intervalHours: 24, keep: 14, targets: {} })).status, 200)
     const r = (await api(old.ctx)('POST', '/run', {})).json.lastRuns.local
@@ -105,8 +117,13 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
     password: fieldsOf(c, byName(c, 'site')!).password, card: fieldsOf(c, byName(c, 'visa')!).number,
     login: secretsFor(c, bot, 'https://example.com')[0]?.password, cookie: openWeb(c, bot, 'example.com')[0]?.value,
   })
-  return { kc, tmp, ctx: old.ctx, root: old.root, dest, repo, api, fill, backUp, newMac, restore, start, opened }
+  return { kc, tmp, ctx: old.ctx, root: old.root, dest, repo, api, fill, fillVault, fillBot, shareWeb, boxKey, rename, backUp, newMac, restore, start, opened }
 }
+// What a backup says. The vault's lines start with "The" (no entry opens) or "Some of the".
+const MAC = "saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them. If the data folder was renamed or moved, move it back, then back up again. If not, enter them again in the vault."
+const LINUX = "saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: their key is in a Mac's Keychain. To fix it, enter them again in the vault, or make the backup on that Mac."
+const BOTS = "Some logins saved for Bots can't be opened on this computer, so this backup can't open them either: "
+const AGAIN = "sign those Bots out of the sites in Settings > Browser or in the Bot's Details, then give them the logins again."
 const ALL = { password: PW, card: '4111 1111 1111 1111', login: PW, cookie: 'cookie-value-1' }
 
 test('a backup restored on a new Mac opens the vault, the logins Bots hold and their cookies; the folder can be renamed', async (t) => {
@@ -243,7 +260,7 @@ test('entries saved with another key are named as such; the rest open', async (t
   const s = setup(t)
   s.fill()
   secrets(s.ctx).put({ ...byName(s.ctx, 'site')!, id: 'stray', name: 'stray', sealed: `k1:${crypto.randomBytes(60).toString('base64')}` })
-  assert.match((await s.backUp()).message!, /^Some of the vault's saved passwords, cards and keys can't be opened with this computer's vault key/)
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC}`)
   s.newMac()
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
@@ -257,16 +274,120 @@ test('a key that opens nothing is called out by the backup itself, while the rig
   const name = nameOf(s.root), right = s.kc.items.get(name)!
   // The folder was renamed: its new path names an item that is not there.
   s.kc.items.delete(name); resetKeys()
-  const none = /^The vault's saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them\. If the data folder was renamed/
-  assert.match((await s.backUp()).message!, none)
+  assert.equal((await s.backUp()).message, `The vault's ${MAC}`)
   assert.equal(s.kc.items.size, 0, 'a backup never makes a key')
   // Using the vault there made a new key, which opens none of the old entries.
   s.kc.items.set(name, crypto.randomBytes(32).toString('base64')); resetKeys()
-  assert.match((await s.backUp()).message!, none)
+  assert.equal((await s.backUp()).message, `The vault's ${MAC}`)
+  assert.equal(await vault.backupSecrets!(s.ctx, () => {}), undefined, 'a wrong key is not put in the backup')
   // Moved back: the right key is found again and the next backup is whole.
   s.kc.items.set(name, right); resetKeys()
   assert.equal((await s.backUp()).message, undefined)
+  assert.deepEqual(await vault.backupSecrets!(s.ctx, () => {}), { key: right })
   // A Mac's folder on a computer with no Keychain.
   s.kc.on = false; resetKeys()
-  assert.match((await s.backUp()).message!, /their key is in a Mac's Keychain\. Make the backup on that Mac\.$/)
+  assert.equal((await s.backUp()).message, `The vault's ${LINUX}`)
+})
+
+test('after a rename, one value saved with the new key does not hide that the folder should go back', async (t) => {
+  const s = setup(t)
+  s.fill()
+  const right = s.rename()
+  s.shareWeb() // a Bot's shared login, saved again with no use of the vault: this makes the new key
+  assert.notEqual(vaultKey(s.ctx)!.toString('base64'), right)
+  assert.equal((await s.backUp()).message, `The vault's ${MAC}`)
+  // The same with one vault entry saved since.
+  upsert(s.ctx, { name: 'new', kind: 'password', value: 'saved after the rename' })
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC}`)
+})
+
+test("a Mac's folder on Linux: entries that open there are not called lost, and Bots' logins are named as what they are", async (t) => {
+  const s = setup(t)
+  s.fill(); s.boxKey()
+  s.kc.on = false; resetKeys()
+  assert.equal((await s.backUp()).message, `The vault's ${LINUX}`)
+  upsert(s.ctx, { name: 'new', kind: 'password', value: 'saved on Linux' })
+  assert.equal((await s.backUp()).message, `Some of the vault's ${LINUX}`)
+  // Everything entered again. Only the key to the copy on the Bot's computer is left: without a Keychain nothing writes that one again.
+  s.fill()
+  assert.deepEqual(s.opened(s.ctx), ALL)
+  const left = `${BOTS}their key is in a Mac's Keychain. To fix it, ${AGAIN}`
+  assert.equal((await s.backUp()).message, left)
+  const { warnings } = await s.restore()
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /^Some logins saved for Bots can't be opened in the restored folder: /)
+  // The advice works: signed out and given the logins again, there is nothing left to say.
+  await signOutEverywhere(s.ctx)
+  s.fillBot()
+  assert.equal((await s.backUp()).message, undefined)
+  assert.deepEqual(s.opened(s.ctx), ALL)
+})
+
+test("a Mac after a rename: with the vault filled again, only Bots' old logins are named, and moving the folder back is not advised", async (t) => {
+  const s = setup(t)
+  s.fill(); s.boxKey()
+  s.rename()
+  s.fillVault()
+  assert.equal((await s.backUp()).message, `${BOTS}the Keychain has no key that fits them. To fix it, ${AGAIN}`)
+  await signOutEverywhere(s.ctx)
+  s.fillBot()
+  assert.equal((await s.backUp()).message, undefined)
+  // Bots' logins alone, and none opens: there the move back does help.
+  const b = setup(t)
+  b.fillBot()
+  b.rename()
+  assert.equal((await b.backUp()).message, `${BOTS}the Keychain has no key that fits them. If the data folder was renamed or moved, move it back, then back up again. If not, ${AGAIN}`)
+})
+
+/** Overwrites the page `table` starts on, as a bad disk would. */
+function damage(ctx: Ctx, root: string, table: string): void {
+  const size = ctx.db.pragma('page_size', { simple: true }) as number
+  const page = ctx.db.prepare('SELECT rootpage FROM sqlite_master WHERE name = ?').pluck().get(table) as number
+  ctx.db.pragma('wal_checkpoint(TRUNCATE)')
+  const fd = fs.openSync(path.join(root, 'server.db'), 'r+')
+  try { fs.writeSync(fd, Buffer.alloc(size, 0xff), 0, size, (page - 1) * size) } finally { fs.closeSync(fd) }
+  ctx.db.pragma('shrink_memory') // or the old page is still read from memory
+  assert.throws(() => ctx.db.prepare(`SELECT data FROM ${table}`).all(), /malformed/)
+}
+const PART = /^Part of the saved data could not be read, so some passwords, cards and keys may not open from this backup\./
+
+test('a table that cannot be read leaves neither the backup nor the restored folder without the vault key', async (t) => {
+  const s = setup(t)
+  s.fill()
+  damage(s.ctx, s.root, 'canvas_versions') // nothing to do with the vault
+  assert.match((await s.backUp()).message!, PART)
+  s.newMac()
+  const { warnings } = await s.restore()
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /^Part of the restored data could not be read/)
+  assert.deepEqual(s.opened(s.start(s.dest)), ALL)
+})
+
+test('with the vault itself unreadable the key is kept, whatever else it fails to open', async (t) => {
+  const s = setup(t)
+  s.fill()
+  s.ctx.store<{ id: string; sealed: string }>('boathouse_browser_vault').put({ id: 'stray', sealed: `k1:${crypto.randomBytes(60).toString('base64')}` })
+  s.ctx.db.prepare("DELETE FROM chromeimport_websealed").run()
+  s.ctx.db.prepare("DELETE FROM boathouse_browser_vault WHERE id <> 'stray'").run()
+  const key = vaultKey(s.ctx)!.toString('base64')
+  damage(s.ctx, s.root, 'vault_secrets')
+  const lines: string[] = []
+  assert.deepEqual(await vault.backupSecrets!(s.ctx, (l) => void lines.push(l)), { key })
+  assert.equal(lines.length, 2)
+  assert.match(lines[0]!, /^Some logins saved for Bots/)
+  assert.match(lines[1]!, PART)
+})
+
+test('a wrong key that went along because the check was cut short does not stop this Mac from using its own', async (t) => {
+  const s = setup(t)
+  s.fill()
+  const right = s.rename()
+  assert.notEqual(vaultKey(s.ctx)!.toString('base64'), right)
+  damage(s.ctx, s.root, 'canvas_versions')
+  await s.backUp()
+  s.kc.items.set(nameOf(s.root), right); resetKeys() // moved back
+  const { warnings } = await s.restore(s.ctx)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /^Part of the restored data could not be read/)
+  assert.deepEqual(s.opened(s.start(s.dest)), ALL)
 })
