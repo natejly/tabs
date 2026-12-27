@@ -12,7 +12,7 @@ import type { BrowserState } from '../../lib/browserTab'
 import { CARD_FRAME_MS } from '../../lib/browserPeek'
 import { addrParts } from '../../lib/browserTab'
 import { presentTense } from '../../lib/browserTabs'
-import { pageActed, pageExpanded, pageItemId, pageShown, pageState, pageStateLabel, type PageState } from '../../lib/pageCard'
+import { actedPage, pageExpanded, pageItemId, pageShown, pageState, pageStateLabel, type PageState } from '../../lib/pageCard'
 import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button, Tip } from '../../ui'
 import './pagecard.css'
@@ -84,13 +84,14 @@ function openPage(_ownerId: string, e: BotWebEntry): void {
 function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { agents } = useApp()
   const bot = agents.find((a) => a.id === e.agentId)
+  const { entries, acts } = useBotWeb()
   const { done } = useBrowserStates()
   const { state, live } = useBrowserFeed(e.agentId, true)
   const needs = !!pendingFor(usePendingApprovals(), e.agentId)
-  const acted = pageActed(e, state?.tabId)
+  const acted = actedPage(entries, e.agentId, state?.tabId, acts) === e.key
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const ask = live ? askFor(state, tab) : undefined
-  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  const st = pageState({ asked: !!ask, held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held && acted, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
   return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} ask={ask} /> : null
 }
 

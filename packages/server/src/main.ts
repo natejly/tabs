@@ -6,6 +6,8 @@ import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
 import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
+import { IN_USE_EXIT } from '@boathouse/protocol/datalock'
+import { inUseText, lockDataRoot } from './datalock.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { keyForBase, localBaseFor } from './plugins/local/index.js'
@@ -26,6 +28,12 @@ if (split) log.error('server', `[server] ${split}`)
 loadEnvFiles()
 rememberEnvSecrets()
 const cfg = loadConfig()
+// Before the database is opened: recover() ends the jobs and replays the messages of a server that still runs.
+const lock = await lockDataRoot(cfg.dataRoot, cfg.port)
+if (lock.inUse) {
+  log.error('server', inUseText(cfg.dataRoot, lock.inUse.by))
+  process.exit(IN_USE_EXIT)
+}
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
 ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
@@ -69,6 +77,7 @@ const shutdown = async () => {
   closeExtra()
   server.close()
   ctx.db.close()
+  lock.release() // last: the next server starts the moment it is free
   process.exit(0)
 }
 process.on('SIGINT', () => void shutdown())
