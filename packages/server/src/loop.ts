@@ -24,7 +24,7 @@ import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, pruneImages, stubImages, stubSuperseded } from './transcript.js'
+import { afterFresh, EMPTY_REPLY, pruneImages, stubImages, stubSuperseded } from './transcript.js'
 import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -753,7 +753,7 @@ export class Loop {
         set.delete(side)
         this.answering(agent.id, q.messageId, false)
         if (!set.size) this.sides.delete(agent.id)
-        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : '(no reply)' }] as never }] })
+        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : EMPTY_REPLY }] as never }] })
         this.steerRead(side.sid)
         if (!this.hasActiveRun(agent.id) && !this.sides.has(agent.id)) ctx.agents.setStatus(agent.id, 'idle')
       }
@@ -1811,7 +1811,7 @@ export class Loop {
       // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
       const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       if (!replayed) { // a replayed message is already in the history, and its cards are already shown
-        this.put(signal, t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
+        this.put(signal, t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
         this.serverToolEntries(t, msg.content, snap, turn)
       }
       if (msg.stop_reason === 'pause_turn') continue
