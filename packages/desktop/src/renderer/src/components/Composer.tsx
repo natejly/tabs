@@ -14,7 +14,7 @@ import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOpti
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
-import { fileBytes } from '../lib/delivered'
+import { fileBlob } from '../lib/delivered'
 import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -27,7 +27,7 @@ import { useStage } from '../lib/stage'
 import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
-import { prepareImage } from '../lib/image'
+import { imageFile, prepareImage, splitForMessage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -130,9 +130,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       if (!f) return
       const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
       const was = !!card && cardInView(card)
-      // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
+      // Anything docked above the form (the plan, the chat rules, a banner) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there. The first one is the topmost.
       const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
-      const dh = dock ? Math.round(f.getBoundingClientRect().top - dock.getBoundingClientRect().top + parseFloat(getComputedStyle(dock).marginTop || '0')) : 0
+      const top = (el: Element) => el.getBoundingClientRect().top, line = w.querySelector('[data-gutter]') // a line in the free strip over the form (components/BackgroundWork): it comes and goes without moving the transcript, so its own height is not counted
+      const dh = dock ? Math.round(top(f) - top(dock) + parseFloat(getComputedStyle(dock).marginTop || '0') - (line ? top(line.nextElementSibling ?? f) - top(line) : 0)) : 0
       const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
       const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
       chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)
@@ -144,7 +145,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     ro.observe(chat)
     if (form) ro.observe(form)
     const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
-    const mo = new MutationObserver(() => { const d = w.querySelector('[data-chat-dock]'); if (d) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // the dock mounts and unmounts with the plan
+    const mo = new MutationObserver(() => { for (const d of w.querySelectorAll('[data-chat-dock]')) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // each mounts and unmounts on its own
     set()
     return () => { ro.disconnect(); mo.disconnect(); chat.style.removeProperty('--composer-h'); chat.style.removeProperty('--dock-h') }
   }, [isCrew])
@@ -338,6 +339,13 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       patch({ error: errText(e) })
     })
   }
+  const heldImages = useRef(images)
+  heldImages.current = images
+  const addDoc = (f: File, kind: Doc['kind']) => {
+    const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind, progress: 0, file: f }
+    setDocs((cur) => [...cur, doc])
+    startUpload(doc)
+  }
   const addFiles = async (files: File[]) => {
     setAttachErr(null)
     const errors: string[] = []
@@ -347,17 +355,16 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       const v = checkUpload(f)
       if (!v.ok) { errors.push(`${displayName(f.name)}: ${v.error}`); continue }
       if (isImg) { imgs.push(f); continue }
-      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
-      setDocs((cur) => [...cur, doc])
-      startUpload(doc)
+      addDoc(f, v.kind)
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
     setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
     const done = await Promise.allSettled(imgs.map((f) => prepareImage(f, settings.resizeImages !== false))) // one bad image must not drop the others
     setPreparing((n) => n - imgs.length)
-    const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
-    if (added.length) setImages((cur) => [...cur, ...added])
+    const { inline, files: rest } = splitForMessage(heldImages.current, done.flatMap((d, i) => (d.status === 'fulfilled' ? [{ image: d.value, file: imgs[i]! }] : [])))
+    if (inline.length) { const added = inline.map((x) => x.image); heldImages.current = [...heldImages.current, ...added]; setImages((cur) => [...cur, ...added]) }
+    for (const x of rest) addDoc(imageFile(x.image, x.file), 'image') // more pictures than one request takes: stored and named to the Bot
     const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
     if (bad) setError(errText(bad.reason))
   }
@@ -367,8 +374,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const addTextRef = useRef(addToText)
   addTextRef.current = addToText
   const attachLibrary = async (id: string) => {
-    const f = await fileBytes(id)
-    await add.current([new File([f.data], f.name, { type: 'application/octet-stream' })])
+    const f = await fileBlob(id)
+    await add.current([new File([f.blob], f.name, { type: 'application/octet-stream' })])
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary

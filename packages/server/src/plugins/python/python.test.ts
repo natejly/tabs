@@ -13,7 +13,8 @@ import { attachments, expire, materialize } from '../files/attach.js'
 import { diskFiles } from '../files/disk.js'
 import { createFile, files, fileTools } from '../files/tools.js'
 import python from './index.js'
-import { pythonTools, RUN_LIMITS } from './tools.js'
+import { outCap, pythonTools, RUN_LIMITS } from './tools.js'
+import { disk } from '../../uploads/blobs.js'
 
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z', 'base64')
 const mac = process.platform === 'darwin'
@@ -172,8 +173,24 @@ test('inputs: links, traversal, absolute and dot paths, folders and missing file
   for (const bad of ['link.txt', 'linkdir/outside.txt', '../outside.txt', outside, '.hidden/h.txt', 'dir', 'missing.txt', '', 'a\\b'])
     await assert.rejects(run({ script: 'pass', job: 'bad', inputs: [bad] }), /./, bad)
   await assert.rejects(run({ script: 'pass', job: 'bad', inputs: 'real.txt' }), /list/)
-  await assert.rejects(run({ script: 'pass', job: 'bad', inputs: Array(21).fill('real.txt') }), /at most 20/)
+  await assert.rejects(run({ script: 'pass', job: 'bad', inputs: Array(101).fill('real.txt') }), /at most 100/)
   assert.ok(!fs.existsSync(path.join(filesRoot, 'runs/bad/.in/real.txt')))
+})
+
+test('big files go in and come out whole; what a run may write follows the free disk', sec(120), async () => {
+  const size = 101 * 1_048_576, was = disk.free
+  put('film.bin', 'start'); fs.truncateSync(path.join(filesRoot, 'film.bin'), size) // sparse
+  const out = await run({ script: "import os, shutil\nprint(os.path.getsize('.in/film.bin'))\nshutil.copyfile('.in/film.bin', 'copy.bin')", job: 'big', inputs: ['film.bin'] })
+  assert.match(out, new RegExp(`Wrote .*runs/big/copy\\.bin \\(id [^,]+, 101\\.0 MB\\)[^]*stdout:\\n${size}`))
+  assert.equal(fs.statSync(path.join(filesRoot, 'runs/big/copy.bin')).size, size)
+  try {
+    const at = (gb: number) => { disk.free = () => gb * 1024 ** 3; return outCap(m.root) }
+    assert.deepEqual([at(1), at(10), at(900)], [200 * 1_048_576, 1024 ** 3, 2 * 1024 ** 3])
+    disk.free = () => 1024 ** 3
+    await assert.rejects(run({ script: 'pass', job: 'full', inputs: ['film.bin', 'film.bin'] }), /film\.bin is too large to pass in: inputs take at most 200\.0 MB together/)
+    await assert.rejects(run({ script: "for n in range(3): open(f'{n}.bin', 'wb').write(b'x' * (90 << 20))\nimport time; time.sleep(20)", job: 'huge' }), /stopped: size[^]*passed 200\.0 MB[^]*was removed/)
+    assert.deepEqual(fs.readdirSync(path.join(filesRoot, 'runs/huge')).filter((n) => !n.startsWith('.')), [])
+  } finally { disk.free = was }
 })
 
 test('the same job again keeps its folder; a rewritten output is a new version, an untouched one is left alone', sec(60), async () => {
@@ -257,7 +274,10 @@ except Exception as e: print('through link:', type(e).__name__)` })
   await assert.rejects(run({ job: 'links', script: 'pass', inputs: ['real.txt'] }), /not a plain folder/)
 })
 
-test('hostile archive: a zip bomb is stopped at the output cap and leaves nothing behind', { ...sec(120), skip }, async () => {
+test('hostile archive: a zip bomb is stopped at the output cap and leaves nothing behind', { ...sec(120), skip }, async (t) => {
+  const was = disk.free
+  disk.free = () => 2 * 1024 ** 3 // the cap is then 200 MB
+  t.after(() => { disk.free = was })
   const out = run({ job: 'bomb', script: bomb("z.writestr('zeros.bin', b'\\0' * (300 << 20))") + "\nzipfile.ZipFile(b).extractall('x')\nprint('extracted')" })
   await assert.rejects(out, /stopped: size/)
   const left = fs.readdirSync(path.join(filesRoot, 'runs/bomb'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.'))
@@ -386,9 +406,9 @@ test('red team: a failed run keeps nothing the scanner could adopt later: output
   await assert.rejects(tool('python_run').run({ description: 't', job: 'crash', script: "open('partial.txt', 'w').write('half')\nraise SystemExit(4)" }, c2), /exit 4[\s\S]*partial\.txt/)
   assert.equal(files(m.ctx).byPath({ id: bot.id, shared: false }, 'runs/crash/partial.txt')?.source, 'web')
   // more output files than the cap: the surplus is deleted, not left for the scanner
-  const out = await tool('python_run').run({ description: 't', job: 'many', script: "for i in range(30): open(f'f{i:02}.txt', 'w').write(str(i))" }, c2)
-  assert.match(out, /Not added to your files, and removed: f25\.txt: more than 25/)
-  assert.equal(onDisk(root, 'many').length, 25)
+  const out = await tool('python_run').run({ description: 't', job: 'many', script: "for i in range(205): open(f'f{i:03}.txt', 'w').write(str(i))" }, c2)
+  assert.match(out, /Not added to your files, and removed: f200\.txt: more than 200/)
+  assert.equal(onDisk(root, 'many').length, 200)
   diskFiles(m.ctx).reconcile({ id: bot.id, shared: false }, { author: 'owner' })
   assert.deepEqual(files(m.ctx).list(bot.id).filter((f) => f.path?.startsWith('runs/many/')).map((f) => path.basename(f.path!)).sort(), onDisk(root, 'many'))
   // a timeout: the same path

@@ -54,7 +54,10 @@ export interface PluginSnapshot {
 const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], fields: [], main: [] })
 
 /** Slots the shell no longer draws, with what to use instead (the rail foot is three fixed buttons: LG-RAIL). */
-export const RETIRED_SLOTS: Record<string, string> = { 'rail-nav': 'The rail foot is only New Bot, Library and Settings. Use a Settings page, the More menu or the `shell` slot instead.' }
+export const RETIRED_SLOTS: Record<string, string> = {
+  'rail-nav': 'The rail foot is only New Bot, Library and Settings. Use a Settings page, the More menu or the `shell` slot instead.',
+  'chat-status': 'What a chat waits on is one row above its message box (plugins/workers). Use the `chat-dock` slot, which sits there.',
+}
 /** The Dev mode console warning for a plugin that registers a retired slot, or null. */
 export const retiredSlotWarning = (pluginId: string, slot: string): string | null => (RETIRED_SLOTS[slot] ? `[plugins] "${pluginId}" registers the retired slot "${slot}": it is not drawn. ${RETIRED_SLOTS[slot]}` : null)
 

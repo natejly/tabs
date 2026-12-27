@@ -10,6 +10,7 @@ import { pageTitle } from './pageTab'
 import { lbAttrs, useImage } from './ToolThumbs'
 import { t } from '../../../../../shared/i18n'
 import { dragChipOut, stageChip } from '../../../lib/chipDrag'
+import { STAGE_MAX } from '../../../lib/fileDragOut'
 
 const AUTO_BYTES = 25 * 1024 * 1024
 const size = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
@@ -30,7 +31,7 @@ function useBlobUrl(sessionId: string, id: string, on: boolean, tries = 0): { ur
 const chipKey = (sessionId: string, id: string): string => `${id}-${sessionId}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
 export const mediaDrag = (sessionId: string, m: CodeMediaRef) => ({
   draggable: true as const,
-  onPointerEnter: () => stageChip(chipKey(sessionId, m.id), m.name, () => tabApi.media(sessionId, m.id)),
+  onPointerEnter: () => { if (m.size <= STAGE_MAX) stageChip(chipKey(sessionId, m.id), m.name, { path: tabApi.mediaPath(sessionId, m.id) }) },
   onDragStart: (e: DragEvent) => dragChipOut(e, chipKey(sessionId, m.id), m.name),
 })
 

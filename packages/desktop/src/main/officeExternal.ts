@@ -65,7 +65,8 @@ export function officeExternal(io: OfficeIo) {
     async open(rawName: unknown, data: unknown): Promise<{ id: string } | { error: string }> {
       const name = officeName(rawName)
       if (!name) return { error: 'Only Word, Excel and PowerPoint files can be opened this way' }
-      if (!(data instanceof Uint8Array) || data.length === 0 || data.length > MAX_BYTES) return { error: 'That file is empty or too large' }
+      if (!(data instanceof Uint8Array) || data.length === 0) return { error: 'That file is empty' }
+      if (data.length > MAX_BYTES) return { error: `That file is over ${MAX_BYTES / 1_048_576} MB, too large to open and watch from here. Save it with Save as, then open it.` }
       const id = randomBytes(12).toString('hex')
       const dir = path.join(root, id)
       const file = path.join(dir, name)

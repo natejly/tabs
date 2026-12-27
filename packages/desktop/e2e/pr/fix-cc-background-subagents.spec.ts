@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Background subagents (run_in_background is the default; the Agent result is only "Async agent launched") stay live in the tab: cards, the "N agents running" pill, then done on task_end.
+// Background subagents (run_in_background is the default; the Agent result is only "Async agent launched") stay live in the tab: cards, the "Waiting on ..." row, then done on task_end.
 // Event shapes are trimmed from a recorded session. The turn is over and the session process still open.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
@@ -51,25 +51,27 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
   return page.getByTestId('code-session')
 }
 
-test('two background agents show live after the turn ends, one finishes, the pill follows', async ({ page, env }) => {
+test('two background agents show live after the turn ends, one finishes, the row follows', async ({ page, env }) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events, state: 'open' })
   const scroll = tab.locator('.ct-scroll')
-  const pill = tab.getByTestId('ct-agents')
-  await expect(pill).toContainText('2 agents running', { timeout: 15_000 })
+  const row = tab.getByTestId('bgwork-row')
+  await expect(row).toContainText('Waiting on 2 subagents', { timeout: 15_000 })
   const group = scroll.getByTestId('tl-agentgroup')
   await expect(group).toContainText('2 working')
   await expect(group.locator('.tl-agent-time')).toBeVisible() // a running clock
-  await pill.locator('button').click() // scrolls to the cards and opens them
+  await row.getByTestId('bgwork-details').click()
+  await page.getByTestId('bgwork-item').filter({ hasText: 'Fix context ring UI' }).getByTestId('bgwork-show').click() // scrolls to the card, opening the group it sits in
   await expect(group.getByTestId('tl-agent')).toHaveCount(2)
   await expect(group.getByTestId('tl-agent').first()).toContainText('Fix context ring UI')
   // Agent A's task notification arrives.
   await page.evaluate(() => { const ev = (window as any).__ev; const n = ev.length; ev.push({ seq: n + 1, at: Date.now(), kind: 'task_end', toolUseId: 'A', status: 'completed', summary: 'Ring fixed and tested.' }) })
-  await expect(pill).toContainText('1 agent running', { timeout: 20_000 })
+  await expect(row).toContainText('Waiting on 1 subagent', { timeout: 20_000 })
   await expect(group).toContainText('1 working')
   await expect(group).toContainText('1 done')
   await expect(group.getByTestId('tl-agent').first()).toContainText('Ring fixed and tested.')
   await page.evaluate(() => { const ev = (window as any).__ev; ev.push({ seq: ev.length + 1, at: Date.now(), kind: 'task_end', toolUseId: 'B', status: 'failed', summary: 'Build broke.' }) })
-  await expect(pill).toHaveCount(0, { timeout: 20_000 })
+  await expect(row).toHaveCount(0, { timeout: 20_000 })
+  await scroll.getByRole('button', { name: /^Worked for/ }).click() // nothing of the turn runs any more, so its cards are behind its fold
   await expect(group).toContainText('1 failed')
 })

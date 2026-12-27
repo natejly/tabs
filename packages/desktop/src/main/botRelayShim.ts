@@ -84,7 +84,7 @@ export interface ShimHost {
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
   /** Start or stop recording this Bot tab to a file (main/webRecording.ts; the renderer encodes). */
-  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }>
+  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }>
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }
@@ -194,7 +194,7 @@ export class BotShim {
   /** The files a Bot may put in a file input: real files, not links, inside its own uploads or downloads folder (a link or `..` cannot lead out). */
   private staged(agentId: string, files: unknown): string[] {
     const roots = [this.host.uploadsDir?.(agentId), this.host.downloadsDir?.(agentId)].filter((r): r is string => !!r)
-    if (!roots.length || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    if (!roots.length || !Array.isArray(files) || !files.length) throw new Error('That file is not one the browser staged for this Bot')
     return files.map((f) => {
       try {
         if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')

@@ -12,14 +12,18 @@ const rows: Record<string, object> = {
   empty: { id: 'empty', name: 'e.txt', kind: 'txt', size: 0, text: '' },
   pdf: { id: 'pdf', name: 'r.pdf', kind: 'pdf', size: 9, text: 'words', blobId: 'b1' },
 }
+/** What the main process does with it: bytes as they are, a stored file from its address on the server (deliver.ts, streamed to disk). */
+type Handed = ArrayBuffer | { path: string }
+const written = async (d: Handed): Promise<number> => { if (d instanceof ArrayBuffer) return d.byteLength; held = false; return (await (await fetch(`http://x${d.path}`)).arrayBuffer()).byteLength }
+let held = true // whether the window itself had the bytes
 Object.assign(globalThis, {
   window: {
     addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, location: { search: '' },
     desktop: {
       environment: { platform: 'linux' },
       getServerConnection: async () => ({ url: 'http://x', token: 't' }),
-      saveDelivered: async (_id: string, name: string, data: ArrayBuffer) => { desk.saved = [name, data.byteLength]; return true },
-      revealDelivered: async (_id: string, name: string, data?: ArrayBuffer) => { if (!name) return false; desk.copied = data!.byteLength; return true },
+      saveDelivered: async (_id: string, name: string, data: Handed) => { desk.saved = [name, await written(data)]; return true },
+      revealDelivered: async (_id: string, name: string, data?: Handed) => { if (!name) return false; desk.copied = await written(data!); return true },
       revealPath: async (p: string) => { if (desk.local) desk.shown = p; return desk.local },
     },
   },
@@ -38,6 +42,7 @@ test('Save as: a file only the folder holds is saved with its bytes, not as 0 by
   assert.deepEqual(desk.saved, ['photos.zip', 5])
   await saveAs('pdf')
   assert.deepEqual(desk.saved, ['r.pdf', 5])
+  assert.equal(held, false, 'the window never holds a stored file: it can be any size')
   calls.length = 0
   assert.equal(new TextDecoder().decode((await fileBytes('note')).data), '# hi')
   assert.equal((await fileBytes('empty')).data.byteLength, 0, 'a file that is really empty stays empty')

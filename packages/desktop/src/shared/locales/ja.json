@@ -2933,7 +2933,6 @@
  "Run without sandbox on this Mac": "この Mac でサンドボックスなしで実行",
  "Run work on": "作業の実行場所",
  "Running": "実行中",
- "Running agents": "実行中のエージェント",
  "Running in a terminal": "ターミナルで実行中",
  "Running now": "実行中",
  "Running…": "実行中…",
@@ -4381,7 +4380,6 @@
  "{n} that look like secrets are left out": {
   "other": "シークレットのように見える {n} 件は除外されます"
  },
- "{n} {v1} running": "{n} {v1} が実行中",
  "{n}h": "{n}時間",
  "{n}h ago": "{n}時間前",
  "{n}m": "{n}分",

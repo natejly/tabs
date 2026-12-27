@@ -388,6 +388,7 @@
   "Always ⌘/Ctrl+Enter": "Always ⌘/Ctrl+Enter",
   "Ambition": "Ambition",
   "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.": "An agent that is not installed is skipped until you install it on this Mac. Sign in with its own login.",
+  "An answer takes at most 100 files, so the rest were not attached.": "An answer takes at most 100 files, so the rest were not attached.",
   "An image was too large and was removed from this conversation.": "An image was too large and was removed from this conversation.",
   "An open pull request on the session's branch links itself. Paste a link here for any other.": "An open pull request on the session's branch links itself. Paste a link here for any other.",
   "An update is ready": "An update is ready",
@@ -567,6 +568,7 @@
   "Background model": "Background model",
   "Background model (higher accuracy)": "Background model (higher accuracy)",
   "Background sessions": "Background sessions",
+  "Background task": "Background task",
   "Background tasks": "Background tasks",
   "Background work": "Background work",
   "Background workers": "Background workers",
@@ -1158,12 +1160,16 @@
   "Could not read pull requests": "Could not read pull requests",
   "Could not read that transcript.": "Could not read that transcript.",
   "Could not read the history of: {names}": "Could not read the history of: {names}",
+  "Could not read the output": "Could not read the output",
   "Could not read what Claude Code offers here: {capsErr}": "Could not read what Claude Code offers here: {capsErr}",
   "Could not read: {what}. Anything imported before was kept. Quit {name} and import again.": "Could not read: {what}. Anything imported before was kept. Quit {name} and import again.",
   "Could not save": "Could not save",
   "Could not set the default browser": "Could not set the default browser",
   "Could not sign in": "Could not sign in",
   "Could not stash the draft: storage is full.": "Could not stash the draft: storage is full.",
+  "Could not stop": "Could not stop",
+  "Could not stop {name}": "Could not stop {name}",
+  "Could not stop {what}": "Could not stop {what}",
   "Couldn't cancel that job": "Couldn't cancel that job",
   "Couldn't load the log.": "Couldn't load the log.",
   "Count as": "Count as",
@@ -2330,6 +2336,7 @@
   "Maximize": "Maximize",
   "May not be a memory": "May not be a memory",
   "May still be running": "May still be running",
+  "May still be running: {what}": "May still be running: {what}",
   "Maybe": "Maybe",
   "Me": "Me",
   "Me + Them": "Me + Them",
@@ -2877,6 +2884,7 @@
   "Only the ones I pick": "Only the ones I pick",
   "Only these models": "Only these models",
   "Only these variables reach the program, stored encrypted. Tabs's own keys never do.": "Only these variables reach the program, stored encrypted. Tabs's own keys never do.",
+  "Only this background work stops. The chat stays open.": "Only this background work stops. The chat stays open.",
   "Only this site is copied.": "Only this site is copied.",
   "Only when": "Only when",
   "Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.": "Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.",
@@ -3672,7 +3680,6 @@
   "Run {name} version {version}": "Run {name} version {version}",
   "Run {name}?": "Run {name}?",
   "Running": "Running",
-  "Running agents": "Running agents",
   "Running in a terminal": "Running in a terminal",
   "Running now": "Running now",
   "Running…": "Running…",
@@ -4045,6 +4052,7 @@
   "Show what is in Drive": "Show what is in Drive",
   "Show window": "Show window",
   "Show {name} in Finder": "Show {name} in Finder",
+  "Show {name} in the transcript": "Show {name} in the transcript",
   "Show {v0} earlier ({v1} not shown)": "Show {v0} earlier ({v1} not shown)",
   "Show {v0} more lines ({v1} left)": "Show {v0} more lines ({v1} left)",
   "Showing a preview of your unsaved edits. Save to see the exact pages.": "Showing a preview of your unsaved edits. Save to see the exact pages.",
@@ -4286,6 +4294,7 @@
   "Stop all": "Stop all",
   "Stop all Bots": "Stop all Bots",
   "Stop all agents": "Stop all agents",
+  "Stop all background work": "Stop all background work",
   "Stop and close": "Stop and close",
   "Stop and insert the words": "Stop and insert the words",
   "Stop dictation": "Stop dictation",
@@ -4305,6 +4314,8 @@
   "Stop with the error": "Stop with the error",
   "Stop {name}": "Stop {name}",
   "Stop {name} messaging Bots and changing shared memory": "Stop {name} messaging Bots and changing shared memory",
+  "Stop {n}": "Stop {n}",
+  "Stop {what}?": "Stop {what}?",
   "Stopped": "Stopped",
   "Stopped after repeated crashes{v0}.": "Stopped after repeated crashes{v0}.",
   "Stopped at the viewer's limit; Save has the whole file.": "Stopped at the viewer's limit; Save has the whole file.",
@@ -5014,6 +5025,7 @@
   "Waiting its turn": "Waiting its turn",
   "Waiting on you": "Waiting on you",
   "Waiting on {v0}": "Waiting on {v0}",
+  "Waiting on {what}": "Waiting on {what}",
   "Waiting to send": "Waiting to send",
   "Waits for this turn to end": "Waits for this turn to end",
   "Wake at": "Wake at",
@@ -5370,6 +5382,7 @@
   "password may be wrong": "password may be wrong",
   "pending": "pending",
   "picture": "picture",
+  "pid {n}": "pid {n}",
   "plugin: {plugin}": "plugin: {plugin}",
   "plugin@marketplace": "plugin@marketplace",
   "pnpm install": "pnpm install",
@@ -5469,6 +5482,7 @@
   "{listed} from Claude Code, updated {when}.": "{listed} from Claude Code, updated {when}.",
   "{memFreePct}% memory free · {diskFreeGb} GB disk free · load {cpuLoad}/core": "{memFreePct}% memory free · {diskFreeGb} GB disk free · load {cpuLoad}/core",
   "{memoryMB} MB": "{memoryMB} MB",
+  "{model} (inherited)": "{model} (inherited)",
   "{model} · {length} system blocks · {length2} tools · {length3} messages": "{model} · {length} system blocks · {length2} tools · {length3} messages",
   "{more} more": "{more} more",
   "{ms} ms a reading": "{ms} ms a reading",
@@ -5509,6 +5523,10 @@
     "other": "{n} accounts"
   },
   "{n} added": "{n} added",
+  "{n} background tasks": {
+    "one": "{n} background task",
+    "other": "{n} background tasks"
+  },
   "{n} calls": {
     "one": "{n} call",
     "other": "{n} calls"
@@ -5520,6 +5538,10 @@
   "{n} charts": {
     "one": "{n} chart",
     "other": "{n} charts"
+  },
+  "{n} commands": {
+    "one": "{n} command",
+    "other": "{n} commands"
   },
   "{n} connected": "{n} connected",
   "{n} conversations": "{n} conversations",
@@ -5565,10 +5587,15 @@
     "other": "{n} messages"
   },
   "{n} min": "{n} min",
+  "{n} monitors": {
+    "one": "{n} monitor",
+    "other": "{n} monitors"
+  },
   "{n} more did not fit. They come up next.": {
     "one": "{n} more did not fit. It comes up next.",
     "other": "{n} more did not fit. They come up next."
   },
+  "{n} more files are in this folder but not listed. The list holds up to 5,000.": "{n} more files are in this folder but not listed. The list holds up to 5,000.",
   "{n} ms": "{n} ms",
   "{n} new logins in {file}": {
     "one": "{n} new login in {file}",
@@ -5600,11 +5627,18 @@
     "one": "{n} step",
     "other": "{n} steps"
   },
+  "{n} subagents": {
+    "one": "{n} subagent",
+    "other": "{n} subagents"
+  },
   "{n} that look like secrets are left out": {
     "one": "{n} that looks like a secret is left out",
     "other": "{n} that look like secrets are left out"
   },
-  "{n} {v1} running": "{n} {v1} running",
+  "{n} workflows": {
+    "one": "{n} workflow",
+    "other": "{n} workflows"
+  },
   "{n}h": "{n}h",
   "{n}h ago": "{n}h ago",
   "{n}m": "{n}m",

@@ -10,7 +10,7 @@ import { FakeBox, FakeClaude, makeCtx, text } from '../../testutil.js'
 import { csv, docx, hello, pdf, png, xlsx, zip } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, content, expire, claim, type Attachment } from './attach.js'
 import { caps, diskFiles } from './disk.js'
-caps.files = 50 // these tests exercise the cap; the real one is 500
+caps.files = 50 // these tests exercise the cap; the real one is 5000
 
 const A = { authorization: 'Bearer tok' }
 const J = { ...A, 'content-type': 'application/json' }
