@@ -98,8 +98,10 @@ const question = (page: any, name: string): Locator => page.getByRole('dialog', 
 const typeIn = (box: Locator, text: string, press: string, ms = 60) => box.evaluate(async (el, { text, press, ms }) => {
   const ta = el.querySelector('textarea')!
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, text + ta.value); ta.dispatchEvent(new Event('input', { bubbles: true }))
-  await new Promise((r) => setTimeout(r, ms)); el.querySelector<HTMLElement>(press)!.click()
+  await new Promise((r) => setTimeout(r, ms)); (el.querySelector<HTMLElement>(press) ?? document.querySelector<HTMLElement>(press))!.click()
 }, { text, press, ms })
+/** A row of the open menu, as something typeIn can press: menus are drawn outside the panel. */
+const menuRow = async (page: any, name: string) => { await page.getByRole('menu').getByRole('menuitem', { name, exact: true }).evaluate((el: HTMLElement) => { el.dataset.pick = '' }); return '[data-pick]' }
 
 test('a click shows the file over the chat at its line, and Escape goes back to the link', async ({ page, env }, info) => {
   test.setTimeout(120_000)
@@ -416,6 +418,85 @@ test('Open preview in the Files menu asks before it closes an unsaved edit', asy
   await expect(title).toBeVisible()
   await expect(ask).toHaveCount(0)
   expect(readFileSync(file, 'utf8')).toBe(`// four\n${was}`)
+})
+
+test('a folder picked in the path asks before it closes an unsaved edit', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const file = join(wt, 'src', 'greeting.ts'), was = readFileSync(file, 'utf8')
+  const files = page.getByTestId('code-files'), editor = files.getByTestId('files-editor'), ask = question(page, 'Discard your changes?')
+  const beside = () => files.getByRole('button', { name: 'Entries beside src' }).click()
+  const toDocs = async () => { await beside(); await page.getByRole('menu').getByRole('menuitem', { name: 'docs', exact: true }).click() }
+  const inDocs = async () => { await expect(files).toHaveAttribute('data-open', 'tree'); await expect(files.locator('.fv-row[data-path="docs/guide.md"]')).toBeVisible() }
+  const edit = async () => { await linkIn(scroll, 'greeting.ts').click({ modifiers: ['ControlOrMeta'] }); await files.getByTestId('files-edit').click() }
+  // Autosave off: no keeps the edit, yes shows the folder.
+  await edit()
+  await files.getByRole('checkbox', { name: 'Autosave' }).click()
+  await typeIn(files, '// one\n', '.fv-path')
+  await toDocs()
+  await expect(ask).toBeVisible()
+  await shot(page, 'path-asks', info)
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(editor).toHaveValue(`// one\n${was}`)
+  await toDocs()
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await inDocs()
+  expect(readFileSync(file, 'utf8')).toBe(was)
+  // Autosave on: what was typed just before the pick is saved on the way, and nothing is asked.
+  await edit()
+  await files.getByRole('checkbox', { name: 'Autosave' }).click()
+  await beside()
+  await typeIn(files, '// two\n', await menuRow(page, 'docs'))
+  await inDocs()
+  await expect(ask).toHaveCount(0)
+  expect(readFileSync(file, 'utf8')).toBe(`// two\n${was}`)
+})
+
+test('another folder picked in the Files header asks before it closes an unsaved edit', async ({ page, env }, info) => {
+  test.skip(info.project.name.startsWith('small'), 'a narrow panel shows the tree or the file, never both')
+  test.setTimeout(120_000)
+  const outside = join(root, 'outside')
+  mkdirSync(outside); writeFileSync(join(outside, 'notes.txt'), 'notes\n')
+  const call = (method: string, path: string, body?: unknown) => fetch(`${env.url}/api/claude-code/host-folders${path}`, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const { id } = await (await call('POST', '', { path: outside })).json() as { id: string }
+  try {
+    const scroll = await boot(page, env)
+    const file = join(wt, 'src', 'greeting.ts'), was = readFileSync(file, 'utf8')
+    const files = page.getByTestId('code-files'), editor = files.getByTestId('files-editor'), scope = files.getByTestId('files-scope'), ask = question(page, 'Discard your changes?')
+    const show = async (name: string) => { await scope.click(); await page.getByRole('menu').getByRole('menuitem', { name, exact: true }).click() }
+    const shown = async () => { await expect(scope).toHaveText('outside'); await expect(files.locator('.fv-row[data-path="notes.txt"]')).toBeVisible() }
+    await linkIn(scroll, 'the folder').click()
+    const divider = page.getByRole('separator', { name: /^Resize (columns|Stage)$/ }).filter({ visible: true }).last()
+    await divider.focus()
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft') // room for the tree beside the file
+    const edit = async () => { await files.locator('.fv-row[data-path="src/greeting.ts"]').click(); await files.getByTestId('files-edit').click() }
+    // Autosave off: no keeps the edit and the folder, yes shows the other one. The folder already shown closes nothing, so it asks nothing.
+    await edit()
+    await files.getByRole('checkbox', { name: 'Autosave' }).click()
+    await typeIn(files, '// one\n', '.fv-path')
+    await show('outside')
+    await expect(ask).toBeVisible()
+    await shot(page, 'folder-asks', info)
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    await expect(editor).toHaveValue(`// one\n${was}`)
+    await show('Worktree')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(ask).toHaveCount(0)
+    await expect(editor).toHaveValue(`// one\n${was}`)
+    await show('outside')
+    await ask.getByRole('button', { name: 'Discard' }).click()
+    await shown()
+    expect(readFileSync(file, 'utf8')).toBe(was)
+    // Autosave on: what was typed just before the pick is saved on the way, and nothing is asked.
+    await show('Worktree')
+    await edit()
+    await files.getByRole('checkbox', { name: 'Autosave' }).click()
+    await scope.click()
+    await typeIn(files, '// two\n', await menuRow(page, 'outside'))
+    await shown()
+    await expect(ask).toHaveCount(0)
+    expect(readFileSync(file, 'utf8')).toBe(`// two\n${was}`)
+  } finally { await call('DELETE', `/${id}`) }
 })
 
 test('a link still being looked up opens nothing over the tab chosen since', async ({ page, env }) => {

@@ -315,7 +315,7 @@ const readW = (): number => { try { return clampTreeW(Number(localStorage.getIte
 const EXPAND_CAP = 150 // Expand all reads at most this many folders; ignored ones are skipped
 
 /** Files view of the coding tab: the session worktree as a tree (folders load as they open; the open ones are remembered per worktree; single-folder runs show as one row) with a file preview the owner can edit and save back. `.git` is never listed and ignored files are hidden until asked. */
-function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left side (the folder switcher); absent: the word Files. */ head?: ReactNode }) {
+function FilesTree({ session, setDirty, head, leaveOpen }: TabCtx & { /** The header's left side (the folder switcher); absent: the word Files. */ head?: ReactNode; /** For the switcher, whose pick remounts this tree: asks the open file whether it may be left. */ leaveOpen?: LeaveFile }) {
   const id = session.id
   const host = id.startsWith(HOST) // a host folder outside the workspace: read only, no search, no chat mentions
   const cwd = session.cwd.replace(/\/$/, '')
@@ -324,6 +324,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   const onDirty = useCallback((d: boolean) => { dirty.current = d; setDirty?.(d) }, [setDirty])
   const leaving: LeaveFile = useRef(null)
   const leave = useCallback(async () => !dirty.current || !leaving.current || leaving.current(), [])
+  useEffect(() => { if (!leaveOpen) return; leaveOpen.current = leave; return () => { leaveOpen.current = null } }, [leave, leaveOpen])
   const [ignored, setIgnored] = useState(false)
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(() => new Set(readOpen(cwd)))
@@ -435,7 +436,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: t('Could not download'), body: errText(x), confirmLabel: t('OK') }))
   const here = filesHere && typeof window.desktop?.openInEditor === 'function'
   const listDir = async (dir: string): Promise<FileEntry[]> => { const n = nodes[dir]; return n && typeof n === 'object' && 'entries' in n ? n.entries : (await viewApi.files(id, dir, ignored)).entries }
-  const goTo = (e: FileEntry) => { if (e.kind !== 'dir') return void pick(e.path); setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
+  const goTo = async (e: FileEntry) => { if (e.kind !== 'dir') return pick(e.path); if (!(await leave())) return; setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
   const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
   const openMenu = (ev: React.MouseEvent, e: FileEntry) => {
     ev.preventDefault()
@@ -513,7 +514,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
       {hidden && <Tip label={t('Show the file tree (Cmd+F searches it)')}><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label={t('Show file tree')} onClick={() => setHidden(false)} /></Tip>}
-      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} leaving={leaving} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={(e) => void goTo(e)} path={sel} line={line} onDirty={onDirty} leaving={leaving} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e, menu.copyable)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )
@@ -529,13 +530,15 @@ export default function FilesView(props: TabCtx) {
   const reload = useCallback(() => hostApi.list().then(setFolders, () => setFolders([])), [])
   useEffect(() => { void reload() }, [reload])
   useEffect(() => { void isRemoteServer().then((r) => setCanAdd(!r && typeof window.desktop?.pickFolder === 'function')) }, [])
+  const leaveOpen: LeaveFile = useRef(null)
+  const show = async (to: string | null) => { if (to === at || !leaveOpen.current || (await leaveOpen.current())) setAt(to) }
   const cur = at ? folders.find((f) => f.id === at) : undefined
   useEffect(() => { if (at && folders.length && !cur) setAt(null) }, [at, cur, folders.length]) // a folder removed elsewhere: back to the worktree
   const add = async () => {
     setErr(null)
     const p = await window.desktop.pickFolder().catch(() => null)
     if (!p) return
-    try { const f = await hostApi.add(p); await reload(); setAt(f.id) } catch (e) { setErr(errText(e)) }
+    try { const f = await hostApi.add(p); await reload(); await show(f.id) } catch (e) { setErr(errText(e)) }
   }
   const remove = async (f: HostFolder) => {
     if (!(await askConfirm({ title: t('Stop showing {name}?', { name: f.label }), body: t('{path} is no longer readable from Tabs. Nothing on disk changes.', { path: f.path }), confirmLabel: t('Remove') }))) return
@@ -543,8 +546,8 @@ export default function FilesView(props: TabCtx) {
     setAt(null); void reload()
   }
   const items: MenuEntry[] = [
-    { label: t('Worktree'), icon: 'branch', onSelect: () => setAt(null) },
-    ...folders.map((f) => ({ label: f.label, icon: 'folder' as const, onSelect: () => setAt(f.id) })),
+    { label: t('Worktree'), icon: 'branch', onSelect: () => void show(null) },
+    ...folders.map((f) => ({ label: f.label, icon: 'folder' as const, onSelect: () => void show(f.id) })),
     ...(canAdd ? ['sep' as const, { label: t('Add a folder…'), icon: 'plus' as const, onSelect: () => void add() }] : []),
     ...(cur ? [{ label: t('Remove {name}', { name: cur.label }), icon: 'x' as const, onSelect: () => void remove(cur) }] : []),
   ]
@@ -554,6 +557,6 @@ export default function FilesView(props: TabCtx) {
   const shown: TabCtx['session'] = cur ? { ...session, id: `${HOST}${cur.id}`, cwd: cur.path, machineId: undefined, live: false } : session
   return <>
     {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-    <FilesTree key={shown.id} {...props} session={shown} head={head} />
+    <FilesTree key={shown.id} {...props} session={shown} head={head} leaveOpen={leaveOpen} />
   </>
 }
