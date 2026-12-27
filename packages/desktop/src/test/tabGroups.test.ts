@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { groupColumns, dropGroup, placeBeforeGroup, addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { groupColumns, dropGroup, placeBeforeGroup, addToGroup, gather, groupOf, groupSlot, moveGroup, newGroup, placeInGroup, prune, runs, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -41,4 +41,59 @@ test('tab groups: columns keep every member at least icon wide, the front one wi
   // a split chip shrinks down to its panes' own minimums, as a loose split does
   assert.equal(groupColumns([m(false, false, 2), m()], false), 'max-content minmax(calc(94px + 34px * 2), 400px) minmax(var(--g-min), var(--g-max))')
   assert.equal(groupColumns([m(true, false, 3)], true), 'max-content minmax(calc(94px + 34px * 3), 400px)')
+})
+
+test('tab groups: a selection of several tabs makes, joins and leaves a group in one step', () => {
+  resetTabGroups()
+  const a = newGroup('bot', ['t1', 't3', 't1'])
+  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1', 't3']], 'every selected tab, once')
+  const b = newGroup('bot', ['t3', 't4'])
+  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1'], ['t3', 't4']], 't3 left its old group for the new one')
+  addToGroup(a, ['t4', 't5', 't1'])
+  assert.deepEqual(tabGroups().map((g) => [g.id, g.tabs]), [[a, ['t1', 't4', 't5']], [b, ['t3']]])
+  removeFromGroup(['t3', 't4', 'nope'])
+  assert.deepEqual(tabGroups().map((g) => g.tabs), [['t1', 't5']], 'the emptied group is gone')
+  assert.deepEqual(JSON.parse(mem.get('boathouse.browser.groups')!).map((g: { tabs: string[] }) => g.tabs), [['t1', 't5']], 'saved where groups have always been saved')
+  removeFromGroup(['t1', 't5'])
+  assert.equal(tabGroups().length, 0)
+})
+
+test('tab groups: the strip order keeps every group one run', () => {
+  const g = { id: 'g', botId: 'b', name: '', color: 'blue' as const, collapsed: false, tabs: ['b', 'd'] }
+  assert.deepEqual(gather(['a', 'b', 'c', 'd', 'e'], g.tabs), ['a', 'b', 'd', 'c', 'e'], 'pulled together where the first sits')
+  assert.deepEqual(gather(['a', 'b'], ['z']), ['a', 'b'], 'no member in the strip')
+  assert.deepEqual(runs(['a', 'b', 'c', 'd', 'e'], [g, { ...g, id: 'h', tabs: ['a', 'c', 'e'] }]), ['a', 'c', 'e', 'b', 'd'], 'two groups whose tabs were mixed')
+  assert.deepEqual(runs(['b', 'x', 'd'], [g]), ['b', 'd', 'x'], 'a tab taken out of the middle of a group comes after it')
+  assert.deepEqual(placeInGroup(['a', 'b', 'd', 'c', 'e'], g, ['a', 'e']), ['b', 'd', 'a', 'e', 'c'], 'several joiners sit after the last member, in strip order')
+})
+
+test('tab groups: a dragged group lands before or after another group, never inside it', () => {
+  const g = { tabs: ['b', 'c'] }, ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  assert.deepEqual(moveGroup(ids, g, 'a'), ['b', 'c', 'a', 'd', 'e', 'f', 'g'])
+  assert.deepEqual(moveGroup(ids, g, 'e'), ['a', 'd', 'b', 'c', 'e', 'f', 'g'])
+  assert.deepEqual(moveGroup(ids, g, null), ['a', 'd', 'e', 'f', 'g', 'b', 'c'], 'the end of the strip')
+  // a [b c] d [e f] g: the second group is one unit, 300 px wide
+  const unit = (first: string, left: number, right: number, pinned = false) => ({ first, left, right, pinned })
+  const units = [unit('a', 0, 100), unit('b', 110, 310), unit('d', 320, 420), unit('e', 430, 730), unit('g', 740, 840)]
+  const at = (x: number, own = 1) => groupSlot(units, own, x)
+  assert.deepEqual(at(20), { before: 'a', line: 0 })
+  assert.equal(at(80), null, 'just before itself: nothing moves')
+  assert.equal(at(200), null, 'on itself')
+  assert.equal(at(340), null)
+  assert.deepEqual(at(400), { before: 'e', line: 425 }, 'past the middle of the tab after it')
+  assert.deepEqual(at(500), { before: 'e', line: 425 }, 'over the first half of a group: before all of it')
+  assert.deepEqual(at(600), { before: 'g', line: 735 }, 'over its second half: after all of it')
+  assert.deepEqual(at(9000), { before: null, line: 840 }, 'the end of the strip')
+  assert.deepEqual(at(150, 3), { before: 'b', line: 105 }, 'and leftwards')
+  assert.equal(groupSlot([units[1]!], 0, 9000), null, 'nothing else in the strip')
+  assert.equal(groupSlot(units, -1, 20), null, 'a group that is not drawn')
+})
+
+test('tab groups: pinned tabs stay first when a group is dragged', () => {
+  const unit = (first: string, left: number, pinned = false) => ({ first, left, right: left + 100, pinned })
+  const units = [unit('p', 0, true), unit('q', 100, true), unit('a', 200), unit('g', 300), unit('z', 400)]
+  assert.deepEqual(groupSlot(units, 3, 10), { before: 'a', line: 200 }, 'a group with no pinned tab lands after them')
+  assert.deepEqual(groupSlot(units, 1, 10), { before: 'p', line: 0 })
+  assert.equal(groupSlot(units, 1, 480), null, 'one with a pinned tab stays among them')
+  assert.deepEqual(groupSlot(units, 0, 480), { before: 'a', line: 200 })
 })
