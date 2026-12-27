@@ -13,16 +13,17 @@ import type { Stored } from '../routines/triggers.js'
 
 const VERSION = 1
 
-/**
- * Every character that draws nothing (Unicode's own list, so new ones count too), controls, line separators, annotation marks and the blank Braille cell. Kept: what draws an emoji,
- * so a joiner between two of them, one U+FE0F right after one, and the U+FE0F of a keycap.
- */
-const HIDDEN = new RegExp([
-  '(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}]\\ufe0f?)\\u200d', '\\u200d(?!\\p{Extended_Pictographic})',
-  '(?<!\\p{Extended_Pictographic})(?!(?<=[0-9#*])\\ufe0f\\u20e3)\\ufe0f',
-  '(?![\\u200d\\ufe0f])\\p{Default_Ignorable_Code_Point}', '[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u2800\\ufff9-\\ufffb]',
-].join('|'), 'gu')
-/** Text the owner cannot see must not reach the Bot's prompt: hidden, bidi and control characters out (a joiner inside an emoji stays), CRLF to LF. */
+/** Letters (and their marks) of the scripts that spell with a joiner: Persian and Urdu, Hindi, Bengali, Sinhala and the like. */
+const JOINING = `[[[\\p{L}\\p{M}]&&[${['Arab', 'Syrc', 'Nkoo', 'Deva', 'Beng', 'Guru', 'Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh'].map((x) => `\\p{scx=${x}}`).join('')}]]--\\p{Default_Ignorable_Code_Point}]`
+/** The unseen characters that change what is seen. One at a time: a run of them is not spelling. */
+const SPELLING = [
+  '(?<=[\\p{Extended_Pictographic}\\p{Emoji_Modifier}]\\ufe0f?)\\u200d(?=\\p{Extended_Pictographic})', '(?<=\\p{Extended_Pictographic})\\ufe0f', '(?<=[0-9#*])\\ufe0f\\u20e3', // emoji and keycaps
+  `(?<=${JOINING})[\\u200c\\u200d](?=${JOINING})`,
+  '(?<=\\p{Unified_Ideograph})[\\ufe00-\\ufe02\\u{e0100}-\\u{e011f}]', // the form of a character in a Japanese name; the rest of that block is what hidden text is spelled with
+].join('|')
+/** Every character that draws nothing (Unicode's own list, so new ones count too), controls, line separators, annotation marks and the blank Braille cell, unless it is spelling. */
+const HIDDEN = new RegExp(`(?!${SPELLING})[\\p{Default_Ignorable_Code_Point}\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u2800\\ufff9-\\ufffb]`, 'gv')
+/** Text the owner cannot see must not reach the Bot's prompt: hidden, bidi and control characters out (what an emoji or a word is spelled with stays), CRLF to LF. */
 export const visible = (s: string): string => s.replace(/\r\n?/g, '\n').replace(HIDDEN, '')
 
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim()
