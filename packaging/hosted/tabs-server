@@ -10,6 +10,7 @@ LIB=/usr/local/lib/tabs
 ETC=/etc/tabs
 # The folder itself, not the link: a script that asks "am I the one being run?" compares its own real path. An update can also move the link while this runs.
 CURRENT=$(readlink -f /opt/tabs/current || true)
+AGAIN='Run setup again: sudo /opt/tabs/current/hosted/setup.sh'
 UNITS=/etc/systemd/system
 
 die() { echo "tabs-server: $*" >&2; exit 1; }
@@ -97,15 +98,20 @@ connection() {
 }
 
 keep_firewall() {
-  local server
-  server=$(connection | cut -d' ' -f3)
+  local client server list=devices4
+  read -r client _ server _ <<<"$(connection)"
   [ -n "$server" ] || die 'type this in an SSH session that goes over Tailscale; this is not an SSH session'
   # 100.64.0.0/10 and fd7a:115c:a1e0::/48 are Tailscale's.
   [[ $server =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. || $server == fd7a:115c:a1e0:* ]] ||
     die "this session came in at $server, the public side. Connect to the server's Tailscale address (100.x.y.z) and type it there"
-  nft list table inet tabs_guard >/dev/null 2>&1 || die 'the new rules are not loaded: the 10 minutes ran out. Run setup.sh again'
+  nft list table inet tabs_guard >/dev/null 2>&1 || die "the new rules are not loaded: the 10 minutes ran out. $AGAIN"
+  # A session from before the rules stays open whoever it is from, so it proves nothing by itself.
+  [[ $client != *:* ]] || list=devices6
+  if ! [[ $client =~ ^[0-9a-f.:]+$ ]] || ! nft get element inet tabs_guard "$list" "{ $client }" >/dev/null 2>&1; then
+    die "$client, the computer you typed this on, is not on the list, so it could not connect again. Name all your devices, with this one: sudo tabs-server devices <address>... Then type this again"
+  fi
   systemctl stop tabs-firewall-undo.timer
-  nft list table inet tabs_guard >/dev/null 2>&1 || die 'the 10 minutes ran out just now. Run setup.sh again'
+  nft list table inet tabs_guard >/dev/null 2>&1 || die "the 10 minutes ran out just now. $AGAIN"
   systemctl enable --quiet tabs-firewall@guard.service
   echo 'Kept. Only your devices, over Tailscale, can reach this server now.'
 }
@@ -113,9 +119,10 @@ keep_firewall() {
 # devices [all | <tailnet address>...]: who may open a connection. Without arguments, shows the list.
 devices() {
   local file=$ETC/firewall/devices.nft new
-  if [ $# = 0 ]; then grep '^#' "$file"; return; fi
+  if [ $# = 0 ]; then grep '^#' "$file" || echo 'Nobody is on the list.'; return; fi
   new=$(mktemp -d)
-  tailscale status --json 2>/dev/null | python3 -I "$LIB/devices.py" "$@" >"$new/devices.nft" || { rm -rf "$new"; exit 1; }
+  # Without an answer from Tailscale, devices.py takes addresses as they are and says so.
+  { tailscale status --json 2>/dev/null || true; } | python3 -I "$LIB/devices.py" "$@" >"$new/devices.nft" || { rm -rf "$new"; exit 1; }
   cp "$ETC/firewall/guard.nft" "$new/"
   nft -c -I "$new" -f "$new/guard.nft" || { rm -rf "$new"; die 'the firewall refused that list; nothing was changed'; }
   install -m 0644 -o root -g root "$new/devices.nft" "$file"

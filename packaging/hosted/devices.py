@@ -1,4 +1,4 @@
-# Turns "which devices may connect" into the firewall's list. Input: `tailscale status --json`.
+# Turns "which devices may connect" into the firewall's list. Input: `tailscale status --json`, or nothing when Tailscale does not answer.
 #   devices.py all | <Tailscale address or name>...   prints devices.nft
 #   devices.py --mine                                 prints the owner's other devices, one "name address" a line
 import ipaddress
@@ -49,10 +49,12 @@ else:
         if hits:
             # Both addresses of a device: a connection by name may use either.
             ips = [ipaddress.ip_address(x) for p in hits for x in p["TailscaleIPs"]]
-            notes += [" ".join([name(p), *p["TailscaleIPs"]]) for p in hits]
+            notes += [n for n in (" ".join([name(p), *p["TailscaleIPs"]]) for p in hits) if n not in notes]
         elif address:
             ips = [address]
-            notes.append(f"{address} (not on the tailnet now)")
+            notes.append(f"{address} (not on the tailnet now)" if status else f"{address} (only this address: Tailscale did not answer)")
+        elif not status:
+            raise SystemExit(f'Tailscale did not answer, so "{a}" cannot be looked up. "sudo tailscale status" says why. Until it works, use Tailscale addresses (100.x.y.z).')
         else:
             raise SystemExit(f'"{a}" is not a device on your tailnet. Use its Tailscale address (100.x.y.z) or its name, or "all".')
         found += [i for i in ips if i not in found]

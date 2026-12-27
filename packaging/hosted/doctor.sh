@@ -5,6 +5,8 @@ set -uo pipefail
 
 ETC=/etc/tabs
 LIB=/usr/local/lib/tabs
+# The copy of the running release: the folder that was copied here first gets older with every update.
+AGAIN='run again: sudo /opt/tabs/current/hosted/setup.sh'
 FAILED=0 UNKNOWN=0
 
 ok() { printf 'ok    %s\n' "$1"; }
@@ -33,9 +35,9 @@ test_it 'root owns the release, the settings and the services, and only the serv
 for a in tabs tabs-work; do
   test_it "$a cannot sign in and is in no other group" "check: getent passwd $a; id $a" grep -qx "/usr/sbin/nologin $a" <(printf '%s %s\n' "$(getent passwd "$a" | cut -d: -f7)" "$(id -nG "$a")")
 done
-test_it 'neither account may use cron or at' 'run setup.sh again' not grep -qE '^tabs(-work)?$' /etc/cron.allow /etc/at.allow
+test_it 'neither account may use cron or at' "$AGAIN" not grep -qE '^tabs(-work)?$' /etc/cron.allow /etc/at.allow
 as tabs-work loginctl enable-linger >/dev/null 2>&1
-if [ -e /var/lib/systemd/linger/tabs-work ]; then loginctl disable-linger tabs-work; bad 'the coding account cannot start a session of its own' 'run setup.sh again (polkit rule)'; else ok 'the coding account cannot start a session of its own'; fi
+if [ -e /var/lib/systemd/linger/tabs-work ]; then loginctl disable-linger tabs-work; bad 'the coding account cannot start a session of its own' "$AGAIN (polkit rule)"; else ok 'the coding account cannot start a session of its own'; fi
 for p in /var/lib/tabs /home/tabs /var/lib/tabs-incoming "$ETC/firewall"; do test_it "the coding account cannot open $p" "ls -ld $p" not as tabs-work ls "$p"; done
 for image in tabs-work tabs-handoff; do
   if [ "$image" = tabs-work ]; then at=/home/tabs-work; else at=/var/lib/$image; fi
@@ -46,7 +48,7 @@ done
 test_it 'a sandbox starts inside the server service' 'sudo apparmor_parser -r /etc/apparmor.d/tabs-bwrap' tabs-server check-sandbox
 
 part 'Network'
-test_it 'only your devices can open a connection' 'run setup.sh again' grep -q 'policy drop' <(nft list chain inet tabs_guard input)
+test_it 'only your devices can open a connection' "$AGAIN" grep -q 'policy drop' <(nft list chain inet tabs_guard input)
 test_it '... also after a restart' 'sudo systemctl enable tabs-firewall@guard' systemctl is-enabled --quiet tabs-firewall@guard.service
 test_it 'the rules for the two accounts are loaded, also after a restart' 'sudo systemctl enable --now tabs-firewall@accounts' systemctl is-enabled --quiet tabs-firewall@accounts.service
 own=$(ts ip -4 2>/dev/null | head -n 1)
@@ -60,7 +62,7 @@ done
 mkdir -p /run/sshd
 ssh=$(sshd -T -C user=root,host=x,addr=203.0.113.1 2>/dev/null)
 for line in 'passwordauthentication no' 'kbdinteractiveauthentication no' 'permitrootlogin no' 'allowusers tabs-admin'; do
-  test_it "SSH: $line" 'run setup.sh again' grep -qx "$line" <<<"$ssh"
+  test_it "SSH: $line" "$AGAIN" grep -qx "$line" <<<"$ssh"
 done
 expiry=$(ts status --json 2>/dev/null | python3 -I -c '
 import datetime, json, sys
@@ -77,7 +79,7 @@ test_it 'Tailscale SSH is off' 'sudo tailscale set --ssh=false' grep -q '"RunSSH
 
 part 'Updates'
 origins=$(apt-config dump Unattended-Upgrade::Origins-Pattern 2>/dev/null)
-for o in 'Google LLC' Tailscale; do test_it "$o updates install by themselves" 'run setup.sh again' grep -q "origin=$o" <<<"$origins"; done
+for o in 'Google LLC' Tailscale; do test_it "$o updates install by themselves" "$AGAIN" grep -q "origin=$o" <<<"$origins"; done
 test_it 'every package source answered in the last 3 days' 'sudo apt-get update shows which one does not' test -n "$(find /var/lib/apt/periodic/update-success-stamp -mmin -4320 2>/dev/null)"
 test_it 'security updates install by themselves' 'sudo systemctl enable --now apt-daily-upgrade.timer' systemctl is-enabled --quiet apt-daily-upgrade.timer
 
@@ -89,8 +91,8 @@ for u in $(printf '%s\n' tabs-server.service tabs-health.timer tabs-nightly.time
 done
 line=$(as tabs "$LIB/health.sh" --show)
 case $line in ok*) ok "the server answers and is itself: ${line#ok }" ;; *) bad "the server is not well: ${line#* }" 'sudo tabs-server logs' ;; esac
-test_it 'an empty data folder stops the server instead of starting over' 'run setup.sh again' grep -qx BOATHOUSE_REQUIRE_DATA=1 "$ETC/server.env"
-test_it 'someone is told when this server goes quiet' 'run setup.sh again with a ping address' grep -q '^HEALTH_PING_URL=https' "$ETC/host.env"
+test_it 'an empty data folder stops the server instead of starting over' "$AGAIN" grep -qx BOATHOUSE_REQUIRE_DATA=1 "$ETC/server.env"
+test_it 'someone is told when this server goes quiet' "$AGAIN, and give it a ping address" grep -q '^HEALTH_PING_URL=https' "$ETC/host.env"
 # What only the app knows, such as phone alerts and off-site backups: the hosted plugin puts { ok, text } lines in /health.
 app=$(curl -fsS -m 8 http://127.0.0.1:4000/health 2>/dev/null | python3 -I -c '
 import json, sys
@@ -103,9 +105,9 @@ else
 fi
 
 part 'Coding'
-test_it 'coding sessions can run (tabs-worker.service)' 'journalctl -u tabs-worker; it stays off until it is paired, which setup.sh does' systemctl is-active --quiet tabs-worker.service
+test_it 'coding sessions can run (tabs-worker.service)' "journalctl -u tabs-worker; it stays off until it is paired. To pair it, $AGAIN" systemctl is-active --quiet tabs-worker.service
 # The account can replace these programs, so they run inside its limits.
-for t in node pnpm claude codex; do test_it "$t is installed" 'run setup.sh again' tabs-server check-work "$t" --version; done
+for t in node pnpm claude codex; do test_it "$t is installed" "$AGAIN" tabs-server check-work "$t" --version; done
 test_it 'Claude Code is signed in' 'sudo tabs-server work claude auth login' tabs-server check-work claude auth status
 test_it 'Codex is signed in' 'sudo tabs-server work codex login --device-auth' tabs-server check-work codex login status
 

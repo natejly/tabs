@@ -7,7 +7,9 @@
 #   3. On the server:  sudo ./hosted/setup.sh --release <release folder> --key release-key.pub
 #
 # Do not run it on a computer you use for anything else: it takes over the firewall, the accounts and SSH.
-# Every step looks before it changes anything, so it is safe to run again after a stop. Once a release is installed, a later run needs no options.
+# Every step looks before it changes anything, so it is safe to run again after a stop. Once a release is installed, run the copy it brought, without options:
+#        sudo /opt/tabs/current/hosted/setup.sh
+# An update brings newer files, and the folder you copied first would put the older ones back.
 set -Eeuo pipefail
 
 UBUNTU=24.04
@@ -30,6 +32,8 @@ LIB=/usr/local/lib/tabs
 UNITS=/etc/systemd/system
 OPT=/opt/tabs
 LOG=/var/log/tabs-setup.log
+LOCALTIME=/etc/localtime
+SETUP=$OPT/current/hosted/setup.sh
 DRY='' RELEASE='' KEY='' WORK_GB=40 NOT_FRESH='' FILES_ONLY=''
 STEP=0 STEPS=13 NEW_UNITS=() TODO=() TMP=''
 
@@ -96,13 +100,13 @@ remember() { # <name> <value>
 # The one place that calls Tailscale, so a test can stand in for it.
 ts() { tailscale "$@"; }
 
-# outdated <unit> <file...>: the unit runs, and started before one of these files changed. "put" keeps the date of a file it leaves alone.
+# outdated <unit> <file...>: the unit runs, and started before one of these files changed. "put" keeps the date of a file it leaves alone. Of a link, its own date counts.
 # Not a variable that put sets: put mostly runs in a pipe, where that is lost.
 outdated() {
   local since f
   systemctl is-active --quiet "$1" || return 1
   since=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$1"); shift
-  for f; do [ "$(stat -c %Y "$f")" -le "${since#@}" ] || return 0; done
+  for f; do [ "$(stat -c %Y "$f" 2>/dev/null || echo 0)" -le "${since#@}" ] || return 0; done
   return 1
 }
 
@@ -142,19 +146,33 @@ check_computer() {
   fi
 }
 
+# The folder that is run is not the one of the running release: say so before it puts older files back. --files does not ask: an update runs it, from the folder it needs.
+check_folder() {
+  local f
+  [ -e "$SETUP" ] || return 0
+  for f in "$HERE"/* "$HERE"/units/*; do
+    [ -f "$f" ] || continue
+    cmp -s "$f" "$OPT/current/hosted/${f#"$HERE"/}" && continue
+    say "This folder is not the one of the running release (${f#"$HERE"/} is different). Its files may be older than the ones on this server."
+    [ -z "$FILES_ONLY" ] || return 0
+    agree 'Put them in place anyway?' || die "nothing was changed. The copy to run is: sudo $SETUP"
+    return 0
+  done
+}
+
 # ---- 1 to 3: the computer ----
 
 step_time() {
   step 'Time zone'
   local now
-  now=$(saved TIMEZONE)
-  [ -n "$now" ] || now=$(timedatectl show -p Timezone --value 2>/dev/null || echo Etc/UTC)
+  now=$(timedatectl show -p Timezone --value 2>/dev/null || echo Etc/UTC)
   while :; do
     ask 'Your time zone, such as America/New_York. Routines and the nightly restart use it' "$now"
     if [[ $ANSWER =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$ANSWER" ]; then break; fi
     say "  \"$ANSWER\" is not a time zone. \"timedatectl list-timezones\" shows them."
   done
   [ "$(timedatectl show -p Timezone --value 2>/dev/null)" = "$ANSWER" ] || run timedatectl set-timezone "$ANSWER"
+  # Not read again: the owner may change the zone by hand. From here on the file says that this server is being set up.
   remember TIMEZONE "$ANSWER"
 }
 
@@ -214,21 +232,30 @@ install_files() {
   for f in accounts guard; do copy 0644 root:root "$ETC/firewall/$f.nft" "$HERE/$f.nft"; done
   # Nobody, until step 5 asks.
   [ -e "$ETC/firewall/devices.nft" ] || put 0644 root:root "$ETC/firewall/devices.nft" </dev/null
+  read -ra NEW_UNITS <<<"$(saved NEW_UNITS)"
   for f in "$HERE"/units/*; do
     f=${f##*/}
-    grep -qs '^\[Install\]' "$UNITS/$f" || NEW_UNITS+=("$f")
-    copy 0644 root:root "$UNITS/$f" "$HERE/units/$f"
+    if starts_itself "$HERE/units/$f" && ! starts_itself "$UNITS/$f" && [[ " ${NEW_UNITS[*]} " != *" $f "* ]]; then NEW_UNITS+=("$f"); fi
   done
+  # Written down before they are copied: a run that stops in between would leave them off, and the next one would not see that they are new.
+  # Not in the first setup, which turns everything on at its end and must not do so earlier.
+  if [ -e "$OPT/current" ] && [ "${NEW_UNITS[*]}" != "$(saved NEW_UNITS)" ]; then remember NEW_UNITS "${NEW_UNITS[*]}"; fi
+  for f in "$HERE"/units/*; do copy 0644 root:root "$UNITS/${f##*/}" "$f"; done
   run systemctl daemon-reload
 }
 
+starts_itself() { grep -qs '^\[Install\]' "$1"; } # <unit file>
+
 # start_units <unit...>: turns on those that start by themselves. A template (@) is turned on by name, where it is used.
 start_units() {
-  local f
+  local f left=()
   for f; do
     case $f in *@.*) continue ;; esac
-    if grep -q '^\[Install\]' "$HERE/units/$f"; then run systemctl enable --quiet --now "$f"; fi
+    if starts_itself "$HERE/units/$f"; then run systemctl enable --quiet --now "$f"; fi
   done
+  # A unit that this folder does not have stays written down: after an update was undone, the next one brings it back.
+  for f in $(saved NEW_UNITS); do [ -e "$HERE/units/$f" ] || left+=("$f"); done
+  [ "${left[*]}" = "$(saved NEW_UNITS)" ] || remember NEW_UNITS "${left[*]}"
 }
 
 sandbox_profile() {
@@ -373,6 +400,13 @@ TOOLS
   for t in node pnpm claude codex; do tabs-server check-work "$t" --version || die "$t does not start in the coding account."; done
 }
 
+# Who the firewall lets in now, in words that "tabs-server devices" takes. Read from the firewall's own list: the owner changes it with that command too.
+listed() {
+  local now
+  now=$(sed -n 's/^add element .* { \(.*\) }$/\1/p' "$ETC/firewall/devices.nft" 2>/dev/null | tr -d , | paste -sd ' ' || true)
+  case $now in 100.64.0.0/10*) echo all ;; *) echo "$now" ;; esac
+}
+
 step_tailnet() {
   step 'Tailscale'
   local address who login='' tag='' mine='' answer line
@@ -404,8 +438,11 @@ step_tailnet() {
   fi
   say
 
-  answer=$(saved DEVICES)
-  if [ -z "$answer" ]; then
+  answer=$(listed)
+  if [ -n "$answer" ]; then
+    say '  On the list now:'
+    sed -n 's/^#/   /p' "$ETC/firewall/devices.nft"
+  else
     mine=$(ts status --json 2>/dev/null | python3 -I "$HERE/devices.py" --mine 2>/dev/null || true)
     if [ -n "$mine" ]; then
       say '  Your devices on this tailnet:'
@@ -419,7 +456,6 @@ step_tailnet() {
     # shellcheck disable=SC2086 # words on purpose
     if [ -n "$DRY" ] || [ -n "$ANSWER" ] && run tabs-server devices $ANSWER; then break; fi
   done
-  remember DEVICES "$ANSWER"
 }
 
 # check_release <folder> <public key>: prints the version when the signature and the archive are right. Reads each file once, from a copy only root can change.
@@ -492,7 +528,7 @@ step_release() {
         run rm -rf "$to.inner"
         mv -T "$inner" "$to.inner"; rm -rf "$to.partial"; mv -T "$to.inner" "$to.partial"
       fi
-      for f in node/bin/node server/server.mjs daemon/daemon.mjs; do [ -f "$to.partial/$f" ] || die "the archive has no $f."; done
+      for f in node/bin/node server/server.mjs daemon/daemon.mjs hosted/setup.sh; do [ -f "$to.partial/$f" ] || die "the archive has no $f."; done
       chmod -R go-w "$to.partial"
       "$to.partial/node/bin/node" --version >/dev/null || die 'the Node in the release does not start here.'
     fi
@@ -538,8 +574,9 @@ step_start() {
     tabs-server init
     server_env "$(have_data)" | put 0640 root:tabs "$ETC/server.env"
   fi
-  if outdated tabs-server.service "$ETC/server.env" "$UNITS/tabs-server.service"; then
-    say '  Its settings changed, so the server restarts. It first waits for running turns, up to 10 minutes.'
+  # Node reads the computer's time zone once, when it starts.
+  if outdated tabs-server.service "$ETC/server.env" "$UNITS/tabs-server.service" "$LOCALTIME"; then
+    say '  Its settings or the time zone changed, so the server restarts. It first waits for running turns, up to 10 minutes.'
     systemctl restart tabs-server.service
   fi
   systemctl enable --quiet --now tabs-server.service
@@ -574,7 +611,7 @@ step_alerts() {
       printf 'url = "%s"\n' "$ANSWER" | run curl -K - -fsS -m 15 -o /dev/null || die 'that address did not answer. Run this again with the right one.'
       printf 'HEALTH_PING_URL=%s\n' "$ANSWER" | put 0640 root:tabs "$ETC/host.env"
     else
-      later 'no outside health check: nobody is told when this server goes down. Run setup.sh again with a ping address'
+      later "no outside health check: nobody is told when this server goes down. Run this again with a ping address: sudo $SETUP"
     fi
   fi
   later 'in the app, turn on phone alerts and off-site backups, send a test alert, and run one backup'
@@ -710,6 +747,7 @@ main() {
 
   if [ -n "$FILES_ONLY" ]; then
     [ -n "$DRY" ] || [ -e "$ETC/setup.env" ] || die 'this server was not set up yet. Run setup.sh without --files.'
+    check_folder
     update_files
     install_files
     sandbox_profile
@@ -723,6 +761,7 @@ main() {
     return
   fi
 
+  check_folder
   check_computer
   step_time
   step_packages
