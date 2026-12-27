@@ -21,18 +21,16 @@ export function pageState(i: { held: boolean; needs: boolean; working: boolean; 
 }
 
 /**
- * The page the Bot last acted on: its relay tab id (`t<guest id>`) is the feed's `tabId`. While either side does not know yet, only the Bot's newest page counts (`newestKey`, see `newestPage`):
- * every page counting made an old page from an earlier task say Driving next to the one the Bot is really on. Without `newestKey` an unknown side counts (a lone page).
+ * The one page this Bot is on (its card may say Driving, Your turn or Needs you): the page whose relay tab id (`t<guest id>`) is the feed's `tabId`. When no page is known to be that tab
+ * (no feed yet, or a page whose guest id is not known yet), the newest page that could be it: the one clicked or typed on last, else the last opened. Never more than one, so a page
+ * left from an earlier task does not say Driving beside the one the Bot is on.
  */
-export const pageActed = (e: Pick<BotWebEntry, 'wc' | 'key'>, feedTabId: string | undefined, newestKey?: string): boolean =>
-  e.wc !== undefined && feedTabId ? `t${e.wc}` === feedTabId : newestKey === undefined || newestKey === e.key
-
-/** The Bot's page it touched last: the newest click or type on it, else the newest page it opened. */
-export function newestPage(entries: readonly Pick<BotWebEntry, 'key' | 'agentId'>[], botId: string, acts: Readonly<Record<string, { at: number } | undefined>>): string | undefined {
+export function actedPage(entries: readonly Pick<BotWebEntry, 'key' | 'agentId' | 'wc'>[], botId: string, feedTabId: string | undefined, acts: Readonly<Record<string, { at: number } | undefined>>): string | undefined {
   const mine = entries.filter((e) => e.agentId === botId)
-  let best: string | undefined, at = -1
-  for (const e of mine) { const a = acts[e.key]?.at ?? -1; if (a > at) { at = a; best = e.key } }
-  return best ?? mine.at(-1)?.key
+  const known = feedTabId ? mine.find((e) => e.wc !== undefined && `t${e.wc}` === feedTabId) : undefined
+  if (known) return known.key
+  const could = feedTabId ? mine.filter((e) => e.wc === undefined) : mine
+  return could.reduce<(typeof could)[number] | undefined>((best, e) => (best && (acts[best.key]?.at ?? -1) > (acts[e.key]?.at ?? -1) ? best : e), undefined)?.key
 }
 
 /**

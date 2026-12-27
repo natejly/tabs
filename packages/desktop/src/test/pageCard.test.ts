@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { countPages, newestPage, pageActed, pageExpanded, pageState } from '../renderer/src/lib/pageCard'
+import { actedPage, countPages, pageExpanded, pageState } from '../renderer/src/lib/pageCard'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -26,28 +26,31 @@ test('pageExpanded: live states show the thumbnail, Done and Idle fold to a line
   assert.deepEqual((['driving', 'yours', 'needs', 'done', 'idle'] as const).map(pageExpanded), [true, true, true, false, false])
 })
 
-test('pageActed: the feed tab id is t<guest id>; unknown on either side counts as acted', () => {
-  assert.equal(pageActed({ key: 'k', wc: 7 }, 't7'), true)
-  assert.equal(pageActed({ key: 'k', wc: 7 }, 't8'), false)
-  assert.equal(pageActed({ key: 'k', wc: undefined }, 't8'), true)
-  assert.equal(pageActed({ key: 'k', wc: 7 }, undefined), true)
+const amazon = { key: 'amazon', agentId: 'b', wc: 3 }, ebay = { key: 'ebay', agentId: 'b', wc: 4 }, other = { key: 'other', agentId: 'c', wc: 9 }
+
+test('actedPage: the feed tab id is t<guest id>, and a page known to be that tab always wins', () => {
+  assert.equal(actedPage([amazon, ebay, other], 'b', 't3', { ebay: { at: 5 } }), 'amazon')
+  assert.equal(actedPage([amazon, ebay, other], 'b', 't4', {}), 'ebay')
+  assert.equal(actedPage([amazon, ebay, other], 'b', 't9', {}), undefined) // another Bot's page
+  assert.equal(actedPage([other], 'b', undefined, {}), undefined) // no page of its own
+})
+
+test('actedPage: with the feed tab unknown only the newest page counts, so a page from an earlier task never also says Driving', () => {
+  assert.equal(actedPage([amazon, ebay, other], 'b', undefined, {}), 'ebay') // the last opened
+  assert.equal(actedPage([amazon, ebay, other], 'b', undefined, { amazon: { at: 2 }, ebay: { at: 1 }, other: { at: 9 } }), 'amazon') // the last clicked or typed on
+})
+
+test('actedPage: a page whose guest id is not known yet is the acted one only when no other page is known to be', () => {
+  const fresh = { key: 'fresh', agentId: 'b', wc: undefined }
+  assert.equal(actedPage([amazon, fresh], 'b', 't3', { fresh: { at: 5 } }), 'amazon') // both said Driving before
+  assert.equal(actedPage([amazon, fresh], 'b', 't7', {}), 'fresh') // the Bot is on a tab no known page has: it is the new one
+  assert.equal(actedPage([amazon, fresh], 'b', 't7', { amazon: { at: 5 } }), 'fresh')
+  assert.equal(actedPage([amazon, ebay], 'b', 't7', {}), undefined)
 })
 
 test('countPages: the top rail badge counts only this Bot', () => {
   assert.equal(countPages([{ agentId: 'a' }, { agentId: 'b' }, { agentId: 'a' }], 'a'), 2)
   assert.equal(countPages([], 'a'), 0)
-})
-
-test('pageActed: with the feed tab unknown, only the Bot\'s newest page counts, so an old page from an earlier task never also says Driving', () => {
-  const entries = [{ key: 'amazon', agentId: 'b' }, { key: 'ebay', agentId: 'b' }, { key: 'other', agentId: 'c' }]
-  assert.equal(newestPage(entries, 'b', {}), 'ebay') // no acts yet: the newest page opened
-  assert.equal(newestPage(entries, 'b', { amazon: { at: 2 }, ebay: { at: 1 } }), 'amazon') // the page last clicked or typed on
-  assert.equal(newestPage(entries, 'x', {}), undefined)
-  const newest = newestPage(entries, 'b', { ebay: { at: 5 } })
-  assert.equal(pageActed({ key: 'amazon', wc: 3 }, undefined, newest), false)
-  assert.equal(pageActed({ key: 'ebay', wc: 4 }, undefined, newest), true)
-  assert.equal(pageActed({ key: 'amazon', wc: undefined }, 't4', newest), false)
-  assert.equal(pageActed({ key: 'amazon', wc: 3 }, 't3', newest), true) // a known feed tab always wins
 })
 
 test('pageState: a waiting handoff reads Needs you (or You\'re driving once taken) on its own page, whatever the Bot last did', () => {
