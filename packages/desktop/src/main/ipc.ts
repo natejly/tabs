@@ -90,7 +90,8 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
 }
 
-export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** `this` is the call's event: `this.sender` is the window that asked (any of the app's windows may). */
+export type IpcHandle = (channel: string, fn: (this: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
 export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
@@ -98,7 +99,7 @@ export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => O
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
-  const handle = (channel: string, fn: (...args: any[]) => unknown) =>
+  const handle: IpcHandle = (channel, fn) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
@@ -107,7 +108,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
       const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
-      return fn(...args)
+      return fn.apply(event, args)
     })
 
   handle('desktop:getServerConnection', async () => {
