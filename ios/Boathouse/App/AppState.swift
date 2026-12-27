@@ -55,7 +55,7 @@ final class AppState {
     var banner: ConnectionBanner = .none
     /// When the next health check runs after a failure (drives "Retrying in Ns").
     var retryAt: Date?
-    /// This phone's token acts as the owner (paired with `pnpm pair --owner`); false = limited device (some routes refuse).
+    /// This phone's token acts as the owner (paired with `pnpm pair --owner --phone`); false = limited device (some routes refuse).
     var isOwner = false
     /// The server said this token is a limited device's: controls it always refuses are not offered. False until it has answered.
     var limited = false
@@ -95,6 +95,10 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
+    /// Routines a "Run now" tap is following. Here, not in the card: the run outlives the page it was started from.
+    var runningRoutines: Set<String> = []
+    /// How the last followed run of each routine went, for whichever card shows it now.
+    var routineNotes: [String: String] = [:]
     var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
@@ -1229,7 +1233,8 @@ final class AppState {
     func show(_ message: String) {
         let message = Visibility.errorText(message)
         toast = message
-        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
+        let seconds = max(3, Double(message.count) / 20) // long enough to read
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); if toast == message { toast = nil } }
     }
 
     // MARK: lookups

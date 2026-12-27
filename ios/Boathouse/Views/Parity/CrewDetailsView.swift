@@ -57,7 +57,7 @@ struct CrewDetailsView: View {
                     }
                     if !crewRoutines.isEmpty {
                         Section("Routines") {
-                            ForEach(crewRoutines) { r in RoutineCard(routine: r) }
+                            ForEach(crewRoutines) { r in RoutineCard(routine: r, changed: { crewRoutines = (try? await state.api?.routines(agentId: id)) ?? crewRoutines }) }
                         }
                     }
                 }
