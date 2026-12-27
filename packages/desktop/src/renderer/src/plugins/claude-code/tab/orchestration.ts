@@ -1,4 +1,4 @@
-import type { CodeLineageItem } from '@boathouse/protocol'
+import type { CodeLineageItem } from '@tabs/protocol'
 
 /** Helpers get their own Details section; the collapsed Lineage list keeps everything else, so no helper shows twice. */
 export const splitLineage = (items: readonly CodeLineageItem[]): { helpers: CodeLineageItem[]; rest: CodeLineageItem[] } => ({

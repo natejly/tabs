@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AttachmentRef } from '@boathouse/protocol'
+import type { AttachmentRef } from '@tabs/protocol'
 import { backoffMs, BACKOFF_CAP, createOutbox, createReplayer, MAX_AUTO_AGE, MAX_AUTO_ATTEMPTS, OUTBOX_KEY, type KV, type OutboxEntry } from '../renderer/src/lib/outbox'
 import { ApiError } from '../renderer/src/api'
 import { alreadyHandled, resolveResilient } from '../renderer/src/components/entries/ApprovalCardView'

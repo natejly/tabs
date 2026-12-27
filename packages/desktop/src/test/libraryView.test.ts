@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { LibraryItem } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
 import { crumbs, kindLabel, listEntries } from '../renderer/src/lib/libraryView'
 import { cropRect, inkBox } from '../renderer/src/lib/thumbCrop'
 

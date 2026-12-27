@@ -1,4 +1,4 @@
-import type { CodeTask } from '@boathouse/protocol'
+import type { CodeTask } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { setNotice } from './notice.js'

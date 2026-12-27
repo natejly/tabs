@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import type { RemoteSpawnOpts } from '../../bridge-spawn.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { init, installFake, newRec, say, done, setup } from './fakesdk.js'
@@ -12,7 +12,7 @@ import { remote, remoteSpawnOptions } from './remotespawn.js'
 import { create, startSession, stop } from './runner.js'
 import { sessions, type Rec } from './store.js'
 
-const sdk = (over: Partial<SpawnOptions> = {}): SpawnOptions => ({ command: '/srv/node_modules/claude-agent-sdk-linux-x64/claude', args: ['--output-format', 'stream-json', '--verbose'], cwd: '/Users/nate/proj', env: { PATH: '/srv/bin', HOME: '/home/srv', CLAUDE_CONFIG_DIR: '/srv/.claude', ANTHROPIC_API_KEY: 'sk-x', BOATHOUSE_SESSION: 's', CLAUDE_AGENT_SDK_VERSION: '0.3', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', GONE: undefined }, signal: new AbortController().signal, ...over })
+const sdk = (over: Partial<SpawnOptions> = {}): SpawnOptions => ({ command: '/srv/node_modules/claude-agent-sdk-linux-x64/claude', args: ['--output-format', 'stream-json', '--verbose'], cwd: '/Users/nate/proj', env: { PATH: '/srv/bin', HOME: '/home/srv', CLAUDE_CONFIG_DIR: '/srv/.claude', ANTHROPIC_API_KEY: 'sk-x', TABS_SESSION: 's', CLAUDE_AGENT_SDK_VERSION: '0.3', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', GONE: undefined }, signal: new AbortController().signal, ...over })
 const x = { machineId: 'mac', authorizedBy: 'approval' as const }
 
 test('the SDK spawn becomes the target computer\'s own claude, with no server path or secret', () => {

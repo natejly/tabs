@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { THEMES } from '@boathouse/protocol'
+import { THEMES } from '@tabs/protocol'
 import { themeVars } from '../renderer/src/lib/appearance'
 import { canvasTheme } from '../renderer/src/lib/canvasTheme'
 import { CSS } from '../canvas-kit/kit'

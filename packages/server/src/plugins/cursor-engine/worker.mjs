@@ -1,5 +1,5 @@
-// Runs @cursor/sdk for Boathouse in its own process, so Stop can SIGKILL the SDK and every shell it started, and so the agent's shell never inherits the server's environment.
-// Plain ESM, no Boathouse imports. Usage: node worker.mjs <status|login|logout|session> [sdk module path (tests)]. JSON lines out on stdout; `session` also reads JSON lines on stdin.
+// Runs @cursor/sdk for Tabs in its own process, so Stop can SIGKILL the SDK and every shell it started, and so the agent's shell never inherits the server's environment.
+// Plain ESM, no Tabs imports. Usage: node worker.mjs <status|login|logout|session> [sdk module path (tests)]. JSON lines out on stdout; `session` also reads JSON lines on stdin.
 // Credentials: this file never reads or writes one. The SDK keeps its own sign-in; we only ask `Cursor.auth.status()`, which never returns the key.
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
@@ -109,7 +109,7 @@ async function main() {
         const listed = m.model ? await Cursor.models.list().catch(() => []) : []
         const hit = (Array.isArray(listed) ? listed : []).find((x) => x.id === m.model || (Array.isArray(x.aliases) && x.aliases.includes(m.model)))
         if (m.model && !hit) out({ ev: 'log', text: `Cursor does not offer ${m.model}; using its own default\n` })
-        // Boathouse's gate rides on a preToolUse/beforeShellExecution hook read from the session's own HOME (the "user" layer; hooks.ts). The repo's settings ('project') and plugins stay unloaded: a repo is not trusted. The tool list adds the `task` tool (read-only helper sub-agents: the hook gate, the canary and the sandbox still cover whatever they run) and drops MCP, diffs, web and computer use. The sandbox is asked for in every mode but Skip permissions (m.sandbox), plan mode is the SDK's own `plan` mode; nothing here can confirm the sandbox started.
+        // Tabs' gate rides on a preToolUse/beforeShellExecution hook read from the session's own HOME (the "user" layer; hooks.ts). The repo's settings ('project') and plugins stay unloaded: a repo is not trusted. The tool list adds the `task` tool (read-only helper sub-agents: the hook gate, the canary and the sandbox still cover whatever they run) and drops MCP, diffs, web and computer use. The sandbox is asked for in every mode but Skip permissions (m.sandbox), plan mode is the SDK's own `plan` mode; nothing here can confirm the sandbox started.
         const options = { model: { id: hit ? hit.id : 'default' }, name: 'Tabs', mode: m.plan ? 'plan' : 'agent', tools: ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'task', 'readLints', 'updateTodos', 'readTodos'], local: { cwd: m.cwd, autoReview: true, sandboxOptions: { enabled: m.sandbox !== false }, settingSources: ['user', 'team', 'mdm'], enableAgentRetries: true } }
         agent = m.resume ? await Agent.resume(m.resume, options) : await Agent.create(options)
         out({ ev: 'ready', agentId: agent.agentId, model: options.model.id, options })

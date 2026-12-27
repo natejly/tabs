@@ -6,10 +6,10 @@ import { test } from 'node:test'
 import { startServer, TEST_HOME } from './cli.js'
 import { handshake, Rpc } from './rpc.js'
 
-// Opt in: BOATHOUSE_LIVE_CODEX=1. The real `codex app-server` in an isolated HOME and CODEX_HOME (never ~/.codex), no login, no model call:
+// Opt in: TABS_LIVE_CODEX=1. The real `codex app-server` in an isolated HOME and CODEX_HOME (never ~/.codex), no login, no model call:
 // the handshake, `account/read` and `model/list` are all answered without an account. A turn is not started.
-const live = process.env.BOATHOUSE_LIVE_CODEX ? {} : { skip: 'set BOATHOUSE_LIVE_CODEX=1' }
-const BIN = process.env.BOATHOUSE_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex'].find((p) => fs.existsSync(p))
+const live = process.env.TABS_LIVE_CODEX ? {} : { skip: 'set TABS_LIVE_CODEX=1' }
+const BIN = process.env.TABS_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex'].find((p) => fs.existsSync(p))
 
 test('real codex app-server: handshake, account/read and model/list with no login', { ...live, ...(BIN ? {} : { skip: 'codex is not installed' }) }, async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-live-'))
@@ -30,9 +30,9 @@ test('real codex app-server: handshake, account/read and model/list with no logi
   }
 })
 
-// LIVE, skipped by default: BOATHOUSE_LIVE_CODEX_BROWSER=1 (your own Codex sign-in, read by Codex itself; one tiny turn). A real session through startSession, a temp git repo with a local bare origin, a fake browser (CDP stub).
+// LIVE, skipped by default: TABS_LIVE_CODEX_BROWSER=1 (your own Codex sign-in, read by Codex itself; one tiny turn). A real session through startSession, a temp git repo with a local bare origin, a fake browser (CDP stub).
 // Checks that the loopback MCP server connects under the network-off `boathouse` profile, the call asks the owner once, runs on approve, taints the session, and the bearer is not in the process list.
-const liveBrowser = process.env.BOATHOUSE_LIVE_CODEX_BROWSER ? {} : { skip: 'set BOATHOUSE_LIVE_CODEX_BROWSER=1 (real Codex sign-in, one tiny turn)' }
+const liveBrowser = process.env.TABS_LIVE_CODEX_BROWSER ? {} : { skip: 'set TABS_LIVE_CODEX_BROWSER=1 (real Codex sign-in, one tiny turn)' }
 test('real codex: the browser tool connects under the profile, asks once, runs, taints', { ...liveBrowser, ...(BIN ? {} : { skip: 'codex is not installed' }), timeout: 300_000 }, async () => {
   const { execFileSync } = await import('node:child_process')
   const { FakeClaude, makeCtx, waitFor } = await import('../../testutil.js')
@@ -76,7 +76,7 @@ test('real codex: the browser tool connects under the profile, asks once, runs, 
     const s = sessions(ctx).get(rec.id)!
     const evs = JSON.stringify(events(ctx, rec.id, 0, 500))
     console.log(JSON.stringify({ state: s.state, error: s.error, cards, tainted: s.tainted, taintSources: s.taintSources, cdp: cdpLog.filter((l) => l.startsWith('Page.navigate')), toolUse: /mcp__boathouse__boathouse_browser/.test(evs), sawPage: /PELICAN-7/.test(evs), psSamples: ps.length }))
-    if (process.env.BOATHOUSE_LIVE_DEBUG) console.log('PS:', ps[0]?.trim(), '\n', evs.replace(/[0-9a-f]{64}/g, '<hex>').slice(0, 4000), s.stderrTail?.slice(-1500))
+    if (process.env.TABS_LIVE_DEBUG) console.log('PS:', ps[0]?.trim(), '\n', evs.replace(/[0-9a-f]{64}/g, '<hex>').slice(0, 4000), s.stderrTail?.slice(-1500))
     assert.equal(s.state, 'idle', s.error)
     assert.deepEqual(cards.length, 1, `one owner card, got ${cards.join(',')}`)
     assert.ok(cdpLog.some((l) => l.startsWith('Page.navigate http://8.8.8.8')), 'the page opened through the handler')

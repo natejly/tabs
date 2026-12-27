@@ -1,6 +1,6 @@
 # Local fallbacks (no OpenAI key)
 
-Boathouse works with only a ChatGPT sign-in. Without an OpenAI API key these features run on this computer.
+Tabs works with only a ChatGPT sign-in. Without an OpenAI API key these features run on this computer.
 
 | Feature | Runs with no key | Lower quality than the cloud |
 |---|---|---|
@@ -8,7 +8,7 @@ Boathouse works with only a ChatGPT sign-in. Without an OpenAI API key these fea
 | Memory and file search | EmbeddingGemma 2 (270M, Q8_0) through llama-server | Smaller embedder than a cloud model; fewer loosely worded matches |
 | Chat models | ChatGPT plan models | n/a |
 
-Users see this in a one-time dismissible banner, inline hints in Settings > Memory (each with an "Add API key" button that opens Settings > Models), and the iOS Voice settings (text only; the phone has no Models page). The text comes from `localFallbacks()` in `packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/.../LocalFallbacks.swift`. Change both together.
+Users see this in a one-time dismissible banner, inline hints in Settings > Memory (each with an "Add API key" button that opens Settings > Models), and the iOS Voice settings (text only; the phone has no Models page). The text comes from `localFallbacks()` in `packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/TabsKit/.../LocalFallbacks.swift`. Change both together.
 
 The model picker lists models a key would unlock as disabled rows in a last group, "Needs an API key" (`ProviderInfo.unavailable`, separate from `models`, so no router or validator can pick one). OpenAI rows say "Needs an OpenAI API key".
 
@@ -25,8 +25,8 @@ Binaries are small, so they are bundled and work offline right after install. Th
 
 Lookup order at run time:
 
-- whisper-cli: `BOATHOUSE_WHISPER_CLI`, then `Resources/bin`, then PATH and Homebrew. whisper-server: `BOATHOUSE_WHISPER_SERVER`, same order.
-- llama-server: `BOATHOUSE_LLAMA_SERVER`, then `Resources/bin`, then Homebrew, then PATH. The bundled build comes before Homebrew because an old Homebrew build cannot load EmbeddingGemma 2.
+- whisper-cli: `TABS_WHISPER_CLI`, then `Resources/bin`, then PATH and Homebrew. whisper-server: `TABS_WHISPER_SERVER`, same order.
+- llama-server: `TABS_LLAMA_SERVER`, then `Resources/bin`, then Homebrew, then PATH. The bundled build comes before Homebrew because an old Homebrew build cannot load EmbeddingGemma 2.
 
 ## Pins
 
@@ -39,14 +39,14 @@ Update these together with the sha256 values, then re-run `node scripts/local-bi
 
 To update: get the new sha with `curl -s https://huggingface.co/api/models/<repo>/tree/<commit>` (`lfs.oid` is the sha256) or from the release digest, change the constants, and run the tests.
 
-`scripts/local-bins.mjs` is called by `scripts/package.mjs` before electron-builder. It caches builds in `~/.cache/boathouse-bins` (`BOATHOUSE_BINS_CACHE`), needs `cmake` for the whisper build, checks every file with `otool -L` (nothing outside system libs or the same folder), and ad-hoc signs. electron-builder signs everything in `.stage/bin`.
+`scripts/local-bins.mjs` is called by `scripts/package.mjs` before electron-builder. It caches builds in `~/.cache/boathouse-bins` (`TABS_BINS_CACHE`), needs `cmake` for the whisper build, checks every file with `otool -L` (nothing outside system libs or the same folder), and ad-hoc signs. electron-builder signs everything in `.stage/bin`.
 
 ## Environment overrides
 
-- `BOATHOUSE_LLAMA_SERVER`: path to a llama-server binary.
-- `BOATHOUSE_LLAMA_MODEL`: use this GGUF file for embeddings; skips the download.
-- `BOATHOUSE_WHISPER_CLI`, `BOATHOUSE_WHISPER_SERVER`: paths to the whisper binaries.
-- `BOATHOUSE_BINS_CACHE`: cache folder for `scripts/local-bins.mjs`.
+- `TABS_LLAMA_SERVER`: path to a llama-server binary.
+- `TABS_LLAMA_MODEL`: use this GGUF file for embeddings; skips the download.
+- `TABS_WHISPER_CLI`, `TABS_WHISPER_SERVER`: paths to the whisper binaries.
+- `TABS_BINS_CACHE`: cache folder for `scripts/local-bins.mjs`.
 
 ## Known gaps
 

@@ -1,4 +1,4 @@
-import type { CodePage } from '@boathouse/protocol'
+import type { CodePage } from '@tabs/protocol'
 import { botWebKeyOfTab, useBotWeb } from '../../../lib/botWeb'
 import { itemId, stageDispatch } from '../../../lib/stage'
 import { Button, MenuTrigger, type MenuEntry } from '../../../ui'

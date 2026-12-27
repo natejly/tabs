@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 
 /** The few settings plain (non-React) code needs when the owner acts: confirmations on unpin and archive, where a subagent or side chat opens. context.tsx keeps it current. */
 const prefs = { confirmUnpin: false, confirmArchive: false, sideOpen: 'tab' as 'tab' | 'main' }

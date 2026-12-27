@@ -1,4 +1,4 @@
-import type { CodeMachine } from '@boathouse/protocol'
+import type { CodeMachine } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context'
 import { nativePicker } from '../../lib/codeMachines'

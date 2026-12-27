@@ -41,13 +41,13 @@ test('daemon death (pipe EOF): tracked process GROUPS die, untracked and identit
   assert.ok(alive(untracked.pid!) && alive(reused.pid!))
 })
 
-test('startWatchdog: one helper in its own session; BOATHOUSE_DAEMON_NO_WATCHDOG=1 disables it', async () => {
-  const w = startWatchdog({ env: { ...process.env, BOATHOUSE_DAEMON_NO_WATCHDOG: '' } })
+test('startWatchdog: one helper in its own session; TABS_DAEMON_NO_WATCHDOG=1 disables it', async () => {
+  const w = startWatchdog({ env: { ...process.env, TABS_DAEMON_NO_WATCHDOG: '' } })
   try {
     assert.ok(w.pid)
     const stat = execFileSync('ps', ['-o', 'stat=', '-p', String(w.pid)], { encoding: 'utf8' }).trim() // sid is procps only; the s state flag (session leader) is in procps and BSD ps
     assert.match(stat, /s/, 'its own session leader: immune to the daemon\'s process group signals')
     const c = sleeper(); w.track('x', c.pid!, c.pid!, processIdentity(c.pid!)!); w.untrack('x')
   } finally { if (w.pid) process.kill(w.pid, 'SIGKILL') }
-  assert.equal(startWatchdog({ env: { ...process.env, BOATHOUSE_DAEMON_NO_WATCHDOG: '1' } }).pid, undefined)
+  assert.equal(startWatchdog({ env: { ...process.env, TABS_DAEMON_NO_WATCHDOG: '1' } }).pid, undefined)
 })

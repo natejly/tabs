@@ -1,4 +1,4 @@
-import type { LibraryItem } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
 import { localeTag } from '../../../shared/i18n'
 import { dayText } from './timeFormat'
 

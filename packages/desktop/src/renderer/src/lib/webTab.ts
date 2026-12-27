@@ -1,4 +1,4 @@
-import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
+import { isSensitiveSite, type ChromeWebShare } from '@tabs/protocol'
 import { forPlatform } from '../../../shared/platformWords'
 import { webLabel } from '../../../shared/webUrl'
 import { markFresh, placeAfterOpener } from './browserTabs'

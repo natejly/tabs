@@ -6,7 +6,7 @@ import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSessionTab, showChat } from '../stage'
 
-// Coding sessions by language alone. The scripted fake model calls the `code` tool as a real one would (real-model behaviour is untested here); the SDK and the Codex CLI are fakes (BOATHOUSE_FAKE_PROVIDER, fakecodex.mjs); temp git repos only, nothing is pushed.
+// Coding sessions by language alone. The scripted fake model calls the `code` tool as a real one would (real-model behaviour is untested here); the SDK and the Codex CLI are fakes (TABS_FAKE_PROVIDER, fakecodex.mjs); temp git repos only, nothing is pushed.
 const OUT = process.env.CBL_SHOTS ?? shotPath('coding-by-language')
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cbl-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', ['-C', d, ...a]); return d }
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {

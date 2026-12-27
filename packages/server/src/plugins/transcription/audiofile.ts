@@ -1,5 +1,5 @@
 // A whole recording on disk, transcribed by the local whisper.cpp. Always local, whatever transcriber is chosen: the file never leaves this computer.
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'

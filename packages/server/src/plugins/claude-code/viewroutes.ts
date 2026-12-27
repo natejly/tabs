@@ -4,7 +4,7 @@ import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Context, Hono } from 'hono'
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { denyNonOwner, makeAuthenticate, trackSession } from '../../auth.js'
@@ -50,7 +50,7 @@ const pubShell = (s: OwnerShell, t?: Proc[], readOnly?: boolean) => ({ ...(readO
 export function viewRoutes(app: Hono, ctx: Ctx): void {
   hostFolderRoutes(app, ctx) // folders outside the workspace the owner approved: read only
   const exists = (id: string) => id === HOME_SHELLS || !!sessions(ctx).get(id)
-  /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
+  /** The session and its worktree, which must still exist and not be a place Tabs refuses to work in. */
   const wt = (id: string, remoteOk = false) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')

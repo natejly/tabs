@@ -278,7 +278,7 @@ The chat header is a \`.g-bar\` floating 3px from the top; the composer floats a
 - Increase Contrast: opaque fills, the rim becomes a solid 1px \`--control-border\`, 3px focus ring.
 - Unfocused window (\`html.blurred\`): no blur composited.
 - Linux: no blur behind the window, so \`html.backdrop-clear\` tints the frame much more heavily; the page draws the window buttons and corners.
-- Older Windows, or \`BOATHOUSE_OPAQUE_WINDOW=1\` on Windows and Linux: no backdrop, fills about 10 points more opaque, sidebar solid.
+- Older Windows, or \`TABS_OPAQUE_WINDOW=1\` on Windows and Linux: no backdrop, fills about 10 points more opaque, sidebar solid.
 - Accent: the macOS accent colour, darkened until white text passes 4.5:1 (\`glassAccent\`); Tabs blue for graphite and multicolour. A picked Tabs accent swatch wins.
 `
 

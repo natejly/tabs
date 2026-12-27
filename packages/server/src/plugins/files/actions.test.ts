@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

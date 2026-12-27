@@ -1,4 +1,4 @@
-import type { ContextKind, ContextSource, ManifestItem } from '@boathouse/protocol'
+import type { ContextKind, ContextSource, ManifestItem } from '@tabs/protocol'
 import type { PanelItem } from './panel'
 
 const KIND_LABEL: Record<ContextKind, string> = {

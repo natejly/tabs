@@ -1,7 +1,7 @@
 // H2 (audit 1115): /api/chromeimport/web-take and web-share refuse a paired-device token.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChromeCookie } from '@boathouse/protocol'
+import type { ChromeCookie } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

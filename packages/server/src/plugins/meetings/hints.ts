@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@boathouse/protocol'
+import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { getRetrieval } from '../retrieval/filesearch.js'

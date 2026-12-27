@@ -137,8 +137,8 @@ function buildsDesktop(cmd, seen = new Set()) {
 
 test('every job that builds the desktop app has the memory for it', () => {
   // the reader above, on commands whose answer is known
-  for (const c of ['pnpm package', 'pnpm test:full', 'pnpm e2e', 'pnpm smoke', 'pnpm test:scoped', 'pnpm --filter @boathouse/desktop build']) assert.equal(buildsDesktop(c), true, c)
-  for (const c of ['pnpm typecheck', 'pnpm chaos', 'pnpm i18n:check', 'pnpm install --frozen-lockfile', 'pnpm --filter @boathouse/desktop build:canvas-kit']) assert.equal(buildsDesktop(c), false, c)
+  for (const c of ['pnpm package', 'pnpm test:full', 'pnpm e2e', 'pnpm smoke', 'pnpm test:scoped', 'pnpm --filter @tabs/desktop build']) assert.equal(buildsDesktop(c), true, c)
+  for (const c of ['pnpm typecheck', 'pnpm chaos', 'pnpm i18n:check', 'pnpm install --frozen-lockfile', 'pnpm --filter @tabs/desktop build:canvas-kit']) assert.equal(buildsDesktop(c), false, c)
   const found = []
   for (const n of readdirSync(resolve(root, '.github/workflows'))) {
     const y = parseMap(wf(n))

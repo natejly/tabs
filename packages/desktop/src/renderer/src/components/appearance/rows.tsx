@@ -1,4 +1,4 @@
-import { THEMES, THEME_PAIRS, customThemeDefs, isThemePair, themeById, type Settings } from '@boathouse/protocol'
+import { THEMES, THEME_PAIRS, customThemeDefs, isThemePair, themeById, type Settings } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { t } from '../../../../shared/i18n'
 import { useApp } from '../../context'

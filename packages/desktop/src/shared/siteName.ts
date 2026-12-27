@@ -1,4 +1,4 @@
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain } from '@tabs/protocol'
 
 /** A title that is really an address (Chrome falls back to the URL when a page has no title). */
 export const looksLikeUrl = (t: string): boolean => /^(https?:\/\/|www\.)\S+$/i.test(t.trim()) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t.trim())

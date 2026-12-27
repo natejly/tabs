@@ -1,4 +1,4 @@
-import type { CodePhase, CodeSession } from '@boathouse/protocol'
+import type { CodePhase, CodeSession } from '@tabs/protocol'
 
 /** The one place a task's phase is decided. Pure: the same record always gives the same phase, so boot can recompute it safely. */
 export function phaseOf(r: Pick<CodeSession, 'state' | 'live' | 'result' | 'discardedAt' | 'waiting' | 'notice'>): CodePhase {

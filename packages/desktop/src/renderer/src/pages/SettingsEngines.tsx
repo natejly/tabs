@@ -1,4 +1,4 @@
-import type { AppRow, CapabilitySlot, StageResponse } from '@boathouse/protocol'
+import type { AppRow, CapabilitySlot, StageResponse } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { InstallDialog } from '../components/plugins/InstallDialog'

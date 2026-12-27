@@ -1,4 +1,4 @@
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 
 /** Finished one-off tasks are tucked away; everything else stays visible. */
 export function splitRoutines(routines: Routine[]): { visible: Routine[]; completed: Routine[] } {

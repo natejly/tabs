@@ -1,4 +1,4 @@
-import { CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import type { MenuEntry } from '../../../ui'
 import { tabApi } from './api'

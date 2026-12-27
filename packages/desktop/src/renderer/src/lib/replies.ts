@@ -1,4 +1,4 @@
-import { stripInjected, type Entry } from '@boathouse/protocol'
+import { stripInjected, type Entry } from '@tabs/protocol'
 
 /** A tapped question card is sent as `[Answered "title"] pick`; the owner's bubble shows just the pick (the quote line above it names the question). */
 export const answerText = (t: string): string => stripInjected(t.replace(/^\[Answered "[^\n]*?"\] ?(?=\S)/, ''))

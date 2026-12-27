@@ -1,4 +1,4 @@
-import type { VoiceOverlayState } from '@boathouse/protocol'
+import type { VoiceOverlayState } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 
 const empty: VoiceOverlayState = { active: false, agentId: null, listen: 'always', muted: false, phase: 'listening', lines: [] }

@@ -14,7 +14,7 @@
 
 - Branch `feat/machine-capabilities` from `origin/build`; PR into `build`, never `main`.
 - Plugin-first: no feature names in core files (`bridge.ts`, `slots.ts`, `loop.ts`). `machineFor` is generic: it takes a platform or a capability name, never "imessage".
-- Never use port 4000 or `~/.boathouse`; own PORT, BOATHOUSE_DATA_ROOT for any throwaway server.
+- Never use port 4000 or `~/.boathouse`; own PORT, TABS_DATA_ROOT for any throwaway server.
 - Tests sit beside the code as `*.test.ts`; run only touched files. Node 22.
 - QA level is light: `pnpm typecheck` plus the unit tests named here. No e2e spec. The secrets gate and its route are tested regardless.
 - A machine that says nothing about capabilities (an old daemon) is treated as a Mac that can do what Macs could do before this change.
@@ -52,7 +52,7 @@
   - `machineFor skips offline machines` (use the `onlineMs` option and an old `lastSeen`).
   - `an old daemon with no capabilities matches a capability on darwin only`.
   - `setSecrets survives a hello and is cleared by revokeCredential`.
-- [ ] **Step 2: Run** `pnpm --filter @boathouse/server exec tsx --test src/bridge.test.ts`. Expected: the new tests fail (properties and methods missing).
+- [ ] **Step 2: Run** `pnpm --filter @tabs/server exec tsx --test src/bridge.test.ts`. Expected: the new tests fail (properties and methods missing).
 - [ ] **Step 3: Implement** the protocol fields and the three bridge members. `hello` copies `h.capabilities` onto the machine and reads the `bridge_secrets:` flag the same way it reads `bridge_home:`.
 - [ ] **Step 4: Run** the same command. Expected: all pass. Run `pnpm typecheck`.
 - [ ] **Step 5: Commit** `bridge: persist machine capabilities and a per-machine secrets flag; machineFor lookup`.
@@ -130,7 +130,7 @@
 - Test: `packages/daemon/src/deny.test.ts`
 
 - [ ] **Step 1: Write the failing test** `linux credential stores are denied`: each of these under the home folder is denied for read, ls and shell access: `.config/google-chrome`, `.config/chromium`, `.config/BraveSoftware`, `.config/microsoft-edge`, `.mozilla`, `snap/chromium`, `snap/firefox`, `.local/share/keyrings`, `.password-store`, `.config/Slack`, `.config/1Password`, `.thunderbird`.
-- [ ] **Step 2: Run** `pnpm --filter @boathouse/daemon exec tsx --test src/deny.test.ts`. Expected: fail.
+- [ ] **Step 2: Run** `pnpm --filter @tabs/daemon exec tsx --test src/deny.test.ts`. Expected: fail.
 - [ ] **Step 3: Implement:** add those entries to `HOME_REL`.
 - [ ] **Step 4: Run** the same command. Expected: pass.
 - [ ] **Step 5: Commit** `daemon: deny Linux browser profiles and keyrings`. Then push and open the PR into `build`.

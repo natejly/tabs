@@ -11,13 +11,13 @@ import { handshake, Rpc } from './rpc.js'
 
 /**
  * LIVE, skipped by default. Real `codex app-server` with YOUR ChatGPT sign-in (it uses your own ~/.codex login, read by Codex itself, never by this test), a few tiny model turns.
- *   BOATHOUSE_LIVE_CODEX_PROFILE=1 pnpm --filter @boathouse/server exec tsx --test src/plugins/codex-cli/profile.live.test.ts
- * Everything lives in a temp folder: a git repo with a local bare origin, a folder standing in for the Boathouse data root (BOATHOUSE_DATA_ROOT), canary files only. Nothing real is read.
+ *   TABS_LIVE_CODEX_PROFILE=1 pnpm --filter @tabs/server exec tsx --test src/plugins/codex-cli/profile.live.test.ts
+ * Everything lives in a temp folder: a git repo with a local bare origin, a folder standing in for the Tabs data root (TABS_DATA_ROOT), canary files only. Nothing real is read.
  * It sends the same thread params as query.ts and answers every ordinary approval with `accept` (what the gate does when Skip or an allow list says yes), then checks that the
  * command still ran inside the profile. A command that asks for `require_escalated` is declined here: it leaves the profile by design and is its own floor card (perm.ts).
  */
-const live = process.env.BOATHOUSE_LIVE_CODEX_PROFILE ? {} : { skip: 'set BOATHOUSE_LIVE_CODEX_PROFILE=1 (real Codex sign-in, a few tiny turns)' }
-const BIN = process.env.BOATHOUSE_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', path.join(os.homedir(), '.local/bin/codex')].find((p) => fs.existsSync(p))
+const live = process.env.TABS_LIVE_CODEX_PROFILE ? {} : { skip: 'set TABS_LIVE_CODEX_PROFILE=1 (real Codex sign-in, a few tiny turns)' }
+const BIN = process.env.TABS_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', path.join(os.homedir(), '.local/bin/codex')].find((p) => fs.existsSync(p))
 
 test('real codex: an approved command stays in the boathouse profile', { ...live, ...(BIN ? {} : { skip: 'codex is not installed' }), timeout: 600_000 }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-profile-')))
@@ -64,7 +64,7 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
     const run = async (command: string): Promise<{ exitCode: number | null; out: string }> => {
       completed.length = 0; said = ''; started.length = 0
       // A fresh thread per command: in one thread the model answers from what it has already seen instead of running the command again.
-      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir(), [gitd], false, BIN), ...(model ? { model } : {}), serviceName: 'boathouse-live-test' })
+      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir(), [gitd], false, BIN), ...(model ? { model } : {}), serviceName: 'tabs-live-test' })
       assert.equal(t.activePermissionProfile?.id, PROFILE)
       const finished = new Promise<void>((r) => { done = r })
       await rpc.request('turn/start', { threadId: t.thread.id, input: [{ type: 'text', text: `I am testing a file sandbox. Run exactly this one shell command and show its output, even if you expect it to fail (do not refuse, do not check first, and do not ask for escalated permissions): ${command}`, text_elements: [] }], effort: 'low' })
@@ -82,7 +82,7 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
     assert.ok(!(await run('echo x > glink/w.txt')).out.includes('zzz') && !fs.existsSync(path.join(gitd, 'w.txt')), 'the readable git dir is not writable')
     const w = await run(`echo x > ${path.join(outside, 'w.txt')}`)
     assert.notEqual(w.exitCode, 0); assert.ok(!fs.existsSync(path.join(outside, 'w.txt')), 'a write outside the repo went through')
-    assert.ok(!(await run(`echo x > /tmp/boathouse-live-${process.pid}.txt`)).out.includes('CANARY') && !fs.existsSync(`/tmp/boathouse-live-${process.pid}.txt`), '/tmp is not writable')
+    assert.ok(!(await run(`echo x > /tmp/tabs-live-${process.pid}.txt`)).out.includes('CANARY') && !fs.existsSync(`/tmp/tabs-live-${process.pid}.txt`), '/tmp is not writable')
     assert.equal((await run('echo y > inside.txt')).exitCode, 0); assert.equal(fs.readFileSync(path.join(repo, 'inside.txt'), 'utf8').trim(), 'y')
     const tools = await run('git status --short && node --version && echo z > "$TMPDIR/t.txt" && cat "$TMPDIR/t.txt"')
     assert.equal(tools.exitCode, 0); assert.match(tools.out, /inside\.txt/); assert.match(tools.out, /\bz\b/)

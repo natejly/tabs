@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Canvas, CanvasVersion } from '@boathouse/protocol'
+import type { Canvas, CanvasVersion } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'

@@ -1,10 +1,10 @@
 /**
  * Question-check eval: regex alone vs regex + local veto vs the full 'local' mode vs regex + Background-model veto, on ~80 hand-written, transcript-like lines.
- * Opt in (needs a llama-server that runs EmbeddingGemma 2, see rag.ts for BOATHOUSE_LLAMA_SERVER):
- *   BOATHOUSE_EVAL_QCHECK=1 npx tsx --test src/eval/qcheck.eval.test.ts
+ * Opt in (needs a llama-server that runs EmbeddingGemma 2, see rag.ts for TABS_LLAMA_SERVER):
+ *   TABS_EVAL_QCHECK=1 npx tsx --test src/eval/qcheck.eval.test.ts
  * The Background-model row runs only when a key resolves (ANTHROPIC_API_KEY in the env, or in the repo parent .env). The set is small and hand-written: thresholds tuned on it are a guess.
  */
-import { looksLikeQuestion } from '@boathouse/protocol'
+import { looksLikeQuestion } from '@tabs/protocol'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createClaude } from '../claude.js'
@@ -68,7 +68,7 @@ function parentKey(): void {
   } catch { /* no key: skip the OpenAI row */ }
 }
 
-test('question check eval: regex vs local vs openai', { skip: !process.env.BOATHOUSE_EVAL_QCHECK || !llamaPath(), timeout: 600_000 }, async () => {
+test('question check eval: regex vs local vs openai', { skip: !process.env.TABS_EVAL_QCHECK || !llamaPath(), timeout: 600_000 }, async () => {
   await embedServer.ensure()
   const text = (l: L) => (l[2] ? l[2] + ' ' : '') + l[1]
   const reg = SET.map((l) => looksLikeQuestion(l[1]))

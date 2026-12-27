@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { createApp } from '../../http.js'
-import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
+import { DEFAULT_APPROVAL_MODES } from '@tabs/protocol'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import boathouseBrowser from './index.js'
+import tabsBrowser from './index.js'
 
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
@@ -12,7 +12,7 @@ const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
 function mk() {
   const phone: PluginManifest = { id: 'fakephone', name: 'P', icon: 'x', version: '1', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_c, t) => (t === 'dev-token' ? { kind: 'device', deviceId: 'phone' } : undefined) }
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser, phone])
+  const m = makeCtx(new FakeClaude([]), undefined, [tabsBrowser, phone])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const app = createApp(m.ctx, 'tok')

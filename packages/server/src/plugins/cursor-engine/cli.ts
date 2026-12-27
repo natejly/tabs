@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { deprioritize } from '@boathouse/protocol/priority'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { deprioritize } from '@tabs/protocol/priority'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,21 +14,21 @@ import { PLAIN_BASH } from './hooks.js'
 export { killGroup }
 
 /**
- * Test seams, unset in production. BOATHOUSE_CURSOR_SDK names a stand-in SDK module (fakesdk.mjs); BOATHOUSE_CURSOR_HOME gives the worker its own HOME, so the SDK's own
+ * Test seams, unset in production. TABS_CURSOR_SDK names a stand-in SDK module (fakesdk.mjs); TABS_CURSOR_HOME gives the worker its own HOME, so the SDK's own
  * sign-in file and agent store land in a temp dir and a test never touches the owner's ~/.cursor.
  */
-export const TEST_SDK = 'BOATHOUSE_CURSOR_SDK'
-export const TEST_HOME = 'BOATHOUSE_CURSOR_HOME'
+export const TEST_SDK = 'TABS_CURSOR_SDK'
+export const TEST_HOME = 'TABS_CURSOR_HOME'
 export const NOT_INSTALLED = 'Cursor is not installed: Tabs could not load the Cursor SDK. Update or reinstall Tabs, and make sure Node 22.13 or newer is installed.'
 export const SIGNED_OUT = `Cursor isn't signed in. Open ${SETTINGS_PATHS.codingAgents} > Cursor and choose Sign in with Cursor.`
 /** Source runs use the file beside this one; the packaged app has it at Resources/server/cursor-worker.mjs (scripts/cursor-stage.mjs), where `@cursor/sdk` sits in Resources/server/node_modules. */
-const WORKER = process.env.BOATHOUSE_RESOURCES ? resourcePath('server', 'cursor-worker.mjs') : path.join(import.meta.dirname, 'worker.mjs')
+const WORKER = process.env.TABS_RESOURCES ? resourcePath('server', 'cursor-worker.mjs') : path.join(import.meta.dirname, 'worker.mjs')
 /** The hook command Cursor runs before every tool call (hooks.ts); staged beside the worker. */
-export const HOOK = process.env.BOATHOUSE_RESOURCES ? resourcePath('server', 'cursor-hook.mjs') : path.join(import.meta.dirname, 'hook.mjs')
+export const HOOK = process.env.TABS_RESOURCES ? resourcePath('server', 'cursor-hook.mjs') : path.join(import.meta.dirname, 'hook.mjs')
 /** Where the SDK's own sign-in lives (a link is made to it, never a read). */
 export const realHome = (): string => (process.env[TEST_HOME] ? path.join(process.env[TEST_HOME]!, 'home') : os.homedir())
 
-/** A sealed server (BOATHOUSE_FAKE_PROVIDER) never loads the real SDK; only a test that names its own SDK and home gets one. */
+/** A sealed server (TABS_FAKE_PROVIDER) never loads the real SDK; only a test that names its own SDK and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
 export const ZSH = '/bin/zsh'
@@ -67,7 +67,7 @@ export function sandboxHelper(): string | undefined {
 }
 
 /**
- * The worker's environment: the session's scrubbed env (childEnv drops every key, token and BOATHOUSE_ variable, so no Boathouse credential reaches Cursor or the shell it runs,
+ * The worker's environment: the session's scrubbed env (childEnv drops every key, token and TABS_ variable, so no Tabs credential reaches Cursor or the shell it runs,
  * and a CURSOR_API_KEY in the server's env is not used: the SDK's own sign-in is the only credential). Under the test seam HOME is a temp dir.
  */
 /** Beyond childEnv: agent sockets, loader and proxy hooks, cloud and password-manager credentials, and the SDK's own endpoint overrides (a changed backend or website would send the sign-in elsewhere). */

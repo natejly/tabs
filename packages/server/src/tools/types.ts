@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb, ToolStatus } from '@tabs/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 import type { EventOpen } from '../eventline.js'

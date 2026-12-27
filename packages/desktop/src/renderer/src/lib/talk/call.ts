@@ -1,4 +1,4 @@
-import { takeSpoken, toSpeakable, type Entry, type TalkListen } from '@boathouse/protocol'
+import { takeSpoken, toSpeakable, type Entry, type TalkListen } from '@tabs/protocol'
 import { api, errText, transcribe } from '../../api'
 import { createBargeIn } from './bargein'
 import { createSentenceChunker } from './chunk'

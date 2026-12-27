@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type CodeEvent, type OutsideAgent } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodeEvent, type OutsideAgent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { targetOf } from '../../gateapi.js'
 import { MAX_ACTIVE_ROUTINES } from '../../util.js'

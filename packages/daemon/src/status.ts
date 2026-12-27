@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { urlKey } from './servers.js'
 import { writeAtomic } from './state.js'
 
-// <data root>/daemon-status.json: what the live daemon is connected to, so `boathouse-daemon join/status` can say "connected" or why not
+// <data root>/daemon-status.json: what the live daemon is connected to, so `tabs-daemon join/status` can say "connected" or why not
 // without asking the daemon. Written by the daemon on every change; holds no secret.
 
 export type ConnState = 'connecting' | 'connected' | 'error'

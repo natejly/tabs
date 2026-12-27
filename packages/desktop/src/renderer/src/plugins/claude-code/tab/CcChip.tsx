@@ -1,10 +1,10 @@
-import type { CodeControl, CodeSession } from '@boathouse/protocol'
+import type { CodeControl, CodeSession } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { emit } from '../../../lib/bus'
 import { Button, Dialog, Menu } from '../../../ui'
 import { tabApi } from './api'
-import { CODE_BYPASS_MODE } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE } from '@tabs/protocol'
 import { ccMenu, ccModeLabel, ccModeOf, ccNote, useCaps } from './claude'
 import { t } from '../../../../../shared/i18n'
 

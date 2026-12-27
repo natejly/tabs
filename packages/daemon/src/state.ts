@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { LocalExecDaemonState, LocalExecSupervisorState } from '@boathouse/protocol'
+import type { LocalExecDaemonState, LocalExecSupervisorState } from '@tabs/protocol'
 import { dataRoot } from './settings.js'
 
 export const SUPERVISOR_STALE_MS = 90_000

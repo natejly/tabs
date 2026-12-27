@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, CODE_ENGINES, decidesSentence, engineLabel, type CodeEngineId } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_ENGINES, decidesSentence, engineLabel, type CodeEngineId } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'

@@ -1,4 +1,4 @@
-import type { CardModel, CardSpec } from '@boathouse/protocol'
+import type { CardModel, CardSpec } from '@tabs/protocol'
 
 // Server-built CardModel for meetings.card. Read-only: the desktop buttons (Open notes, Open, Stop) are client-side Mac actions, so actions and rows stay empty.
 // A live clock can't tick here, so the duration shows only once endedAt is set. Malformed data gives undefined (never throws).

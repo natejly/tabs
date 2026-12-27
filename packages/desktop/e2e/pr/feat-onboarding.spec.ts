@@ -59,11 +59,11 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
   const here = dirname(fileURLToPath(import.meta.url))
   const desktopDir = join(here, '../..'), serverDir = join(here, '../../../server')
   const { spawnServer } = await import('../serverProc')
-  const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-upgrade-'))
+  const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-upgrade-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
   const port = await new Promise<number>((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) }) })
   const url = `http://localhost:${port}`
-  const envs = { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
+  const envs = { PORT: String(port), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
   const up = async () => { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${url}/health`)).ok) return } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 500)) } throw new Error('server did not start') }
   let server = spawnServer(serverDir, envs)
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -85,7 +85,7 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
     server = spawnServer(serverDir, envs)
     await up()
     expect(await status(env)).toMatchObject({ show: false, done: true })
-    app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs, BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' } })
+    app = await electron.launch({ args: [desktopDir, `--user-data-dir=${join(root, 'user')}`], env: { ...process.env, ...envs, TABS_NO_DAEMON: '1', TABS_E2E: '1' } })
     let page: Page | undefined
     for (let i = 0; i < 120 && !page; i++) { page = app.windows().find((p) => p.url() && p.url() !== 'about:blank' && isMainUrl(p.url())); if (!page) await new Promise((r) => setTimeout(r, 250)) }
     if (!page) throw new Error('main window did not open')

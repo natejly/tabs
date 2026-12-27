@@ -1,6 +1,6 @@
-import { parseSecretRef } from '@boathouse/protocol'
+import { parseSecretRef } from '@tabs/protocol'
 import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -58,7 +58,7 @@ export interface McpServer {
   token?: string
   hash: string
   tools: McpTool[]
-  /** Tools the server offered but Boathouse dropped (malformed schema): shown to the owner in Apps. */
+  /** Tools the server offered but Tabs dropped (malformed schema): shown to the owner in Apps. */
   skipped?: string[]
   /** The server's tools differ from the approved ones: held here for the owner to review. */
   pending?: { hash: string; tools: McpTool[] }

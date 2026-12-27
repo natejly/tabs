@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { api } from '../../api'
 import { addNeedsSource, type Stop } from '../../lib/needsNext'
 

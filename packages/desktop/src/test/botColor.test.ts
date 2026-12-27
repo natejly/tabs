@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { contrast, MATE_COLORS, THEMES } from '@boathouse/protocol'
+import { contrast, MATE_COLORS, THEMES } from '@tabs/protocol'
 import { botStyle, contrastOn, strongFor } from '../renderer/src/lib/botColor'
 
 test('--bot-strong reaches 3:1 on every dark and light theme surface, for every Crewmate color', () => {

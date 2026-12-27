@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { DEFAULT_CODE_PERMISSIONS } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'

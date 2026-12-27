@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { requestPane } from './bus'
 
 type Open = NonNullable<Extract<EntryBody, { kind: 'event_line' }>['open']>

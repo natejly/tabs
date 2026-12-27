@@ -1,4 +1,4 @@
-import { toSpeakable } from '@boathouse/protocol'
+import { toSpeakable } from '@tabs/protocol'
 
 export interface SpeechQueueOpts {
   speak(text: string, signal: AbortSignal): Promise<void>

@@ -24,8 +24,8 @@ Phase 1: the iOS app runs natively on iPad (universal build). iPhone behaviour i
 Gotcha: a nested `NavigationStack` inside the inspector content, or `.inspector` attached in `ChatView`, made the pushed chat silently not appear in split (empty state stayed). Keep `.inspector` on the detail stack and the content a bare `FilesView`. Cost: no nav title in the inspector, and opening a file pushes its viewer onto the detail stack (`path = [chat, viewer]`).
 
 ## Verified
-- `swift test --package-path ios/BoathouseKit`: 200 tests, 0 failures.
-- `xcodebuild build` Boathouse for iPad Pro 13-inch (M5) and iPhone 18 Pro simulators: pass.
+- `swift test --package-path ios/TabsKit`: 200 tests, 0 failures.
+- `xcodebuild build` Tabs for iPad Pro 13-inch (M5) and iPhone 18 Pro simulators: pass.
 - `IPadLayoutUITests` on iPad Pro 13-inch (M5): pass (empty state and sidebar row coexist, tap opens composer, sidebar stays).
 - `ScreenUITests` on iPhone 18 Pro: all pass except `testTypingIndicator`, which fails identically on `origin/build` (pre-existing).
 

@@ -1,4 +1,4 @@
-import type { ClaudeModelList, ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudeModelList, ClaudePlanStatus } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
@@ -28,7 +28,7 @@ function ModelList({ list, onStatus }: { list: ClaudeModelList; onStatus(st: Cla
   )
 }
 
-/** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. */
+/** Your own Claude CLI sign-in as a model backend. Tabs never signs you in or reads your login; it only asks the CLI who is signed in. */
 export function ClaudePlan() {
   const { devMode } = useApp()
   const [st, setSt] = useState<ClaudePlanStatus | null>(null)

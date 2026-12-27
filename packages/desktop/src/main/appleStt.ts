@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app } from 'electron'
-import type { AppleSttEvent } from '@boathouse/protocol'
+import type { AppleSttEvent } from '@tabs/protocol'
 import { createBinaryResolver } from './sck'
 import { parseSttLine, sttFrame } from './appleSttWire'
 
@@ -39,7 +39,7 @@ export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
   const close = () => { const c = child; child = null; if (c) { try { c.stdin?.end() } catch { /* gone */ } } }
   return {
     async open(): Promise<boolean> {
-      if (process.platform !== 'darwin' || process.env.BOATHOUSE_E2E === '1') return false
+      if (process.platform !== 'darwin' || process.env.TABS_E2E === '1') return false
       if (child) return true
       let bin: string
       try { const r = await bins.resolve(); if (!r) return false; bin = r } catch { return false }

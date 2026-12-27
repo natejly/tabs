@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Entry, PlanItem, Task } from '@boathouse/protocol'
+import type { Entry, PlanItem, Task } from '@tabs/protocol'
 import { StaticAppProvider } from '../renderer/src/context'
 import { childAtWork } from '../renderer/src/lib/childStatus'
 

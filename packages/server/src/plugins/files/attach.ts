@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type AttachmentRef, type ImageInput, type UploadKind, type WebPageRef } from '@boathouse/protocol'
+import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type AttachmentRef, type ImageInput, type UploadKind, type WebPageRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
 import { assertUnder, BOX_FILES, filesDir } from './paths.js'

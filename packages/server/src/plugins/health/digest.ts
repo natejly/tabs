@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { HealthDigestSettings, InboxPublish } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { HealthDigestSettings, InboxPublish } from '@tabs/protocol'
 
 const SURFACE_LABEL: Record<string, string> = { server: 'server', loop: 'chat turns', wake: 'background wakes', send: 'sends', push: 'phone pushes', job: 'jobs', http: 'requests', renderer: 'app window', main: 'app', process: 'crashes', client: 'app' }
 

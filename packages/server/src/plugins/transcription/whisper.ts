@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { execFile as nodeExecFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -87,7 +87,7 @@ export const bundledBin = (): string | undefined => { const r = (process as { re
 // The data folder's own engine (Linux install), set by whoever has the ctx before a lookup.
 let installed: string | undefined
 const useEngine = (ctx: Ctx): void => { installed = engineDir(modelDir(ctx)) }
-/** Order: env override (BOATHOUSE_WHISPER_CLI / BOATHOUSE_WHISPER_SERVER), the bundled binary, PATH and Homebrew, then the one Tabs installed. */
+/** Order: env override (TABS_WHISPER_CLI / TABS_WHISPER_SERVER), the bundled binary, PATH and Homebrew, then the one Tabs installed. */
 const find = (names: string[], env?: string): string | null => {
   const dirs = [...(bundledBin() ? [bundledBin()!] : []), ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS, ...(installed ? [installed] : [])]
   const over = env ? process.env[env] : undefined
@@ -97,11 +97,11 @@ const find = (names: string[], env?: string): string | null => {
 }
 // Looked up per call: cheap, and an install shows up at once.
 const pick = (k: Tool, names: string[], env?: string): string | null => (forced && k in forced ? forced[k]! : find(names, env))
-export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'], 'BOATHOUSE_WHISPER_CLI')
+export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'], 'TABS_WHISPER_CLI')
 export const findBrew = (): string | null => pick('brew', ['brew'])
 export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
 // Not via pick(): under setTools a missing 'server' means none, so tests never reach the machine's real whisper-server.
-export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'BOATHOUSE_WHISPER_SERVER'))
+export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'TABS_WHISPER_SERVER'))
 
 // ponytail: one warm model at a time; a model switch stops the old server. The fast path is greedy `-nt` only, so no tdrz turns.
 let warm: { model: string; cpu: boolean; srv: LlamaServer } | undefined

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import { attachDecision } from './logic'
 
 test('attachDecision: same id attaches, different refuses, missing attaches unverified', () => {

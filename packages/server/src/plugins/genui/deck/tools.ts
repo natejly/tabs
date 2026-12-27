@@ -18,7 +18,7 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 const MAX_SCRIPT = 500_000, MAX_IMAGE = 5 * 1024 * 1024
 const real = fs.realpathSync.native
 // The vendored render/check scripts: beside this file from source, in Resources/deck/py when packaged (the server is one bundle there).
-const DECK_PY = process.env.BOATHOUSE_RESOURCES ? resourcePath('deck', 'py') : path.join(import.meta.dirname, 'py')
+const DECK_PY = process.env.TABS_RESOURCES ? resourcePath('deck', 'py') : path.join(import.meta.dirname, 'py')
 export const SOFFICE_MISSING = 'LibreOffice not installed; install it from libreoffice.org to render decks'
 const OUT = 'decks'
 

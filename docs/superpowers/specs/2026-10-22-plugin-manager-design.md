@@ -6,7 +6,7 @@ Size: medium, about 16 files and 1.6-2.2k lines including tests (server ~600, re
 
 ## Why
 
-The owner wants one place to see every plugin, turn some off for the whole app, and add more, without Boathouse becoming a way to run strangers' code on the Mac that also runs the daemon. Skills, remote MCP servers and prompt text cover most of what people share; none of them needs server code.
+The owner wants one place to see every plugin, turn some off for the whole app, and add more, without Tabs becoming a way to run strangers' code on the Mac that also runs the daemon. Skills, remote MCP servers and prompt text cover most of what people share; none of them needs server code.
 
 ## Goals
 
@@ -33,7 +33,7 @@ The owner wants one place to see every plugin, turn some off for the whole app, 
 - An update that changes behavior without a fresh review (the "rug pull").
 - Network use the owner did not trigger. No polling the catalog or checking for updates in the background.
 - The server fetching internal addresses on a stranger's say-so (SSRF), or a zip escaping its directory.
-- A package carrying credentials, or Boathouse sending any to an install source.
+- A package carrying credentials, or Tabs sending any to an install source.
 
 ## Design
 

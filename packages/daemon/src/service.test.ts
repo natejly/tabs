@@ -16,7 +16,7 @@ test('daemonCommand: this node, tsx loader, main.ts; one process (its pid is the
   assert.ok(existsSync(c.args[2]!) && c.args[2]!.endsWith(join('daemon', 'src', 'main.ts')))
 })
 
-test('serviceSpec: the default data root is com.boathouse.daemon with no env override; another root gets its own label and BOATHOUSE_DATA_ROOT', () => {
+test('serviceSpec: the default data root is com.boathouse.daemon with no env override; another root gets its own label and TABS_DATA_ROOT', () => {
   const env = { HOME: home } as NodeJS.ProcessEnv
   const def = serviceSpec(join(home, '.boathouse'), env, cmd)
   // resolveDataRoot reads the real home; only assert label shape when it agrees
@@ -34,8 +34,8 @@ test('launchd plist: runs at load, restarts only after a crash, logs to the data
   assert.match(p, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/) // a clean exit (superseded, stop) stays down
   assert.match(p, /<string>\/opt\/node 22\/bin\/node<\/string>/)
   assert.match(p, /a&amp;b/)
-  assert.match(p, /<key>BOATHOUSE_DATA_ROOT<\/key><string>\/d<\/string>/)
-  assert.ok(!launchdPlist({ ...s, explicitRoot: false }).includes('BOATHOUSE_DATA_ROOT'))
+  assert.match(p, /<key>TABS_DATA_ROOT<\/key><string>\/d<\/string>/)
+  assert.ok(!launchdPlist({ ...s, explicitRoot: false }).includes('TABS_DATA_ROOT'))
 })
 
 test('systemd unit: restart on failure, quoted ExecStart, after the network', () => {
@@ -77,7 +77,7 @@ test('install/uninstall: writes the file, (re)loads it through launchctl or syst
   calls.length = 0
   const mine = installService(s, run, 'linux', h)
   assert.equal(mine.ok, false)
-  assert.match(mine.message, /not written by boathouse-daemon/)
+  assert.match(mine.message, /not written by tabs-daemon/)
   assert.equal(readFileSync(lin.file!, 'utf8'), '[Service]\nExecStart=/their/own\n')
   assert.equal(uninstallService(s, run, 'linux', h).ok, false)
   assert.ok(existsSync(lin.file!) && calls.length === 0)

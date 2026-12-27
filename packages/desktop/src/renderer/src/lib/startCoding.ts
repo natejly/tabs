@@ -1,4 +1,4 @@
-import type { CodeConfig, CodeEngineView, CodeMachinesRes } from '@boathouse/protocol'
+import type { CodeConfig, CodeEngineView, CodeMachinesRes } from '@tabs/protocol'
 import { codeApi } from '../plugins/claude-code/api'
 import { swrCell } from './swrCell'
 

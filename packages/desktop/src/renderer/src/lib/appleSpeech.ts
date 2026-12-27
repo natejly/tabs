@@ -1,4 +1,4 @@
-import type { AppleSpeechPrefs } from '@boathouse/protocol'
+import type { AppleSpeechPrefs } from '@tabs/protocol'
 import { clipToWav } from './wav'
 
 /** Which Apple locale reads this dictation: the one picked in Settings, else the Voice language (`auto` follows the system language), else null when Apple does not support it. */

@@ -18,7 +18,7 @@ Codex is an engine under the existing Claude Code sessions: the runner, cards, a
 
 | Option | Verdict |
 | --- | --- |
-| `codex exec --json` | One-shot. `exec` has `--sandbox` and `--approve-for-me` but no way to answer an approval request, so Boathouse's gate could not decide anything. Not used. |
+| `codex exec --json` | One-shot. `exec` has `--sandbox` and `--approve-for-me` but no way to answer an approval request, so Tabs' gate could not decide anything. Not used. |
 | `codex proto` | Gone from this CLI (the hidden command list has `app-server` instead). |
 | `codex app-server` | Newline-delimited JSON-RPC 2.0 (the `jsonrpc` field is omitted) over stdio. Per-command and per-patch **server requests** that wait for the client's answer. **Used**, one process per session. |
 
@@ -45,7 +45,7 @@ Codex sends a **server request** and waits. Every one goes to `options.canUseToo
 | `item/tool/requestUserInput` | a question card (`AskUserQuestion` through the gate); a secret question is never drawn | the owner's answers by question id (empty for a secret one) |
 | `execCommandApproval`, `applyPatchApproval` (v1) and any unknown request | not asked | denied / JSON-RPC error |
 
-Boathouse never answers `acceptForSession`, an exec-policy amendment or a network-policy amendment, so Codex never learns an "always" rule. A deny is `decline`: the turn goes on and the model sees the refusal (Codex has no field for our reason text; OpenCode's reply does).
+Tabs never answers `acceptForSession`, an exec-policy amendment or a network-policy amendment, so Codex never learns an "always" rule. A deny is `decline`: the turn goes on and the model sees the refusal (Codex has no field for our reason text; OpenCode's reply does).
 
 ## Sandbox and approval policy
 
@@ -53,7 +53,7 @@ Boathouse never answers `acceptForSession`, an exec-policy amendment or a networ
 - `permissions: "boathouse"` (a named permission profile, `profile.ts`): reads the whole disk except a deny list (the data root, the owner's secret folders, the coding CLIs' folders, `.env` files), writes only the session folder and its private `$TMPDIR` (`/tmp` is not writable), no network. `sandbox: "workspace-write"` is not used: Codex runs an approved command with no sandbox at all under it, while a profile stays in force. A file patch and a command the model asked to run with `require_escalated` are not covered by the profile; each is its own floor card (next section).
 - The policy is set per thread (and again on resume), so it overrides the owner's `~/.codex/config.toml` and a repo's `.codex/config.toml` (Codex only loads a project's config once the owner trusts it).
 - **Never** `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access` or `approval_policy = never`. A test pins this (`codex.test.ts`).
-- **Skip permissions** is applied by the gate (it waives everything but the floors), not by a Codex flag. Codex keeps asking; Boathouse answers.
+- **Skip permissions** is applied by the gate (it waives everything but the floors), not by a Codex flag. Codex keeps asking; Tabs answers.
 
 ## The sandbox escape: an approval can run a command outside the sandbox
 
@@ -62,9 +62,9 @@ Found by the live baseline (`qa-live/BASELINE.md`, bug 2) and verified against C
 - A model tool call can carry `sandbox_permissions: "require_escalated"` (and optionally a `justification`, which arrives as the request's `reason`). In the stable schema the approval request has no escalation field; the experimental one has a nullable `additionalPermissions`. A reasonless escalation has exactly the shape of a plain request.
 - The only decisions are `accept`, `acceptForSession`, an exec-policy amendment, a network-policy amendment, `decline` and `cancel`. **There is no "approve inside the sandbox".** `accept` runs the command as the model asked, outside the file sandbox (probes wrote to `/Users/Shared`, `~` and a scratch path outside the session folder). Network stayed blocked.
 - The model's own tool call is visible only in raw Responses items (`rawResponseItem/completed`, opt in with `experimentalApi` plus `thread/start { experimentalRawEvents: true }`; Codex calls it internal). It streams before the approval request. A resumed thread cannot opt in.
-- **The check is best effort, not a guarantee.** Codex's default tool is a JavaScript `exec` that can build the escalation key at run time (`[k]: 'require_escalated'` with `k` and the value joined from pieces), or carry options over from an earlier turn with `store`/`load`. Both wrote outside the sandbox from a normal card in testing. Boathouse cannot see either.
+- **The check is best effort, not a guarantee.** Codex's default tool is a JavaScript `exec` that can build the escalation key at run time (`[k]: 'require_escalated'` with `k` and the value joined from pieces), or carry options over from an earlier turn with `store`/`load`. Both wrote outside the sandbox from a normal card in testing. Tabs cannot see either.
 
-So **a normal approval card does not promise the command stays inside the sandbox**, and the cards say nothing about it. Boathouse marks the cases it can detect and makes them a different card and a floor:
+So **a normal approval card does not promise the command stays inside the sandbox**, and the cards say nothing about it. Tabs marks the cases it can detect and makes them a different card and a floor:
 
 | The request | The card |
 | --- | --- |
@@ -79,7 +79,7 @@ The marked card is a floor, handled as a force push is: no "Always allow for thi
 ## /tmp, $TMPDIR and the owner's own Codex setup
 
 - **/tmp.** Codex's old `workspace-write` default made `/tmp` and `$TMPDIR` writable. A shared `$TMPDIR` held a tsx compile cache that later code ran from with full rights, so a sandboxed write there was a way out. The `boathouse` profile writes only the session folder and `:tmpdir`, and the app-server starts with `TMPDIR` set to a private per-session folder `<data root>/codex-tmp/<session id>` (0700, removed when the session ends; the sandbox still lets commands write it, so builds and tests run).
-- **The owner's plugins, apps, hooks and MCP servers** (Codex loads them from the owner's own config, so a Boathouse session had `unified-computer-use`, which controls native apps and is not a command, patch or MCP elicitation, so no card sees it). By default a session starts `codex --disable plugins --disable apps --disable hooks app-server`, then switches off every MCP server `mcpServerStatus/list` reports with a per-thread `config: { mcp_servers: { <name>: { enabled: false } } }`. A name Codex refuses the override for is dropped and the start retried; if the status call fails the session fails (it never runs with the tools on). Verified live: a session's tool list has no computer-use, `node_repl`, docs or connector tools. The owner's skills (text instructions) still load.
+- **The owner's plugins, apps, hooks and MCP servers** (Codex loads them from the owner's own config, so a Tabs session had `unified-computer-use`, which controls native apps and is not a command, patch or MCP elicitation, so no card sees it). By default a session starts `codex --disable plugins --disable apps --disable hooks app-server`, then switches off every MCP server `mcpServerStatus/list` reports with a per-thread `config: { mcp_servers: { <name>: { enabled: false } } }`. A name Codex refuses the override for is dropped and the start retried; if the status call fails the session fails (it never runs with the tools on). Verified live: a session's tool list has no computer-use, `node_repl`, docs or connector tools. The owner's skills (text instructions) still load.
 - **Coding setting "Use my global Codex setup"** (`codexGlobalSetup`, default off; owner only, with the rest of `PUT /api/claude-code/config`, classified `owner` in `routeclass.test.ts`) turns the isolation off for new sessions. The /tmp lockdown stays.
 
 ## Sub-agents, usage and model switch
@@ -88,7 +88,7 @@ Verified against the generated protocol of codex 0.164.0 (`codex app-server gene
 
 - **Sub-agents** (`subagents.ts`). A `spawnAgent` call becomes a Task-shaped `tool_use` named `Agent` (description = first line of the prompt), so the runner's subagent tracking draws the same group card as for Claude. The child thread's items (its own `threadId`) are linked to the spawn call by `receiverThreadIds`, a `subAgentActivity` of kind `started`, or `thread/started` with a known `parentThreadId` (oldest waiting spawn first); until then they are held (200 per thread). Child tool calls carry `parent` and `agent`, and a child's words are `thinking` rows with the same, never the session's answer text. The child's approvals still go to the gate. The other collab tools draw nothing.
 - **Usage** (`usage.ts`). Codex reports cumulative totals per thread. The session's `tokens` get the delta of every thread (sub-agents included); the sum of a turn is recorded once, when the turn ends, in `ctx.usage` with `source: "codex"` (`subscription` billing, cost 0, for a ChatGPT sign-in; `api_key` for an API key). A resumed thread's first main-thread total replays its history and is only a baseline. `account/rateLimits/updated` snapshots are kept per session (`limitsOf(id)`); `resetAtOf(id)` gives when an exhausted window resets (epoch ms), for the usage-limit auto-resume.
-- **Model and effort switch** (`switch.ts`, `claude-code/modelswitch.ts`). `POST /api/claude-code/sessions/:id/model { model?, effort? }` (owner only) answers `{ applied: "now" | "next-turn", model?, effort? }`. Codex: the choice rides the next `turn/start` once and the thread keeps it; a model `model/list` does not offer is refused (400) and nothing changes; Boathouse's `max` effort is Codex's `xhigh`. Claude over the SDK: `Query.setModel()` and `applyFlagSettings({ effortLevel })`, effective at once; a terminal (pty) session or one that is not running takes it when it next starts. Another engine answers 409 that it cannot switch. The session's model chip is the control.
+- **Model and effort switch** (`switch.ts`, `claude-code/modelswitch.ts`). `POST /api/claude-code/sessions/:id/model { model?, effort? }` (owner only) answers `{ applied: "now" | "next-turn", model?, effort? }`. Codex: the choice rides the next `turn/start` once and the thread keeps it; a model `model/list` does not offer is refused (400) and nothing changes; Tabs' `max` effort is Codex's `xhigh`. Claude over the SDK: `Query.setModel()` and `applyFlagSettings({ effortLevel })`, effective at once; a terminal (pty) session or one that is not running takes it when it next starts. Another engine answers 409 that it cannot switch. The session's model chip is the control.
 
 ## Stop, interrupt and process lifecycle
 
@@ -100,14 +100,14 @@ Verified against the generated protocol of codex 0.164.0 (`codex app-server gene
 
 ## Auth
 
-- Codex signs in with its own `codex login` and keeps the login in its own home. Boathouse **never reads or stores it**, never reads `~/.codex`, and passes no OpenAI key to it.
-- It cannot reuse the `chatgpt` plugin's sign-in: that is Boathouse's own OAuth client with credentials sealed in Boathouse's data folder; Codex needs its own token in its own `auth.json`. The only bridge would be `account/login/start` with `chatgptAuthTokens`, which would hand Codex another client's token. Not done.
+- Codex signs in with its own `codex login` and keeps the login in its own home. Tabs **never reads or stores it**, never reads `~/.codex`, and passes no OpenAI key to it.
+- It cannot reuse the `chatgpt` plugin's sign-in: that is Tabs' own OAuth client with credentials sealed in Tabs' data folder; Codex needs its own token in its own `auth.json`. The only bridge would be `account/login/start` with `chatgptAuthTokens`, which would hand Codex another client's token. Not done.
 - Sign-in without Terminal: Connections > Apps > Codex has **Sign in with ChatGPT**, which runs `account/login/start { type: "chatgptDeviceCode" }` (no local callback port): the page shows an openai.com link and a one-time code, Codex finishes and stores its own login (`account/login/completed`). Only an `https://*.openai.com` link is ever shown. `codex login` in Terminal plus **Check again** works too.
 - A **ChatGPT** sign-in is the owner's subscription, so it runs attended chats only (the session's `source` must be `user`), like Claude plan. Otherwise the session fails with a `ConfigError`: "Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key ... or pick another coding engine for background work." An **API key** sign-in (`codex login --with-api-key`) runs anywhere.
 
 ## Model selection
 
-`options.model`, else the Bot's model, is used only when `model/list` offers it (`openai:` and `codex:` prefixes are dropped). A Claude alias or another provider's id falls to Codex's own default, with a line in the session log. Costs are not known to Boathouse (Codex reports tokens only), so `costUsd` stays 0; tokens are recorded.
+`options.model`, else the Bot's model, is used only when `model/list` offers it (`openai:` and `codex:` prefixes are dropped). A Claude alias or another provider's id falls to Codex's own default, with a line in the session log. Costs are not known to Tabs (Codex reports tokens only), so `costUsd` stays 0; tokens are recorded.
 
 ## Plugin id
 
@@ -138,4 +138,4 @@ The owner's MCP servers beyond per-call gating, `acceptForSession`, steering pri
 - `plugins/codex-cli/parity.test.ts`: the sub-agent linking, token deltas, reset time and turn config as pure units; `claude-code/modelswitch.test.ts`: the Claude switch through the fake SDK.
 - `claude-code/remoteengine.test.ts`: Codex and Cursor on another computer (probe, gates, spawn opts and env, Bot `codingEngine`, attended-only, restart); `e2e/pr/feat-remote-codex-cursor.spec.ts`: the start box asks that computer for its engines.
 - `e2e/pr/feat-codex-engine.spec.ts`: tile, app page, Models card, Bot editor, session, approval card, streamed output, Computer tab, Stop.
-- Live probe (opt in): `BOATHOUSE_LIVE_CODEX=1 npx tsx --test src/plugins/codex-cli/live.test.ts` from `packages/server`. Needs no login: isolated HOME and CODEX_HOME, `initialize`, `account/read` and `model/list` against the real `codex`. It does not start a turn.
+- Live probe (opt in): `TABS_LIVE_CODEX=1 npx tsx --test src/plugins/codex-cli/live.test.ts` from `packages/server`. Needs no login: isolated HOME and CODEX_HOME, `initialize`, `account/read` and `model/list` against the real `codex`. It does not start a turn.

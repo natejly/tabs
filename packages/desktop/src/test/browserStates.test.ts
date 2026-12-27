@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PendingApproval } from '@boathouse/protocol'
+import type { PendingApproval } from '@tabs/protocol'
 import { actionOf, browserStatesNow, staleTabs, busy, refLabels, clearDone, clearUnread, forgetTab, draftEdits, draftOf, ended, markChanged, markFinished, pendingForTab, resetBrowserStates, wantsTo } from '../renderer/src/lib/browserStates'
 
 const peek = (): { done: string[]; unread: string[] } => { const s = browserStatesNow(); return { done: Object.keys(s.done), unread: Object.keys(s.unread) } }

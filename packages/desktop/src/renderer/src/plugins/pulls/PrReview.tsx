@@ -1,5 +1,5 @@
 // Pull request code tab (git-review-42, 43): the diff in the shared viewer, review threads under their lines, pending line comments kept on this device, and one submitted review.
-import type { CodeDiffFile } from '@boathouse/protocol'
+import type { CodeDiffFile } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Checkbox, Dialog, Select, SegmentedControl, Spinner, askConfirm } from '../../ui'

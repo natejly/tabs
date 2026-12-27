@@ -347,15 +347,15 @@ test('the running helper is verified by codesign on its pid (requirement, else c
   } finally { r.cleanup(); a.cleanup() }
 })
 
-test('packaged: BOATHOUSE_CUA_APP and BOATHOUSE_CUA_HOME are ignored', async () => {
+test('packaged: TABS_CUA_APP and TABS_CUA_HOME are ignored', async () => {
   const { sourceApp, cuaHome } = await import('./cua.js')
   const dir = mkdtempSync(join(tmpdir(), 'cua-env-'))
   try {
     makeApp(dir, '1')
-    assert.equal(sourceApp({ BOATHOUSE_CUA_APP: join(dir, NAME) }), join(dir, NAME))
-    assert.equal(sourceApp({ BOATHOUSE_CUA_APP: join(dir, NAME), BOATHOUSE_RESOURCES: '/nonexistent' }), undefined)
-    assert.equal(cuaHome({ BOATHOUSE_CUA_HOME: '/x' }), '/x')
-    assert.match(cuaHome({ BOATHOUSE_CUA_HOME: '/x', BOATHOUSE_RESOURCES: '/r' }), /Library\/Application Support\/Boathouse\/ComputerUse$/)
+    assert.equal(sourceApp({ TABS_CUA_APP: join(dir, NAME) }), join(dir, NAME))
+    assert.equal(sourceApp({ TABS_CUA_APP: join(dir, NAME), TABS_RESOURCES: '/nonexistent' }), undefined)
+    assert.equal(cuaHome({ TABS_CUA_HOME: '/x' }), '/x')
+    assert.match(cuaHome({ TABS_CUA_HOME: '/x', TABS_RESOURCES: '/r' }), /Library\/Application Support\/Boathouse\/ComputerUse$/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

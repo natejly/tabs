@@ -1,5 +1,5 @@
-import type { LibraryItem } from '@boathouse/protocol'
-import { libraryCategory, type LibraryCategory } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
+import { libraryCategory, type LibraryCategory } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { FileMenu } from './FileMenu'
 import { InlineName } from './InlineName'

@@ -8,7 +8,7 @@ import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSessions } from '../stage'
 
-// fix/coding-leftovers. Real server, fake engine (BOATHOUSE_FAKE_PROVIDER); only the engine list is stubbed, as in the other start-page specs.
+// fix/coding-leftovers. Real server, fake engine (TABS_FAKE_PROVIDER); only the engine list is stubbed, as in the other start-page specs.
 // A scratch session lists /project and /discard (a repo session does not); @ lists files, then a Sessions group; files picked on the start page are staged and reach the first message.
 test.use({ keys: false })
 const ENGINES = [{ id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }] }]

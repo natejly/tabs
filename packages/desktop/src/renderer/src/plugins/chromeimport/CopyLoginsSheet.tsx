@@ -1,4 +1,4 @@
-import type { LoginCandidate } from '@boathouse/protocol'
+import type { LoginCandidate } from '@tabs/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

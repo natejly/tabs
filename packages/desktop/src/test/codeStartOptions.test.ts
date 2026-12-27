@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeCaps } from '@boathouse/protocol'
+import type { CodeCaps } from '@tabs/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CcOptionsToggle, CcStartOptions, ccLines, ccPicks, checkCc, EMPTY_CC, isAbsPath, parseEnv, toCcOptions, type CcForm as Form } from '../renderer/src/components/CcStartOptions'
@@ -94,7 +94,7 @@ test('checkCc: the rules the server checks show before sending', () => {
   assert.match(checkCc(form({ env: 'DB_PASSWORD=x' })).env!, /vault/)
   assert.match(checkCc(form({ env: 'PATH=/bin' })).env!, /set by Tabs/)
   assert.match(checkCc(form({ env: 'ANTHROPIC_BASE_URL=x' })).env!, /set by Tabs/)
-  assert.match(checkCc(form({ env: 'BOATHOUSE_PORT=1' })).env!, /set by Tabs/)
+  assert.match(checkCc(form({ env: 'TABS_PORT=1' })).env!, /set by Tabs/)
   assert.match(checkCc(form({ env: `BIG=${'x'.repeat(4001)}` })).env!, /too long/)
   // numbers
   for (const v of ['0', '1.5', '1001', '-3', 'x']) assert.ok(checkCc(form({ maxTurns: v })).maxTurns, `max turns ${v}`)

@@ -9,7 +9,7 @@ import { killGroup } from '../codex-cli/cli.js'
 export { killGroup }
 
 /**
- * Test seams, unset in production. BOATHOUSE_GROK_BIN pins the binary. BOATHOUSE_GROK_HOME gives the CLI its own HOME and GROK_HOME, so a test never reads or writes the owner's ~/.grok
+ * Test seams, unset in production. TABS_GROK_BIN pins the binary. TABS_GROK_HOME gives the CLI its own HOME and GROK_HOME, so a test never reads or writes the owner's ~/.grok
  * (sign-in, config, sessions).
  */
 export const INSTALL_HINT = 'curl -fsSL https://x.ai/cli/install.sh | bash'
@@ -18,11 +18,11 @@ export const NOT_INSTALLED = `The grok CLI is not installed. Install it with \`$
 export const notInstalledOn = (machine: string): string => `The grok CLI is not installed on ${machine}. Install it there with \`${INSTALL_HINT}\` in Terminal, then run \`grok login\` there.`
 export const SIGN_IN_HINT = 'Run `grok login` in Terminal.'
 export const SIGNED_OUT = `Grok isn't signed in. ${SIGN_IN_HINT}`
-export const TEST_BIN = 'BOATHOUSE_GROK_BIN'
-export const TEST_HOME = 'BOATHOUSE_GROK_HOME'
+export const TEST_BIN = 'TABS_GROK_BIN'
+export const TEST_HOME = 'TABS_GROK_HOME'
 
 const ok = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
-/** A sealed server (BOATHOUSE_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
+/** A sealed server (TABS_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
 const onPath = (name: string): string | undefined => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, name)).find(ok)
@@ -62,7 +62,7 @@ export function grokFingerprint(): string {
 }
 
 /**
- * The session's scrubbed env (childEnv), minus every XAI_*, CURSOR_* and GROK_* variable but GROK_HOME: the CLI runs on the owner's own `grok login`, never on an API key from Boathouse's environment.
+ * The session's scrubbed env (childEnv), minus every XAI_*, CURSOR_* and GROK_* variable but GROK_HOME: the CLI runs on the owner's own `grok login`, never on an API key from Tabs' environment.
  * GROK_DISABLE_AUTOUPDATER stops a self-update from replacing the binary under a running session. Under the test seam HOME and GROK_HOME are a temp dir.
  */
 export function grokEnv(base: Record<string, string | undefined>): Record<string, string> {

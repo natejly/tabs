@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import { t } from '../../../../shared/i18n'
 import { oneLine, type WorkItem, type WorkKind } from '../../lib/backgroundWork'
 import { stopState, workerState } from '../../lib/tasks'

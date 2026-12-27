@@ -1,5 +1,5 @@
 import { afterFresh } from '../../transcript.js'
-import type { AmbitionPlanData } from '@boathouse/protocol'
+import type { AmbitionPlanData } from '@tabs/protocol'
 import { looksVerified } from '../../gateapi.js'
 import { lastFileWrite } from '../../outcome.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'

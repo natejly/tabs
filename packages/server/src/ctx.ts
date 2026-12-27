@@ -1,4 +1,4 @@
-import { msgOf } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
 import { Agents } from './agents.js'
 import { emitNotice } from './notices.js'
 import { Audit } from './audit.js'
@@ -18,7 +18,7 @@ import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
 import { Slots } from './slots.js'
-import type { SlotId } from '@boathouse/protocol'
+import type { SlotId } from '@tabs/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
 import { initErrors } from './errors.js'
@@ -159,7 +159,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.agents.migrateAutoMode()
   ctx.agents.migrateModels()
   ctx.settings.migrateOpenAiModels()
-  const MIGRATE_TIMEOUT_MS = Number(process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS) || 30_000 // env is a test seam
+  const MIGRATE_TIMEOUT_MS = Number(process.env.TABS_MIGRATE_TIMEOUT_MS) || 30_000 // env is a test seam
   for (const p of ctx.plugins.list()) {
     try {
       // A hung migrate would keep /health from ever answering; hooks are idempotent and re-run next boot.

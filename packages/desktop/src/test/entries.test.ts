@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 

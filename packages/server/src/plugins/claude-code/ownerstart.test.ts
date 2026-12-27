@@ -190,7 +190,7 @@ test('a start with no workspace runs in the repo checkout: no worktree is made u
 
 test('default workspace per engine: Claude Code (SDK) the checkout, an engine that cannot EnterWorktree a new worktree, an explicit workspace always wins', opts, () => world(async (w) => {
   const ready = async () => ({ ready: true, models: [{ id: 'm', label: 'M', isDefault: true }] })
-  stubEngine('codex', true, ready) // no makesOwnWorktree: Boathouse makes the worktree
+  stubEngine('codex', true, ready) // no makesOwnWorktree: Tabs makes the worktree
   const by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e.defaultWorkspace]))
   assert.deepEqual([by['claude-code'], by['codex']], ['current', 'new'])
   const start = async (b: Record<string, unknown>) => sessions(w.ctx).get(((await (await w.post(w.as('owner'), body(b))).json()) as { id: string }).id)!
@@ -208,7 +208,7 @@ test('#7: a Bot-started Claude Code session never defaults to the owner\'s check
   const bot = w.ctx.agents.ensureMain().id
   const s = await create(w.ctx, { agentId: bot, source: 'agent', origin: 'agent', repoId: 'r1', prompt: 'add a health route' }) as { id: string }
   const rec = sessions(w.ctx).get(s.id)!
-  assert.ok(rec.madeWt && rec.madeWt === rec.cwd && rec.cwd !== w.repo, 'a Boathouse worktree, not the checkout')
+  assert.ok(rec.madeWt && rec.madeWt === rec.cwd && rec.cwd !== w.repo, 'a Tabs worktree, not the checkout')
   const mine = sessions(w.ctx).get(((await (await w.post(w.as('owner'), body({}))).json()) as { id: string }).id)!
   assert.equal(mine.cwd, w.repo) // owner-started Claude Code keeps 'current'
 }))

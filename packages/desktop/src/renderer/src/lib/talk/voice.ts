@@ -1,4 +1,4 @@
-import { speechSpeed } from '@boathouse/protocol'
+import { speechSpeed } from '@tabs/protocol'
 import { speakAudio } from '../../api'
 
 /** What reads a reply aloud: the cloud voice when the server has a key, else this Mac's voice (rendered to WAV so the page plays it). */

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Agent, AgentStatus, Crew, ThreadInfo } from '@boathouse/protocol'
+import type { Agent, AgentStatus, Crew, ThreadInfo } from '@tabs/protocol'
 import { api } from '../api'
 import { setThreads, threadsOf, threadTitle } from '../lib/threads'
 import { TagsDialog } from './TagsDialog'

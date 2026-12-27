@@ -1,5 +1,5 @@
-// Integration: the REAL Claude Code binary the SDK bundles (what Boathouse runs by default, cli.ts), offline, in a throwaway HOME and CLAUDE_CONFIG_DIR.
-// It checks what Boathouse relies on: every flag ccopts.ts and interactive.ts pass, the management subcommands climgmt.ts runs and the JSON it parses,
+// Integration: the REAL Claude Code binary the SDK bundles (what Tabs runs by default, cli.ts), offline, in a throwaway HOME and CLAUDE_CONFIG_DIR.
+// It checks what Tabs relies on: every flag ccopts.ts and interactive.ts pass, the management subcommands climgmt.ts runs and the JSON it parses,
 // and the SDK's initialize answer that discovery (caps.ts) reads. No network, no sign-in: the binary is never asked to call a model.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -36,7 +36,7 @@ const run = (args: string[]): Promise<{ code: number; out: string; err: string }
 })
 const json = (r: { out: string; err: string }, what: string): unknown => { try { return JSON.parse(r.out) } catch { assert.fail(`${what} printed no JSON: ${(r.out || r.err).slice(0, 300)}`) } }
 
-test('the bundled binary is the one Boathouse resolves, and --version says Claude Code', { skip }, async () => {
+test('the bundled binary is the one Tabs resolves, and --version says Claude Code', { skip }, async () => {
   if (fromSdk) assert.equal(resolveClaudeCli(undefined, { shell: () => undefined, home: HOME }), fromSdk) // never the owner's own CLI: no login shell is asked
   const r = await run(['--version'])
   assert.equal(r.code, 0, r.err)
@@ -44,13 +44,13 @@ test('the bundled binary is the one Boathouse resolves, and --version says Claud
   assert.match(r.out, /^\d+\.\d+\.\d+ /)
 })
 
-/** Every flag Boathouse passes on either path: ccopts.ts (sdkCcOptions extraArgs, ccArgs), interactive.ts claudeArgs, and the SDK options the CLI receives as flags. */
+/** Every flag Tabs passes on either path: ccopts.ts (sdkCcOptions extraArgs, ccArgs), interactive.ts claudeArgs, and the SDK options the CLI receives as flags. */
 const FLAGS = ['--permission-mode', '--effort', '--fallback-model', '--tools', '--agent', '--setting-sources', '--add-dir', '--debug-file', '--bare', '--restricted', '--safe-mode', '--disable-slash-commands', '--plugin-dir', '--brief', '--mcp-config', '--strict-mcp-config', '--prompt-suggestions', '--autocompact', '--fork-session', '--continue', '--system-prompt', '--append-system-prompt', '--settings', '--resume', '--model']
-test('--help lists every flag Boathouse passes', { skip }, async () => {
+test('--help lists every flag Tabs passes', { skip }, async () => {
   const r = await run(['--help'])
   assert.equal(r.code, 0, r.err)
   const missing = FLAGS.filter((f) => !new RegExp(`(^|[\\s,])${f}(?=[\\s,=<\\[]|$)`, 'm').test(r.out))
-  assert.deepEqual(missing, [], `flags Boathouse passes that --help does not list: ${missing.join(', ')}`)
+  assert.deepEqual(missing, [], `flags Tabs passes that --help does not list: ${missing.join(', ')}`)
 })
 
 test('mcp --help lists login, logout, add-json and remove (the MCP routes in climgmt.ts)', { skip }, async () => {
@@ -66,7 +66,7 @@ test('plugin list --json (and plugin marketplace list --json) parse as JSON arra
   }
 })
 
-test('agents --json (and Boathouse\'s agents --json --all) parse', { skip }, async () => {
+test('agents --json (and Tabs\' agents --json --all) parse', { skip }, async () => {
   for (const args of [['agents', '--json'], ['agents', '--json', '--all']]) {
     const r = await run(args)
     assert.ok(Array.isArray(json(r, args.join(' '))), args.join(' '))
@@ -100,7 +100,7 @@ test('the SDK\'s query() against this binary answers initialize offline with sla
   } finally { clearTimeout(timer); ac.abort(); try { q.close() } catch { /* gone */ } }
 })
 
-test('Boathouse\'s own discovery probe (caps.ts folderCaps) maps the real initialize answer', { skip }, async (t) => {
+test('Tabs\' own discovery probe (caps.ts folderCaps) maps the real initialize answer', { skip }, async (t) => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const saved = { query: runnerEnv.query, cli: runnerEnv.resolveCli, env: Object.fromEntries(['HOME', 'CLAUDE_CONFIG_DIR', ...Object.keys(QUIET)].map((k) => [k, process.env[k]])) }
   Object.assign(process.env, { HOME, CLAUDE_CONFIG_DIR: CFG, ...QUIET }) // the probe's env is the server's own (childEnv): point it at the temp folders

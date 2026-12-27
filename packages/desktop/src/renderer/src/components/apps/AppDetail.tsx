@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS, SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
-import type { AppRow, ToolPolicy } from '@boathouse/protocol'
+import { SETTINGS_PATHS, SETTINGS_PAGE_LABELS } from '@tabs/protocol'
+import type { AppRow, ToolPolicy } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'

@@ -1,6 +1,6 @@
 import { errText } from '../api'
 import { suggestionWhen } from './routines'
-import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
+import type { AppRow, EntryBody, SuggestionPayload } from '@tabs/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
   accounts: rows.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')),

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { McpTool } from '../claude-plan/mcphost.js'
 import { eventsUntil, LONG, plain, transcriptLines } from './handoff.js'

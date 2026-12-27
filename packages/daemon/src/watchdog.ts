@@ -76,10 +76,10 @@ export interface WatchdogOpts { log?: (m: string) => void; env?: NodeJS.ProcessE
 
 const NOOP: Watchdog = { track() {}, untrack() {}, close() {}, pid: undefined }
 
-/** Start the helper. Disabled (a no-op) on Windows, with BOATHOUSE_DAEMON_NO_WATCHDOG=1 (tests), or when it cannot start: the boot reconcile is then the only guard. */
+/** Start the helper. Disabled (a no-op) on Windows, with TABS_DAEMON_NO_WATCHDOG=1 (tests), or when it cannot start: the boot reconcile is then the only guard. */
 export function startWatchdog(o: WatchdogOpts = {}): Watchdog {
   const env = o.env ?? process.env
-  if (env.BOATHOUSE_DAEMON_NO_WATCHDOG === '1' || process.platform === 'win32') return NOOP
+  if (env.TABS_DAEMON_NO_WATCHDOG === '1' || process.platform === 'win32') return NOOP
   const tracked = new Map<string, { pid: number; pgid: number; ident: string }>()
   let child: ChildProcess | undefined
   let closed = false

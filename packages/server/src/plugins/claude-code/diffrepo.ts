@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { CodeDiffFile } from '@boathouse/protocol'
+import type { CodeDiffFile } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import type { Rec } from './store.js'
 

@@ -2,7 +2,7 @@ import { log } from '../../log.js';
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BotFile, BotFileVersion } from '@boathouse/protocol'
+import type { BotFile, BotFileVersion } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, copyFileSafe, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, sameBytes, SHARED_DIR, type OwnerRef } from './paths.js'

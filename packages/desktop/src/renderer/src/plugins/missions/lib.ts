@@ -1,4 +1,4 @@
-import type { MissionNeed, MissionStatus, MissionStep, MissionView, StepStatus } from '@boathouse/protocol'
+import type { MissionNeed, MissionStatus, MissionStep, MissionView, StepStatus } from '@tabs/protocol'
 
 export type Tone = 'bad' | 'ok' | 'warn' | 'info' | undefined
 export const STATUS: Record<MissionStatus, { label: string; tone: Tone }> = {

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-import type { WebPageRef } from '@boathouse/protocol'
+import type { WebPageRef } from '@tabs/protocol'
 import { pageTextFile } from '../../../shared/pageText'
 import { fenceName, pickedText, type PickedElement } from '../../../shared/pickElement'
 import { annotationText, type Annotation } from '../../../shared/annotate'

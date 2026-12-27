@@ -1,4 +1,4 @@
-import type { CodeSession, CursorSdkLogin, CursorSdkStatus } from '@boathouse/protocol'
+import type { CodeSession, CursorSdkLogin, CursorSdkStatus } from '@tabs/protocol'
 import { req } from '../../api'
 
 // cursor-engine plugin routes (owner auth). Kept beside the feature instead of in api.ts.

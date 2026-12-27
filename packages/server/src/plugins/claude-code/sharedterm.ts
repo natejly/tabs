@@ -1,4 +1,4 @@
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 /** The part of an owner shell this module drives (shell.ts's OwnerShell fits; it is not imported so the shell registry keeps its short list of readers). */
 interface OwnerShell { pty?: { resize(cols: number, rows: number): void } }

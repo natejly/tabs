@@ -1,4 +1,4 @@
-/** Codex's ReasoningEffort has no `max`; Boathouse's top effort is Codex's `xhigh`. */
+/** Codex's ReasoningEffort has no `max`; Tabs' top effort is Codex's `xhigh`. */
 export const codexEffort = (e: string | undefined): string | undefined => (e === 'max' ? 'xhigh' : e)
 
 /** A model or effort switch waiting for the next `turn/start` (app-server keeps it on the thread for the turns after). */

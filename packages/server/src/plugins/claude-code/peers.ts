@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@boathouse/protocol'
+import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@tabs/protocol'
 import type { Context } from 'hono'
 import { RELAYED_PHONE_HEADER } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'

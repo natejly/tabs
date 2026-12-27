@@ -31,8 +31,8 @@ export class StreamStall extends Error {
 export class TtftTimeout extends StreamStall {
   constructor(public capMs: number) { super(capMs); this.message = `no first token after ${Math.round(capMs / 1000)}s`; this.name = 'TtftTimeout' }
 }
-/** The slowest legit reasoning start seen was 176s, so 180s leaves a thin margin; raise BOATHOUSE_TTFT_MS if real starts get cut. */
-export const ttftCapMs = (): number => Number(process.env.BOATHOUSE_TTFT_MS) || 180_000
+/** The slowest legit reasoning start seen was 176s, so 180s leaves a thin margin; raise TABS_TTFT_MS if real starts get cut. */
+export const ttftCapMs = (): number => Number(process.env.TABS_TTFT_MS) || 180_000
 // Handshake/keepalive/rate-limit/heartbeat events that arrive before the model has produced anything.
 const NOT_REAL = /^(ping|keepalive|heartbeat|rate_limits|codex\.rate_limits|response\.(created|queued|in_progress|metadata))$|keep-?alive/i
 /** A chat-completions chunk (kind 'data') whose delta carries nothing but a role: the model has not produced anything yet. Unparseable or choice-less data counts as real. */

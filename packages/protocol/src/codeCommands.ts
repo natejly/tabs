@@ -69,7 +69,7 @@ export const promptFor = (c: CodeCommand, arg = ''): string => {
 }
 export const planPrompt = (arg = ''): string => withArg(PLAN_PROMPT, arg)
 
-/** The "/" menu: Boathouse's own commands that mean something here, then the engine's native ones, then its skills and command files (a name already taken above is not listed twice). */
+/** The "/" menu: Tabs' own commands that mean something here, then the engine's native ones, then its skills and command files (a name already taken above is not listed twice). */
 /** `scratch`: the session lives in a scratch folder, so `/project` and `/discard` (turn it into a project, delete the folder) are listed; never anywhere else. */
 export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhere, found: readonly EngineCommand[] = [], o: { scratch?: boolean } = {}): CodeCommand[] {
   const id = engine ?? 'claude-code'
@@ -83,7 +83,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
       { name: 'end', desc: 'End the session (closes it; a message wakes it again)', action: 'end', kind: 'boathouse' },
       { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },
       { name: 'files', desc: 'Open the files', action: 'files', kind: 'boathouse' },
-      // An engine whose worker cannot touch .git (Codex) has Boathouse do the git; the others are asked in words, since they know the work and run their own hooks.
+      // An engine whose worker cannot touch .git (Codex) has Tabs do the git; the others are asked in words, since they know the work and run their own hooks.
       ...(engineShipsItself(id)
         ? [
             { name: 'commit', arg: '[message]', desc: 'Ask the agent to commit its changes', action: 'prompt', prompt: COMMIT_PROMPT, kind: 'boathouse' } as const,

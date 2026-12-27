@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import type { Cua } from './cua.js'
 import { binaries, plan } from './desktop.js'
 import { createExecutor } from './executor.js'
@@ -160,11 +160,11 @@ test('executor: a cancel aborts the helper request', async () => {
 test('routing: packaged without the helper refuses; dev without it falls back to direct exec (acts included)', async () => {
   const s = stubs()
   const out: ResponseFrame[] = []
-  process.env.BOATHOUSE_RESOURCES = '/nonexistent'
+  process.env.TABS_RESOURCES = '/nonexistent'
   try {
     await exec(noHelper, 'always', out).handle(frame(s))
     assert.match((out.at(-1) as { message: string }).message, /missing from this app/)
-  } finally { delete process.env.BOATHOUSE_RESOURCES }
+  } finally { delete process.env.TABS_RESOURCES }
   out.length = 0
   await exec(noHelper, 'always', out).handle(frame(s, { op: 'launch', app: 'Notes', session: 'b', authorizedBy: 'approval' }))
   const r = out.at(-1) as Extract<ResponseFrame, { type: 'desktop'; ok: true }>

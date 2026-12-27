@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { inScope, scopeOptions } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, repoId: string, machineId?: string, machineLabel?: string): CodeSession => ({ id, repoId, machineId, machineLabel }) as CodeSession

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
-import type { CodePermissions, Surface } from '@boathouse/protocol'
+import type { CodePermissions, Surface } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'

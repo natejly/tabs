@@ -1,5 +1,5 @@
 // Pure half of the Browser-tab webview guard (main/web.ts wires it to Electron): tests load this directly.
-import { botOfPartition, hostMatches, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, hostMatches, type ChromeCookie } from '@tabs/protocol'
 import { isAppChord, type KeyInput } from '../shared/appChords'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
 import { isOwnerPartition } from '../shared/webProfiles'

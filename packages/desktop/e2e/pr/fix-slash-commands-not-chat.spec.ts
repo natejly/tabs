@@ -11,7 +11,7 @@ const sendNow = async (msg: import('@playwright/test').Locator) => {
   if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
 }
 
-// Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER). The fake answers a slash command that is the whole message with "Fake command ran: /name" and anything else with "Fake session got: <text>",
+// Real server and routes, fake engine (TABS_FAKE_PROVIDER). The fake answers a slash command that is the whole message with "Fake command ran: /name" and anything else with "Fake session got: <text>",
 // so the transcript tells a command from chat. Idle: a command runs as a command. Turn running: it is queued as a command row, never filed into the turn, and runs when the turn ends. A path is chat.
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-slash-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {

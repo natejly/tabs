@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { errMsg } from '../../util.js'
 import { loginShell, ownerEnv } from './shell.js'
 import { readRootProjectFile } from './rootfile.js'
-import { CODE_ACTION_ICONS } from '@boathouse/protocol'
+import { CODE_ACTION_ICONS } from '@tabs/protocol'
 
 /**
  * Project actions: named shell commands from a checked-in `.tabs/project.json` (or a `t3.json`). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
