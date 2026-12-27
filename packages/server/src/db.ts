@@ -3,6 +3,8 @@ import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { damagedDbs, dbCopies, madeAt, writtenAt } from '@boathouse/protocol/dataroot'
+import { buildInfo } from './buildInfo.js'
+import { checkDb } from './dbcheck.js'
 import { errMsg } from './util.js'
 import { log } from './log.js'
 import { freeBytes } from './uploads/blobs.js'
@@ -129,37 +131,40 @@ function refuseDamaged(dataRoot: string): void {
   if (damage) throw damage
 }
 
-/** Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. */
-export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, rules: OpenRules = {}): DB {
+/**
+ * Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. The first start of a new build keeps a copy, unless the data was just
+ * restored from one.
+ */
+export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, build = buildId(buildInfo()), rules: OpenRules = {}): DB {
   if (dataRoot === ':memory:') return openDbOnce(dataRoot, extra)
-  if (!hasBytes(path.join(dataRoot, 'server.db'))) {
-    if (rules.required) throw missingError(dataRoot, 'never start with an empty one (BOATHOUSE_REQUIRE_DATA=1)')
-    if (damagedDbs(dataRoot).length || dbCopies(dataRoot).length) {
-      if (rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop)')
-      restoreFromBackup(dataRoot)
-    }
-  } else if (rules.stopOnDamage) refuseDamaged(dataRoot)
+  const missing = !hasBytes(path.join(dataRoot, 'server.db')), lost = missing && (damagedDbs(dataRoot).length > 0 || dbCopies(dataRoot).length > 0)
+  if (missing && rules.required) throw missingError(dataRoot, 'never start with an empty one (BOATHOUSE_REQUIRE_DATA=1)')
+  if (lost && rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (BOATHOUSE_DB_CORRUPT=stop)')
+  if (lost) restoreFromBackup(dataRoot)
+  else if (!missing && rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false
   try {
-    return openDbOnce(dataRoot, extra, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
+    return openDbOnce(dataRoot, extra, { id: build, copy: !lost }, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
   } catch (e) {
     if (rules.stopOnDamage && isDamaged(e)) throw damagedError(dataRoot, e)
     if (!restored) throw e
   }
-  return openDbOnce(dataRoot, extra)
+  return openDbOnce(dataRoot, extra, { id: build, copy: false })
 }
 
-function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, onFail?: (e: unknown) => void): DB {
+function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, build: { id?: string; copy?: boolean } = {}, onFail?: (e: unknown) => void): DB {
   const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
   const hadData = !!file && hasBytes(file)
   const db = new Database(file ?? dataRoot)
   try {
     db.pragma('journal_mode = WAL')
     db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
+    if (file && hadData && build.id && build.copy) copyForBuild(db, dataRoot, build.id)
     db.exec(SCHEMA)
     for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
     for (const s of extra.schema) db.exec(s)
     migrate(db, hadData ? file : undefined)
+    if (build.id) addBuild(db, build.id)
   } catch (e) {
     // onFail first: closing a database that is still in its place deletes its -wal, which belongs with the damaged file it moves aside.
     try { onFail?.(e) } finally { db.close() }
@@ -195,27 +200,72 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
   const cur = db.pragma('user_version', { simple: true }) as number
   if (cur > migrations.length) throw new Error(`database schema v${cur} is newer than this app supports (v${migrations.length}); update the app`)
   if (cur === migrations.length) return
-  if (file) {
+  const root = file && path.dirname(file), of = migrations.length - cur
+  if (root) {
     // VACUUM INTO writes a full copy: say so plainly instead of dying inside SQLite on a full disk (which would loop the desktop's restarts).
-    const need = fs.statSync(file).size, free = freeBytes(path.dirname(file))
+    const need = fs.statSync(file).size, free = freeBytes(root)
     if (free < need) throw new Error(`Not enough free disk space to back up the database before upgrading it (${Math.ceil(need / 1048576)} MB needed, ${Math.floor(free / 1048576)} MB free). Free some space and start Tabs again.`)
-    backupDb(db, path.dirname(file), `pre-v${migrations.length}`)
   }
-  // The desktop splash reads this file: "Finishing update · step n of m". Best effort, removed when done.
-  const progress = file ? path.join(path.dirname(file), 'upgrade-progress.json') : undefined
   try {
+    if (root) {
+      showProgress(root, { step: 1, of })
+      backupDb(db, root, `pre-v${migrations.length}`)
+    }
     for (let v = cur; v < migrations.length; v++) {
-      if (progress) try { fs.writeFileSync(progress, JSON.stringify({ step: v - cur + 1, of: migrations.length - cur })) } catch { /* cosmetic */ }
+      if (root) showProgress(root, { step: v - cur + 1, of })
       db.transaction(() => {
         migrations[v]!(db)
         db.pragma(`user_version = ${v + 1}`)
       })()
     }
-  } finally { if (progress) fs.rmSync(progress, { force: true }) }
+  } finally { if (root) showProgress(root) }
+}
+
+/** The desktop splash reads this file ("Finishing update · step n of m"), and while it is there the app and install-local wait longer for the server. Best effort; without `p` it is removed. */
+function showProgress(dataRoot: string, p?: { step: number; of: number }): void {
+  const f = path.join(dataRoot, 'upgrade-progress.json')
+  try { if (p) fs.writeFileSync(f, JSON.stringify(p)); else fs.rmSync(f, { force: true }) } catch { /* cosmetic */ }
+}
+
+/** Names a build in a copy's file name. Undefined for a run from source: it has no commit, and `tsx watch` starts it at every save. */
+const buildId = (b: { version: string; commit: string }): string | undefined => (b.commit === 'unknown' ? undefined : `${b.version}-${b.commit.slice(0, 9)}`.replace(/[^\w.+-]/g, '_'))
+const BUILDS_KEY = 'builds'
+/** The builds that have run on this database, the last one at the end. Kept in it, so the list goes back together with the data. */
+const builds = (db: DB): string[] => JSON.parse(kvGet(db, BUILDS_KEY) ?? '[]') as string[]
+function addBuild(db: DB, id: string): void {
+  try {
+    const ran = builds(db)
+    if (ran.at(-1) !== id) kvSet(db, BUILDS_KEY, JSON.stringify([...ran.filter((x) => x !== id), id].slice(-50)))
+  } catch (e) { log.error('backup', '[backup] could not save which version ran:', { extra: errMsg(e) }) } // a full disk must not keep Tabs from starting
+}
+
+/**
+ * The first start of a build this database has not seen: keeps a copy from before that build changes anything, because plugin migrations rewrite data without one. One try per build, also when an older
+ * build ran in between. Never a reason not to start: when there is no room, or the copy fails, the log says so and the start goes on. None here when a schema step is due: `migrate` makes its own.
+ */
+function copyForBuild(db: DB, dataRoot: string, id: string): void {
+  try {
+    if (db.pragma('user_version', { simple: true }) !== MIGRATIONS.length) return
+    const ran = builds(db), dir = path.join(dataRoot, 'backups')
+    if (ran.includes(id)) return
+    const need = (db.pragma('page_count', { simple: true }) as number) * (db.pragma('page_size', { simple: true }) as number), free = freeBytes(dataRoot)
+    if (free - need < DISK_BACKUP_MIN_FREE) {
+      const mb = (n: number) => Math.floor(n / 1048576)
+      const newest = newestFirst(dir, dbCopies(dataRoot))[0]?.n
+      log.warn('backup', `[backup] not enough free disk space to copy the database before Tabs ${id} changes it, so Tabs starts without that copy: it takes ${Math.ceil(need / 1048576)} MB and ${mb(DISK_BACKUP_MIN_FREE)} MB must stay free, but only ${mb(free)} MB is free. ${newest ? `The newest copy is backups/${newest}.` : 'There is no older copy either.'}`)
+    } else {
+      showProgress(dataRoot, { step: 1, of: 1 })
+      const made = backupDb(db, dataRoot, `pre-build-${ran.at(-1) ?? 'unknown'}-to-${id}`, true)
+      log.info('backup', `[backup] first start of Tabs ${id}: the database as it was before is backups/${path.basename(made)}`)
+      pruneBackups(dir, 3, preBuild)
+    }
+  } catch (e) { log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) }) } finally { showProgress(dataRoot) }
+  addBuild(db, id) // now, not once it has started: a build that cannot start is tried again and again, and must not fill the three places
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 const pre = /^server-pre-v\d+-.*\.db$/
+const preBuild = /^server-pre-build-.*\.db$/
 const auto = /^server-auto-.*\.db$/
 const failed = /^server-auto-.*\.bad$/
 
@@ -225,10 +275,15 @@ const backupPath = (dataRoot: string, tag: string): string => {
   return path.join(dir, `server-${tag}-${stamp()}.db`)
 }
 
-/** Consistent snapshot (VACUUM INTO works under WAL) at <dataRoot>/backups/server-<tag>-<ts>.db. Written as .part and renamed, so a killed copy never counts as a backup. Throws on failure. Blocks the thread: only for the pre-migration copy at boot. */
-export function backupDb(db: DB, dataRoot: string, tag: string): string {
+/** Consistent snapshot (VACUUM INTO works under WAL) at <dataRoot>/backups/server-<tag>-<ts>.db. Written as .part and renamed, so a killed copy never counts as a backup; with `check` also not one with damage in it. Throws on failure. Blocks the thread: only for the copies at boot, before a new version changes the data. */
+export function backupDb(db: DB, dataRoot: string, tag: string, check = false): string {
   const out = backupPath(dataRoot, tag), part = `${out}.part`
-  try { db.prepare('VACUUM INTO ?').run(part); fs.renameSync(part, out) } catch (e) { fs.rmSync(part, { force: true }); throw e }
+  try {
+    db.prepare('VACUUM INTO ?').run(part) // fails on most damage, but copies an index as it is
+    const damage = check && checkDb(part)
+    if (damage) throw new Error(damage)
+    fs.renameSync(part, out)
+  } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out
 }
 

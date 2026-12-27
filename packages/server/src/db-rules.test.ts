@@ -9,7 +9,7 @@ import { serverDir } from './datalock.helper.js'
 import { backupDb, kvGet, kvSet, openDb, type OpenRules } from './db.js'
 
 const none = { colls: [], schema: [] }
-const start = (d: string, rules: OpenRules) => openDb(d, none, rules)
+const start = (d: string, rules: OpenRules) => openDb(d, none, undefined, rules)
 const made: string[] = []
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
 function folder({ copy = false } = {}): string {

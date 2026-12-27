@@ -38,6 +38,7 @@ export function MeetingHost() {
   }, [])
 
   useEffect(() => () => { void recorder.stop() }, [])
+  useEffect(() => window.desktop?.meetings?.onStop(() => void recorder.stop()), [])
 
   // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
   // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.

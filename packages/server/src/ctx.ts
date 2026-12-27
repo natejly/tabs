@@ -89,7 +89,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   initErrors(cfg.dataRoot)
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
-  const db = openDb(cfg.dataRoot, decl, { required: cfg.requireData, stopOnDamage: cfg.dbCorrupt === 'stop' })
+  const db = openDb(cfg.dataRoot, decl, undefined, { required: cfg.requireData, stopOnDamage: cfg.dbCorrupt === 'stop' })
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
