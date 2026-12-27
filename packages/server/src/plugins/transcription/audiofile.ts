@@ -66,8 +66,8 @@ function run(bin: string, args: string[], signal: AbortSignal, onLine: (l: strin
   })
 }
 
-/** Transcribes `file` (its own name decides whether ffmpeg is needed) into `p`. Throws a TranscriptionError the owner can read. `cut`: only the first MAX_AUDIO_HOURS were done. */
-export async function transcribeFile(ctx: Ctx, file: string, name: string, p: AudioProgress, signal: AbortSignal): Promise<{ cut: boolean }> {
+/** Transcribes `file` (its own name decides whether ffmpeg is needed) into `p`. Throws a TranscriptionError the owner can read. `cut`: only the first MAX_AUDIO_HOURS were done; `model`: the one it was done with. */
+export async function transcribeFile(ctx: Ctx, file: string, name: string, p: AudioProgress, signal: AbortSignal): Promise<{ cut: boolean; model: string }> {
   const problem = audioProblem(ctx)
   if (problem) throw new TranscriptionError(503, 'no_key', problem)
   const id = chosenModel(ctx), bin = findBinary()!, ff = findFfmpeg()
@@ -105,7 +105,7 @@ export async function transcribeFile(ctx: Ctx, file: string, name: string, p: Au
     // Auto: one crash (often a GPU error) is tried again on the CPU, as dictation does.
     await whisper(cpu).catch((e) => { if (cpu || device !== 'auto' || e instanceof TranscriptionError) throw e; noteGpuFailure(); return whisper(true) })
     recordStt(ctx, `local:whisper-${id}`, fs.statSync(file).size)
-    return { cut }
+    return { cut, model: id }
   } catch (e) {
     throw e instanceof TranscriptionError ? e : fail('Transcribing this file failed. Try again.')
   } finally { fs.rmSync(wav, { force: true }) }

@@ -7,7 +7,7 @@ import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize, webOf } from './attach.js'
-import { beginTranscript, isAudio, stopTranscripts, transcriptStatus } from './audio.js'
+import { beginTranscript, isAudio, requestTranscript, stopTranscripts, transcriptStatus } from './audio.js'
 import { diskFiles } from './disk.js'
 import { isBotReadable, storeLibraryUpload } from './libupload.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
@@ -105,8 +105,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   })
   const recording = (id: string) => { const a = att(id); if (!isAudio(a)) throw new HttpError(400, 'Not an audio file'); return a }
   app.get('/api/attachments/:id/transcript', (c) => c.json(transcriptStatus(ctx, recording(c.req.param('id')))))
-  /** Transcribe, or try again after a failure. */
-  app.post('/api/attachments/:id/transcript', (c) => { const a = recording(c.req.param('id')); beginTranscript(ctx, a); return c.json(transcriptStatus(ctx, a)) })
+  /** Transcribe, try again after a failure, or replace a finished one. */
+  app.post('/api/attachments/:id/transcript', (c) => c.json(requestTranscript(ctx, recording(c.req.param('id')))))
   app.get('/api/attachments/:id/blob', (c) => {
     const a = att(c.req.param('id'))
     const to = blobUrl(a.blobId, a.name)

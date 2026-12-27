@@ -8,14 +8,14 @@ import type { Ctx } from '../../ctx.js'
 import { markVerified } from '../../download.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
-import { MODEL_SHA256, setTools } from '../transcription/whisper.js'
+import { linkModel, MODEL_SHA256, setModel, setTools } from '../transcription/whisper.js'
 import { attachments, claim, content, expire } from './attach.js'
 import { audioWait, transcriptStatus, type TranscriptStatus } from './audio.js'
 
 const FAKE = fileURLToPath(new URL('../transcription/fakewhisper.sh', import.meta.url)), H = { authorization: 'Bearer tok' }
 let go = ''
 beforeEach(() => { setTools({ whisper: FAKE, ffmpeg: null, brew: null }) })
-afterEach(() => { setTools(undefined); audioWait.ms = 240_000; delete process.env.FAKE_WHISPER_GO })
+afterEach(() => { setTools(undefined); audioWait.ms = 240_000; delete process.env.FAKE_WHISPER_GO; delete process.env.FAKE_WHISPER_LOG })
 
 type X = { ctx: Ctx; claude: FakeClaude; a: string; app: ReturnType<typeof createApp>; up(name: string, says: string): Promise<AttachmentRef>; status(id: string, method?: string): Promise<TranscriptStatus>; until(id: string, state: string): Promise<TranscriptStatus> }
 async function withCtx(fn: (x: X) => Promise<void>, model = true): Promise<void> {
@@ -158,4 +158,69 @@ test('recordings are done one at a time; removing the chip and Stop all end the 
   await until(three.id, 'running')
   assert.equal(await ctx.plugins.get('files')!.halt!(ctx), 1)
   assert.equal((await status(three.id)).state, 'none')
+}))
+
+/** What the owner does in Settings > Voice: another model is there, and chosen. */
+const choose = (ctx: Ctx, id: string) => {
+  const f = path.join(ctx.cfg.dataRoot, `${id}.bin`), b = Buffer.alloc(1_000_001); b.writeUInt32LE(0x67676d6c, 0); fs.writeFileSync(f, b)
+  linkModel(ctx, id, f); setModel(ctx, id)
+}
+
+test('after a change of speech model: the Bot says the transcript is from the old one, and asking for it again replaces it', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, up, status, until }) => {
+  const ref = await up('nota.wav', 'SPANISH')
+  const first = await until(ref.id, 'ready')
+  assert.deepEqual([first.text, first.model], ['[00:00] The land some and tose on the V earnest.', 'Base (English)'])
+  assert.doesNotMatch(await read(ctx, a, { id: ref.id }), /Transcribe again/)
+  choose(ctx, 'large-v3')
+  assert.equal((await status(ref.id)).text, first.text, 'looking at it does not start hours of work')
+  assert.match(await read(ctx, a, { id: ref.id }), /made with the Base \(English\) speech model; the owner has since chosen Large v3 \(multilingual\).*Transcribe again.*earnest/s)
+  assert.equal((await status(ref.id, 'POST')).state, 'running', 'no other recording to wait for')
+  const again = await until(ref.id, 'ready')
+  assert.deepEqual([again.text, again.model], ['[00:00] El lanzamiento es el viernes.', 'Large v3 (multilingual)'])
+  const out = await read(ctx, a, { id: ref.id })
+  assert.match(out, /viernes/)
+  assert.doesNotMatch(out, /earnest|Transcribe again/)
+}))
+
+test('attaching the same recording again uses the model chosen now; with the same model nothing runs twice', { timeout: 30_000 }, () => withCtx(async ({ ctx, up, status, until }) => {
+  const log = process.env.FAKE_WHISPER_LOG = path.join(ctx.cfg.dataRoot, 'calls.log'), runs = () => fs.readFileSync(log, 'utf8').trim().split('\n').length
+  const one = await up('nota.wav', 'SPANISH')
+  await until(one.id, 'ready')
+  assert.equal((await status((await up('copy.wav', 'SPANISH')).id)).state, 'ready')
+  assert.equal(runs(), 1)
+  choose(ctx, 'large-v3')
+  const two = await up('nota.wav', 'SPANISH')
+  assert.match((await until(two.id, 'ready')).text!, /viernes/)
+  assert.match((await status(one.id)).text!, /viernes/)
+  assert.equal(runs(), 2)
+}))
+
+test('while it is made again the Bot gets the new part and not the old text; stopped, failed or with no model, the old text is still there', { timeout: 30_000 }, () => withCtx(async ({ ctx, a, up, status, until }) => {
+  const ref = await up('nota.wav', 'SLOW SPANISH')
+  await until(ref.id, 'ready')
+  choose(ctx, 'large-v3')
+  await status(ref.id, 'POST')
+  await until(ref.id, 'running')
+  audioWait.ms = 50
+  const part = await read(ctx, a, { id: ref.id })
+  assert.match(part, /still being transcribed/)
+  assert.doesNotMatch(part, /earnest/)
+  audioWait.ms = 240_000
+  const waiting = read(ctx, a, { id: ref.id })
+  assert.equal(await ctx.plugins.get('files')!.halt!(ctx), 1)
+  assert.match(await waiting, /earnest/)
+  assert.match((await status(ref.id)).text!, /earnest/)
+
+  setTools({ whisper: '/bin/false', ffmpeg: null })
+  await status(ref.id, 'POST')
+  const failed = await until(ref.id, 'failed')
+  assert.match(failed.message!, /Transcribing this file failed/)
+  assert.match(failed.text!, /earnest/)
+  assert.match(await read(ctx, a, { id: ref.id }), /earnest/)
+
+  setTools({ whisper: null, ffmpeg: null })
+  const off = await status(ref.id, 'POST')
+  assert.deepEqual([off.state, /earnest/.test(off.text!)], ['unavailable', true])
+  assert.match(off.message!, /Settings > Voice/)
+  assert.match(await read(ctx, a, { id: ref.id }), /earnest/)
 }))

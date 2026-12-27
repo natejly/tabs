@@ -3196,6 +3196,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .inspect-media video { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); background: var(--black); }
 .inspect-media audio { width: min(480px, 100%); }
 .with-transcript > .inspect-media { flex: none; }
+.with-transcript > .inspect-bar { border: 0; }
 .with-transcript > :is(.banner, .empty-state) { margin: 0 var(--s-3); }
 .inspect-transcript { padding: 0 var(--s-3) var(--s-4); max-width: 72ch; white-space: pre-line; overflow-wrap: anywhere; user-select: text; font-size: var(--t-13); line-height: var(--lh-2); }
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }

@@ -213,8 +213,8 @@ export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string |
 export interface SlidesDoc { slides: { title: string; text: string[]; notes: string }[]; total: number; warnings: string[] }
 export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
-/** An attached recording's transcript (server: plugins/files/audio.ts). `none`: not started; `text` while running is the part that is done. */
-export interface AttachmentTranscript { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; message?: string; atMs?: number; totalMs?: number }
+/** An attached recording's transcript (server: plugins/files/audio.ts). `none`: not started; `text` while running is the part that is done, and on `failed` or `unavailable` an older transcript that is still there; `model`: the speech model that made it. */
+export interface AttachmentTranscript { state: 'ready' | 'running' | 'waiting' | 'failed' | 'unavailable' | 'none'; text?: string; model?: string; message?: string; atMs?: number; totalMs?: number }
 
 /** Sends whose request is still in flight: a Stop names them so the server can drop one it has not seen yet (it has no run id until then). */
 const sending = new Set<string>()
@@ -549,7 +549,7 @@ export const api = {
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
-  /** `start`: transcribe it now, or try again. */
+  /** `start`: transcribe it now, try again, or replace a finished transcript. */
   audioTranscript: (base: string, start = false) => req<AttachmentTranscript>(start ? 'POST' : 'GET', `${base}/transcript`),
   /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
   inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}, password?: string) => (password === undefined ? req<T>('GET', `${base}/inspect${q(params)}`) : req<T>('POST', `${base}/inspect`, { ...params, password })),
