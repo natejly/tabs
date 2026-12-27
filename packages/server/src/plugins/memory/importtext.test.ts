@@ -56,6 +56,14 @@ test('an item of one character is a memory like any other', () => {
   assert.deepEqual(parseMemories('- *\n- .\n-\n>\n- [ ]'), [], 'a lone mark is still nothing')
 })
 
+test('an item that is only an emoji, a flag or a currency sign is a memory; a rule or a lone bullet is not', () => {
+  assert.deepEqual(parseMemories('- Favourite emoji:\n  - 🐱\n  - ❤️\n  - 👨‍👩‍👧\n- Countries lived in:\n    🇫🇷\n    🇯🇵\n- Currency:\n  - €\n- Runs'), [
+    ...['🐱', '❤️', '👨‍👩‍👧'].map((x) => ({ text: `Favourite emoji: ${x}` })), ...['🇫🇷', '🇯🇵'].map((x) => ({ text: `Countries lived in: ${x}` })), { text: 'Currency: €' }, { text: 'Runs' },
+  ])
+  assert.deepEqual(texts('- 🚀\n- Loves cats\n  🐱'), ['🚀', 'Loves cats 🐱'], 'with no label, and on a wrapped line')
+  assert.deepEqual(parseMemories('▪\n- ▪\n▶\n- ◾\n•\n─────\n═══\n***\n- [\n- …'), [])
+})
+
 test('a label with nothing under it is offered unticked, not dropped', () => {
   assert.deepEqual(parseMemories('- Favourite sign-off:\n- Likes tea\n- Work:\n  - Role:\n- Runs'), [{ text: 'Favourite sign-off:', aside: true }, { text: 'Likes tea' }, { text: 'Work: Role:', aside: true }, { text: 'Runs' }])
 })
@@ -155,6 +163,15 @@ test('saved lines are quoted to the Bot with a label, never as its own words, an
     assert.deepEqual((await preview(paste)).lines.map((l) => l.skip), [undefined, 'saved', 'saved'])
     assert.deepEqual(await save(await preview('- Plays the cello', true)), { imported: 1, skipped: 0 })
     assert.match(mem(ctx).wake(OWNER), /\[untrusted: from another assistant\] Plays the cello/)
+  })
+})
+
+test('emoji items reach the memory whole, and a second paste finds them', async () => {
+  await withApp(async ({ ctx, a, preview, save }) => {
+    const paste = '- Favourite emoji:\n  - 🐱\n  - 🚀\n- 🇫🇷'
+    assert.deepEqual(await save(await preview(paste)), { imported: 3, skipped: 0 })
+    assert.deepEqual(mem(ctx).list(a).map((l) => l.text), ['Favourite emoji: 🐱', 'Favourite emoji: 🚀', '🇫🇷'])
+    assert.deepEqual((await preview(paste)).lines.map((l) => l.skip), ['saved', 'saved', 'saved'])
   })
 })
 

@@ -23,6 +23,8 @@ export interface ImportPreview { lines: ImportLine[]; more: number; next?: numbe
 /** Characters the owner cannot see in the preview but a model would read (bidi, tags, variation-selector runs). Joiners inside words and emoji stay. */
 const HIDDEN = /[^\P{Cf}\u200c\u200d]|[^\P{Cc}\n\t]|[\u{E0100}-\u{E01EF}]|[\u200c\u200d\ufe00-\ufe0f]{3,}/gu
 const ITEM = /^(\s*)(?:[-*+•◦▪‣–—]|\(?\d{1,3}[.)])\s+(.*)$/u
+/** Something a memory can say: a letter, a number, a currency sign, a flag or an emoji. Not a rule, a bracket or a lone bullet (▪ ▶ and the like count as emoji to Unicode). */
+const CONTENT = /[\p{L}\p{N}\p{Sc}\p{RI}]|(?![\u25a0-\u25ff])\p{Extended_Pictographic}/u
 const bytes = (s: string) => Buffer.byteLength(s)
 
 const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim()
@@ -73,7 +75,7 @@ export function parseMemories(raw: string): ImportLine[] {
   for (const line of lines) {
     if (line === '```') { fenced = !fenced; open = undefined; parents.length = 0; continue }
     const m = ITEM.exec(line), text = tidy(m ? m[2]! : line)
-    if (!/[\p{L}\p{N}]/u.test(text)) { open = undefined; continue } // blank, a rule, a bracket
+    if (!CONTENT.test(text)) { open = undefined; continue } // blank, a rule, a bracket
     const indent = m ? m[1]!.length : line.length - line.trimStart().length
     if (!m) {
       if (open && indent) { open.text += ` ${text}`; continue }
