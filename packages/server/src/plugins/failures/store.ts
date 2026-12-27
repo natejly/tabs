@@ -67,7 +67,7 @@ export interface Issue {
   asked?: { messageId?: string; after: number; at?: number; scripted?: true }
   /** The run started for this issue: the history's length at its start, and whether its reply settles the owner's message as well as the turn it runs again. */
   rerun?: { from: number; covers: boolean }
-  /** The Bot has said something in the chat since that message, which may or may not answer it. */
+  /** The Bot has said or done something in the chat since that message, which may or may not have dealt with it. */
   replied?: boolean
   // task / coding
   taskId?: string

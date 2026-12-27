@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { ProviderError } from '../../providers/wire.js'
 import { text, toolUse, waitFor } from '../../testutil.js'
+import { STEP_CUT } from '../../transcript.js'
 import { act, POLICY, tick } from './engine.js'
 import failures from './index.js'
 import { cardId, issues, turnId } from './store.js'
@@ -26,6 +27,9 @@ async function background(x: X, how: Background): Promise<void> {
 const CHECK = /\. Check the last reply\. Send the message again if it was not answered\.$/, AGAIN = /\. Send the message again when you are ready\.$/
 /** The model runs a tool and then says nothing, also when the loop asks it once more: the history gets the loop's "(no reply)". */
 const SILENT = (): Block[][] => [[toolUse('n1', 'count_it', {})], [text('NO_REPLY')], [text('NO_REPLY')]]
+/** The same with an answer beside the tool call, which the owner sees in the chat. */
+const BESIDE = (): Block[][] => [[text('Booked: seat 4A. I will save that to my notes.'), toolUse('b1', 'count_it', {})], [], []]
+const notices = (x: X): string[] => x.ctx.tx.page(x.main, undefined, 500).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
 /** Nothing after a tool, and the answer when the loop asks once more. */
 const LATE = (): Block[][] => [[toolUse('l1', 'count_it', {})], [], [text('Booked: seat 4A.')]]
 const QUESTION = (): Block[][] => [[toolUse('q1', 'ask_owner', { title: 'Which day?', options: [{ id: 'a', label: 'Monday' }, { id: 'b', label: 'Tuesday' }] })], []]
@@ -94,27 +98,31 @@ for (const how of BACKGROUND) t(`the owner's message fails and so does the turn 
   assert.deepEqual(openCards(x), [])
 })
 
-for (const by of ['the owner', 'Tabs'] as const) for (const [how, script] of Object.entries({ 'only NO_REPLY': () => [[text('NO_REPLY')]], 'nothing after a tool': SILENT })) t(`the same, but the Bot has nothing to say when ${by} runs it again (${how}): the owner's message is still open`, async (x) => {
+for (const by of ['the owner', 'Tabs'] as const) for (const [how, script, words] of [['only NO_REPLY', () => [[text('NO_REPLY')]], AGAIN], ['nothing after a tool', SILENT, CHECK]] as const) t(`the same, but the Bot has nothing to say when ${by} runs it again (${how}): the owner's message is still open`, async (x) => {
   on(x, by === 'Tabs')
   await bothFail(x, 'they react to a message')
   await again(x, by, script())
   assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
-  assert.match(summaryOn(x, get(x)!.id), AGAIN)
+  assert.match(summaryOn(x, get(x)!.id), words)
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
   await waitFor(() => get(x)?.status === 'resolved')
 })
 
-for (const by of ['the owner', 'Tabs'] as const) for (const [how, script] of Object.entries({ 'an empty message': () => [[]], 'nothing after a tool': SILENT })) t(`only the owner's message fails, and ${by} runs it again and gets ${how}: nothing answered it, so the card stays until their next message is answered`, async (x) => {
+// Sending it again is only plain advice when nothing was done: after a tool or words in any step it could do the same thing twice.
+for (const by of ['the owner', 'Tabs'] as const) for (const [how, script, words] of [['an empty message', () => [[]], AGAIN], ['nothing after a tool', SILENT, CHECK], ['nothing after words beside a tool', BESIDE, CHECK]] as const) t(`only the owner's message fails, and ${by} runs it again and gets ${how}: no reply ended it, so the card stays until their next message is answered, and ${words === AGAIN ? 'asks for it again' : 'asks to look at what was done first'}`, async (x) => {
   on(x, by === 'Tabs')
   await failTurn(x, overloaded())
   await tick(x.ctx, x.clock.t)
   x.st.fail = undefined
   await again(x, by, script())
   assert.deepEqual([get(x)!.status, get(x)!.failures, get(x)!.retryAt, openCards(x), failedButtons(x)], ['open', 1, undefined, [cardId(get(x)!.id)], ['snooze', 'snooze-day', 'dismiss']])
-  assert.match(summaryOn(x, get(x)!.id), AGAIN)
+  assert.match(summaryOn(x, get(x)!.id), words)
+  assert.equal(notices(x).some((n) => n.includes('ask it to summarize')), words === CHECK) // the loop's own line about the same turn
   assert.equal(x.pushes.length, 1)
+  if (by === 'Tabs') assert.match(x.pushes[0]!.message, words)
   await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
   assert.equal(x.pushes.length, 2)
+  assert.match(x.pushes[1]!.message, words)
   await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'do the thing' })
   await waitFor(() => get(x)?.status === 'resolved')
   assert.deepEqual(openCards(x), [])
@@ -135,7 +143,7 @@ for (const [how, script] of Object.entries({ 'answers when it is asked once more
   assert.deepEqual([x.st.script.length, get(x)!.status, openCards(x)], [0, 'resolved', []])
 })
 
-for (const [how, script, words] of [['runs a tool and says nothing', SILENT, AGAIN], ['runs a tool and answers when it is asked once more', LATE, CHECK], ['asks the owner something on a card', QUESTION, CHECK]] as const) t(`the owner's message fails and the next background turn ${how}: the card says to look at the last reply only when there is one`, async (x) => {
+for (const [how, script, words] of [['has nothing to say', () => [[text('NO_REPLY')]], AGAIN], ['runs a tool and says nothing', SILENT, CHECK], ['runs a tool and answers when it is asked once more', LATE, CHECK], ['asks the owner something on a card', QUESTION, CHECK]] as const) t(`the owner's message fails and the next background turn ${how}: the card says to look at that first only when the Bot said or did something`, async (x) => {
   await failTurn(x, overloaded())
   await tick(x.ctx, x.clock.t)
   x.st.fail = undefined
@@ -144,6 +152,39 @@ for (const [how, script, words] of [['runs a tool and says nothing', SILENT, AGA
   await tick(x.ctx, x.clock.t)
   assert.deepEqual([x.st.script.length, get(x)!.status, openCards(x)], [0, 'open', [cardId(get(x)!.id)]])
   assert.match(summaryOn(x, get(x)!.id), words)
+})
+
+/** The owner taps Try again and cuts that reply with Send now, after `seen` of it. What the model says then. */
+async function cutAgain(x: X, seen: string, then: Block[]): Promise<void> {
+  await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  x.st.fail = undefined
+  const stream = x.claude.stream.bind(x.claude)
+  let n = 0
+  x.claude.stream = async (req, h) => {
+    if (++n > 1) return stream(req, h)
+    if (seen) { h.start('text'); h.delta('text', seen) }
+    return new Promise((_ok, no) => req.signal!.addEventListener('abort', () => no(new Error('aborted'))))
+  }
+  x.st.script = [then]
+  await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => n === 1)
+  assert.equal((await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'a window seat', now: true })).mode, 'steered')
+  await waitFor(() => n === 2)
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.ok(JSON.stringify(x.ctx.msgs.load(x.sid)).includes(STEP_CUT))
+}
+
+for (const [seen, words] of [['', AGAIN], ['Looking at the', CHECK]] as const) t(`the owner cuts the reply of Try again with Send now ${seen ? 'part way' : 'before its first word'} and the Bot then comes back with nothing: the loop's note about the cut is no answer, so the card stays`, async (x) => {
+  await cutAgain(x, seen, [])
+  assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  assert.match(summaryOn(x, get(x)!.id), words)
+})
+
+for (const seen of ['', 'Looking at the']) t(`the same${seen ? ', part way' : ''}, and the Bot answers what they sent: the card is done`, async (x) => {
+  await cutAgain(x, seen, [text('Booked, a window seat.')])
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
 })
 
 t('the Bot had already gone on to something else when the second turn failed: Tabs\' own retry leaves the card to the owner, who is told to look at the reply first', async (x) => {

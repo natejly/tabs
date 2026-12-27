@@ -6,7 +6,7 @@ import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
 import { clean } from '../../inbox.js'
 import { log } from '../../log.js'
 import { redactSecrets } from '../../redact.js'
-import { EMPTY_REPLY } from '../../transcript.js'
+import { EMPTY_REPLY, STEP_CUT } from '../../transcript.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clear as clearPush, push } from '../notify/push.js'
 import { diagnoseTask, diagnosisOf, type Diagnosis } from './classify.js'
@@ -251,30 +251,35 @@ export function settledBy(ctx: Ctx, asked: NonNullable<Issue['asked']>, id?: str
 }
 
 const blocks = (m: Msg) => (Array.isArray(m.content) ? m.content : [{ type: 'text' as const, text: m.content }])
-/** The Bot's message that ends a turn, not a step that calls a tool. */
-const isReply = (m: Msg): boolean => m.role === 'assistant' && !blocks(m).some((b) => b.type === 'tool_use')
-/** The text blocks with something in them. None: the model came back with nothing, which is not the same as a NO_REPLY it wrote on purpose. */
-const words = (m: Msg): string[] => blocks(m).flatMap((b) => (b.type === 'text' && b.text.trim() && b.text.trim() !== EMPTY_REPLY ? [b.text] : []))
+/** It calls a tool. */
+const calls = (m: Msg): boolean => blocks(m).some((b) => b.type === 'tool_use')
+/** The Bot's message that ends a turn: not a step that calls a tool, nor one the owner's Send now cut (the turn went on with what they sent). */
+const isReply = (m: Msg): boolean => m.role === 'assistant' && !calls(m) && !blocks(m).some((b) => b.type === 'text' && b.text === STEP_CUT)
+/** The text blocks with something in them that the Bot wrote, not the loop. None: the model came back with nothing, which is not the same as a NO_REPLY it wrote on purpose. */
+const words = (m: Msg): string[] => blocks(m).flatMap((b) => (b.type === 'text' && b.text.trim() && b.text.trim() !== EMPTY_REPLY && b.text !== STEP_CUT ? [b.text] : []))
+/** Words for the owner, not just NO_REPLY. */
+const says = (m: Msg): boolean => words(m).some((w) => !!stripNoReply(w).trim())
 /** The turn ended on a question card, which is the reply: the loop takes silence after it as right too (`ToolDef.awaitsOwner`). */
 function asks(ctx: Ctx, msgs: Msg[], at: number): boolean {
-  const calls = at > 1 ? blocks(msgs[at - 2]!) : []
-  return calls.length > 0 && blocks(msgs[at - 1]!).some((r) => {
+  const before = at > 1 ? blocks(msgs[at - 2]!) : []
+  return before.length > 0 && blocks(msgs[at - 1]!).some((r) => {
     if (r.type !== 'tool_result' || r.is_error) return false
-    const call = calls.find((u) => u.type === 'tool_use' && u.id === r.tool_use_id) as { name: string } | undefined
+    const call = before.find((u) => u.type === 'tool_use' && u.id === r.tool_use_id) as { name: string } | undefined
     const out = typeof r.content === 'string' ? r.content : (r.content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('')
     return !!call && !!ctx.plugins.list().flatMap((p) => p.tools).find((d) => d.name === call.name)?.awaitsOwner?.(out)
   })
 }
-/** The reply at `at` says something to the owner (not just NO_REPLY). */
-const speaks = (ctx: Ctx, msgs: Msg[], at: number): boolean => words(msgs[at]!).some((w) => !!stripNoReply(w).trim()) || asks(ctx, msgs, at)
+/** The reply at `at` says something to the owner. */
+const speaks = (ctx: Ctx, msgs: Msg[], at: number): boolean => says(msgs[at]!) || asks(ctx, msgs, at)
 /** A parallel request was answered apart from the chat and only then put into its history. */
 const isParallel = (m?: Msg): boolean => !!m && m.role === 'user' && blocks(m).some((b) => b.type === 'text' && b.text.startsWith('<parallel>'))
 /** Where the chat's own replies are in its history, from `from` on. */
 const replies = (msgs: Msg[], from: number): number[] => msgs.flatMap((m, k) => (k >= from && isReply(m) && !isParallel(msgs[k - 1]) ? [k] : []))
-const spokeSince = (ctx: Ctx, i: Issue, msgs: Msg[]): boolean => i.asked?.at !== undefined && replies(msgs, i.asked.at).some((k) => speaks(ctx, msgs, k))
+/** Since the owner's message failed the Bot wrote something in the chat or ran a tool, in any step. It had that message in front of it, so it may have dealt with it even when the turn then ended without a reply. */
+const actedSince = (i: Issue, msgs: Msg[]): boolean => i.asked?.at !== undefined && msgs.some((m, k) => k >= i.asked!.at! && m.role === 'assistant' && !isParallel(msgs[k - 1]) && (calls(m) || says(m)))
 /** The id of the message a turn started with. What comes in during a turn (tool results, the loop's own nudge, words typed into it) has none. */
 const startId = (m: Msg): string | undefined => blocks(m).map((b) => (b.type === 'text' ? /^<msg id="([^"]+)"\/>$/.exec(b.text)?.[1] : undefined)).find(Boolean)
-/** Where the reply is of the turn that goes on at `from`; none when it was cut off. After an empty reply the loop asks once more, so that one is looked past. */
+/** Where the reply is of the turn that goes on at `from`; none when it was cut off. After an empty reply the loop asks once more, so that one is looked past, and so is one that was cut. */
 function replyOf(msgs: Msg[], from: number): number | undefined {
   let end: number | undefined
   for (let k = from; k < msgs.length && !startId(msgs[k]!); k++) {
@@ -283,7 +288,7 @@ function replyOf(msgs: Msg[], from: number): number | undefined {
   }
   return end
 }
-/** Did the turn that goes on at `from` answer the owner's message it is about? Also with NO_REPLY, which the model wrote on purpose; not when it came back with nothing, because nothing in the chat says so. */
+/** Did the turn that goes on at `from` answer the owner's message it is about? Also with NO_REPLY, which the model wrote on purpose; not when it came back with nothing. */
 function answers(ctx: Ctx, msgs: Msg[], from: number): boolean {
   const at = replyOf(msgs, from)
   return at !== undefined && (words(msgs[at]!).length > 0 || asks(ctx, msgs, at))
@@ -322,7 +327,7 @@ function settleTurn(ctx: Ctx, id: string): void {
     const i = issues(ctx).get(id)
     if (!i || i.status !== 'retrying') return // it failed again (already counted), or was stopped
     if (ctx.msgs.last(i.sessionId!)?.role === 'assistant' && rerunSettles(ctx, i)) return resolve(ctx, i)
-    i.replied = spokeSince(ctx, i, ctx.msgs.load(i.sessionId!))
+    i.replied = actedSince(i, ctx.msgs.load(i.sessionId!))
     delete i.history
     giveUp(ctx, i, env.now())
   } catch { /* the database closed under a late run */ }
@@ -393,10 +398,10 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
     if (i.status === 'retrying') { settleTurn(ctx, i.id); return issues(ctx).get(i.id)?.status === 'open' }
     const msgs = i.sessionId ? ctx.msgs.load(i.sessionId) : []
     if ((i.unanswered && msgs.at(-1)?.role === 'assistant' && answered(ctx, i, msgs) && !owes(i)) || answeredLater(ctx, i, msgs)) { resolve(ctx, i, 'Resolved', now); return false } // by a run that reports no turn end (a resume)
-    const spoke = !i.replied && spokeSince(ctx, i, msgs) // on every pass: the first turn after the failure may have been silent and a later one not
-    if (spoke) i.replied = true
+    const acted = !i.replied && actedSince(i, msgs) // on every pass: the first turn after the failure may have been silent and a later one not
+    if (acted) i.replied = true
     if (turnRunnable(i) && msgs.length !== i.history) { delete i.history; giveUp(ctx, i, now) } // something else ran since: the loop would refuse to run it again, so no retry is planned and the card stops offering one
-    else if (spoke) { issues(ctx).put(i); if (i.notifiedAt && !snoozed(i, now)) publish(ctx, i) } // new words on the same card, no push
+    else if (acted) { issues(ctx).put(i); if (i.notifiedAt && !snoozed(i, now)) publish(ctx, i) } // new words on the same card, no push
     return true
   }
   if (i.kind === 'coding') {

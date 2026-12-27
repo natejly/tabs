@@ -24,7 +24,7 @@ import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, EMPTY_REPLY, pruneImages, stubImages, stubSuperseded } from './transcript.js'
+import { afterFresh, EMPTY_REPLY, pruneImages, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
 import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -158,7 +158,6 @@ type LiveTurn = { messageId: string; text: string }
 /** Claude Code's framing for a message typed while the Bot works: it reads each one as the owner speaking mid-task, not as a new conversation. */
 const STEER_HEAD = 'The user sent a new message while you were working:'
 const STEER_NOTE = 'Address the message above as you continue this turn. If it asks a question, answer it directly in your next message.'
-const STEP_CUT = '[The owner sent a message and cut this reply here; they saw the text above.]'
 /** A parallel owner turn: its own model session, same chat. Only the owner's explicit "send as new request" starts one. */
 interface Side { messageId: string; text: string; sid: string; ac: AbortController; startedAt: number; done: Promise<void> }
 class Run {
