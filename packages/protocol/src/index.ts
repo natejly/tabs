@@ -1402,10 +1402,10 @@ export interface ComputerCode { address: string; code: string; expiresAt: number
 export interface LocalComputer { id: string; label: string; online: boolean }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
-/** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
-export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
+/** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). `runner` = an account that only runs coding sessions for this server: its daemon can connect, and the token opens nothing else. */
+export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings' | 'runner'
 /** What each pairing scope reaches, as Settings > Serving words it. */
-export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
+export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings', runner: 'Nothing, it only runs coding sessions' }
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
 /** The `via` of the principal behind the `tabs` command's own token: an owner who cannot approve cards, change trust settings, or mint a working pairing code. */
