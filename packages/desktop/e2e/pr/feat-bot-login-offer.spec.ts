@@ -49,6 +49,8 @@ async function chatShows(page: Page, env: Env, id: string, button: import('@play
 async function setup(page: Page, env: Env) {
   const api = mkApi(env)
   const id = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((b) => b.name === 'Bot 05')!.id
+  const cur = await api('GET', '/api/settings')
+  await api('PUT', '/api/settings', { ...cur, loop: { ...cur.loop, toolSearch: 'off' } }) // the scripted model calls the browser directly, not through tool_search
   /** Starts the run and approves every ordinary card it raises (a navigation to an unlisted site); the handoff card is the test's to press. */
   const start = async (text: string) => {
     await api('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })

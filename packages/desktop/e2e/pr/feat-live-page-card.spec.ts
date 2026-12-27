@@ -9,7 +9,7 @@ import { SHOWN_CHAT } from '../shownChat'
 // Open (fronts the tab in the panel) and Take over. Local fixture pages and a mocked model only; the thumbnail is the Bot's own webview.
 // The card is sized to its content (never the width of the chat column), and an Idle page has no card at all.
 const CARD_MAX = 440 // pagecard.css
-const PAGE = (c: string, t: string) => `<!doctype html><title>${t}</title><body style="margin:0;min-height:100vh;background:${c};color:#fff;font:700 56px sans-serif"><h1 style="margin:24px">${t}</h1><button style="margin:24px;padding:12px 24px;font-size:28px">Place order</button>` // a payment button: it asks in every permission mode
+const PAGE = (c: string, t: string) => `<!doctype html><title>${t}</title><body style="margin:0;min-height:100vh;background:${c};color:#fff;font:700 56px sans-serif"><h1 style="margin:24px">${t}</h1><button style="margin:24px;padding:12px 24px;font-size:28px">Add to cart</button>`
 let srv: Server, port = 0
 test.beforeAll(async () => {
   srv = createServer((req, res) => {
@@ -151,8 +151,8 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   await settle()
   await page.waitForTimeout(11_000) // the Bot waits out the 10 s hand-back grace before it may act again
 
-  // Needs you: a click that pays asks first, also when the Bot acts on its own.
-  const ref = /\[(\w+)\] button "Place order"/.exec((await outputs()).at(-1) ?? (await outputs()).join('\n'))?.[1] ?? /\[(\w+)\] button "Place order"/.exec((await outputs()).join('\n'))?.[1]
+  // Needs you: a click on a page that is not on the allowed list asks first.
+  const ref = (await outputs()).map((o) => /\[(\w+)\] button "Add to cart"/.exec(o)?.[1]).filter(Boolean).at(-1) // the newest read of the page: an older one names the first page's button
   expect(ref).toBeTruthy()
   put({ 'pc-ask': { match: 'pc ask', steps: [step({ action: 'read_page' }), step({ action: 'click', ref, snapshotId: '$snapshotId' })] } })
   await start('pc ask')
