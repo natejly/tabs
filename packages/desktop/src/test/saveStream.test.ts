@@ -42,6 +42,15 @@ test('a 300 MB file goes from the server to disk in small pieces', { timeout: 60
   } finally { srv.closeAllConnections(); srv.close() }
 }))
 
+test('a connection that ends on the way, or is not there, is said in plain words; nothing half-written stays', () => inDir(async (dir) => {
+  const srv = createServer((_req, res) => { res.writeHead(200, { 'content-length': 10 * MB }); res.write(Buffer.alloc(MB)); setTimeout(() => res.destroy(), 50) })
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok))
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, to = path.join(dir, 'a.bin')
+  try { await assert.rejects(fetchToFile(to, base, 'tok', '/api/files/1/blob'), (e: Error) => e.constructor === Error && /did not arrive whole/.test(e.message)) } finally { srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)) }
+  await assert.rejects(fetchToFile(to, base, 'tok', '/api/files/1/blob'), (e: Error) => e.constructor === Error && /can't reach its server/.test(e.message))
+  assert.deepEqual(readdirSync(dir), [])
+}))
+
 test('no room: refused at the start when the size is known, stopped on the way when it is not; nothing half-written stays', () => inDir(async (dir) => {
   const to = path.join(dir, 'a.bin')
   await withFree(() => 600 * MB, async () => { await assert.rejects(streamToFile(to, pieces(1), 200 * MB), /disk is nearly full/) })

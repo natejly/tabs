@@ -27,7 +27,7 @@ import { useStage } from '../lib/stage'
 import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
-import { prepareImage, splitForMessage } from '../lib/image'
+import { imageFile, prepareImage, splitForMessage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -363,7 +363,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     setPreparing((n) => n - imgs.length)
     const { inline, files: rest } = splitForMessage(heldImages.current, done.flatMap((d, i) => (d.status === 'fulfilled' ? [{ image: d.value, file: imgs[i]! }] : [])))
     if (inline.length) { const added = inline.map((x) => x.image); heldImages.current = [...heldImages.current, ...added]; setImages((cur) => [...cur, ...added]) }
-    for (const x of rest) addDoc(x.file, 'image') // more pictures than one request takes: stored and named to the Bot
+    for (const x of rest) addDoc(imageFile(x.image, x.file), 'image') // more pictures than one request takes: stored and named to the Bot
     const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
     if (bad) setError(errText(bad.reason))
   }

@@ -20,6 +20,14 @@ export function splitForMessage<T extends { image: ImageInput }>(have: ImageInpu
   return { inline, files }
 }
 
+/** A prepared picture that goes along as a file: the copy a model can be shown, since the original may be too big for one. The original itself when that is what was kept. */
+export function imageFile(im: ImageInput, from: File): File {
+  const bytes = Uint8Array.from(atob(im.dataBase64), (c) => c.charCodeAt(0))
+  if (im.mediaType === from.type && bytes.length === from.size) return from
+  const name = im.mediaType === from.type ? from.name : `${from.name.replace(/\.[^.]*$/, '')}.${im.mediaType === 'image/png' ? 'png' : 'jpg'}`
+  return new File([bytes], name, { type: im.mediaType })
+}
+
 /** Target size with the long edge capped at `max` (never upscales). */
 export function fitSize(w: number, h: number, max = MAX_EDGE): { w: number; h: number } {
   const k = Math.min(1, max / Math.max(w, h))

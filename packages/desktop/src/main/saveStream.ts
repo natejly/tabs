@@ -10,6 +10,7 @@ const CHECK_EVERY = 16 * MB
 /** Free bytes under `dir` (Infinity when that cannot be told: let the write fail on its own). An object so a test can fake a full disk. */
 export const disk = { free: (dir: string): number => { try { const s = statfsSync(dir); return s.bavail * s.bsize } catch { return Infinity } } }
 export const NO_ROOM = 'The disk is nearly full, so the file was not saved. Free some space and try again.'
+const NOT_WHOLE = 'The file did not arrive whole. Try again.'
 const full = (e: unknown): boolean => ['ENOSPC', 'EDQUOT'].includes((e as NodeJS.ErrnoException)?.code ?? '')
 /** Whether `more` bytes can be written under `dir` with room to spare. */
 export const hasRoom = (dir: string, more = 0): boolean => disk.free(dir) >= MIN_FREE + more
@@ -27,7 +28,7 @@ export async function streamToFile(file: string, src: AsyncIterable<Uint8Array>,
       for (let at = 0; at < c.length;) at += (await fh.write(c, at)).bytesWritten
       n += c.length
     }
-    if (size && n !== size) throw new Error('The file did not arrive whole. Try again.')
+    if (size && n !== size) throw new Error(NOT_WHOLE)
     await fh.chmod(0o644)
     await fh.close()
     await rename(tmp, file)
@@ -35,13 +36,13 @@ export async function streamToFile(file: string, src: AsyncIterable<Uint8Array>,
   } catch (e) {
     await fh.close().catch(() => {})
     await rm(tmp, { force: true })
-    throw full(e) ? new Error(NO_ROOM) : e
+    throw full(e) ? new Error(NO_ROOM) : e instanceof TypeError ? new Error(NOT_WHOLE) : e // undici's TypeError: the connection ended on the way
   }
 }
 
 /** One answer of the app's own server, streamed to `file`. `path`: an address on that server, never another one. */
 export async function fetchToFile(file: string, base: string, token: string, urlPath: string): Promise<number> {
-  const r = await fetch(new URL(urlPath, base), { headers: { authorization: `Bearer ${token}` } })
+  const r = await fetch(new URL(urlPath, base), { headers: { authorization: `Bearer ${token}` } }).catch(() => { throw new Error("Tabs can't reach its server, so the file was not saved. Try again in a moment.") })
   if (!r.ok || !r.body) { await r.body?.cancel().catch(() => {}); throw new Error(r.status === 404 ? 'The original file is gone.' : `Could not load the file (${r.status})`) }
   return streamToFile(file, r.body as unknown as AsyncIterable<Uint8Array>, r.headers.get('content-encoding') ? 0 : Number(r.headers.get('content-length')) || 0)
 }

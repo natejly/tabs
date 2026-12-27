@@ -10,6 +10,7 @@ import { pageTitle } from './pageTab'
 import { lbAttrs, useImage } from './ToolThumbs'
 import { t } from '../../../../../shared/i18n'
 import { dragChipOut, stageChip } from '../../../lib/chipDrag'
+import { STAGE_MAX } from '../../../lib/fileDragOut'
 
 const AUTO_BYTES = 25 * 1024 * 1024
 const size = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
@@ -27,7 +28,6 @@ function useBlobUrl(sessionId: string, id: string, on: boolean, tries = 0): { ur
 }
 
 /** Drag a file the agent sent out of chat to Finder or another app: staged when the pointer arrives, dragged as the file itself. */
-const STAGE_MAX = 1024 ** 3 // past this a copy for each look at the file costs too much: it is saved with Download
 const chipKey = (sessionId: string, id: string): string => `${id}-${sessionId}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
 export const mediaDrag = (sessionId: string, m: CodeMediaRef) => ({
   draggable: true as const,

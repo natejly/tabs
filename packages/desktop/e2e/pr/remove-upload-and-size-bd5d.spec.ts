@@ -3,6 +3,7 @@ import { closeSync, createReadStream, mkdtempSync, openSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deleteBotsItCreates, expect, SHOWN_CHAT, test } from '../fixtures'
+import { openLibraryTab } from '../library'
 
 const MB = 1024 * 1024
 const BIG = 200 * MB // over every size the app used to stop at on the way in (100 MB) and out (50 to 110 MB)
@@ -64,8 +65,9 @@ test('a 200 MB attachment uploads from the composer and is sent', async ({ page 
   rmSync(file)
 })
 
-test('Save as writes all of a 200 MB file only the Bot’s folder holds', async ({ page, env }) => {
+test('Save as writes all of a 200 MB file only the Bot’s folder holds, and says why when it cannot', async ({ page, env }) => {
   test.setTimeout(180_000)
+  test.info().annotations.push({ type: 'allow-console-error', description: 'The original file is gone' })
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const entries = [{
     seq: 1, updatedSeq: 1, entryId: 'big1', agentId: bot, sessionId: agents.find((a) => a.id === bot)!.currentSessionId, createdAt: Date.now(),
@@ -87,8 +89,58 @@ test('Save as writes all of a 200 MB file only the Bot’s folder holds', async 
   const out = join(dir, 'saved.bin')
   await env.app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never }, out)
   await card.locator('.wg-df').hover() // the buttons show on hover
-  await card.getByRole('button', { name: /Save .* as/ }).click()
+  const save = card.getByRole('button', { name: /Save .* as/ })
+  await env.app.evaluate(() => { const g = globalThis as unknown as { fetch: unknown; __fetch: unknown }; g.__fetch = g.fetch; g.fetch = async () => new Response(null, { status: 404 }) })
+  try {
+    await save.click()
+    await expect(card.getByRole('alert')).toHaveText('The original file is gone.') // the app's own sentence, through Electron's IPC
+  } finally { await env.app.evaluate(() => { const g = globalThis as unknown as { fetch: unknown; __fetch: unknown }; g.fetch = g.__fetch }) }
+  await save.click()
   await expect.poll(() => { try { return statSync(out).size } catch { return 0 } }, { timeout: 120_000, message: 'the file only appears whole' }).toBe(BIG)
   expect(await sha(out)).toBe(await sha(src))
   rmSync(out)
+})
+
+test('moving the mouse over a 200 MB file in the Library copies nothing; holding Option there does', async ({ page, env }, info) => {
+  test.skip(info.project.name.startsWith('small'), 'the Library list shares the screen with the chat only in the large window')
+  const asked = () => env.app.evaluate(() => (globalThis as unknown as { __staged: string[] }).__staged)
+  await env.app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __staged: string[]; __was: never }
+    g.__staged = []
+    g.__was = (ipcMain as unknown as { _invokeHandlers: Map<string, never> })._invokeHandlers.get('desktop:stageDrag')!
+    ipcMain.removeHandler('desktop:stageDrag')
+    ipcMain.handle('desktop:stageDrag', (_e, _key, name: string) => { g.__staged.push(name); return true })
+  })
+  try {
+    const pane = await openLibraryTab(page, BOT)
+    await pane.getByRole('radio', { name: 'List' }).click()
+    const big = pane.locator('.lib-lrow', { hasText: NAME }), small = pane.locator('.lib-lrow', { hasText: 'about.md' })
+    await big.hover()
+    await small.hover()
+    await expect.poll(asked).toEqual(['about.md'])
+    await big.hover()
+    await page.keyboard.down('Alt') // the pointer is on the row already: the next move counts
+    await big.hover({ position: { x: 60, y: 8 } })
+    await expect.poll(asked).toEqual(['about.md', NAME])
+  } finally {
+    await page.keyboard.up('Alt')
+    await env.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('desktop:stageDrag'); ipcMain.handle('desktop:stageDrag', (globalThis as unknown as { __was: never }).__was) })
+  }
+})
+
+test('a picture past what one message carries goes along as a copy the Bot can be shown, not the original', async ({ page }) => {
+  // Wider than any model takes (8000 px).
+  const wide = Buffer.from(await page.evaluate(async () => {
+    const c = new OffscreenCanvas(9000, 24), g = c.getContext('2d')!
+    g.fillStyle = 'teal'; g.fillRect(0, 0, 9000, 24)
+    const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())
+    return btoa(String.fromCharCode(...b))
+  }), 'base64')
+  await page.locator(`.rail-bot[data-id="${bot}"]`).click()
+  const composer = page.locator(`${SHOWN_CHAT} .composer`)
+  await expect(composer.locator('textarea')).toBeVisible()
+  const uploaded = page.waitForResponse((r) => r.url().endsWith('/api/attachments') && r.request().method() === 'POST')
+  await composer.locator('input[type="file"]').setInputFiles(Array.from({ length: 21 }, (_, i) => ({ name: `wide-${i + 1}.png`, mimeType: 'image/png', buffer: wide })))
+  expect(await (await uploaded).json()).toMatchObject({ name: 'wide-21.jpg', kind: 'image' })
+  await expect(composer.locator('.attachment.doc')).toHaveCount(1)
 })
