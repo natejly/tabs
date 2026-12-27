@@ -231,7 +231,8 @@ export const wakeLimitedUntil = (ctx: Ctx, agentId: string, source = 'routine'):
   return !a || a.kind !== 'bot' ? 0 : ctx.claude?.limitedUntil?.(ctx.settings.modelFor(unattendedAgent(ctx, a, source)), source) ?? 0
 }
 const resetAt = (t: number): string => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-export const planWaitText = (t: number): string => `The Claude plan is out until about ${resetAt(t)}. It runs again by itself after that; nothing was charged.`
+/** `again`: false for a paused routine, which nothing starts at the reset. */
+export const planWaitText = (t: number, again = true): string => `The Claude plan is out until about ${resetAt(t)}. ${again ? 'It runs again by itself after that; nothing' : 'Nothing'} was charged.`
 
 /** Can this Bot's model take a turn nobody at the keyboard started? Crews, unknown ids and clients that don't say count as yes. */
 export const wakeRuns = (ctx: Ctx, agentId: string, source = 'agent'): boolean => {

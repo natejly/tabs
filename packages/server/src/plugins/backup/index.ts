@@ -7,13 +7,14 @@ import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { corrupt, damageIn } from '../../db.js'
 import { redact, rememberSecret } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
-import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type Mode, type Secrets } from './engine.js'
+import { backup, listFiles, openRepo, prune, quarantine, readSnapshot, REPO_DIR, restore, snapshots, verify, type LeftOut, type Mode, type Secrets } from './engine.js'
 
 /** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
 export const deps: { keys?: KeyStore; home: string; volumes: string; platform: NodeJS.Platform } = { home: os.homedir(), volumes: '/Volumes', platform: process.platform }
@@ -27,9 +28,11 @@ interface Config {
   id: 'main'; repoId?: string; enabled: boolean; mode: Mode; intervalHours: number; keep: number; kdf?: Kdf
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
-interface Run { skipped?: number; at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
+const LEFT_SHOWN = 20
+interface Run { /** How many files were left out, and up to LEFT_SHOWN of them (`named`). */ skipped?: number; left?: LeftOut[]; at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number; /** On one that is not ok: when the last good one was. */ okAt?: number }
 const FULL_VERIFY_MS = 24 * 3600_000
-interface Runs { id: 'runs'; at: number; targets: Partial<Record<TargetId, Run>> }
+const RETRY_MS = 3600_000 // as the daily database copies
+interface Runs { id: 'runs'; at: number; /** The database could not be copied or checked, which may pass: due after RETRY_MS, not a whole interval. */ retry?: boolean; targets: Partial<Record<TargetId, Run>> }
 
 const store = (ctx: Ctx) => ctx.store<Config | Runs>('backup_config')
 const MAC_LOCAL = path.join('Library', 'Application Support', 'Boathouse Backups')
@@ -48,12 +51,23 @@ const repoIdOf = (ctx: Ctx): string => {
   store(ctx).put({ ...c, repoId })
   return repoId
 }
-/** Backups are on but none has succeeded for twice the interval (or none ever did after trying). */
+const goodAt = (r?: Run): number => (r?.status === 'ok' ? r.at : r?.okAt) ?? 0
+/** Backups are on but none has succeeded for twice the interval (or none ever did after trying). A good one dated ahead is not reported: within a minute `tick` runs another, and its date is right. */
 export function backupStale(ctx: Ctx, now = Date.now()): boolean {
   const c = config(ctx), r = runs(ctx)
   if (!c.enabled || !r.at) return false
-  const ok = Math.max(0, ...Object.values(r.targets).filter((x) => x?.status === 'ok').map((x) => x!.at))
+  const ok = Math.max(0, ...Object.values(r.targets).map(goodAt))
   return !ok || now - ok > 2 * c.intervalHours * 3600_000
+}
+/** The left-out files a run keeps by name: large ones first, and when there are too many, some for each reason, so none goes unsaid. */
+const named = (all: LeftOut[]): LeftOut[] => {
+  const read = all.filter((f) => f.why === 'read')
+  return [...all.filter((f) => f.why === 'large').slice(0, Math.max(LEFT_SHOWN / 2, LEFT_SHOWN - read.length)), ...read].slice(0, LEFT_SHOWN)
+}
+/** Why the last run left files out, each reason once. Empty when it did not, or backups are off. */
+export function leftOutWhy(ctx: Ctx): LeftOut['why'][] {
+  if (!config(ctx).enabled) return []
+  return [...new Set(Object.values(runs(ctx).targets).flatMap((r) => r?.left ?? []).map((f) => f.why))].sort()
 }
 const runs = (ctx: Ctx): Runs => (store(ctx).get('runs') as Runs | undefined) ?? { id: 'runs', at: 0, targets: {} }
 
@@ -70,6 +84,18 @@ export function detectCloud(): { name: string; path: string }[] {
 const baseOf = (c: Config, t: TargetId): string | undefined =>
   t === 'local' ? c.targets.local.path : t === 'external' ? c.targets.external?.volume : c.targets.cloud?.path
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
+
+/** Copies the database to `to` and checks the copy, since copying takes damage along. Returns why it must not be stored, nothing when it may. `retry`: no damage was found, so the next try may work. */
+async function copyDb(ctx: Ctx, to: string): Promise<{ message: string; retry: boolean } | undefined> {
+  try {
+    await ctx.db.backup(to)
+    const damage = await damageIn(to)
+    if (damage) throw Object.assign(new Error(damage), { code: 'SQLITE_CORRUPT' })
+  } catch (e) {
+    log.error('backup', '[backup] the copy of the database is not good:', { extra: errMsg(e) })
+    return corrupt(e) ? { retry: false, message: 'The database may be damaged, so nothing was backed up. Earlier backups are kept.' } : { retry: true, message: `The database could not be copied and checked, so nothing was backed up: ${redact(errMsg(e))}` }
+  }
+}
 
 let busy = false
 
@@ -116,8 +142,9 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
     sweepStaleTmp(ctx.cfg.dataRoot)
     tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-')) // inside the try: a failure here must not leave `busy` stuck
     const db = path.join(tmp, 'server.db')
-    await ctx.db.backup(db)
-    const { secrets, missing } = await gatherSecrets(ctx) // after the database copy, so a key made meanwhile is never missing for a row that is in it
+    const bad = await copyDb(ctx, db)
+    if (bad?.retry) r.retry = true
+    const { secrets, missing } = bad ? { secrets: {}, missing: '' } : await gatherSecrets(ctx) // after the database copy, so a key made meanwhile is never missing for a row that is in it
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
     const files = listFiles(ctx.cfg.dataRoot, [tmp, path.join(ctx.cfg.dataRoot, 'engine-profiles') /* CLI sign-ins stay out of backups */, ...bases.map((b) => path.resolve(b))])
     for (const t of TARGETS) {
@@ -125,22 +152,28 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       if (!base) continue
       const at = Date.now()
       if (t !== 'local' && !isDir(base)) { r.targets[t] = { at, status: 'skipped', message: t === 'external' ? 'not mounted' : 'folder not found' }; continue }
+      if (bad) { r.targets[t] = { at, status: 'error', message: bad.message }; continue } // nothing written, so no good snapshot is pushed out
       try {
         const repo = path.join(base, REPO_DIR, mid)
         const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: keysOf(ctx), account: mid })
         const res = await backup(repo, key, ctx.cfg.dataRoot, db, files, secrets)
         const lastFull = runs(ctx).targets[t]?.fullAt
-        const full = !lastFull || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
+        const full = !lastFull || lastFull > at || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
         const v = await verify(repo, key, res.snapshot, full ? undefined : new Set(res.added))
         if (v.ok) prune(repo, key, c.keep)
         else quarantine(repo, res.snapshot, v.errors)
         const fullAt = v.ok && full ? at : lastFull
-        r.targets[t] = v.ok ? { at, status: 'ok', ...(missing && { message: missing }), snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
+        r.targets[t] = v.ok ? { at, status: 'ok', ...(missing && { message: missing }), snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length, left: named(res.skipped) } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
       } catch (e) { r.targets[t] = { at, status: 'error', message: redact(errMsg(e)) } }
     }
   } finally {
     if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
     busy = false
+  }
+  const before = runs(ctx).targets
+  for (const t of TARGETS) {
+    const x = r.targets[t], ok = goodAt(before[t])
+    if (x && x.status !== 'ok' && ok) x.okAt = Math.min(ok, x.at) // the clock was wrong for one dated ahead: it was made by now at the latest
   }
   store(ctx).put(r)
   const all = Object.values(r.targets)
@@ -163,8 +196,8 @@ export async function snapshotNeeds(ctx: Ctx, repoId: string, snapshot: string):
 let lowDisk = false
 /** Scheduler step: nothing while disabled or while a run is due later. */
 export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
-  const c = config(ctx)
-  if (!c.enabled || busy || now - runs(ctx).at < c.intervalHours * 3600_000) return
+  const c = config(ctx), last = runs(ctx), ago = now - last.at // below zero: that run is dated ahead, so it is due
+  if (!c.enabled || busy || (ago >= 0 && ago < (last.retry ? RETRY_MS : c.intervalHours * 3600_000))) return
   // Even for an external/cloud target: runBackup first writes a plaintext DB copy into dataRoot. Nothing is recorded, so it runs as soon as there is room.
   const low = freeBytes(ctx.cfg.dataRoot) < DISK_BACKUP_MIN_FREE
   if (low && !lowDisk) log.warn('backup', '[backup] skipped: under 2 GB free on the data disk')

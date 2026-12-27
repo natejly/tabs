@@ -9,7 +9,7 @@ import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { describeModel, isBuiltin, splitModel } from './providers/models.js'
 import { loadConfig, type Config } from './config.js'
-import { COLLS, Coll, damagedError, isDamaged, openDb, type DB } from './db.js'
+import { COLLS, Coll, damagedError, corrupt, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
@@ -145,7 +145,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
 
 /** BOATHOUSE_DB_CORRUPT=stop: damage found after the database opened ends the start too, instead of being logged and lived with. */
 function stopIfDamaged(ctx: Ctx, e: unknown): void {
-  if (ctx.cfg.dbCorrupt === 'stop' && isDamaged(e)) throw damagedError(ctx.cfg.dataRoot, e)
+  if (ctx.cfg.dbCorrupt === 'stop' && corrupt(e)) throw damagedError(ctx.cfg.dataRoot, e)
 }
 
 /** Brings stored data up to this version: core's own first, then each plugin's. Starts nothing. */

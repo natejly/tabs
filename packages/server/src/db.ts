@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
 /** SQLite says the file itself is damaged. */
-export const isDamaged = (e: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+export const corrupt = (e: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
 const hasBytes = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).size > 0
 const diskFull = (e: unknown) => ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((e as { code?: string })?.code ?? '')
 
@@ -124,7 +124,7 @@ function refuseDamaged(dataRoot: string): void {
     const found = db.pragma('quick_check(1)', { simple: true }) as string
     if (found !== 'ok') damage = damagedError(dataRoot, found.replace(/^\*\*\* in database \w+ \*\*\*/, '').replace(/\s+/g, ' ').trim())
   } catch (e) {
-    if (isDamaged(e)) damage = damagedError(dataRoot, e)
+    if (corrupt(e)) damage = damagedError(dataRoot, e)
     else log.warn('db', '[db] could not check the database before opening it:', { extra: errMsg(e) }) // busy, or a journal only a writer may replay: opening it will tell
   } finally { db?.close() }
   if (!hadWal && !hasBytes(wal)) for (const x of [wal, `${file}-shm`]) fs.rmSync(x, { force: true }) // a read-only connection makes both and leaves them
@@ -144,9 +144,9 @@ export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; 
   else if (!missing && rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false
   try {
-    return openDbOnce(dataRoot, extra, { id: build, copy: !lost, stopOnDamage: rules.stopOnDamage }, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
+    return openDbOnce(dataRoot, extra, { id: build, copy: !lost, stopOnDamage: rules.stopOnDamage }, (e) => { if (corrupt(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
   } catch (e) {
-    if (rules.stopOnDamage && isDamaged(e)) throw damagedError(dataRoot, e)
+    if (rules.stopOnDamage && corrupt(e)) throw damagedError(dataRoot, e)
     if (!restored) throw e
   }
   return openDbOnce(dataRoot, extra, { id: build, copy: false })
@@ -260,7 +260,7 @@ function copyForBuild(db: DB, dataRoot: string, id: string, stopOnDamage = false
       pruneBackups(dir, 3, preBuild)
     }
   } catch (e) {
-    if (stopOnDamage && isDamaged(e)) throw e // openDb says it
+    if (stopOnDamage && corrupt(e)) throw e // openDb says it
     log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) })
   } finally { showProgress(dataRoot) }
   addBuild(db, id) // now, not once it has started: a build that cannot start is tried again and again, and must not fill the three places
@@ -303,7 +303,7 @@ function newestFirst(dir: string, names: string[]): { f: string; n: string; m: n
 
 const CHECK = new URL('./dbcheck.worker.ts', import.meta.url).href
 /** What is wrong with a database file, '' when nothing is. Reads all of it on a worker thread, so a large one does not freeze requests. Throws when it could not be checked. */
-async function damageIn(file: string): Promise<string> {
+export async function damageIn(file: string): Promise<string> {
   const left = ['-wal', '-shm'].map((x) => file + x).filter((f) => !fs.existsSync(f)) // opening a WAL database read-only leaves these behind
   try { return await soloWorker<string>(CHECK, { file }, ON_DEMAND_TIMEOUT_MS) } finally { for (const f of left) fs.rmSync(f, { force: true }) }
 }
@@ -371,7 +371,7 @@ export function startDbBackups(db: DB, dataRoot: string, { everyMs = DAY, keep =
       log.error('backup', '[backup] failed:', { extra: errMsg(e) })
       try {
         const good = await newestGood(dataRoot)
-        kvSet(db, PROBLEM_KEY, JSON.stringify({ at: Date.now(), error: errMsg(e), damaged: isDamaged(e), ...good } satisfies BackupProblem))
+        kvSet(db, PROBLEM_KEY, JSON.stringify({ at: Date.now(), error: errMsg(e), damaged: corrupt(e), ...good } satisfies BackupProblem))
       } catch (x) { log.error('backup', '[backup] could not save why:', { extra: errMsg(x) }) }
     }
   }

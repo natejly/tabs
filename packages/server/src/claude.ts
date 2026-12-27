@@ -606,6 +606,12 @@ export function isTransient(e: unknown): boolean {
   return isNodeNet(e)
 }
 
+/**
+ * The provider is down or out of reach, whatever was asked of it. Wider than `isTransient`, which also decides retries and the fallback model:
+ * it takes in a client that has already retried (`outage`), and siwc, whose errors say `retryable` themselves.
+ */
+export const isOutage = (e: unknown): boolean => isTransient(e) || (e as { outage?: boolean } | undefined)?.outage === true || (e as { retryable?: boolean } | undefined)?.retryable === true
+
 const LOST = (e: unknown): string => { const c = causes(e)[0]; return `Lost connection to the model provider${c?.message ? ` (${c.message})` : ''}; try again` }
 
 /** One short, single-line, secret- and path-free snippet of a provider message for the transcript; '' when it looks like a blob. */

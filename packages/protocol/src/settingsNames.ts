@@ -20,6 +20,7 @@ export const SETTINGS_WHERE = {
   codingAgents: ['coding', 'Coding engine'],
   safety: ['safety'],
   stopAll: ['safety', 'Stop everything'],
+  backups: ['safety', 'Backups'],
   activity: ['safety', 'Activity', 'dev'],
   connections: ['connections'],
   apps: ['connections', 'Apps'],
