@@ -3,8 +3,8 @@ import { itemId, type StageItem } from './stage'
 
 /** The live page card's state line. One per Bot page; see components of plugins/boathouse-browser/PageCard.tsx. */
 export type PageState = 'driving' | 'yours' | 'needs' | 'done' | 'idle'
-/** The same words in the chat card and the tab's bar. */
-export const pageStateLabel = (s: PageState, name: string): string => (s === 'driving' ? `${name} is driving` : { yours: "You're driving", needs: 'Needs you', done: 'Done', idle: 'Idle' }[s])
+/** The same words in the chat card and the tab's bar, in two parts: what may be cut (a long Bot name), then what says the state after it. */
+export const pageStateLabel = (s: PageState, name: string): [cut: string, end: string] => (s === 'driving' ? [name, ' is driving'] : [{ yours: "You're driving", needs: 'Needs you', done: 'Done', idle: 'Idle' }[s], ''])
 /** Driving, Your turn and Needs you show the live thumbnail; Done folds to one line. */
 export const pageExpanded = (s: PageState): boolean => s === 'driving' || s === 'yours' || s === 'needs'
 /** An Idle page has nothing to say in the chat: no card. Display only, the page and its tab stay; the card is back as soon as the state changes. */

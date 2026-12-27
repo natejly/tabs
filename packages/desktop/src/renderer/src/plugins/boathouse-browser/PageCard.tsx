@@ -115,7 +115,7 @@ function PageCardView({ e, ownerId, st, state, live, acted, tab, ask }: { e: Bot
   const give = () => feedSend(e.agentId, { t: 'control', on: false, ...(tab ? { tab } : {}) })
   const answer = (action: 'done' | 'skip' | 'login') => { setBusy(true); answerAsk(e.agentId, ask!.id, action).catch((err) => toast(errText(err))).finally(() => setBusy(false)) }
   const face = bot ? <Avatar agent={bot} size={20} /> : null
-  const label = pageStateLabel(st, name)
+  const [label, labelEnd] = pageStateLabel(st, name)
   const loginLabel = ask?.login ? t('Use my {site} login', { site: ask.login }) : ''
   return (
     <section ref={ref} data-ask={ask?.id} className="pc bot-item bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
@@ -125,7 +125,7 @@ function PageCardView({ e, ownerId, st, state, live, acted, tab, ask }: { e: Bot
         {face}
         <Tip label={title} whenCut><span className="pc-title truncate">{title}</span></Tip>
         {host && <Tip label={host} whenCut><span className="pc-site truncate">{host}</span></Tip>}
-        <Tip label={label} whenCut><span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" /><span className="truncate">{label}</span></span></Tip>
+        <Tip label={label} whenCut><span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" /><span className="pc-state-words"><span className="truncate">{label}</span>{labelEnd && <span className="truncate pc-state-end">{labelEnd}</span>}</span></span></Tip>
         {!open && <Button size="sm" onClick={front}>{t('Open')}</Button>}
       </header>
       {open && (

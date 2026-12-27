@@ -7,7 +7,7 @@ import { SHOWN_CHAT } from '../shownChat'
 
 // The live page card in the chat (browser-mode PR 1.1): one card per Bot page that follows the page in place, with the states Driving, You're driving, Needs you and Done,
 // Open (fronts the tab in the panel) and Take over. Local fixture pages and a mocked model only; the thumbnail is the Bot's own webview.
-// The card is sized to its content (never the width of the chat column), and an Idle page has no card at all.
+// The card is compact (one line as wide as its words, or 440px when open, never the width of the chat column), and an Idle page has no card at all.
 const CARD_MAX = 440 // pagecard.css
 const PAGE = (c: string, t: string) => `<!doctype html><title>${t}</title><body style="margin:0;min-height:100vh;background:${c};color:#fff;font:700 56px sans-serif"><h1 style="margin:24px">${t}</h1><button style="margin:24px;padding:12px 24px;font-size:28px">Add to cart</button>`
 let srv: Server, port = 0
@@ -59,7 +59,7 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   if (await stageOn()) await page.keyboard.press('ControlOrMeta+u')
   const cards = page.getByTestId('page-card')
   const col = page.locator(`${SHOWN_CHAT} .transcript-col`)
-  // Content-sized, capped, on the Bot's (left) side, and inside the column however narrow the chat is.
+  // Capped, on the Bot's (left) side, and inside the column however narrow the chat is.
   const compact = async () => {
     const c = (await cards.boundingBox())!, k = (await col.boundingBox())!
     expect(c.width).toBeLessThanOrEqual(CARD_MAX + 0.5)
@@ -118,7 +118,12 @@ test('live page card: one compact card follows the page, Driving, Open, Take ove
   expect(box.width).toBeLessThanOrEqual(240.5)
   expect(Math.abs(box.width / box.height - 1.6)).toBeLessThan(0.05) // 16:10
   expect(await cards.evaluate((el) => getComputedStyle(el).borderRadius)).toBe('10px') // --radius-md, the card radius
-  console.log(`[${tag}-${theme}] driving card ${JSON.stringify(await compact())}`)
+  const driving = await compact()
+  console.log(`[${tag}-${theme}] driving card ${JSON.stringify(driving)}`)
+  if (driving.col >= CARD_MAX) { // room for it: at the cap, the text beside the picture, whatever the step line says
+    expect(driving.card).toBeGreaterThan(CARD_MAX - 1)
+    expect((await cards.locator('.pc-side').boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width)
+  }
   for (const b of await cards.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(24) // the 24pt control height: still a usable target
   await shot('driving')
   // A narrow chat or side panel: the card shrinks with the column (the text and buttons wrap under the thumbnail) and nothing spills out of it.

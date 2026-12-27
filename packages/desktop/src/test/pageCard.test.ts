@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actedPage, countPages, pageExpanded, pageShown, pageState } from '../renderer/src/lib/pageCard'
+import { actedPage, countPages, pageExpanded, pageShown, pageState, pageStateLabel } from '../renderer/src/lib/pageCard'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -28,6 +28,11 @@ test('pageExpanded: live states show the thumbnail, Done folds to a line', () =>
 
 test('pageShown: an Idle page has no card; every other state keeps one', () => {
   assert.deepEqual((['driving', 'yours', 'needs', 'done', 'idle'] as const).map(pageShown), [true, true, true, true, false])
+})
+
+test('pageStateLabel: the Bot name is a part of its own, so a long one is cut and the state after it is not', () => {
+  assert.deepEqual(pageStateLabel('driving', 'Bot 12'), ['Bot 12', ' is driving'])
+  assert.deepEqual((['yours', 'needs', 'done', 'idle'] as const).map((s) => pageStateLabel(s, 'Bot 12').join('')), ["You're driving", 'Needs you', 'Done', 'Idle'])
 })
 
 const amazon = { key: 'amazon', agentId: 'b', wc: 3 }, ebay = { key: 'ebay', agentId: 'b', wc: 4 }, other = { key: 'other', agentId: 'c', wc: 9 }
