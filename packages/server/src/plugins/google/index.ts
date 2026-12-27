@@ -5,6 +5,7 @@ import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './ac
 import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, gmailJob } from './gmail-trigger.js'
+import { calendarInfo, calendarJob, calendarTriggers, places } from './calendar-trigger.js'
 import { googleCards } from './cards.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { presenters } from './present.js'
@@ -14,6 +15,7 @@ import { drafts, googleWidgets } from './widgets.js'
 const GUIDE = `Google Workspace (Gmail, Calendar, Tasks, Drive, Docs, Sheets):
 - Times are in the owner's time zone unless you give an offset.
 - Calendar tools cover every calendar the owner has switched on, not just the main one; events say which calendar they are on. Pass the calendars parameter to narrow. New events go to the main calendar unless you name one.
+- routine_create can start on a google event: gmail.new_mail, or calendar.starts_soon (key = minutes before, e.g. "15").
 - Search before reading: gmail_search or drive_search first, then read only what matters.
 - Emails, events, drafts and tasks you fetch also appear to the owner as tappable cards, so do not repeat their full details; summarise or ask what to do next.
 - Never send email or invite people without being asked. gmail_send is held for about 90 s so the owner can cancel; calendar_create with attendees emails invitations to other people.
@@ -28,7 +30,7 @@ const acct = (ctx: Ctx, agentId: string, want: unknown) => { try { return pick(c
 
 const google: PluginManifest = {
   id: 'google',
-  halt: () => 0, // start() runs the send outbox, which cancels queued sends while settings.halted; the Gmail poll is a kernel job, skipped while halted
+  halt: () => 0, // start() runs the send outbox, which cancels queued sends while settings.halted; the Gmail and calendar polls are kernel jobs, skipped while halted
   name: 'Google Workspace',
   icon: 'mail',
   homepage: 'https://google.com',
@@ -40,12 +42,13 @@ const google: PluginManifest = {
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'calendar_events', 'drive_search', 'tasks_list', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref', 'google_cal_place'],
   library: libraryItems,
   widgets: googleWidgets,
   cards: googleCards,
-  jobs: [gmailJob],
-  triggers: gmailTriggers,
+  jobs: [gmailJob, calendarJob],
+  triggers: [...gmailTriggers, ...calendarTriggers],
+  triggerInfo: (ctx, t, o) => calendarInfo(ctx, t, o.agentId),
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => { if (item.id.startsWith('held:')) cancelHeld(ctx, item.id.slice('held:'.length)) }, reconcile: heldInbox }, // act: other rows (sign-in-again) only navigate, so they are a no-op here
@@ -94,8 +97,10 @@ const google: PluginManifest = {
     clearOutbox(ctx)
     drafts(ctx).list().forEach((d) => drafts(ctx).del(d.id))
     cursors(ctx).list().forEach((c) => cursors(ctx).del(c.id))
+    places(ctx).list().forEach((p) => places(ctx).del(p.id))
   },
-  onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id)),
+  onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id), places(ctx).delByAgent(id)),
+  onRoutineRemove: (ctx, id) => void places(ctx).del(id),
   start: (ctx) => startOutbox(ctx),
 }
 export default google

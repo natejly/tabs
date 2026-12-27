@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { accounts, net, remember, sealRefresh } from './plugins/google/client.js'
+import { TICK_MS } from './plugins/google/calendar-trigger.js'
 import { cursors, gmailJob, pollGmail, POLL_MS } from './plugins/google/gmail-trigger.js'
 import { startJobs } from './plugins/jobs.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -29,11 +30,11 @@ const setup = () => {
   return m
 }
 
-test('google exposes gmail-trigger as a job at POLL_MS; start() no longer owns the timer', () => {
+test('google exposes its polls as jobs; start() no longer owns the timer', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const g = ctx.plugins.get('google')!
-    assert.deepEqual(g.jobs?.map((j) => [j.id, j.every]), [['gmail-trigger', POLL_MS]])
+    assert.deepEqual(g.jobs?.map((j) => [j.id, j.every]), [['gmail-trigger', POLL_MS], ['calendar-trigger', TICK_MS]])
   } finally { cleanup() }
 })
 

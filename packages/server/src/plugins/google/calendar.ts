@@ -13,9 +13,9 @@ const DAY_CAP = 50
 const day = (d: string, n = 0) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + n)).toISOString().slice(0, 10)
 
 export type GEv = {
-  id?: string; iCalUID?: string; recurringEventId?: string; description?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] }; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
+  id?: string; iCalUID?: string; recurringEventId?: string; originalStartTime?: { dateTime?: string; date?: string }; eventType?: string; description?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] }; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
-  attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }
+  attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean; email?: string }
   /** Set on events merged from the owner's calendars. */
   calendarId?: string; calendarName?: string; color?: string
   /** Set on rows of `account: 'all'`: the account (email) the event came from. */
