@@ -271,6 +271,59 @@ test('a Bot chat: a stop its computer has not confirmed reads the same here, aft
   await expect(row).toHaveCount(0)
 })
 
+test('a Bot chat: the chat rules and the plan over the row keep room of their own, and the row still moves nothing', async ({ page, env }, info) => {
+  await call(env, 'POST', '/api/agents', { name: 'Waiting Rules Bot' })
+  await stubApi(page, /^\/api\/agents\/[^/]+\/chat-rules$/, () => ({ json: [{ id: 'r1', label: 'Run commands' }] }))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  const before = readFileSync(env.fakeScript, 'utf8')
+  const plan = { todos: ['Find the set', 'Read it', 'Write it up'].map((content, i) => ({ id: `c${i}`, content, status: i ? 'pending' : 'in_progress' })) }
+  writeFileSync(env.fakeScript, JSON.stringify({
+    ...JSON.parse(before),
+    'rules-long': { match: 'a long answer', reply: Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n\n') }, // more than the window holds
+    'rules-help': { match: 'start one helper', steps: [{ tool: 'task', input: { description: 'Dig', prompt: 'rulesslow: dig', background: true } }] },
+    'rules-slow': { match: 'rulesslow', reply: 'Still digging.', holdMs: 600_000 },
+    'rules-plan': { match: 'make a plan', steps: [{ tool: 'todo_write', input: plan }, { tool: 'todo_write', holdMs: 60_000, input: plan }] },
+  }, null, 2))
+  try {
+    await openBotChat(page, 'Waiting Rules Bot')
+    const { box, transcript } = shownChat(page), chat = page.locator(SHOWN_CHAT), row = chat.getByTestId('bgwork-row'), chips = chat.locator('.chat-rules'), dock = chat.locator('.sp-dock')
+    /** With the transcript at its end: where the last thing in it ends, and where the first thing docked over the message box starts. */
+    const ends = async () => {
+      await transcript.evaluate((el) => { el.scrollTop = el.scrollHeight })
+      return chat.evaluate((c) => {
+        const last = [...c.querySelectorAll('.transcript-col :is(p, .bubble, .typing-row, .activity-line)')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).reduce((a, r) => Math.max(a, r.bottom), 0)
+        return { last: Math.round(last), docked: Math.round(Math.min(...[...c.querySelectorAll('.chat-rules, .sp-dock, .bgwork-row')].map((e) => e.getBoundingClientRect().top))) }
+      })
+    }
+    const still = async () => { let a = await ends(); await expect.poll(async () => { const b = await ends(), same = a.last === b.last && a.docked === b.docked; a = b; return same }, { intervals: [400] }).toBe(true); return a }
+    await box.fill('a long answer'); await box.press('Enter')
+    await expect(chat.getByText('line 40')).toBeVisible({ timeout: 30_000 })
+    await box.fill('start one helper'); await box.press('Enter')
+    await expect(row).toBeVisible({ timeout: 40_000 })
+    await expect(chips).toBeVisible()
+    const on = await still()
+    await shot(page, 'bot-rules-row', info.project.name)
+    expect(on.docked, 'the chips are below the last line').toBeGreaterThanOrEqual(on.last)
+
+    await row.getByRole('button', { name: 'Stop all background work' }).click()
+    await expect(row).toHaveCount(0, { timeout: 20_000 })
+    const off = await still()
+    expect(off.last, 'the text stays where it was').toBe(on.last)
+    await shot(page, 'bot-rules', info.project.name)
+
+    await box.fill('make a plan'); await box.press('Enter')
+    await expect(dock).toBeVisible({ timeout: 30_000 })
+    const planned = await still()
+    await shot(page, 'bot-rules-plan', info.project.name)
+    expect(planned.docked, 'the chips and the plan are below the last line').toBeGreaterThanOrEqual(planned.last)
+    await dock.locator('.sp-bar').click()
+    await expect(dock).toHaveClass(/open/)
+    const open = await still()
+    expect(open.docked, 'and so is the opened plan').toBeGreaterThanOrEqual(open.last)
+  } finally { writeFileSync(env.fakeScript, before) }
+})
+
 test('Dev mode: an open worker log follows the output', async ({ page, env }, info) => {
   await call(env, 'POST', '/api/agents', { name: 'Waiting Log Bot' })
   await page.evaluate(() => (window as any).desktop.setDevMode(true))

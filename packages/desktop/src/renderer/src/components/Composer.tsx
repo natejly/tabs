@@ -129,10 +129,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       if (!f) return
       const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
       const was = !!card && cardInView(card)
-      // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
+      // Anything docked above the form (the plan, the chat rules, a banner) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there. The first one is the topmost.
       const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
-      const top = (el: Element) => el.getBoundingClientRect().top, inGutter = w.querySelector('[data-gutter]') // a line in the free strip over the form (components/BackgroundWork): it comes and goes without moving the transcript, so it adds no height
-      const dh = dock ? Math.round(top(f) - top(dock) + parseFloat(getComputedStyle(dock).marginTop || '0') - (inGutter ? top(f) - top(inGutter) : 0)) : 0
+      const top = (el: Element) => el.getBoundingClientRect().top, line = w.querySelector('[data-gutter]') // a line in the free strip over the form (components/BackgroundWork): it comes and goes without moving the transcript, so its own height is not counted
+      const dh = dock ? Math.round(top(f) - top(dock) + parseFloat(getComputedStyle(dock).marginTop || '0') - (line ? top(line.nextElementSibling ?? f) - top(line) : 0)) : 0
       const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
       const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
       chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)
@@ -144,7 +144,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     ro.observe(chat)
     if (form) ro.observe(form)
     const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
-    const mo = new MutationObserver(() => { const d = w.querySelector('[data-chat-dock]'); if (d) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // the dock mounts and unmounts with the plan
+    const mo = new MutationObserver(() => { for (const d of w.querySelectorAll('[data-chat-dock]')) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // each mounts and unmounts on its own
     set()
     return () => { ro.disconnect(); mo.disconnect(); chat.style.removeProperty('--composer-h'); chat.style.removeProperty('--dock-h') }
   }, [isCrew])

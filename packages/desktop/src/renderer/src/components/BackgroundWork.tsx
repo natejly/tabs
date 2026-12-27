@@ -89,10 +89,10 @@ export function BackgroundWork({ items, onStop, onOpen, onShow, log }: Backgroun
     for (const id of ids) if (on.has(id)) stop(id)
   }
   return (
-    <div ref={home} className={n ? 'bgwork' : 'bgwork off'} {...(n ? { role: 'group', 'aria-label': t('Background work') } : {})} tabIndex={-1} onFocus={(e) => { inside.current = e.target !== e.currentTarget }} onBlur={() => { inside.current = false }}>
+    <div ref={home} className={n ? 'bgwork' : 'bgwork off'} {...(n ? { role: 'group', 'aria-label': t('Background work'), 'data-gutter': true } : {})} tabIndex={-1} onFocus={(e) => { inside.current = e.target !== e.currentTarget }} onBlur={() => { inside.current = false }}>
       <span className="sr-only" role="status" data-testid="bgwork-status">{said}</span>
       {n > 0 && (
-        <div ref={row} className="bgwork-row" data-testid="bgwork-row" data-gutter>
+        <div ref={row} className="bgwork-row" data-testid="bgwork-row">
           <span className="spinner sm" aria-hidden="true" />
           <span className="bgwork-what tnum" aria-hidden="true" data-testid="bgwork-what">{line}</span>
           {failed.length
