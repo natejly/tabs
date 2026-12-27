@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeMediaKind, CodeMediaRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { openRegular } from '../../regularfile.js'
 import { cleanName } from '../../uploads/detect.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { announceMedia } from './codenotify.js'
@@ -134,11 +135,10 @@ const usage = (ctx: Ctx, sid: string): { n: number; bytes: number } => {
 }
 
 /** Read the (already resolved) file once, capped; never more than the kind's limit is read. */
-function readCapped(ctx: Ctx, rp: string): Buffer {
-  const fd = fs.openSync(rp, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
+export function readCapped(ctx: Ctx, rp: string): Buffer {
+  const fd = openRegular(rp, fs.constants.O_RDONLY, { hardLinks: true })
   try {
-    const st = fs.fstatSync(fd), at = fs.lstatSync(rp)
-    if (!st.isFile() || at.isSymbolicLink() || at.ino !== st.ino || at.dev !== st.dev) throw new Refused('The file changed while it was read')
+    const st = fs.fstatSync(fd)
     const most = Math.max(...Object.values({ image: limitFor(ctx, 'image'), video: limitFor(ctx, 'video'), audio: limitFor(ctx, 'audio'), pdf: limitFor(ctx, 'pdf'), text: limitFor(ctx, 'text'), file: limitFor(ctx, 'file') }))
     if (st.size > most) throw new Refused(`Too large (${(st.size / MB).toFixed(1)} MB; the most allowed is ${Math.round(most / MB)} MB)`)
     const b = Buffer.alloc(st.size)

@@ -1,17 +1,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { openRegular } from '../../regularfile.js'
+import { real } from './realpath.js'
 
 export interface PrText { title: string; body: string; generated: boolean }
 
 const TEMPLATES = ['.github/pull_request_template.md', '.github/PULL_REQUEST_TEMPLATE.md', 'docs/pull_request_template.md', 'pull_request_template.md', 'PULL_REQUEST_TEMPLATE.md']
 
-/** The repo's pull request template (first match, at most 4 KB), or ''. A plain file read inside the worktree: a symlink out of it is ignored. */
+/** The repo's pull request template (first match, at most 4 KB), or ''. Only a plain file inside the worktree is read: a link is ignored. */
 export function prTemplate(cwd: string): string {
   for (const rel of TEMPLATES) {
-    const p = path.join(cwd, rel)
     try {
-      if (fs.lstatSync(p).isSymbolicLink()) continue
-      return fs.readFileSync(p, 'utf8').slice(0, 4_000).trim()
+      const fd = openRegular(path.join(real(cwd), rel), fs.constants.O_RDONLY, { hardLinks: true })
+      try {
+        const buf = Buffer.alloc(16_000)
+        return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)).slice(0, 4_000).trim()
+      } finally { fs.closeSync(fd) }
     } catch { /* next */ }
   }
   return ''
