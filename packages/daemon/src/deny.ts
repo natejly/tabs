@@ -51,8 +51,18 @@ export function deniedPath(realPath: string, ctx: DenyCtx = {}): boolean {
 /** A path as a pattern for command text, where a space may be written `\ `. END: the name stops there, so `~/.config/op` is not `~/.config/opera`. */
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\\\? ')
 const END = '(?![\\w.-]|\\\\ )'
-/** Not one of the open folders. With a `..` after it the path may lead back out, so that counts as the protected folder. */
-const notOpen = (open: string[]) => (open.length ? `(?!/(?:${open.map(esc).join('|')})${END}(?!\\S*/\\.\\.))` : '')
+/** The rest of a shell word: `\ ` or a quoted part keeps a space in it. */
+const WORD = String.raw`(?:\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'|\S)*`
+/** The same after a path that began in a quote (the key): up to that quote's partner, then to the end of the word. */
+const REST: Record<string, RegExp> = { '': new RegExp(`^${WORD}`), '"': new RegExp(String.raw`^(?:\\[^]|[^"\\])*"?${WORD}`), "'": new RegExp(`^[^']*'?${WORD}`) }
+/** Does the protected folder named at `start`..`end` go on into one of its open folders, and stay there? A `..` later in the same word may lead back out, so that counts as the protected folder. */
+function staysOpen(cmd: string, start: number, end: number, open: string[]): boolean {
+  const rest = cmd.slice(end)
+  if (!open.length || !new RegExp(`^/(?:${open.map(esc).join('|')})${END}`).test(rest)) return false
+  const quote = /(["'])[^\s"']*$/.exec(cmd.slice(0, start))?.[1] ?? '' // with a space in between, the quote holds a whole script (`sh -c 'cp ~/x ../y'`), not this path
+  const word = REST[quote]!.exec(rest)![0].replace(/\\\n|["'\\{}]/g, '') // so `".."` and `{../x,y}` read as `..` too
+  return !/[/,]\.\./.test(word)
+}
 const CMD: RegExp[] = [
   /\bsecurity\s+(find|dump|export)-/,
   /dump-keychain/,
@@ -86,7 +96,8 @@ export function commandDenial(cmd: string, ctx: DenyCtx = {}): string | undefine
     const forms = [r.abs, real(r.abs)]
     if (r.tilde) forms.push(`~/${r.rel}`, `$HOME/${r.rel}`, `\${HOME}/${r.rel}`)
     for (const f of forms) {
-      if (!new RegExp(esc(f) + (r.prefix ? '' : notOpen(r.open) + END)).test(cmd)) continue
+      const named = [...cmd.matchAll(new RegExp(esc(f) + (r.prefix ? '' : END), 'g'))]
+      if (named.every((m) => staysOpen(cmd, m.index, m.index + m[0].length, r.open))) continue
       if (r.abs === data || dataRels.has(r.rel)) return DENIED_DATA_ROOT // wins over the generic rules: `cat ~/.boathouse/.env` is a data-folder read first
       other = true
     }
