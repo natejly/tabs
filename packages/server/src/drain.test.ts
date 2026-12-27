@@ -16,22 +16,26 @@ import { roomIdle, roomOf } from './plugins/crew/driver.js'
 import { LIMITS } from './plugins/crew/room.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { startJobs } from './plugins/jobs.js'
-import { createMission, patchMission, startMission, tick, tuning } from './plugins/missions/runner.js'
+import { createMission, patchMission, resumeMission, startMission, tick, tuning } from './plugins/missions/runner.js'
 import { missions } from './plugins/missions/store.js'
 import { deliver, putHookConfig } from './plugins/routines/hookrules.js'
 import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
 import { listRuns } from './plugins/routines/runs.js'
 import type { PluginManifest } from './plugins/types.js'
+import { hooks } from './plugins/workflows/tools.js'
+import type { ToolCtx, ToolDef } from './tools/types.js'
 import { FakeClaude, holdFirstCall, text, toolUse, waitFor } from './testutil.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const made: string[] = []
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) }) // not after(): a plugin may still write its status file into a closed one
 
+const folder = (): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-drain-')); made.push(d); return d }
+/** What a server that is killed now leaves behind, in a folder of its own: its turns still hang in this process. */
+const killed = (ctx: Ctx): string => { const to = folder(); fs.cpSync(ctx.cfg.dataRoot, to, { recursive: true }); return to }
+
 /** One data folder that servers come and go on. */
-function site(claude: ClaudeClient, plugins: PluginManifest[] = []) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-drain-'))
-  made.push(root)
+function site(claude: ClaudeClient, plugins: PluginManifest[] = [], root = folder()) {
   const open: Ctx[] = []
   const up = async (): Promise<Ctx> => {
     const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins, slotDefaults: { retrieval: 'keyword' } as never })
@@ -345,11 +349,10 @@ test('routines: an event whose run may have done something waits for the owner a
     const main = ctx.agents.ensureMain().id
     const make = (name: string) => ctx.scheduler.create(main, { name, prompt: `do ${name}`, trigger: { kind: 'webhook' } } as never).id
     const failed = make('Failed'), cut = make('Cut')
-    const acts = (id: string) => ctx.tx.add(`rt:${id}`, `rt:${id}:x`, { kind: 'tool_call', toolUseId: `u-${id}`, name: 'bash', input: {}, status: 'done', startedAt: 1, endedAt: 2 })
     const fire = (id: string, text: string) => ctx.triggers.fireRoutine(id, { label: 'webhook', text })
     ctx.loop.runIsolated = (async (o: { text: string; routine: { id: string } }) => {
       seen.push(o.text)
-      acts(o.routine.id) // a mail went out
+      acts(ctx, o.routine.id) // a mail went out
       if (o.routine.id === failed) throw new Error('bad request')
       await new Promise<void>((r) => { free = r }) // and it goes on, for longer than the stop waits
     }) as never
@@ -382,6 +385,92 @@ test('routines: an event whose run may have done something waits for the owner a
       assert.deepEqual(cards(next), [])
     } finally { unstub() }
   } finally { free(); await sleep(50); s.end() }
+})
+
+test('routines: a card that warns of a repeat outlives its button when the server is stopping', async () => {
+  const s = site(new FakeClaude([]))
+  const cards = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).map((i) => [i.title.split(' did not')[0], i.actions![0]!.label, /may already have sent or changed something/.test(i.summary)]).sort()
+  const both = [['Orders', 'Run again', true], ['Yearly', 'Run again', true]]
+  try {
+    let ctx = await s.up()
+    const make = (name: string, trigger: object) => ctx.scheduler.create(ctx.agents.ensureMain().id, { name, prompt: 'x', trigger } as never).id
+    const hook = make('Orders', { kind: 'webhook' }), yearly = make('Yearly', { kind: 'cron', cron: '0 3 1 1 *' })
+    ctx.loop.runIsolated = (async (o: { routine: { id: string } }) => { acts(ctx, o.routine.id); throw new Error('bad request') }) as never
+    await ctx.triggers.fireRoutine(hook, { label: 'webhook', text: 'order A' })
+    await ctx.triggers.fireRoutine(yearly)
+    assert.deepEqual(cards(ctx), both)
+    ctx.boot.quiet = true
+    for (const i of ctx.inbox.list().filter((x) => x.id.startsWith('routine-fail:'))) await assert.rejects(ctx.inbox.act(i.id, 'run', { owner: true }), (e: Error & { status?: number }) => e.status === 503 && /restarting/.test(e.message))
+    assert.deepEqual(cards(ctx), both)
+    s.down(ctx)
+
+    const seen: string[] = []
+    const unstub = stubRuns(seen)
+    try {
+      ctx = await s.up()
+      await sleep(100)
+      assert.deepEqual([cards(ctx), seen], [both, []])
+      for (const i of ctx.inbox.list().filter((x) => x.id.startsWith('routine-fail:'))) await ctx.inbox.act(i.id, 'run', { owner: true })
+      await waitFor(() => seen.length === 2 && !ctx.triggers.working())
+      assert.deepEqual(cards(ctx), [], 'and then the button works')
+    } finally { unstub() }
+  } finally { s.end() }
+})
+
+test('routines: a slot of the schedule that a stop kept, or a retry of one, runs alone after the start: an event whose run acted goes on waiting', async () => {
+  const s = site(new FakeClaude([]))
+  try {
+    let ctx = await s.up()
+    const make = (name: string, trigger: object = { kind: 'cron', cron: '0 3 1 1 *' }) => ctx.scheduler.create(ctx.agents.ensureMain().id, { name, prompt: `do ${name}`, trigger } as never).id
+    const kept = make('Kept'), retried = make('Retried'), once = make('Once', { kind: 'once', at: Date.now() + 600_000 })
+    ctx.triggers.retryMs = 60_000
+    ctx.loop.runIsolated = (async (o: { text: string; routine: { id: string } }) => {
+      if (!/order/.test(o.text)) throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+      acts(ctx, o.routine.id)
+      throw new Error('bad request')
+    }) as never
+    for (const id of [kept, retried]) await ctx.triggers.fireRoutine(id, { label: 'the gate script', text: `order ${id}` })
+    for (const id of [retried, once]) void ctx.triggers.fireRoutine(id) // the next slot: it did nothing, so it waits for its retry
+    await waitFor(() => [retried, once].every((id) => holdOf(ctx, id)?.resumeAt != null))
+    const done = drain(ctx, 60_000)
+    await ctx.triggers.fireRoutine(kept)
+    assert.equal(await done, true)
+    s.down(ctx)
+
+    const seen: string[] = []
+    const unstub = stubRuns(seen)
+    try {
+      ctx = await s.up()
+      ctx.triggers.tickOnce(Date.now() + 120_000) // past the retry's time
+      await waitFor(() => seen.length >= 3 && !ctx.triggers.working())
+      for (let i = 0; i < 2; i++) { ctx.triggers.tickOnce(); await sleep(50) }
+      assert.deepEqual(seen.map((t) => [/do (\w+)/.exec(t)![1], /order/.test(t)]).sort(), [['Kept', false], ['Once', false], ['Retried', false]])
+      assert.deepEqual([holdOf(ctx, once), ctx.scheduler.get(once)!.state], [undefined, 'done'])
+      for (const id of [kept, retried]) assert.deepEqual([holdOf(ctx, id)!.events.map((e) => e.text), ctx.inbox.get(`routine-fail:${id}:failed`)?.actions?.[0]?.label], [[`order ${id}`], 'Run again'])
+    } finally { unstub() }
+  } finally { s.end() }
+})
+
+test('routines: a crew routine that fails on what a stop kept is not started again by itself either', async () => {
+  const s = site(new FakeClaude([]))
+  const proto = Loop.prototype as unknown as { sendPrompt: unknown }, was = proto.sendPrompt
+  let tries = 0
+  try {
+    let ctx = await s.up()
+    const crew = createCrew(ctx, { name: 'Trip', memberIds: [ctx.agents.create({ name: 'Ann', instructions: 'Ann helps.' }).id] }).id
+    const id = ctx.scheduler.create(crew, { name: 'Orders', prompt: 'x', trigger: { kind: 'webhook' } } as never).id
+    ctx.boot.quiet = true
+    assert.ok(ctx.triggers.admit(id, { label: 'webhook', text: 'order 1' }))
+    proto.sendPrompt = async () => { tries++; throw new Error('bad request') }
+    for (let i = 0; i < 2; i++) {
+      s.down(ctx)
+      ctx = await s.up()
+      await waitFor(() => tries > 0 && !ctx.triggers.busy(id))
+      ctx.triggers.tickOnce()
+      await sleep(50)
+      assert.deepEqual([tries, holdOf(ctx, id)!.events.map((e) => e.text), !!ctx.inbox.get(`routine-fail:${id}:failed`)], [1, ['order 1'], true])
+    }
+  } finally { proto.sendPrompt = was; s.end() }
 })
 
 test('routines: a run that fails on what a stop kept is not started again by itself', async () => {
@@ -649,8 +738,8 @@ test('crews: when only some Bots had their turn on such a message, the room afte
 })
 
 /** A crew of two with a mission: Kite leads it, Ann does its one step. */
-async function crewWithMission(fn: (o: { cast: Cast; s: ReturnType<typeof site>; ctx: Ctx; kite: string; ann: string; create: () => ReturnType<typeof createMission>; asked: (id: string) => string[] }) => Promise<void>) {
-  const cast = new Cast(), s = site(cast), was = { ...tuning }
+async function crewWithMission(fn: (o: { cast: Cast; s: ReturnType<typeof site>; ctx: Ctx; kite: string; ann: string; create: () => ReturnType<typeof createMission>; asked: (id: string) => string[] }) => Promise<void>, plugins: PluginManifest[] = []) {
+  const cast = new Cast(), s = site(cast, plugins), was = { ...tuning }
   Object.assign(tuning, { graceMs: 60, leadGapMs: 0 })
   try {
     const ctx = await s.up()
@@ -739,6 +828,153 @@ test('missions: a step that waits for its worker goes on with what the worker fo
   assert.match(asked(ann)[1]!, /FOUND IT/)
   assert.deepEqual([asked(ann).filter((t) => /This is step 1 of 1/.test(t)).length, step(next).attempts], [1, 1])
 }))
+
+/** Tools that show or hold up the turn that calls them. */
+function props() {
+  const seen: { tainted: boolean; sources: string[] }[] = [], stuck: (() => void)[] = []
+  const tool = (name: string, more: Partial<ToolDef>): ToolDef => ({ name, description: name, properties: {}, required: [], summary: () => name, run: () => new Promise<string>((r) => { stuck.push(() => r('ok')) }), ...more }) as ToolDef
+  const plugin = {
+    id: 'props', name: 'Props', icon: 'x', version: '1.0.0', description: 'test', hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, hot: ['slow_read', 'slow_send', 'peek'], outbound: [],
+    tools: [tool('slow_read', { readOnly: true }), tool('slow_send', { irreversible: () => true }), tool('peek', { readOnly: true, run: async (_i: unknown, c: ToolCtx) => { seen.push({ tainted: c.turn.tainted, sources: [...c.turn.sources] }); return 'ok' } })],
+  } as unknown as PluginManifest
+  return { plugin, seen, stuck }
+}
+/** Every tool call in a request is answered by the message after it. */
+const wellFormed = (messages: { content: unknown }[]) => messages.forEach((m, i) => {
+  const ids = (x: unknown, type: string, key: string) => (Array.isArray(x) ? x.filter((b) => b.type === type).map((b) => b[key] as string) : [])
+  assert.deepEqual(ids(m.content, 'tool_use', 'id').filter((id) => !ids(messages[i + 1]?.content, 'tool_result', 'tool_use_id').includes(id)), [], 'a tool call without its result')
+})
+
+for (const [when, first] of [['the model is answering', { hang: true }], ['a tool that reads runs', { tool: { name: 'slow_read', input: {} } }], ['a tool that sends runs', { tool: { name: 'slow_send', input: {} } }]] as const)
+  test(`missions: the time runs out while ${when}, after the step's worker finished: the step is asked for once more, with what the worker found`, () => {
+    const p = props()
+    return crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+      const { id } = await create()
+      await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+      await ctx.loop.idle(kite)
+      patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+      const step = (c: Ctx) => missionOf(c, id).plan[0]!
+      cast.say(ann, first)
+      startMission(ctx, id)
+      await waitFor(() => asked(ann).length === 1 && ('hang' in first || p.stuck.length === 1))
+      const { task } = ctx.tasks.start(ann, 'subagent', 'look it up', undefined, { sessionId: step(ctx).sessionId } as never)
+      const done = drain(ctx, 300)
+      ctx.tasks.finish(task.id, 'done', 'FOUND IT')
+      assert.equal(await done, false)
+
+      const after = site(cast, [p.plugin], killed(ctx))
+      try {
+        cast.say(ann, { tool: { name: 'mission_step_done', input: { summary: 'written with it', files: [] } } })
+        cast.say(kite, { tool: { name: 'mission_check_done', input: { met: true, evidence: 'the file' } } })
+        const next = await after.up()
+        if (when.includes('sends')) { // it may have gone out: the owner decides, and until then nobody goes on with it
+          await waitFor(() => missionOf(next, id).need?.kind === 'interrupted')
+          await sleep(200)
+          assert.equal(asked(ann).length, 1)
+          resumeMission(next, id)
+        }
+        await waitFor(() => missionOf(next, id).need?.kind === 'done_check') // the step is done, and so is the lead's look at it
+        for (const bot of [ann, kite]) await next.loop.idle(bot)
+        await sleep(200)
+        assert.equal(asked(ann).length, 2)
+        assert.match(asked(ann)[1]!, /This is step 1 of 1/)
+        const { messages } = cast.calls.filter((c) => c.agentId === ann)[1]!
+        assert.equal(JSON.stringify(messages).split('FOUND IT').length, 2)
+        wellFormed(messages as never)
+      } finally {
+        for (const free of p.stuck) free()
+        ctx.loop.interrupt(ann, undefined, step(ctx).sessionId!)
+        await ctx.loop.idle(ann)
+        after.end()
+      }
+    }, [p.plugin])
+  })
+
+test('missions: the time runs out during the lead\'s last check, after its worker finished: the check is asked for once more, with what the worker found', () => crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+  const { id } = await create()
+  await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+  await ctx.loop.idle(kite)
+  patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+  const n = asked(kite).length, lead = missionOf(ctx, id).leadThreadId
+  cast.say(ann, { tool: { name: 'mission_step_done', input: { summary: 'written', files: [] } } })
+  cast.say(kite, { hang: true })
+  startMission(ctx, id)
+  await waitFor(() => asked(kite).length === n + 1)
+  const { task } = ctx.tasks.start(kite, 'subagent', 'look it up', undefined, { sessionId: lead } as never)
+  const done = drain(ctx, 300)
+  ctx.tasks.finish(task.id, 'done', 'FOUND IT')
+  assert.equal(await done, false)
+
+  const after = site(cast, [], killed(ctx))
+  try {
+    cast.say(kite, { tool: { name: 'mission_check_done', input: { met: true, evidence: 'the file' } } })
+    const next = await after.up()
+    await waitFor(() => missionOf(next, id).need?.kind === 'done_check')
+    await next.loop.idle(kite)
+    await sleep(200)
+    assert.match(missionOf(next, id).need!.text, /Evidence: the file/)
+    assert.equal(asked(kite).length, n + 2)
+    const { messages } = cast.calls.filter((c) => c.agentId === kite).at(-1)!
+    assert.deepEqual([/Every step is finished/.test(JSON.stringify(messages.at(-1))), /FOUND IT/.test(JSON.stringify(messages.at(-2)))], [true, true])
+  } finally {
+    ctx.loop.interrupt(kite, undefined, lead)
+    await ctx.loop.idle(kite)
+    after.end()
+  }
+}))
+
+for (const [what, over, told] of [['whose worker finished during the stop', true, 'FOUND IT'], ['that was cut off after its worker finished', false, 'FOUND IT'], ['whose worker was cut off', true, 'server restarted']] as const)
+  test(`workflows: a step ${what} is asked for once after the start, with what the worker reported`, async () => {
+    const found = told === 'FOUND IT'
+    const cast = new Cast(), p = props(), s = site(cast, [p.plugin])
+    try {
+      const ctx = await s.up()
+      const main = ctx.agents.ensureMain().id
+      fs.mkdirSync(path.join(ctx.cfg.dataRoot, 'workflows'), { recursive: true })
+      fs.writeFileSync(path.join(ctx.cfg.dataRoot, 'workflows', 'job.js'), "export default { name: 'job', async run(w) { await w.agent('look', { brief: 'LOOK IT UP' }); return w.step('after', () => 'went on') } }\n")
+      ctx.settings.put({ model: 'openai:gpt-6.1-sol', workflowsEnabled: true }, 'owner')
+      await waitFor(() => !!hooks.engine!(ctx).defs.latest('job'))
+      cast.say(main, over ? { text: 'My helper looks it up.', delay: 200 } : { hang: true })
+      const { id } = hooks.engine!(ctx).start('job', undefined)
+      await waitFor(() => cast.calls.length === 1)
+      const sessionId = hooks.engine!(ctx).journal(id)[0]!.data!.threadId!
+      const { task } = ctx.tasks.start(main, 'subagent', 'look it up', undefined, { sessionId } as never)
+      ;(ctx.tasks as unknown as { taint: Map<string, string[]> }).taint.set(task.id, ['web'])
+      if (over) await ctx.loop.idle(main)
+      const done = drain(ctx, over && found ? 60_000 : 300)
+      if (found) ctx.tasks.finish(task.id, 'done', told)
+      assert.equal(await done, over && found)
+
+      const after = site(cast, [p.plugin], killed(ctx))
+      try {
+        cast.say(main, { tool: { name: 'peek', input: {} } }, { tool: { name: 'workflow_step_done', input: { summary: 'written with it', files: [], values: '{}' } } })
+        const next = await after.up()
+        await waitFor(() => hooks.engine!(next).get(id)!.status === 'done')
+        await next.loop.idle(main)
+        await sleep(200)
+        assert.equal(hooks.engine!(next).get(id)!.output, 'went on')
+        assert.equal(cast.calls.length, 3, 'one turn: its two calls')
+        const { messages } = cast.calls[1]!
+        assert.match(JSON.stringify(messages.at(-1)), /LOOK IT UP/)
+        assert.ok(JSON.stringify(messages.at(-2)).includes(told))
+        wellFormed(messages as never)
+        assert.deepEqual(p.seen, [found ? { tainted: true, sources: ['web'] } : { tainted: false, sources: [] }], 'the turn that reads it is as careful as one that the result itself starts')
+
+        cast.say(main, { tool: { name: 'peek', input: {} } }, { text: 'ok' })
+        await next.loop.sendPrompt({ agentId: main, messageId: 'later', text: 'AND NOW?', sessionId })
+        await waitFor(() => cast.calls.length === 5)
+        await next.loop.idle(main)
+        assert.equal(p.seen[1]!.tainted, false, 'and only that one')
+      } finally {
+        ctx.loop.interrupt(main, undefined, sessionId)
+        await ctx.loop.idle(main)
+        after.end()
+      }
+    } finally { s.end() }
+  })
+
+/** The routine's run did something that a repeat would do twice. */
+const acts = (ctx: Ctx, id: string) => ctx.tx.add(`rt:${id}`, `rt:${id}:x`, { kind: 'tool_call', toolUseId: `u-${id}`, name: 'bash', input: {}, status: 'done', startedAt: 1, endedAt: 2 })
 
 /** Stubs isolated runs for contexts made from now on (a routine that is due runs inside `recover`); returns how to take it off. */
 function stubRuns(seen: string[], then = () => {}): () => void {

@@ -613,7 +613,11 @@ export class Triggers {
       const wait = this.retryMs * RETRY_STEPS[attempt]!
       setResume(ctx, r.id, r.agentId, this.now() + wait) // kept on disk: if the app closes during the wait, the tick runs it after the restart
       if (!(await this.pause(wait))) { // closing: the database may be gone, so touch nothing; what was kept above is the retry
-        if (ctx.boot.quiet && payload?.refs) { setResume(ctx, r.id, r.agentId, undefined); setKept(ctx, r.id, payload.refs, true) } // a stop that waits: the start repeats this event alone, not all that is held
+        if (ctx.boot.quiet) { // a stop that waits: the start repeats this run alone, with its event if it had one, not all that is held
+          setResume(ctx, r.id, r.agentId, undefined)
+          if (payload?.refs) setKept(ctx, r.id, payload.refs, true)
+          else setSlot(ctx, r.id, r.agentId, true)
+        }
         return void this.running.delete(r.id)
       }
       setResume(ctx, r.id, r.agentId, undefined)

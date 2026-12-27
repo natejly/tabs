@@ -170,7 +170,10 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
 /** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
 export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promise<void> {
   const ids = onCard(ctx, item)
-  if (actionId === 'run') ctx.inbox.retract(item.id) // before the run can fail: its card is then a new one, not the one this press closes
+  if (actionId === 'run') {
+    ctx.scheduler.checkOpen() // else the card, and its warning that a repeat could double something, would be gone without a run
+    ctx.inbox.retract(item.id) // before the run can fail: its card is then a new one, not the one this press closes
+  }
   for (const routineId of ids) {
     const r = ctx.scheduler.get(routineId)
     if (!r) continue

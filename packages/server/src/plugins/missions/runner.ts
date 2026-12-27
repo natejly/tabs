@@ -723,10 +723,11 @@ export function recoverMissions(ctx: Ctx): void {
       if (s.status === 'waiting_bot') { s.status = 'pending'; continue }
       if (s.status !== 'running' || !s.sessionId || asked(ctx, m, s.sessionId, s.id) || ctx.loop.keptResult(s.sessionId)) continue
       const tool = unfinishedEffect(ctx, s)
+      ctx.loop.foldResults(s.sessionId) // after that look: it settles the thread's open calls
       if (tool && !inflight) { inflight = { step: s, tool }; s.status = 'failed'; s.error = `Interrupted by a restart while ${tool} was running; it may have gone out.`; s.endedAt = Date.now(); note(ctx, m, 'step_failed', `"${s.title}" was interrupted while ${tool} was running`, s.id) }
       else { s.status = 'pending'; s.attempts = Math.max(0, s.attempts - 1); note(ctx, m, 'step_retry', `"${s.title}" restarts after a restart`, s.id) }
     }
-    if (m.wakes.pending && !asked(ctx, m, m.leadThreadId, 'lead')) m.wakes = { ...m.wakes, pending: undefined, lastAt: 0 } // the lead's wake died too: a tick asks again
+    if (m.wakes.pending && !asked(ctx, m, m.leadThreadId, 'lead')) { m.wakes = { ...m.wakes, pending: undefined, lastAt: 0 }; ctx.loop.foldResults(m.leadThreadId) } // the lead's wake died too: a tick asks again
     if (inflight) setNeed(ctx, m, { kind: 'interrupted', stepId: inflight.step.id, text: `The app restarted while ${nameOf(ctx, inflight.step.assigneeId)} was running ${inflight.tool} in "${inflight.step.title}". Check whether it went out, then run it again or stop.` })
     save(ctx, m)
   }

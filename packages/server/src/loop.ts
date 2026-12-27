@@ -74,6 +74,7 @@ const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
 const macNever = (machine: string) => `Not run: Commands on ${machine} is set to Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.devices} (the Commands choice on ${machine}: Ask every time or Always allow).`
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
+const FOLDED_NOTE = 'That came in while the app was restarting. The work it was for is asked for again in the next message: go on there from what is already done, and do not do it twice.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
@@ -527,6 +528,30 @@ export class Loop {
     return last?.role === 'assistant' && !(Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use'))
   }
 
+  /**
+   * For a sender that asks for its work again after a restart: what background work reported to the chat meanwhile goes into the history, without a turn of its own, and the turn that sender starts reads it there.
+   * Two turns would do the work twice. For a side thread, before the restored turns start (a plugin's `start`).
+   */
+  foldResults(sid: string): void {
+    const { ctx } = this, run = this.runs.get(sid)
+    const mine = run && !run.current ? run.queue.filter((q) => q.reportsWork) : []
+    if (!run || !mine.length) return
+    ctx.msgs.repair(sid, (id) => this.recorded(id), 'Interrupted by restart') // the turn before it may have been cut off in a tool call
+    const sources = [...new Set(mine.flatMap((q) => q.inheritSources ?? []))]
+    for (const s of sources) this.taintChat(sid, s)
+    if (sources.length) kvSet(ctx.db, `unread:${sid}`, JSON.stringify([...new Set([...this.unread(sid), ...sources])]))
+    for (const q of mine) ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: `<msg id="${q.messageId}"/>` }, { type: 'text', text: q.text }, { type: 'text', text: FOLDED_NOTE }] })
+    run.queue = run.queue.filter((q) => !mine.includes(q))
+    this.save(run.agentId)
+  }
+  /** Outside sources of folded results that no turn has read yet: the turn that does starts tainted by them, as one started by the result itself would. */
+  private unread(sid: string): string[] { return JSON.parse(kvGet(this.ctx.db, `unread:${sid}`) || '[]') as string[] }
+  private takeUnread(sid: string, own: string[] = []): string[] {
+    const all = this.unread(sid)
+    if (all.length) kvSet(this.ctx.db, `unread:${sid}`, '')
+    return [...own, ...all]
+  }
+
   /** The chat's outside-content latch, loaded from kv on first use (a restart keeps it). */
   private chatLatch(sessionId: string): Set<string> {
     return this.chatTaint.get(sessionId) ?? this.chatTaint.set(sessionId, new Set<string>(JSON.parse(kvGet(this.ctx.db, `chattaint:${sessionId}`) || '[]'))).get(sessionId)!
@@ -546,7 +571,7 @@ export class Loop {
     this.ctx.approvals.forgetMac(sessionId)
     this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`chattaint:${sessionId}`)
     forgetCleared(sessionId)
-    for (const k of ['ctxcleared', 'toolsloaded']) this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`${k}:${sessionId}`) // Start fresh: the tools and clears of the old context go with it
+    for (const k of ['ctxcleared', 'toolsloaded', 'unread']) this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`${k}:${sessionId}`) // Start fresh: the tools and clears of the old context go with it
     for (const r of this.ctx.approvals.chatRulesFor(agentId)) this.ctx.approvals.revokeChatRule(agentId, r.id)
   }
 
@@ -1427,7 +1452,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user' && !ctx.approvals.replayFor(t.mSessionId)) return '' // an approved call to replay has no user turn last
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, scripted: m?.scripted, chain: m?.from?.hop ?? m?.chain, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...(source !== 'user' && m?.text ? { task: m.text.slice(0, 2000), taskAuthor: 'bot' as const } : {}), ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: this.takeUnread(t.mSessionId, m?.inheritSources), scripted: m?.scripted, chain: m?.from?.hop ?? m?.chain, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...(source !== 'user' && m?.text ? { task: m.text.slice(0, 2000), taskAuthor: 'bot' as const } : {}), ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
       if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
       // A4: a turn that ended on its own leaves no plan to "resume" at the next boot (this session's only; a side turn must not drop the main turn's).
       if (!signal.aborted && loadCheckpoint(ctx.db, t.agent.id)?.sessionId === t.mSessionId) clearCheckpoint(ctx.db, t.agent.id)

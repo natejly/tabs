@@ -153,10 +153,15 @@ export class Scheduler {
     this.event(r, 'deleted')
   }
 
+  /** Throws while the server is stopping or on hold: a run the owner asks for now would not start. */
+  checkOpen(): void {
+    if (this.ctx.boot.quiet) throw new HttpError(503, 'Tabs is restarting. Run this routine again in a minute.')
+  }
+
   runNow(id: string): void {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
-    if (this.ctx.boot.quiet) throw new HttpError(503, 'Tabs is restarting. Run this routine again in a minute.')
+    this.checkOpen()
     this.fire(id, true)
   }
 

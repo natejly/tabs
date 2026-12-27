@@ -82,6 +82,7 @@ const plugin: PluginManifest = {
     const loader = new Loader(folderOf(ctx))
     const engine = new Engine(ctx, makeHost(ctx), loader, () => on(ctx))
     states.set(ctx, { engine, loader })
+    for (const sid of engine.openThreads()) ctx.loop.foldResults(sid)
     hooks.engine = (c) => st(c).engine
     askHandlers.answer = (c, d, choice) => { st(c).engine.answer(d.runId, d.name, choice); return choice === null ? 'You withdrew the question' : `You answered: ${choice}` }
     loader.onChange = () => { void engine.tick() }
