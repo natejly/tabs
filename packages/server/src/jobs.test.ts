@@ -458,10 +458,13 @@ async function launch(command: string, n: number): Promise<{ pid: number; log: s
 }
 const drop = (log: string) => { for (const f of [log, `${log}.exit`]) fs.rmSync(f, { force: true }) }
 
+/** A process that ignores TERM in a session of its own: the job's `timeout -k` does not reach it, so only the stop's KILL ends it. */
+const DEAF = "(trap '' TERM; exec setsid sh -c 'echo up; exec sleep 69.5') & sleep 70.5; echo done"
+
 test('stopping a background command ends all of it: the command under `timeout`, a child in a session of its own, one that ignores TERM, one whose shell is gone, and a daemon that left its parent, session and environment behind', { ...linux, timeout: 60_000 }, async () => {
   const plain = await launch('echo up; sleep 61.5; echo done', 4) // shell, timeout, shell, sleep
   const nested = await launch("setsid sh -c 'echo up; exec sleep 62.5' & sleep 63.5; echo done", 5)
-  const deaf = await launch("trap '' TERM; echo up; while :; do sleep 0.2; done", 3)
+  const deaf = await launch(DEAF, 5)
   const orphan = await launch('echo up; sleep 66.5; echo done', 4)
   const daemon = await launch('(setsid env -i sleep 67.5 & echo daemon $!); echo up; sleep 68.5; echo done', 4)
   daemon.pids.push(Number(/^daemon (\d+)$/m.exec(readTail(daemon.log))![1])) // whatever its parent is, this is the job's
@@ -478,6 +481,22 @@ test('stopping a background command ends all of it: the command under `timeout`,
     }
     assert.equal(boxStopped((await new HostBox().exec('', boxStopScript(plain.pid, plain.log))).output), true, 'a job that is gone already counts as stopped')
   } finally { for (const j of jobs) { reap(j.pids); drop(j.log) } }
+})
+
+test('a stop also ends what the command starts while it is being stopped, and what a first try that was cut short left', { ...linux, timeout: 60_000 }, async () => {
+  const late = await launch("trap 'setsid sleep 71.5 & echo late $!; exit' TERM; echo up; sleep 72.5 & wait", 4)
+  const cut = await launch(DEAF, 5)
+  const stop = async (j: typeof cut) => { const { output } = await new HostBox().exec('', boxStopScript(j.pid, j.log)); assert.equal(boxStopped(output), true, output) }
+  try {
+    await promisify(execFile)('bash', ['-c', boxStopScript(cut.pid, cut.log)], { timeout: 2000, killSignal: 'SIGKILL' }).catch(() => {}) // after TERM, before KILL
+    assert.ok(procs().some((p) => cut.pids.includes(p.pid) && p.state !== 'Z' && p.session !== cut.pid), 'the one that ignores TERM is still there')
+    await stop(cut)
+    assert.deepEqual(alive(cut.pids), [])
+    await stop(late)
+    await waitFor(() => readTail(late.log).includes('late '))
+    late.pids.push(Number(/^late (\d+)$/m.exec(readTail(late.log))![1]))
+    assert.deepEqual(alive(late.pids), [])
+  } finally { for (const j of [late, cut]) { reap(j.pids); drop(j.log) } }
 })
 
 test('a pid that now belongs to something else is left alone', { ...linux, timeout: 30_000 }, async () => {

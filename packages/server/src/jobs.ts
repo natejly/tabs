@@ -76,7 +76,9 @@ export function parseBoxProbe(output: string): { alive: boolean; bytes: number; 
  * End everything a background job started, from the pid `backgroundLaunch` printed. `timeout` moves into its own process group, so a signal to that pid alone
  * leaves the command running: this takes the pid's session plus its descendants (a dev server may open a session of its own; ADOPT keeps a daemon a descendant), and
  * never searches by name. Work the command handed to a server that was already running (tmux, for example) is not the job's, and stays.
- * TERM, up to 5 s, then KILL. Reads /proc instead of calling pkill, so the image needs no procps. The last line is GONE, or LEFT when something is still alive.
+ * TERM, up to 5 s, then KILL. The job's own shell is frozen first and killed last: it adopts what the others leave behind, so a process detached during the
+ * shutdown is still found, and so is everything else when a try is cut short and the next one starts over.
+ * Reads /proc instead of calling pkill, so the image needs no procps. The last line is GONE, or LEFT when something is still alive.
  */
 export function boxStopScript(pid: number, log: string): string {
   if (!Number.isInteger(pid) || pid <= 1) throw new Error('bad pid')
@@ -84,7 +86,8 @@ export function boxStopScript(pid: number, log: string): string {
   return `S=${pid}
 # A restarted computer hands out the same pids again: the job's own shell has its log path in its arguments.
 case "$(tr '\\0' ' ' 2>/dev/null </proc/$S/cmdline)" in ''|*${log}*) ;; *) echo GONE; exit 0;; esac
-declare -A OURS=([$S]=1)
+kill -STOP $S 2>/dev/null
+declare -A OURS=([$S]=1); NONE=0
 look() {
   local d p s more=1; local -A up=(); LIVE=()
   for d in /proc/[0-9]*; do
@@ -94,8 +97,10 @@ look() {
     p=\${d#/proc/}; up[$p]=$2; [ "$4" = "$S" ] && OURS[$p]=1
   done
   while [ $more = 1 ]; do more=0; for p in "\${!up[@]}"; do [ -z "\${OURS[$p]}" ] && [ -n "\${OURS[\${up[$p]}]}" ] && OURS[$p]=1 && more=1; done; done
-  for p in "\${!up[@]}"; do [ -n "\${OURS[$p]}" ] && LIVE+=("$p"); done
-  [ \${#LIVE[@]} -gt 0 ] || { echo GONE; exit 0; }
+  for p in "\${!up[@]}"; do [ "$p" != "$S" ] && [ -n "\${OURS[$p]}" ] && LIVE+=("$p"); done
+  [ \${#LIVE[@]} -gt 0 ] && { NONE=0; return; }
+  [ -n "\${up[$S]}" ] || { echo GONE; exit 0; }
+  [ $((++NONE)) -lt 2 ] || kill -KILL $S 2>/dev/null # looked twice: one look can miss a process whose parent forked it and ended meanwhile
 }
 look; kill -TERM "\${LIVE[@]}" 2>/dev/null
 SECONDS=0; while [ $SECONDS -lt 5 ]; do sleep 0.1; look; done
