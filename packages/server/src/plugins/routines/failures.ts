@@ -4,15 +4,15 @@ import { kvGet, kvSet } from '../../db.js'
 import { doneEvents, holdOf, isOver, setResume, tellOver } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
-/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
-export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped'
+/** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do) never come here; the hourly limit only when it kept an event. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
+export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'paused' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped' | 'limit'
 
 const PREFIX = 'routine-fail:'
 /** One incident hits every routine at once: these share a card. */
 const SHARED: Why[] = ['provider', 'unreachable', 'plan']
 const ALL = 'all'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
+const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'paused', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped', 'limit']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
 
@@ -58,6 +58,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
     const n = fresh ? 1 : Number(kvGet(ctx.db, countKey(r.id, why)) ?? 1) + 1
     kvSet(ctx.db, countKey(r.id, why), String(n))
     if (shared) kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
+    if (holdOf(ctx, r.id)?.events.length) ctx.triggers.told(r.id)
     const many = ids.length > 1
     const acted = ids.some((x) => members[x]!.acted)
     const title = many ? `${ids.length} routines did not run: ${reason}` : o.title ?? `${r.name} did not run: ${reason}`
@@ -72,7 +73,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
 
 /**
  * The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled, or one that waits for its own run; one that is
- * over by now goes with its card. `skipped`: a skip was told after this run was on its way, so that card and its event wait for a later run.
+ * over by now goes with its card. `skipped`: a card went up after this run was on its way, so that card and its event wait for a later run.
  */
 export function clearFailures(ctx: Ctx, routineId: string, now = Date.now(), skipped = false): void {
   const held = holdOf(ctx, routineId)?.events ?? []
@@ -83,9 +84,16 @@ export function clearFailures(ctx: Ctx, routineId: string, now = Date.now(), ski
     ctx.triggers.missed(ctx.scheduler.get(routineId) as Stored, 'an event had passed before it could run again')
     skipped = true
   }
-  if (!skipped) doneEvents(ctx, routineId, held.map((e) => e.ref))
+  if (skipped && held.length) { // so do the other cards about them, but not one that promised a run
+    if (plan && !plan.acted && flagged(ctx, routineId, 'missed')) unflag(ctx, routineId, 'plan')
+    return
+  }
+  doneEvents(ctx, routineId, held.map((e) => e.ref))
   for (const w of WHYS) if (!skipped || w !== 'missed') unflag(ctx, routineId, w)
 }
+
+/** Is any card about this routine on screen, its own or a shared one that names it? */
+export const carded = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]))
 
 /** Is this routine's own card for `why` on screen? */
 export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))
@@ -121,7 +129,7 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
     if (!r) continue
     if (actionId === 'run' && !ctx.triggers.busy(routineId)) ctx.scheduler.runNow(routineId)
     if (actionId === 'dismiss') {
-      doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.map((e) => e.ref))
+      doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.map((e) => e.ref).filter((ref) => !ctx.triggers.queued(routineId, ref))) // a queued one still runs
       setResume(ctx, routineId, r.agentId, undefined)
     }
   }

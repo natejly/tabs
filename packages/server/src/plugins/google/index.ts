@@ -5,7 +5,7 @@ import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './ac
 import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, gmailJob } from './gmail-trigger.js'
-import { calendarInfo, calendarJob, calendarTriggers, places } from './calendar-trigger.js'
+import { calendarInfo, calendarJob, calendarNow, calendarTriggers, places } from './calendar-trigger.js'
 import { googleCards } from './cards.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { presenters } from './present.js'
@@ -49,6 +49,7 @@ const google: PluginManifest = {
   jobs: [gmailJob, calendarJob],
   triggers: [...gmailTriggers, ...calendarTriggers],
   triggerInfo: (ctx, t, o) => calendarInfo(ctx, t, o.agentId),
+  eventsNow: calendarNow,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => { if (item.id.startsWith('held:')) cancelHeld(ctx, item.id.slice('held:'.length)) }, reconcile: heldInbox }, // act: other rows (sign-in-again) only navigate, so they are a no-op here

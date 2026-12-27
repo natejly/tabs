@@ -1,5 +1,6 @@
 import type { TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { uid } from '../../util.js'
 import { sanitize } from '../watches/store.js'
 import { allowedFor } from './accounts.js'
 import { calendars, type GEv, rangeEvents, visible } from './calendar.js'
@@ -61,9 +62,13 @@ interface Place {
   readAt: number
   /** What could not be read then (an account, or `account|calendar`), and when it last was. Kept apart, so one that never answers does not hold back the rest. */
   down?: Record<string, number>
+  /** Due, but the routine could not take them yet (its queue is full, the Bot is out of computer time): event id -> start. One that begins like this is told. */
+  owed?: Record<string, number>
   nextAt: number
-  told: Record<string, { start: number; at: number }>
+  told: Record<string, Told>
 }
+/** `ref`: what the event was started with, for as long as it may still wait for its run. */
+interface Told { start: number; at: number; ref?: string }
 export const places = (ctx: Ctx) => ctx.store<Place>('google_cal_place')
 
 /** The same meeting in two accounts, or read again after it moved, is one event. An occurrence of a series keeps the time it was first planned for. */
@@ -82,26 +87,51 @@ const view = ({ e, was }: Found) => ({
   ...(e.organizer?.email && !e.organizer.self ? { organizer: sanitize(e.organizer.email, 200) } : {}), ...(e.attendees?.length ? { guests: e.attendees.length } : {}),
   ...(was ? { movedFrom: new Date(was).toISOString() } : {}),
 })
+/** One run for everything that is due: a routine runs one at a time. */
+const brief = (xs: Found[]) => ({ events: xs.sort((a, b) => a.start - b.start).slice(0, MAX_PER_RUN).map(view), ...(xs.length > MAX_PER_RUN ? { note: `and ${xs.length - MAX_PER_RUN} more` } : {}) })
+/** When an event starts, if it is one to get ready for: an all-day event has no time to count back from. */
+const startOf = (e: GEv): number => (e.eventType === 'workingLocation' ? NaN : Date.parse(e.start?.dateTime ?? ''))
 
-/** `failed`: names of calendars that could not be read. */
-type Read = (a: Account) => Promise<{ events: GEv[]; failed: string[] }>
+/** `failed`: names of calendars that could not be read. `more`: there are events beyond these. */
+type Read = (a: Account) => Promise<{ events: GEv[]; failed: string[]; more: boolean }>
+/** Reads what touches [from, to), each account once however many routines ask. */
+function reader(ctx: Ctx, from: number, to: number): Read {
+  const reads = new Map<string, ReturnType<Read>>()
+  const load = async (a: Account): ReturnType<Read> => {
+    if (a.invalid) throw new Error(relogin(a))
+    const note = { failed: [] as string[], more: false }
+    const cals = await calendars(ctx, a.id)
+    if (!cals.length) throw new Error('The calendar list could not be read') // an account always has one; empty is how a failed read looks
+    // A calendar that only shows busy blocks has no events to name.
+    const events = await rangeEvents(ctx, a.id, new Date(from).toISOString(), new Date(to).toISOString(), ctx.settings.timezone(), visible(cals).filter((c) => !c.busyOnly), 250, undefined, note)
+    return { events, ...note }
+  }
+  return (a) => {
+    if (!reads.has(a.id)) reads.set(a.id, load(a))
+    return reads.get(a.id)!
+  }
+}
 
-async function check(ctx: Ctx, p: Place, now: number, read: Read, signal?: AbortSignal): Promise<void> {
-  const { lead, account } = parseKey(p.key)!
+async function check(ctx: Ctx, id: string, now: number, read: Read, signal?: AbortSignal): Promise<void> {
+  const was = places(ctx).get(id)
+  if (!was) return // its routine went while another one was read
+  const { lead, account } = parseKey(was.key)!
   // Asked again on every read, so taking an account away from the Bot stops its routine.
-  const from = readers(ctx, p.agentId, account)
+  const from = readers(ctx, was.agentId, account)
   const got = await Promise.allSettled(from.map(read))
-  if (signal?.aborted) return
+  const p = places(ctx).get(id) // `eventsNow` may have written to it meanwhile
+  if (signal?.aborted || !p) return
   const bad = got.find((x) => x.status === 'rejected')
   if (bad && got.every((x) => x.status === 'rejected')) throw bad.reason
   const failed = got.flatMap((x, i) => (x.status === 'rejected' ? [from[i]!.email] : x.value.failed.map((c) => `${from[i]!.email}|${c}`)))
   const down = Object.fromEntries(failed.map((k) => [k, p.down?.[k] ?? p.readAt]))
   const lastRead = (e: GEv) => p.down?.[`${e.account}|${e.calendarName}`] ?? p.down?.[e.account!] ?? p.readAt
-  const due: Found[] = [], late: Found[] = [], seen = new Set<string>()
+  const waits = (x?: Told): boolean => !!x?.ref && ctx.triggers.willRun(p.id, x.ref)
+  const due: Found[] = [], late: Found[] = [], seen = new Set<string>(), owed: Record<string, number> = {}
   let next = now + READ_MS
   for (const e of got.flatMap((x) => (x.status === 'fulfilled' ? x.value.events : []))) {
-    const start = Date.parse(e.start?.dateTime ?? '') // an all-day event has no time to count back from
-    if (!start || e.eventType === 'workingLocation') continue
+    const start = startOf(e)
+    if (!start) continue
     const id = idOf(e), moment = start - lead * MIN
     if (seen.has(id) || !seen.add(id)) continue
     const had = p.told[id] ?? Object.entries(p.told).find(([k, x]) => x.start === start && uidOf(k) === uidOf(id))?.[1]
@@ -109,27 +139,63 @@ async function check(ctx: Ctx, p: Place, now: number, read: Read, signal?: Abort
     // Told once per start time. A moved event counts again only if its new moment came after that run.
     if (moment < p.since || (had && (had.start === start || moment <= had.at))) continue
     if (moment > now + TICK_MS / 2) next = Math.min(next, moment)
+    else if (waits(had)) owed[id] = start // its run for the old time is still to come, and looks it up again (`eventsNow`): not a second event
     else if (now < Math.max(start, moment + GRACE_MS)) due.push({ e, id, start, was: had?.start })
-    else if (moment >= lastRead(e) && start > now - DAY) late.push({ e, id, start }) // it came and went since the last read; `told` remembers no further back than a day
+    else if ((moment >= lastRead(e) || p.owed?.[id]) && start > now - DAY) late.push({ e, id, start }) // it came and went since the last read, or without the routine taking it; `told` remembers no further back than a day
   }
-  const told = Object.fromEntries(Object.entries(p.told).filter(([, x]) => x.start > now - DAY))
-  const tell = (xs: Found[]) => { for (const x of xs) told[x.id] = { start: x.start, at: now } }
+  // Not seen because it could not be read: still owed.
+  if (failed.length) for (const [id, start] of Object.entries(p.owed ?? {})) if (!seen.has(id) && start > now - DAY) owed[id] = start
+  const told = Object.fromEntries(Object.entries(p.told).filter(([, x]) => x.start > now - DAY || waits(x)))
+  const tell = (xs: Found[], ref?: string) => { for (const x of xs) told[x.id] = { start: x.start, at: now, ...(ref ? { ref } : {}) } }
   if (due.length) {
-    due.sort((a, b) => a.start - b.start)
-    const more = due.length - MAX_PER_RUN
-    // One run for everything that is due: a routine runs one at a time.
-    const ok = ctx.triggers.forPlugin('google').start(p.id, { events: due.slice(0, MAX_PER_RUN).map(view), ...(more > 0 ? { note: `and ${more} more` } : {}) }, Math.max(due.at(-1)!.start, now + GRACE_MS))
-    if (ok) tell(due)
-    else next = Math.min(next, now + RETRY_MS)
+    const ref = uid()
+    const ok = ctx.triggers.forPlugin('google').start(p.id, brief(due), Math.max(...due.map((x) => x.start), now + GRACE_MS), ref)
+    if (ok) tell(due, ref)
+    else {
+      next = Math.min(next, now + RETRY_MS)
+      for (const x of due) owed[x.id] = x.start
+    }
   }
   // In the same step as the start: nothing may come between "it has the event" and writing that down.
   if (late.length) tell(late)
   // What just stopped answering is tried again at the next tick; what stays broken must not keep the rest at that pace.
   if (Object.values(down).some((at) => now - at < 2 * READ_MS)) next = Math.min(next, now + TICK_MS)
-  places(ctx).put({ ...p, readAt: now, down, nextAt: next, told })
+  places(ctx).put({ ...p, readAt: now, down, owed, nextAt: next, told })
   // After the start above, so that run's good end leaves this card: it did not cover these.
   const r = late.length ? ctx.scheduler.get(p.id) : undefined
-  if (r?.state === 'active') ctx.triggers.missed(r, 'Tabs was closed or could not read the calendar when an event was due')
+  if (r?.state === 'active') ctx.triggers.missed(r, late.some((x) => p.owed?.[x.id]) ? 'an event had begun before it could start' : 'Tabs was closed or could not read the calendar when an event was due')
+}
+
+/** `eventsNow`: the calendar as it is when an event that waited gets its run. */
+export async function calendarNow(ctx: Ctx, { routineId, refs, now }: { routineId: string; refs: string[]; now: number }): Promise<Record<string, { payload: unknown; until: number } | null>> {
+  const out: Awaited<ReturnType<typeof calendarNow>> = {}
+  const p = places(ctx).get(routineId), k = p && parseKey(p.key)
+  const had = Object.values(p?.told ?? {}).filter((x) => x.ref && refs.includes(x.ref))
+  if (!p || !k || !had.length) return out // mail, or the routine was changed since
+  const read = reader(ctx, Math.min(now, ...had.flatMap((x) => [x.at, x.start])) - TICK_MS, Math.max(now + k.lead * MIN, ...had.map((x) => x.start)) + TICK_MS)
+  const got = await Promise.allSettled(readers(ctx, p.agentId, k.account).map(read))
+  const events = got.flatMap((x) => (x.status === 'fulfilled' ? x.value.events : []))
+  const whole = got.length > 0 && got.every((x) => x.status === 'fulfilled' && !x.value.failed.length && !x.value.more)
+  const place = places(ctx).get(routineId)
+  if (!place) return out
+  const told = { ...place.told }
+  let gone = false
+  for (const ref of refs) {
+    const mine = Object.entries(told).filter(([, x]) => x.ref === ref)
+      .map(([id, x]) => ({ id, x, e: events.find((e) => idOf(e) === id && startOf(e)) ?? events.find((e) => startOf(e) === x.start && uidOf(idOf(e)) === uidOf(id)) }))
+    if (!mine.length || (!whole && mine.some((m) => !m.e))) continue // cannot tell: as it was
+    const still: Found[] = []
+    for (const { id, x, e } of mine) {
+      const start = e ? startOf(e) : NaN
+      // Cancelled, or put off until later: forgotten, so that it counts at its new time.
+      if (!e || (start !== x.start && start - k.lead * MIN > now + TICK_MS / 2)) { delete told[id]; gone = true; continue }
+      told[id] = { ...x, start }
+      if (!still.some((f) => f.e === e)) still.push({ e, id, start }) // made a series meanwhile: known by two ids
+    }
+    out[ref] = still.length ? { payload: brief(still), until: Math.max(...still.map((x) => Math.max(x.start, x.start - k.lead * MIN + GRACE_MS))) } : null
+  }
+  places(ctx).put({ ...place, told, ...(gone ? { nextAt: now } : {}) })
+  return out
 }
 
 /** It only waits for its accounts to be signed in again: its place stays, so what passes meanwhile is told then. */
@@ -145,26 +211,13 @@ export async function pollCalendar(ctx: Ctx, signal?: AbortSignal, now = Date.no
   const mine = waiting.map((r) => places(ctx).get(r.id) ?? places(ctx).put({ id: r.id, agentId: r.agentId, key: r.trigger.key ?? '', since: now, readAt: now, nextAt: now, told: {} }))
     .filter((p) => p.nextAt <= now + TICK_MS / 2 || p.nextAt > now + READ_MS) // the tick nearest the moment; a next read further off than READ_MS means the clock went back
   if (!mine.length) return
-  const from = Math.max(now - DAY, Math.min(now - GRACE_MS, ...mine.flatMap((p) => [p.readAt, ...Object.values(p.down ?? {})])))
+  const from = Math.max(now - DAY, Math.min(now - GRACE_MS, ...mine.flatMap((p) => [p.readAt, ...Object.values(p.down ?? {}), ...Object.values(p.owed ?? {}).map((start) => start - TICK_MS)]))) // a minute more, for an event with no length
   const to = now + READ_MS + TICK_MS + MIN * Math.max(...mine.map((p) => parseKey(p.key)!.lead))
-  const reads = new Map<string, ReturnType<Read>>()
-  const read: Read = (a) => {
-    const load = async () => {
-      if (a.invalid) throw new Error(relogin(a))
-      const note = { failed: [] as string[], more: false }
-      const cals = await calendars(ctx, a.id)
-      if (!cals.length) throw new Error('The calendar list could not be read') // an account always has one; empty is how a failed read looks
-      // A calendar that only shows busy blocks has no events to name.
-      const events = await rangeEvents(ctx, a.id, new Date(from).toISOString(), new Date(to).toISOString(), ctx.settings.timezone(), visible(cals).filter((c) => !c.busyOnly), 250, undefined, note)
-      return { events, failed: note.failed }
-    }
-    if (!reads.has(a.id)) reads.set(a.id, load())
-    return reads.get(a.id)!
-  }
+  const read = reader(ctx, from, to)
   let err: unknown
   for (const p of mine) {
     if (signal?.aborted) break // Stop all
-    try { await check(ctx, p, now, read, signal) } catch (e) { err ??= e }
+    try { await check(ctx, p.id, now, read, signal) } catch (e) { err ??= e }
   }
   if (err) throw err
 }

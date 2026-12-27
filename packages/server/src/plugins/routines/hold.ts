@@ -29,6 +29,12 @@ export function keepEvent(ctx: Ctx, routineId: string, agentId: string, e: Omit<
   return held.ref
 }
 
+/** A held event is not what it was (a meeting that moved). */
+export const changeEvent = (ctx: Ctx, routineId: string, ref: string, to: Pick<Held, 'text' | 'until'>): void => {
+  const h = holdOf(ctx, routineId)
+  if (h) edit(ctx, routineId, h.agentId, (x) => ({ ...x, events: x.events.map((e) => (e.ref === ref ? { ...e, ...to } : e)) }))
+}
+
 /** These events are done with (the run succeeded, or the owner dismissed them): commit what they carried. */
 export function doneEvents(ctx: Ctx, routineId: string, refs: string[] | undefined): void {
   const h = holdOf(ctx, routineId)

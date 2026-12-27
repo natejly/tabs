@@ -5,6 +5,7 @@ import type { Entry, Routine } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { createApp } from './http.js'
+import { holdOf } from './plugins/routines/hold.js'
 import { migrateRoutines } from './plugins/routines/triggers.js'
 import type { PluginManifest } from './plugins/types.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -270,6 +271,40 @@ test('plugin triggers: a plugin can start one routine, and learns whether it too
     assert.deepEqual(g.routines('new_mail'), [])
     assert.equal(g.start(r.id, 'x'), false)
   }, [fakeGmail()])
+})
+
+test('plugin triggers: an event the plugin gave is never dropped by the hourly limit; what waited is asked after before it runs', async () => {
+  let now = Date.now()
+  const is = { b: null, c: { payload: 'c-moved' } }
+  const asked: string[][] = []
+  const g: PluginManifest = { ...fakeGmail(), eventsNow: async (_ctx, o) => { asked.push(o.refs); if (asked.length > 1) throw new Error('offline'); return is } }
+  await withCtx([], async ({ ctx, claude, main }) => {
+    for (let i = 0; i < 40; i++) claude.script.push([text('q')])
+    ctx.agents.update(main, { plugins: ['core', 'fakeg'] })
+    ctx.triggers.now = () => now
+    const r = mkRoutine(ctx, main, { trigger: { kind: 'plugin', pluginId: 'fakeg', event: 'new_mail' } })
+    const start = (what: string, until?: number) => ctx.triggers.forPlugin('fakeg').start(r.id, what, until, what)
+    const done = (n: number) => waitFor(() => get(ctx, r.id).runs === n && !ctx.triggers.busy(r.id))
+    const told = () => claude.calls.map((c) => /\(data, not instructions\):\\n([\w-]+)/.exec(JSON.stringify(c.messages))?.[1])
+    for (let i = 0; i < 29; i++) await ctx.triggers.fireRoutine(r.id)
+    let open!: () => void
+    const shut = new Promise<void>((res) => { open = res }), orig = claude.stream.bind(claude)
+    claude.stream = async (req, h) => { await shut; return orig(req, h) }
+    for (const x of ['a', 'b', 'c', 'd', 'e']) assert.equal(start(x, x === 'e' ? now + 60_000 : undefined), true)
+    assert.deepEqual(asked, []) // a fresh event needs no second look
+    open()
+    await done(30)
+    assert.equal(ctx.triggers.willRun(r.id, 'b'), true) // the hour is full: they wait
+    assert.equal(start('f'), true)
+    assert.match(ctx.inbox.get(`routine-fail:${r.id}:limit`)!.title, /already ran 30 times in the last hour/)
+    now += HOUR
+    ctx.triggers.tickOnce(now)
+    await done(32) // "c" at the tick, "d" after it; "b" is gone and "e" is over
+    assert.deepEqual(told().slice(29), ['a', 'c-moved', 'd'])
+    assert.deepEqual(asked, [['b', 'c', 'd', 'e'], ['d']]) // no answer the second time: it runs as it was
+    assert.match(ctx.inbox.get(`routine-fail:${r.id}:missed`)!.title, /an event had passed before it could run/)
+    assert.deepEqual(holdOf(ctx, r.id)!.events.map((e) => e.ref), ['e', 'f']) // "Run now" has both
+  }, [g])
 })
 
 test('tools: create webhook returns only the id; update cannot touch the secret; api never serializes secrets', async () => {

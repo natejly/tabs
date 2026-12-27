@@ -79,6 +79,80 @@ test('a stopped run clears nothing: an earlier failure keeps its card', async ()
   } finally { s.cleanup() }
 })
 
+test('a full queue refuses the newcomer and "Run now", and lets go of nothing it holds', async () => {
+  const s = setup()
+  try {
+    const r = s.ctx.scheduler.create(s.main, { name: 'Orders', prompt: 'handle it', trigger: { kind: 'webhook' } } as never)
+    s.script.f = boom
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'app', text: 'order 0' })
+    let release!: () => void
+    s.script.f = () => new Promise<void>((res) => { release = res })
+    const kept = () => holdOf(s.ctx, r.id)!.events.map((e) => e.text)
+    for (let i = 1; i <= 6; i++) assert.ok(s.ctx.triggers.admit(r.id, { label: 'app', text: `order ${i}` }))
+    const all = kept()
+    assert.equal(all.length, 7)
+    assert.equal(s.ctx.triggers.admit(r.id, { label: 'app', text: 'order 7' }), false)
+    assert.deepEqual(kept(), all)
+    await s.ctx.plugins.get('routines')!.inbox!.act!(s.ctx, cards(s.ctx)[0]!, { id: 'dismiss', label: 'Dismiss' })
+    assert.deepEqual(kept(), all.slice(2), 'Dismiss leaves the queued ones') // the running one is on its way without it
+    s.script.f = () => {}
+    release()
+    await waitFor(() => s.seen.length === 7)
+    await settle(s.ctx, r.id)
+    assert.deepEqual(s.seen.map((x) => /order \d/.exec(x)![0]), [0, 1, 2, 3, 4, 5, 6].map((i) => `order ${i}`))
+    assert.equal(holdOf(s.ctx, r.id), undefined)
+  } finally { s.cleanup() }
+})
+
+test('"Run now" covers what is queued as well: it does not run a second time', async () => {
+  const s = setup()
+  try {
+    const r = s.hook()
+    let fail!: () => void
+    s.script.f = () => new Promise<void>((_, rej) => { fail = () => rej(new Error('bad request')) })
+    void s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    await waitFor(() => s.seen.length === 1)
+    void s.ctx.triggers.admit(r.id, { label: 'webhook', text: 'order 2' })
+    s.ctx.scheduler.update(r.id, { paused: true })
+    fail()
+    await settle(s.ctx, r.id)
+    s.script.f = () => {}
+    s.ctx.triggers.tickOnce()
+    assert.equal(s.seen.length, 1, 'paused: it waits')
+    await s.ctx.inbox.act(cards(s.ctx)[0]!.id, 'run', { owner: true })
+    await waitFor(() => s.seen.length === 2 && !s.ctx.triggers.busy(r.id))
+    assert.match(s.seen[1]!, /order 1\n\norder 2/)
+    s.ctx.scheduler.update(r.id, { paused: false })
+    s.ctx.triggers.tickOnce()
+    await settle(s.ctx, r.id)
+    assert.equal(s.seen.length, 2)
+    assert.equal(cards(s.ctx).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('an event still waiting when the app closed gets a card, also while a shared one names other routines', async () => {
+  const s = setup()
+  try {
+    const a = s.hook('Alpha'), b = s.hook('Beta')
+    let end!: () => void
+    s.script.f = () => new Promise<void>((res) => { end = res })
+    void s.ctx.triggers.fireRoutine(b.id, { label: 'webhook', text: 'order 1' })
+    await waitFor(() => s.seen.length === 1)
+    void s.ctx.triggers.admit(b.id, { label: 'webhook', text: 'order 2' })
+    s.ctx.scheduler.update(b.id, { paused: true })
+    end()
+    await settle(s.ctx, b.id)
+    s.script.f = () => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', Date.now() + 3_600_000) }
+    await s.ctx.triggers.fireRoutine(a.id, { label: 'webhook', text: 'order 3' })
+    assert.deepEqual(cards(s.ctx).map((c) => c.title), ['Alpha did not run: the Claude plan is out'])
+    s.ctx.triggers = new Triggers(s.ctx)
+    s.ctx.triggers.notifier = { push: async () => 'sent' }
+    closeStaleRuns(s.ctx)
+    assert.ok(cards(s.ctx).some((c) => c.title === 'Beta did not run: the app closed first'))
+    assert.equal(cards(s.ctx).length, 2)
+  } finally { s.cleanup() }
+})
+
 test('a run that changed something is not retried, and the card says so before "Run again"', async () => {
   const s = setup()
   try {

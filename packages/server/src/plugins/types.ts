@@ -269,6 +269,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `by: 'bot'` = a Bot set it, which may be held to more than the owner: asked when it is saved and every time after, so a permission taken back stops it.
    */
   triggerInfo?(ctx: Ctx, t: { event: string; key?: string }, o: { agentId: string; by?: 'bot' }): { words?: string; problem?: string }
+  /**
+   * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` had to wait (for the Claude plan, behind a long run) and are about to run: what each `ref` is by now.
+   * `null` = it no longer counts (cancelled, or it comes again by itself at its new time); a `ref` left out runs as it was. `until` as in `start`.
+   */
+  eventsNow?(ctx: Ctx, o: { routineId: string; refs: string[]; now: number }): Promise<Record<string, { payload: unknown; until?: number } | null>>
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
