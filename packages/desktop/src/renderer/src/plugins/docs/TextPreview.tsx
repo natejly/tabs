@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CodeBlock } from '../../components/Markdown'
 import type { Embeds } from '../../components/MdEmbed'
-import { parseCsv } from '@boathouse/protocol/csv'
+import { parseCsv } from '@tabs/protocol/csv'
 import { isBigFile } from '../../lib/fileview'
 import { Button, SegmentedControl } from '../../ui'
 import { FileBody } from './FileBody'

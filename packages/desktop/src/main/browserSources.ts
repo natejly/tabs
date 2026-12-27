@@ -1,6 +1,6 @@
 // Other browsers' cookies for the owner's import: Firefox and Zen (cookies.sqlite, not encrypted) and Safari (Cookies.binarycookies, needs Full Disk Access).
 // Electron-free and pure where it can be; the file and sqlite readers are injected.
-import { BROWSER_SOURCES, browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerProfile, type OwnerSource } from '@boathouse/protocol'
+import { BROWSER_SOURCES, browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerProfile, type OwnerSource } from '@tabs/protocol'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -107,9 +107,9 @@ export function parseBinaryCookies(buf: Buffer, nowS: number): ChromeCookie[] {
 }
 export const isPermissionDenied = (e: unknown): boolean => (e as { code?: string } | null)?.code === 'EPERM'
 
-/** A real-root-or-override for each browser. Chrome keeps BOATHOUSE_CHROME_ROOT; under BOATHOUSE_E2E=1 no other browser is ever read for real. */
+/** A real-root-or-override for each browser. Chrome keeps TABS_CHROME_ROOT; under TABS_E2E=1 no other browser is ever read for real. */
 export function sourceRoot(id: BrowserSourceId | undefined, chromeOverride: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (!id || id === 'chrome') return chromeOverride
-  return env.BOATHOUSE_E2E === '1' ? join(env.TMPDIR || '/tmp', `boathouse-e2e-no-${id}`) : undefined
+  return env.TABS_E2E === '1' ? join(env.TMPDIR || '/tmp', `tabs-e2e-no-${id}`) : undefined
 }
 export { browserSource }

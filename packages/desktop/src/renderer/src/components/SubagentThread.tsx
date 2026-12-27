@@ -1,5 +1,5 @@
 import { useStreamActive } from './KeepAlive'
-import type { Entry, Task } from '@boathouse/protocol'
+import type { Entry, Task } from '@tabs/protocol'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { mergeEntries } from '../lib/entries'

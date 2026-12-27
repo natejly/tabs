@@ -45,7 +45,7 @@ test('the two services are closed in, but still let bwrap start a sandbox', () =
 
 test('a stop of the server waits longer than its turns may take, and sessions outlive their service', () => {
   const s = unit('tabs-server.service'), w = unit('tabs-worker.service')
-  const drain = Number(/BOATHOUSE_DRAIN_MS=(\d+)/.exec(read('setup.sh'))[1])
+  const drain = Number(/TABS_DRAIN_MS=(\d+)/.exec(read('setup.sh'))[1])
   assert.equal(s.KillMode[0], 'mixed')
   assert.ok(Number(s.TimeoutStopSec[0]) * 1000 > drain, 'systemd would cut the wait short')
   assert.equal(w.KillMode[0], 'process')
@@ -330,7 +330,7 @@ test('a setting that a second run changes takes effect: the server restarts, and
   const unitFile = join(d, 'units/tabs-server.service')
   writeFileSync(unitFile, ''); utimesSync(unitFile, now - 9000, now - 9000)
   assert.deepEqual(start(now - 5000), ['systemctl restart tabs-server.service'], 'started before server.env was written')
-  assert.match(readFileSync(join(d, 'etc/server.env'), 'utf8'), /^BOATHOUSE_EXEC=strict$/m)
+  assert.match(readFileSync(join(d, 'etc/server.env'), 'utf8'), /^TABS_EXEC=strict$/m)
   assert.deepEqual(start(now + 1000), [], 'started after it')
   utimesSync(unitFile, now + 2000, now + 2000)
   assert.deepEqual(start(now + 1000), ['systemctl restart tabs-server.service'], 'its service changed')
@@ -549,7 +549,7 @@ test('a dry run prints the changes and makes none', { skip: linux }, () => {
   assert.deepEqual(calls.filter((c) => !ONLY_LOOKS.test(c)), [])
   for (const want of [
     /\[13\/13\]/, /\+ useradd .* tabs-work/, /\+ mkfs\.ext4 .*nodiscard/, /\+ tailscale up .*--ssh=false/, /\+ systemctl restart tabs-firewall-undo\.timer/,
-    /= \/etc\/ssh\/sshd_config\.d\/01-tabs\.conf/, /= \/etc\/systemd\/system\/tabs-server\.service .*, from units\/tabs-server\.service/, /\| BOATHOUSE_EXEC=strict/,
+    /= \/etc\/ssh\/sshd_config\.d\/01-tabs\.conf/, /= \/etc\/systemd\/system\/tabs-server\.service .*, from units\/tabs-server\.service/, /\| TABS_EXEC=strict/,
   ]) assert.match(r.stdout, want)
   for (const u of units) assert.ok(r.stdout.includes(`/etc/systemd/system/${u} `), `${u} is not installed`)
 })
@@ -778,7 +778,7 @@ async function rig(t) {
   const port = server.address().port
   const outside = await listen((q, a) => { s.pings.push(q.url); a.end() })
   t.after(() => { server.close(); server.closeAllConnections(); outside.close() })
-  const env = () => ({ PATH: process.env.PATH, PORT: String(port), BOATHOUSE_DATA_ROOT: join(d, 'data'), TABS_RUN: join(d, 'run'), RUNTIME_DIRECTORY: join(d, 'state'), TABS_SYSTEMCTL: join(d, 'systemctl'), HEALTH_PING_URL: `http://127.0.0.1:${outside.address().port}/check` })
+  const env = () => ({ PATH: process.env.PATH, PORT: String(port), TABS_DATA_ROOT: join(d, 'data'), TABS_RUN: join(d, 'run'), RUNTIME_DIRECTORY: join(d, 'state'), TABS_SYSTEMCTL: join(d, 'systemctl'), HEALTH_PING_URL: `http://127.0.0.1:${outside.address().port}/check` })
   const check = () => new Promise((r) => {
     stub(d, 'systemctl', `case "$*" in is-active*) echo ${s.systemd.guard} ;; *ActiveState*) echo ${s.systemd.ActiveState} ;; *ActiveEnterTimestampMonotonic*) echo ${s.systemd.ActiveEnterTimestampMonotonic} ;; esac`)
     execFile('bash', [join(dir, 'health.sh')], { env: env() }, (e, out) => r({ code: e?.code ?? 0, line: out.trim() }))
@@ -887,6 +887,6 @@ test('health: the account that holds the port is named', { skip: linux }, () => 
   const probe = /<<'PY'\n([\s\S]*?)\nPY\n/.exec(read('health.sh'))[1]
   const table = join(box, 'tcp')
   writeFileSync(table, `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n   0: 0100007F:0FA0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${userInfo().uid + 1} 0 1\n`)
-  const r = spawnSync('python3', ['-I', '-c', probe.replace('/proc/net/tcp"', `${table}"`)], { encoding: 'utf8', env: { PATH: process.env.PATH, PORT: '4000', BOATHOUSE_DATA_ROOT: box } })
+  const r = spawnSync('python3', ['-I', '-c', probe.replace('/proc/net/tcp"', `${table}"`)], { encoding: 'utf8', env: { PATH: process.env.PATH, PORT: '4000', TABS_DATA_ROOT: box } })
   assert.match(r.stdout, /^fault port 4000 is held by the account \S+/, r.stderr)
 })

@@ -1,4 +1,4 @@
-/** What Settings > Coding shows about the Cursor SDK. `ready` = the SDK loads and a Cursor sign-in exists. Boathouse never sees the sign-in itself, only the SDK's status answer. */
+/** What Settings > Coding shows about the Cursor SDK. `ready` = the SDK loads and a Cursor sign-in exists. Tabs never sees the sign-in itself, only the SDK's status answer. */
 export interface CursorSdkStatus {
   state: 'not_installed' | 'signed_out' | 'ready' | 'error'
   version?: string
@@ -7,7 +7,7 @@ export interface CursorSdkStatus {
   /** The signed-in account's email, when the SDK says it. */
   email?: string
   enabled: boolean
-  /** Cursor's SDK has no approval callback, so Boathouse cannot make it ask before a command or edit: Cursor decides. Always false today; the UI shows the "agent decides" chip from it. */
+  /** Cursor's SDK has no approval callback, so Tabs cannot make it ask before a command or edit: Cursor decides. Always false today; the UI shows the "agent decides" chip from it. */
   enforcesAsk: boolean
   /** The models Cursor offers (empty until it is installed and signed in). */
   models: { id: string; label: string }[]

@@ -12,7 +12,7 @@ import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { parseJoin } from '../packages/protocol/src/joinlink.js'
 import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
 
-const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
+const ENV = { TABS_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
 const CLI = 'c'.repeat(64)
 /** A data folder with the command token its server would have written there. */
@@ -80,7 +80,7 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   assert.match(out, /Code:\s+123456/)
   assert.match(out, /Full control of this server.*can use saved secrets/)
   assert.match(out, /expires in 5 minutes/)
-  assert.match(out, /boathouse-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
+  assert.match(out, /tabs-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
   const link = /boathouse:\/\/join\?\S+/.exec(out)?.[0]
   assert.deepEqual(parseJoin(link ?? '')?.map((n) => [n.url, n.code]), [['http://100.64.1.2:4000', '123456']])
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
@@ -232,7 +232,7 @@ test('--runner: needs no Tailscale address for an account on this computer, and 
 test('--runner: the hosted setup script passes flags this command takes, and finds the code in what it prints', async () => {
   const setup = readFileSync(new URL('../packaging/hosted/setup.sh', import.meta.url), 'utf8')
   const args = /out=\$\(tabs-server pair (--runner[^)]*?) 2>"\$TMP\/pair"\)/.exec(setup)![1]!.match(/'[^']*'|\S+/g)!.map((a) => a.replace(/^'|'$/g, ''))
-  const o = parseArgs(args, { BOATHOUSE_DATA_ROOT: ROOT }) as Opts & { error?: string }
+  const o = parseArgs(args, { TABS_DATA_ROOT: ROOT }) as Opts & { error?: string }
   assert.equal(o.error, undefined)
   assert.deepEqual([o.runner, o.owner, o.secrets, o.yes, o.label], [true, false, false, true, 'Coding account'])
   const out = await mint(o, fake().deps(() => '100.64.1.2'))
@@ -247,7 +247,7 @@ test('the command: why it stopped is the first line on stderr, apart from what i
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   try {
     const args = ['--import', 'tsx', fileURLToPath(new URL('./pair.ts', import.meta.url)), '--runner', '--bind', '--yes', '--port', String((srv.address() as AddressInfo).port)]
-    const env = { PATH: process.env.PATH, HOME: root, BOATHOUSE_DATA_ROOT: root }
+    const env = { PATH: process.env.PATH, HOME: root, TABS_DATA_ROOT: root }
     const r = await new Promise<{ code: unknown; out: string; err: string }>((done) => execFile(process.execPath, args, { env, cwd: fileURLToPath(new URL('../packages/server', import.meta.url)), encoding: 'utf8' }, (e, out, err) => done({ code: e?.code, out, err })))
     assert.deepEqual([r.code, r.err], [1, 'The server said no (500).\n'])
     assert.match(r.out, /^\n  Server: +127\.0\.0\.1:/)

@@ -1,5 +1,6 @@
 // Produces arm64 macOS whisper-cli, whisper-server, llama-server (+ llama dylibs) into --out (default .stage/bin).
-// Cache: $BOATHOUSE_BINS_CACHE (default ~/.cache/boathouse-bins). Usage: node scripts/local-bins.mjs [--out dir] [--check]
+// Cache: $TABS_BINS_CACHE (default ~/.cache/boathouse-bins). Usage: node scripts/local-bins.mjs [--out dir] [--check]
+import './legacy-env.mjs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -36,7 +37,7 @@ function args() {
   return {
     out: resolve(i >= 0 ? a[i + 1] : resolve(import.meta.dirname, '../.stage/bin')),
     check: a.includes('--check'),
-    cache: resolve(process.env.BOATHOUSE_BINS_CACHE || resolve(homedir(), '.cache/boathouse-bins')),
+    cache: resolve(process.env.TABS_BINS_CACHE || resolve(homedir(), '.cache/boathouse-bins')),
   }
 }
 

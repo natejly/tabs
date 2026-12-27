@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { SkillDetail as SkillDetailT } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { SkillDetail as SkillDetailT } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'

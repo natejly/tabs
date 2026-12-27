@@ -1,4 +1,4 @@
-import { DEFAULT_OVERLAY_SETTINGS, type OverlaySettings, type OverlayShortcutKey } from '@boathouse/protocol'
+import { DEFAULT_OVERLAY_SETTINGS, type OverlaySettings, type OverlayShortcutKey } from '@tabs/protocol'
 import { validateAccelerator } from './shortcuts'
 
 type Rect = { x: number; y: number; width: number; height: number }

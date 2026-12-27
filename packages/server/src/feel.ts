@@ -1,4 +1,4 @@
-import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boathouse/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@tabs/protocol'
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'

@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
-import { PROJECT_ICONS, type CodeGroup, type CodeRepo, type CodeSession } from '@boathouse/protocol'
+import { PROJECT_ICONS, type CodeGroup, type CodeRepo, type CodeSession } from '@tabs/protocol'
 import { rawFetch } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button } from '../../../ui'

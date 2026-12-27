@@ -1,5 +1,5 @@
 import './hostpressure.css'
-import type { HeavyAgent, MachinePressure } from '@boathouse/protocol'
+import type { HeavyAgent, MachinePressure } from '@tabs/protocol'
 import { api } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
 import { notifyError } from '../context'

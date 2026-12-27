@@ -5,7 +5,7 @@
 // Tokens are owner secrets: Bots never see one, the routes return only the last 4 characters, and the whole block is off until the owner turns it on.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { parseSecretRef } from '@boathouse/protocol'
+import { parseSecretRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'

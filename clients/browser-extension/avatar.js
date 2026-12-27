@@ -79,5 +79,5 @@ export function pebbleSvg(agent, { detail = true, status = '' } = {}) {
 /** The main Bot's mark: an outline pebble with closed eyes, drawn in the theme accent (the SVG carries class "mark"; the page styles its stroke). */
 export const markSvg = () => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false" class="mark"><path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z"/><path d="M33 47q5-5 10 0M57 47q5-5 10 0"/></svg>';
 
-/** SVG for any Bot: the Boathouse mark for the main Bot, else its own Pebble. */
+/** SVG for any Bot: the Tabs mark for the main Bot, else its own Pebble. */
 export const avatarSvg = (agent, opts) => (agent?.isMain ? markSvg() : pebbleSvg(agent, opts));

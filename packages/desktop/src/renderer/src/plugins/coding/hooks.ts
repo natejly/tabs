@@ -1,4 +1,4 @@
-import type { CodeConfig } from '@boathouse/protocol'
+import type { CodeConfig } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errText } from '../../api'
 import { codeApi } from '../claude-code/api'

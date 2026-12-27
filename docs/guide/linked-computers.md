@@ -7,11 +7,11 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 ## Add a computer that runs tools for this server
 
 1. **Settings > Serving > Let other computers use this server > Turn on**, then **Add a computer**.
-2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/boathouse-daemon install-cli` once, then the command the dialog shows (`boathouse-daemon join <url> <code>`).
+2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/tabs-daemon install-cli` once, then the command the dialog shows (`tabs-daemon join <url> <code>`).
 
-`boathouse-daemon list`, `status` and `remove` manage it there.
+`tabs-daemon list`, `status` and `remove` manage it there.
 
-**An account that only runs coding sessions.** On the computer that runs the server, `pnpm pair --runner` shows a code for another user account there, or for another computer. That account runs coding sessions for this server and can do nothing else with it: it cannot read chats or settings, answer an approval or use saved secrets, and none of that can be turned on later. To give it more, revoke it under **Settings > Serving > Paired devices** and pair it again with another code. On a server set up with `BOATHOUSE_EXEC=strict`, this is the only way to pair an account on the server itself.
+**An account that only runs coding sessions.** On the computer that runs the server, `pnpm pair --runner` shows a code for another user account there, or for another computer. That account runs coding sessions for this server and can do nothing else with it: it cannot read chats or settings, answer an approval or use saved secrets, and none of that can be turned on later. To give it more, revoke it under **Settings > Serving > Paired devices** and pair it again with another code. On a server set up with `TABS_EXEC=strict`, this is the only way to pair an account on the server itself.
 
 ## Use this server from another computer
 

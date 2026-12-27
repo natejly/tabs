@@ -1,4 +1,4 @@
-import type { PlanWindow, CursorStatus } from '@boathouse/protocol'
+import type { PlanWindow, CursorStatus } from '@tabs/protocol'
 import { parseCliLimits } from '../usage/cliLimits.js'
 import type { Ctx } from '../../ctx.js'
 import { setCliChatStatus } from '../../providers/keys.js'

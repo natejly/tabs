@@ -1,6 +1,6 @@
 // Apple's on-device speech (macOS 26 and later): the main side of the boathouse-apple-speech helper. No electron imports: the host injects the helper path and the process runner.
 // Three calls (locales, prepare, transcribe), each a one-shot child process. The page sends a 16 kHz mono WAV; it is checked here, written to a private temp file and deleted after.
-import type { AppleSpeechResult } from '@boathouse/protocol'
+import type { AppleSpeechResult } from '@tabs/protocol'
 
 export const SAMPLE_RATE = 16_000
 /** Five minutes of 16-bit mono (the Voice limit) plus a header. */

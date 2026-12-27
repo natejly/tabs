@@ -1,5 +1,5 @@
 import { plainRoutineText } from '../../lib/routineText'
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { buildCron, FREQUENCIES, lastText, localInput, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'

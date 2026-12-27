@@ -1,4 +1,4 @@
-import { localFallbacks, type LocalFallback } from '@boathouse/protocol'
+import { localFallbacks, type LocalFallback } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useAppOptional } from '../context'

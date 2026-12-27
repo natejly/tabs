@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { readRange, RANGE_PROPS, READ_LESS } from '../../tools/range.js'

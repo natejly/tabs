@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { HostSignals } from '@boathouse/protocol'
+import type { HostSignals } from '@tabs/protocol'
 import { api } from '../api'
 import { notifyError } from '../context'
 import { Button, Select, askConfirm } from '../ui'

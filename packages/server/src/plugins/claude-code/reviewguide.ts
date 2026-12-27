@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { type CodeReviewFacts, type CodeReviewFile, type CodeReviewFlag, type CodeReviewNarrative } from '@boathouse/protocol'
+import { type CodeReviewFacts, type CodeReviewFile, type CodeReviewFlag, type CodeReviewNarrative } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { nameStatus, numstat } from './facts.js'

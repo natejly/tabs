@@ -1,6 +1,6 @@
 # Context audit
 
-What a Boathouse turn sends the model, what it costs, and what changed.
+What a Tabs turn sends the model, what it costs, and what changed.
 
 Token counts are `Math.ceil(chars / 4)`, the same estimate as `packages/server/src/promptbudget.test.ts`. `tiktoken` is not a dependency; this estimate is what the budget test enforces. Figures are for one Anthropic snapshot with the coding and boathouse-guide skills enabled. "All plugins" turns every plugin on. "Typical" is the usual set (core, memory, computer, mac, web, routines, agents, docs, canvas, files, cursor, coding) plus 20 shared and 40 own memory lines at the 280-byte cap, with no nap summaries stored yet.
 
@@ -61,7 +61,7 @@ A typical turn's uncached tail is the clock, the new user text, and whatever mem
 
 **Summaries.** The chat resume kept the last eight `user → assistant` lines, including "On it." and "Let me…". It now drops narration and bare acks, keeps an open ask until a result replaces it, and dedupes. Memory naps already say to keep lasting effect and invent nothing; they now also prefer names, preferences, and decisions over one-off status. Index fallbacks skip YAML frontmatter and fenced code before taking the first line. Model summaries for the index are unchanged and still cached by content hash.
 
-**Coding skill versus `/tmp/coding-skill.md`.** `docs/skills/coding/SKILL.md` covers that spec and adds the Boathouse binding: call `cursor_run` instead of driving `cursor-agent` yourself, let the job supervisor register the pid, and check in only on a state change. Nothing from the temp spec was missing. The full skill is not in the always-on prompt; loading it costs about 676 tokens. The product prompt keeps the short `cursor_run` safety lines so they apply even before the skill is loaded.
+**Coding skill versus `/tmp/coding-skill.md`.** `docs/skills/coding/SKILL.md` covers that spec and adds the Tabs binding: call `cursor_run` instead of driving `cursor-agent` yourself, let the job supervisor register the pid, and check in only on a state change. Nothing from the temp spec was missing. The full skill is not in the always-on prompt; loading it costs about 676 tokens. The product prompt keeps the short `cursor_run` safety lines so they apply even before the skill is loaded.
 
 **Feel spec versus the prompt.** Reply first, sparse updates, verify before done, preferences, drafts, interrupts, fabrication, attachments, and the danger list were already in the product prompt. Three lines were thin: clickable `ask_owner` options (the tool already posts a card), a Confirmed memory as the pair of a Correction, and auto-creating a clear routine instead of always asking. Those are in the prompt now. Thumbs, the danger matcher, and routine creation stay in code (`feel.ts`, the routines plugin), not a second copy of the rules.
 

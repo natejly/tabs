@@ -1,4 +1,4 @@
-import { CODE_ACTION_ICONS, keysText, type CodeProjectAction, type CodeRepo } from '@boathouse/protocol'
+import { CODE_ACTION_ICONS, keysText, type CodeProjectAction, type CodeRepo } from '@tabs/protocol'
 import { useApp } from '../../context'
 import { Button, Field, Select } from '../../ui'
 import { effective, rebind } from '../../../../shared/keybindings'

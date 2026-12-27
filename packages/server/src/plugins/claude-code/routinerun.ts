@@ -1,4 +1,4 @@
-import { isNoReply, type Routine, type RoutineCode } from '@boathouse/protocol'
+import { isNoReply, type Routine, type RoutineCode } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { ATTENDED_MESSAGE, assertAttended } from './attended.js'

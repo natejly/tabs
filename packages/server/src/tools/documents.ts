@@ -1,10 +1,10 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { compileCanvas } from '../plugins/canvas/compile.js'
 import { canvases, SELF_REVIEW, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS, READ_LESS } from './range.js'
 import { changeField, unavailable } from '../plugins/files/change.js'
-import type { LibraryDocument } from '@boathouse/protocol'
+import type { LibraryDocument } from '@tabs/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 

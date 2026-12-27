@@ -1,4 +1,4 @@
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { t, tn } from '../../../shared/i18n'
 import { api, errText } from '../api'
 import { showError, showToast } from './toast'

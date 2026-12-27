@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import { NEEDS_UNATTENDED_MODEL } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
 import { repeatedErrors, wakeRuns } from '../../errors.js'

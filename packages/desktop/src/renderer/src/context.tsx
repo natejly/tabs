@@ -1,7 +1,7 @@
 import { setTimeFormat, subscribeSystemTime, systemTimeVersion } from './lib/timeFormat'
 import { agentPageOpened } from './lib/agentPages'
 import { refreshPending } from './lib/botApprovals'
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@tabs/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
@@ -33,7 +33,7 @@ import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
 import { flashSetting } from './lib/settingsFocus'
 import { VIEWS, botTabOf, parseConnect, integrationTarget, resolvePage, settingsPage, settingsRow, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
-import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
+import { askConfirm, TabsMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
@@ -678,7 +678,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <ToastLayer />
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
-          <BoathouseMark size={72} motion="launch" />
+          <TabsMark size={72} motion="launch" />
           <p>{tl('Starting Tabs…')}</p>
         </div>
       )}

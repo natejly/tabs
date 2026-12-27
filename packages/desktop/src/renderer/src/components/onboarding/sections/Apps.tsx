@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { api } from '../../../api'
 import { useApp } from '../../../context'
 import { Banner, Button } from '../../../ui'

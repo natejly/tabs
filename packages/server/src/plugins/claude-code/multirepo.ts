@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_TASK_REPOS_DEFAULT_MAX, CODE_TRACKED_FOLDERS_MAX, type CodeProjectRepo, type CodeProjectRepos, type CodeRepo } from '@boathouse/protocol'
+import { CODE_TASK_REPOS_DEFAULT_MAX, CODE_TRACKED_FOLDERS_MAX, type CodeProjectRepo, type CodeProjectRepos, type CodeRepo } from '@tabs/protocol'
 import { git } from './git.js'
 import { readIgnoreRepositories } from './projectfile.js'
 

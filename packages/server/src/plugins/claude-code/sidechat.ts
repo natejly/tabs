@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { canMergeBack, CODE_ENGINE_LABELS, FOLDER_GONE, PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeEvent, type CodeProjectMoveReq, type CodeShip } from '@boathouse/protocol'
+import { canMergeBack, CODE_ENGINE_LABELS, FOLDER_GONE, PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeEvent, type CodeProjectMoveReq, type CodeShip } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import { clashOf, wordCut } from './control.js'

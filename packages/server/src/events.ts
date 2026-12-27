@@ -1,4 +1,4 @@
-import { diffEntry, SSE_ENTRY_DELTA, type Entry, type SseChannel, type SseChannelMap } from '@boathouse/protocol'
+import { diffEntry, SSE_ENTRY_DELTA, type Entry, type SseChannel, type SseChannelMap } from '@tabs/protocol'
 
 export type Subscriber = (channel: SseChannel, payload: SseChannelMap[SseChannel]) => void
 

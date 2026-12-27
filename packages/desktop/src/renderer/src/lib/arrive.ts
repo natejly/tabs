@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 export interface ArriveState { booted: boolean; known: Set<string>; enter: Set<string> }
 export const freshArrive = (): ArriveState => ({ booted: false, known: new Set(), enter: new Set() })

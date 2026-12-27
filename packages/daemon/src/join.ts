@@ -1,12 +1,12 @@
-import type { PairCompleteResponse, PairGrant } from '@boathouse/protocol'
-import { normalizePairCode, normalizePairUrl, parseJoin } from '@boathouse/protocol/joinlink'
+import type { PairCompleteResponse, PairGrant } from '@tabs/protocol'
+import { normalizePairCode, normalizePairUrl, parseJoin } from '@tabs/protocol/joinlink'
 import { runningDaemon } from './control.js'
 import { describeError, explain } from './errors.js'
 import { machineId } from './machine-id.js'
 import { checkDevice, loadServers, saveServer, urlKey } from './servers.js'
 import { readStatus, serverStatus } from './status.js'
 
-// `boathouse-daemon join`: redeem a pairing code as this computer, store the device token in daemon-servers.json, then prove the daemon connected.
+// `tabs-daemon join`: redeem a pairing code as this computer, store the device token in daemon-servers.json, then prove the daemon connected.
 
 export interface Target { url: string; code: string; name?: string }
 
@@ -59,7 +59,7 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
     if (!r.ok || !j?.deviceToken) {
       const error = j?.error ?? `HTTP ${r.status}`
       if (r.status === 409) { fail(error, 'This computer is paired there already, but its token here is gone or no longer works. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
-      if (r.status === 404) { fail(error, 'That address answers but is not a Boathouse server (or a very old one). Check the port.'); continue }
+      if (r.status === 404) { fail(error, 'That address answers but is not a Tabs server (or a very old one). Check the port.'); continue }
       const said = r.status === 400 || r.status === 429 || (r.status === 403 && j?.error) // the server's own reason; the general advice for a 403 can contradict it
       fail(error, said ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue

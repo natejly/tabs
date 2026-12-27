@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { createApp } from './http.js'

@@ -1,4 +1,4 @@
-import type { CodeHandoffRes, CodeMergeBackRes } from '@boathouse/protocol'
+import type { CodeHandoffRes, CodeMergeBackRes } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'

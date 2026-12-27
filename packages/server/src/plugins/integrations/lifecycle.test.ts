@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { AppRow, IntegrationsResponse } from '@boathouse/protocol'
+import type { AppRow, IntegrationsResponse } from '@tabs/protocol'
 import { Hono } from 'hono'
 import { createApp } from '../../http.js'
 import { log } from '../../log.js'

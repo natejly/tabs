@@ -1,4 +1,4 @@
-import type { PlanWindow, UsageResetCredits } from '@boathouse/protocol'
+import type { PlanWindow, UsageResetCredits } from '@tabs/protocol'
 import { parseRateLimits } from '../codex-cli/usage.js'
 
 /** An outside source's failure in words that never carry a token, a URL or a response body. */

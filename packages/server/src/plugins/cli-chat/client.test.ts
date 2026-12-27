@@ -38,7 +38,7 @@ before(() => {
   for (const k of KEYS) process.env[k] = 'must-not-reach-the-cli'
 })
 beforeEach(() => { fs.rmSync(outFile, { force: true }); delete process.env.FAKECHAT_AUTH; forgetHelp(); script({ steps: [] }) })
-afterEach(() => { delete process.env.BOATHOUSE_CLI_CHAT_SILENT_MS })
+afterEach(() => { delete process.env.TABS_CLI_CHAT_SILENT_MS })
 after(() => {
   for (const k of [CURSOR_BIN, GROK_BIN, CURSOR_HOME, GROK_HOME, 'FAKECHAT_OUT', 'FAKECHAT_SCRIPT', 'FAKECHAT_AUTH', ...KEYS]) delete process.env[k]
   fs.rmSync(dir, { recursive: true, force: true })
@@ -132,7 +132,7 @@ for (const c of CLIS) {
       const e = await client.stream(base(c.model), h().h).then(() => undefined, (x: Error) => x)
       assert.ok(e && /stopped without an answer \(status 3\)\.$/.test(e.message) && !/error|fault/i.test(e.message), String(e?.message))
       fs.rmSync(outFile, { force: true })
-      process.env.BOATHOUSE_CLI_CHAT_SILENT_MS = '400'
+      process.env.TABS_CLI_CHAT_SILENT_MS = '400'
       script({ steps: [{ hang: true }] })
       const hung = client.stream(base(c.model), h().h).then(() => undefined, (x: Error) => x)
       await waitFor(() => runs().length === 1)

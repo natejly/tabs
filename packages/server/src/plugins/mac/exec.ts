@@ -1,4 +1,4 @@
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { LocalExec } from '../../slots.js'
 import { Capture, cap, uid } from '../../util.js'

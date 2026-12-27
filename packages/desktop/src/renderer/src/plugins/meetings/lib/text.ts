@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 // Copy and tiny formatters for the meetings UI (pure).
 export const MIC_ONLY_NOTE = 'Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in ' + SETTINGS_PATHS.meetings + '.'
 export const CONSENT_TEXT = "Tell the people on the call you are recording and transcribing. The law in many places requires everyone's consent."

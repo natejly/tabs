@@ -1,5 +1,5 @@
-import type { Agent, FileTree, LibraryItem, LibraryPage } from '@boathouse/protocol'
-import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, type LibraryCategory } from '@boathouse/protocol'
+import type { Agent, FileTree, LibraryItem, LibraryPage } from '@tabs/protocol'
+import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, type LibraryCategory } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

@@ -1,4 +1,4 @@
-import { libraryUploadError } from '@boathouse/protocol'
+import { libraryUploadError } from '@tabs/protocol'
 import { api, errText } from '../api'
 
 export interface Job { id: string; botId: string; name: string; size: number; progress: number; status: 'up' | 'done' | 'err'; error?: string; file?: File; fileId?: string; /** Library folder it goes into (List mode, inside a folder); absent = top level. */ folder?: string }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import type { IntegrationsResponse } from '@boathouse/protocol'
+import type { IntegrationsResponse } from '@tabs/protocol'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { servers, type McpServer } from '../mcp/servers.js'

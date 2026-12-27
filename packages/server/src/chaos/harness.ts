@@ -19,7 +19,7 @@ export interface SseEvent { event: string; data: any }
 
 /** An isolated server child (own temp data root + port, fake provider). Never touches the owner's data or port. */
 export class ChaosServer {
-  root = mkdtempSync(join(tmpdir(), 'boathouse-chaos-'))
+  root = mkdtempSync(join(tmpdir(), 'tabs-chaos-'))
   port = 0
   token = ''
   /** Tail of the child's stdout+stderr, for debugging a failure. */
@@ -35,9 +35,9 @@ export class ChaosServer {
     const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
       cwd: serverDir, stdio: ['ignore', 'pipe', 'pipe'],
       env: {
-        ...process.env, PORT: String(this.port), BOATHOUSE_DATA_ROOT: join(this.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1',
-        BOATHOUSE_SSE_HEARTBEAT_MS: '500', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake', BOATHOUSE_NO_DAEMON: '1',
-        ...(this.opts.fakeScript ? { BOATHOUSE_FAKE_SCRIPT: this.opts.fakeScript } : {}), ...this.opts.env,
+        ...process.env, PORT: String(this.port), TABS_DATA_ROOT: join(this.root, 'data'), TABS_FAKE_PROVIDER: '1',
+        TABS_SSE_HEARTBEAT_MS: '500', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake', TABS_NO_DAEMON: '1',
+        ...(this.opts.fakeScript ? { TABS_FAKE_SCRIPT: this.opts.fakeScript } : {}), ...this.opts.env,
       },
     })
     this.child = child

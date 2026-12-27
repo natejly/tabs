@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { PermissionLevel, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { PermissionLevel, RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { createMesh } from './mesh.js'
 import { loadServers, mintCredential, saveServer, serversFile, urlKey } from './servers.js'
 

@@ -1,4 +1,4 @@
-import type { BillingSource, PayReason } from '@boathouse/protocol'
+import type { BillingSource, PayReason } from '@tabs/protocol'
 
 export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'

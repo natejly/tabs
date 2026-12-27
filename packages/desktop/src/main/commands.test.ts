@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DEFAULT_COMMAND_PREFS, INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, MEDIA_KEYS, COMMAND_SEARCH_ENGINES as SEARCH_ENGINES, WINDOW_POSITIONS, type AppleSttEvent } from '@boathouse/protocol'
+import { DEFAULT_COMMAND_PREFS, INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, MEDIA_KEYS, COMMAND_SEARCH_ENGINES as SEARCH_ENGINES, WINDOW_POSITIONS, type AppleSttEvent } from '@tabs/protocol'
 import type { ActApp, ActOp } from './actProc'
 import {
   auditBody, commandLine, commandPrefs, createCommandsHost, createHoldRouter, denied, matchCommand, FINAL_TIMEOUT_MS, MAX_HOLD_MS,

@@ -1,4 +1,4 @@
-import { CODE_ATTACH_LIMITS as L, CODE_ENGINE_ATTACH, SCRATCH_REPO, type CodeAttachmentRef } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L, CODE_ENGINE_ATTACH, SCRATCH_REPO, type CodeAttachmentRef } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'

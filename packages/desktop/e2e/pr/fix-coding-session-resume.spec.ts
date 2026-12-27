@@ -56,7 +56,7 @@ test('a running claude in an unapproved folder is listed (idle transcript) and H
   const file = join(proj, `${ID2}.jsonl`)
   writeFileSync(file, [{ type: 'user', cwd, gitBranch: 'main', timestamp: '2026-11-10T09:00:00Z', message: { role: 'user', content: 'Idle live run' } }].map((x) => JSON.stringify(x)).join('\n') + '\n')
   const old = new Date(Date.now() - 5 * 3600_000); utimesSync(file, old, old)
-  // A process whose argv0 is `claude`, in that folder, outside Boathouse.
+  // A process whose argv0 is `claude`, in that folder, outside Tabs.
   const proc = spawn('bash', ['-c', 'exec -a claude sleep 120'], { cwd, stdio: 'ignore' })
   try {
     test.info().annotations.push({ type: 'allow-console-error', description: '503' })

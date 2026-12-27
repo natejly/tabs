@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { ElicitationRequest, ElicitationResult, OnElicitation } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeElicit, CodeElicitAnswer } from '@boathouse/protocol'
+import type { CodeElicit, CodeElicitAnswer } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError } from '../../util.js'

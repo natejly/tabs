@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import type { ChromeCookie, ChromeGrant, ChromeImportResult, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { ChromeCookie, ChromeGrant, ChromeImportResult, RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { BridgeTimeoutError } from '../../bridge.js'
 import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'
@@ -643,7 +643,7 @@ test('the gate puts a plugin approvalNote on the card (the card was already goin
 })
 
 // ---- PR 2: cookies at rest (sealed copy, key off the box), scrubbing ----
-import { HIDDEN } from '@boathouse/protocol'
+import { HIDDEN } from '@tabs/protocol'
 import { useSandbox } from '../computer/sandbox.js'
 import { feed, held, scrubText } from './scrub.js'
 import { BLOB, persist as sealPersist, prune as sealPrune, restore as sealRestore, wrap } from './sealed.js'

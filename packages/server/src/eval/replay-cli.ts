@@ -1,12 +1,12 @@
 /**
  * Record real chats as replay cases and re-run them against a scripted fake model (deterministic) or a real one.
  *
- *   pnpm --filter @boathouse/server eval:replay record --agent Boathouse --id my-case [--session <id>] [--redact <word>]...   save a chat as a case
- *   pnpm --filter @boathouse/server eval:replay list                                                                  one line per case
- *   pnpm --filter @boathouse/server eval:replay replay [--only <id>]... [--json <file>]                               fake model (what CI runs)
- *   pnpm --filter @boathouse/server eval:replay replay --real [--model <provider:id>] [--grader <provider:id>]       real model (costs money)
+ *   pnpm --filter @tabs/server eval:replay record --agent Tabs --id my-case [--session <id>] [--redact <word>]...   save a chat as a case
+ *   pnpm --filter @tabs/server eval:replay list                                                                  one line per case
+ *   pnpm --filter @tabs/server eval:replay replay [--only <id>]... [--json <file>]                               fake model (what CI runs)
+ *   pnpm --filter @tabs/server eval:replay replay --real [--model <provider:id>] [--grader <provider:id>]       real model (costs money)
  */
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'

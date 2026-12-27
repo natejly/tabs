@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { dismissAddress, gotoUrl } from '../stage'
 
-// Browser-compat matrix: what behaves like a normal Chrome tab in Boathouse's webviews (owner tab = persist:boathouse-web, Bot tab = persist:bot-<id>) and what does not.
+// Browser-compat matrix: what behaves like a normal Chrome tab in Tabs' webviews (owner tab = persist:boathouse-web, Bot tab = persist:bot-<id>) and what does not.
 // fix/browser-compat: the first test asserts this PR's fixes on an owner tab (find, UA, zoom, fullscreen, popups, target=_blank; results in after-A-fixes.json). The matrix and real-site tests below only record (after-A.json, sites*.json). Local fixture pages; real sites only with REAL_SITES=1.
 const here = dirname(fileURLToPath(import.meta.url))
 const OUT = process.env.COMPAT_OUT ?? '/Users/natejly/Desktop/personal-agent/qa-shots/browser-compat'

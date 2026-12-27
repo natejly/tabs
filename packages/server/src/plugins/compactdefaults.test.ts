@@ -2,7 +2,7 @@
 // The behaviour behind each default is tested where it lives (ctxtree.test.ts, contextsettings.test.ts, claude-plan/client.test.ts, claude-code/parity.test.ts S24/C30/C30b).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CONTEXT_PRESETS, DEFAULT_LOOP, DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { CONTEXT_PRESETS, DEFAULT_LOOP, DEFAULT_SETTINGS } from '@tabs/protocol'
 import { ccArgs, ccSettings, sdkCcOptions } from './claude-code/ccopts.js'
 import { appServerArgs } from './codex-cli/cli.js'
 import { profileConfig } from './codex-cli/profile.js'

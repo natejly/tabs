@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 import type { BetaMessage, Block, StreamHandlers, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { PluginManifest } from '../plugins/types.js'

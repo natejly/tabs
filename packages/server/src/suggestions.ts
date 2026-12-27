@@ -1,5 +1,5 @@
-import { chatStepPatch, MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
-import type { Agent, Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
+import { chatStepPatch, MAX_OPEN_SUGGESTIONS } from '@tabs/protocol'
+import type { Agent, Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'

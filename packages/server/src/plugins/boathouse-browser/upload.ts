@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { ToolCtx } from '../../tools/types.js'
 import { saveOpen } from '../../uploads/filestream.js'
 import { openLibrary } from '../files/export.js'

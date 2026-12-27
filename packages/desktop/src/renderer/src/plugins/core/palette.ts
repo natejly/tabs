@@ -1,4 +1,4 @@
-import { THEMES, customThemeDefs, modePatch, pickThemePatch, type ThemeMode } from '@boathouse/protocol'
+import { THEMES, customThemeDefs, modePatch, pickThemePatch, type ThemeMode } from '@tabs/protocol'
 import type { PaletteAction } from '../../lib/pluginActions'
 import { promptLink } from '../../lib/osLink'
 

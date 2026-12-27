@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
-import { SEARCH_ENGINES, type SearchEngineId } from '@boathouse/protocol'
+import { SEARCH_ENGINES, type SearchEngineId } from '@tabs/protocol'
 import { webTarget } from '../../../shared/webUrl'
 import { addrParts } from '../lib/browserTab'
 import { Icon } from './icons'

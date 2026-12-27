@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS, REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved } from '@tabs/protocol'
 import { summarizeAudit, auditCategory } from '../renderer/src/lib/audit'
 import { botTabOf } from '../renderer/src/lib/nav'
 import { mergeSettingsPatch } from '../renderer/src/lib/settingsPatch'

@@ -10,7 +10,7 @@ import type { HelpFlags } from './args.js'
 export { killGroup }
 
 /**
- * Test seams, unset in production. BOATHOUSE_CURSOR_BIN pins the binary. BOATHOUSE_CURSOR_HOME gives the CLI its own HOME, so a test never reads or writes the owner's ~/.cursor
+ * Test seams, unset in production. TABS_CURSOR_BIN pins the binary. TABS_CURSOR_HOME gives the CLI its own HOME, so a test never reads or writes the owner's ~/.cursor
  * (sign-in, config, chats).
  */
 export const INSTALL_HINT = 'curl https://cursor.com/install -fsS | bash'
@@ -19,11 +19,11 @@ export const NOT_INSTALLED = `Cursor is not installed. Install it with \`${INSTA
 export const notInstalledOn = (machine: string): string => `Cursor is not installed on ${machine}. Install it there with \`${INSTALL_HINT}\` in Terminal, then run \`cursor-agent login\` there.`
 export const SIGN_IN_HINT = 'Run `cursor-agent login` in Terminal.'
 export const SIGNED_OUT = `Cursor isn't signed in. ${SIGN_IN_HINT}`
-export const TEST_BIN = 'BOATHOUSE_CURSOR_BIN'
-export const TEST_HOME = 'BOATHOUSE_CURSOR_HOME'
+export const TEST_BIN = 'TABS_CURSOR_BIN'
+export const TEST_HOME = 'TABS_CURSOR_HOME'
 
 const ok = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
-/** A sealed server (BOATHOUSE_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
+/** A sealed server (TABS_FAKE_PROVIDER) never finds the owner's CLI; only a test that names its own binary and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
 const realOf = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
@@ -82,7 +82,7 @@ export function cursorFingerprint(): string {
 }
 
 /**
- * The session's scrubbed env (childEnv), minus every CURSOR_* variable: the CLI runs on the owner's own `cursor-agent login`, never on an API key from Boathouse's environment.
+ * The session's scrubbed env (childEnv), minus every CURSOR_* variable: the CLI runs on the owner's own `cursor-agent login`, never on an API key from Tabs' environment.
  * Under the test seam HOME is a temp dir.
  */
 export function cursorEnv(base: Record<string, string | undefined>): Record<string, string> {

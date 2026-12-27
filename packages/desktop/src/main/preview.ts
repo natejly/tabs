@@ -12,7 +12,7 @@ import { isHtmlSession } from './htmlPages'
 /**
  * Hardening for the Preview <webview> (renderer/components/Preview.tsx). The page is untrusted dev-server content:
  * no preload or node, sandboxed, its own cookie-less in-memory partition, every permission and download refused,
- * navigation off loopback goes to the default browser, and it cannot call the Boathouse server.
+ * navigation off loopback goes to the default browser, and it cannot call the Tabs server.
  * A preview a Bot opened lives in its own partition (agentPartition), always strict and on a dead proxy (previewGuard.ts): off-loopback navigation and redirects are CANCELLED (never handed to the
  * default browser), window.open is denied, and every request, including subresources, fetch, XHR and WebSocket, goes only to a host:port the owner approved for the Bot. The owner's Preview partitions are not touched by that.
  */

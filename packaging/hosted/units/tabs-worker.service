@@ -13,7 +13,7 @@ StartLimitIntervalSec=0
 [Service]
 User=tabs-work
 Group=tabs-work
-Environment=BOATHOUSE_DATA_ROOT=/home/tabs-work/.boathouse
+Environment=TABS_DATA_ROOT=/home/tabs-work/.boathouse
 Environment=PATH=/home/tabs-work/.local/bin:/usr/local/bin:/usr/bin:/bin
 WorkingDirectory=/home/tabs-work
 ExecStartPre=+/usr/local/sbin/tabs-server precheck

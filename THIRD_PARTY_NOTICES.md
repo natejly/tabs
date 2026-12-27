@@ -6,7 +6,7 @@ Parts of `packages/desktop/src/renderer/src/ui/` port behaviour and accessibilit
 [Astryx](https://github.com/meta/astryx) (`@astryxdesign/core`), taken at commit
 `484f7afb` (shallow clone, 2026-11-17). Each ported file names its source paths in a header comment.
 No StyleX, no Astryx package dependency: the logic is rewritten for React 18 and styled with
-Boathouse's own CSS and tokens.
+Tabs' own CSS and tokens.
 
 ```
 MIT License

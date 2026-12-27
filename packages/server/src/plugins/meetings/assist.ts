@@ -1,4 +1,4 @@
-import type { MeetingAssistEvent, MeetingAssistKind } from '@boathouse/protocol'
+import type { MeetingAssistEvent, MeetingAssistKind } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { NO_DASHES } from '../../prompt.js'
 import { getRetrieval } from '../retrieval/filesearch.js'

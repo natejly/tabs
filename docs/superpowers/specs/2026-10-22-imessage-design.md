@@ -1,6 +1,6 @@
 # iMessage (read and send on the owner's Mac)
 
-Status: design, 2026-10-22, revised after the builder check. Base branch: `swarm-integration` (it has apps, outbox, tool policy, the Google plugin and `bridge.ts`); the `build` worktree has none of those. It builds on the plugin hooks, the Apps page and the Google outbox send hold (`2026-10-21-apps-google-mcp-design.md`), and the local-exec daemon (`packages/daemon`). Reference: Boathouse's "Use Messages: lets the Bot read and send texts on this Mac", with Send Without Asking and Allowed recipients.
+Status: design, 2026-10-22, revised after the builder check. Base branch: `swarm-integration` (it has apps, outbox, tool policy, the Google plugin and `bridge.ts`); the `build` worktree has none of those. It builds on the plugin hooks, the Apps page and the Google outbox send hold (`2026-10-21-apps-google-mcp-design.md`), and the local-exec daemon (`packages/daemon`). Reference: Tabs' "Use Messages: lets the Bot read and send texts on this Mac", with Send Without Asking and Allowed recipients.
 
 Size: medium, about 2.5-3.5 engineer-days, roughly 1500-2000 lines plus tests. Largest and riskiest part is the daemon `imsg.ts` (sqlite3 runner, `attributedBody` decoder, osascript, permission probe, fixture-schema tests). The server plugin is mostly copy-adapt from `plugins/google/outbox.ts`. Depends on the widgets framework and the apps/outbox work being on the base branch.
 
@@ -65,7 +65,7 @@ type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_con
 - **Daemon policy.** `executor.ts` maps frame types to `LocalAction` and every frame passes `decide(ACTION[f.type], f.authorizedBy, settings)`. Add two `LocalAction`s, `read-messages` and `send-message`, map `imsg` ops to them (`send` to `send-message`, the rest to `read-messages`; the `ACTION` map's `satisfies` is updated). `DEFAULT_LOCAL_SETTINGS`: `read-messages: 'allow'` (the owner enabling the plugin for an agent is the consent), `send-message: 'ask'`, which refuses any frame whose `authorizedBy` is not `'approval'`. The existing halt check in `executor.handle` also applies; `process.platform !== 'darwin'` returns `not_macos`.
 - **How an allow-listed send passes that gate.** The server always stamps `authorizedBy: 'approval'` on a `send` frame, because it sends only after either an owner approval or a hold the owner saw and could cancel for a recipient the owner explicitly allow-listed. The daemon's `send-message` policy is not loosened; a `standing` send frame is refused.
 - The daemon audit gets `imsg` entries with op, row count and byte count only.
-- **Server transport.** The plugin calls `ctx.bridge.request(frame, {signal, timeoutMs, onFrame})` (`bridge.ts`, as `tools/host.ts` does). It is a queue-and-poll bridge: 30 s pickup timeout, then the per-op timeout above; no daemon yields `OFFLINE_MESSAGE`; a `refused` frame is mapped to a typed tool error. A small helper in the plugin turns the `imsg` response into `data` or a thrown typed error. No daemon connected gives status `needs_connection` with "Open Boathouse on your Mac".
+- **Server transport.** The plugin calls `ctx.bridge.request(frame, {signal, timeoutMs, onFrame})` (`bridge.ts`, as `tools/host.ts` does). It is a queue-and-poll bridge: 30 s pickup timeout, then the per-op timeout above; no daemon yields `OFFLINE_MESSAGE`; a `refused` frame is mapped to a typed tool error. A small helper in the plugin turns the `imsg` response into `data` or a thrown typed error. No daemon connected gives status `needs_connection` with "Open Tabs on your Mac".
 
 ### Plugin: `plugins/imessage`
 
@@ -74,7 +74,7 @@ type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_con
   collections: ['imessage_recipients'], outbound: ['messages_send'], untrusted: ['messages_threads', 'messages_read', 'messages_search'] }
 ```
 
-- **Which process needs permission.** The daemon is a detached `node --import tsx` child of the Electron app, and macOS attributes Full Disk Access, Automation and Contacts to the responsible parent, the Electron app, not to `node`. So the owner grants them to the desktop app. `desktop/src/main/daemon.ts` passes `BOATHOUSE_HOST_APP=<app.getName()>` in the daemon's env; the `status` op returns it as `hostApp`, and the fix-it card prints that real name ("Boathouse" in a packaged build, "Electron" in dev). The card also says macOS may ask to reopen the app after the grant; **Check again** spawns a fresh `sqlite3`, so it turns green once the grant is live. No signed helper binary in v1.
+- **Which process needs permission.** The daemon is a detached `node --import tsx` child of the Electron app, and macOS attributes Full Disk Access, Automation and Contacts to the responsible parent, the Electron app, not to `node`. So the owner grants them to the desktop app. `desktop/src/main/daemon.ts` passes `TABS_HOST_APP=<app.getName()>` in the daemon's env; the `status` op returns it as `hostApp`, and the fix-it card prints that real name ("Tabs" in a packaged build, "Electron" in dev). The card also says macOS may ask to reopen the app after the grant; **Check again** spawns a fresh `sqlite3`, so it turns green once the grant is live. No signed helper binary in v1.
 - **`status(ctx)`.** Not macOS-capable (no daemon, daemon not on darwin) → `needs_connection`, with the hint "Not available on this platform" unless an online daemon reports `platform: 'darwin'` and the iMessage capability (a status check, not a slot: `2026-10-22-capability-slots-design.md`). Otherwise the cached result of `op: 'status'`:
   - `ready`;
   - `error` with `no_full_disk_access` or `no_automation`, which Apps renders as a fix-it card (see Desktop).
@@ -152,7 +152,7 @@ The only mechanism is the one in `2026-10-22-widgets-design.md`: a `widget` entr
   - **Allowed recipients editor**: a list with label, handle, and a **Send without asking** switch; **Add** takes a name or number and resolves it through `contacts_find`; trash icon removes. Under the switch: "Texts still wait 90 seconds so you can cancel."
   - The usual **Used by** and tool policy rows. `messages_send` shows the "sends outside" tag.
 - **Onboarding.** Turning Messages on for an agent from Apps (or the Bot suggesting it) opens the permission card first. The switch stays on, but the app shows "Needs permission" until `status` is ready. There is no separate wizard.
-- **Non-Mac or no daemon.** The card is greyed with "Needs Boathouse running on your Mac" (the product name in UI copy; the fix-it card uses `hostApp`). No fix-it button.
+- **Non-Mac or no daemon.** The card is greyed with "Needs Tabs running on your Mac" (the product name in UI copy; the fix-it card uses `hostApp`). No fix-it button.
 
 ### Security
 
@@ -233,7 +233,7 @@ The SQL text, the `attributedBody` decoder internals, the exact bubble styling w
 
 ## Decisions from the builder check
 
-1. **Which process gets permissions.** The desktop (Electron) app, as the responsible parent of the daemon. Desktop passes its name in `BOATHOUSE_HOST_APP`; `status` returns `hostApp`; the card prints it. No signed helper. User-facing product name stays "Boathouse" (package names say boathouse, which is not shown to the owner).
+1. **Which process gets permissions.** The desktop (Electron) app, as the responsible parent of the daemon. Desktop passes its name in `TABS_HOST_APP`; `status` returns `hostApp`; the card prints it. No signed helper. User-facing product name stays "Tabs" (package names say boathouse, which is not shown to the owner).
 2. **Allow-listed send vs the daemon gate.** Two new `LocalAction`s: `read-messages` (default allow) and `send-message` (default ask). Every send frame carries `authorizedBy: 'approval'` (an approval, or the owner's allow-list plus a visible, cancellable hold). The daemon gate is not weakened.
 3. **Per-recipient skip.** Optional `ToolDef.prepare` and `ToolDef.skipApproval` hooks in `loop.ts`; `approvals.gate` is unchanged. Not a distinct surface.
 4. **Widgets.** The widgets spec's entry kind is authoritative; the tool-result `widget` field and canvas fallback are dropped. The draft widget is dropped in favour of the approval and outbox cards. The widgets framework must be on the base branch first.
@@ -243,4 +243,4 @@ The SQL text, the `attributedBody` decoder internals, the exact bubble styling w
 8. **Tainted turn.** Always asks, even after the owner said "text Sam hi" following a read. Accepted: one tap, and the safe default.
 9. **Audit redaction.** Optional `ToolDef.auditInput` used by the `tool_call` and `approval_requested` audit lines; the approval card still shows the full text.
 
-Contradictions fixed: `ctx.local` replaced by `ctx.bridge.request` and the `imsg` frame added to both protocol unions; `imsg` mapped into `LocalAction`/`ACTION`; `x-apple.systempreferences:` via IPC; "Boathouse" resolved through `hostApp`; audit bodies; approval skip hook; widget mechanism; `imessage_outbox` now carries `tAgentId`, `entryId` and the `sending` state; halt uses `ctx.settings.get().halted`.
+Contradictions fixed: `ctx.local` replaced by `ctx.bridge.request` and the `imsg` frame added to both protocol unions; `imsg` mapped into `LocalAction`/`ACTION`; `x-apple.systempreferences:` via IPC; "Tabs" resolved through `hostApp`; audit bodies; approval skip hook; widget mechanism; `imessage_outbox` now carries `tAgentId`, `entryId` and the `sending` state; halt uses `ctx.settings.get().halted`.

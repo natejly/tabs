@@ -1,4 +1,4 @@
-import { CODE_ENGINES, SCRATCH_REPO, type CodeScratchStartRes } from '@boathouse/protocol'
+import { CODE_ENGINES, SCRATCH_REPO, type CodeScratchStartRes } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'

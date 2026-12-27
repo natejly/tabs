@@ -1,4 +1,4 @@
-# Claude in Chrome: research notes for Boathouse browser control
+# Claude in Chrome: research notes for Tabs browser control
 
 Researched 2026-10-25 from public docs, help-center articles and Anthropic blog posts. Anything not sourced is marked **Unknown**. Anthropic renamed the product from "Claude for Chrome" to "Claude in Chrome", and the help center now uses both names.
 
@@ -65,18 +65,18 @@ Researched 2026-10-25 from public docs, help-center articles and Anthropic blog 
 - The internal protocol between extension, native host and bridge, and the probe and classifier models.
 - Whether reading a page (as opposed to acting on it) needs a site permission. The docs say "browse, click, and type" are controlled per site [S1] but give no detail.
 
-## What Boathouse borrows, and where it differs
+## What Tabs borrows, and where it differs
 
-| Claude in Chrome | Boathouse "Your Chrome" (`chromectl` plugin + Boathouse extension) |
+| Claude in Chrome | Tabs "Your Chrome" (`chromectl` plugin + Tabs extension) |
 |---|---|
-| Dedicated, colored tab group; tools reject tabs outside it | Same: a "Boathouse" group (orange). Commands for tabs outside it are refused. |
+| Dedicated, colored tab group; tools reject tabs outside it | Same: a "Tabs" group (orange). Commands for tabs outside it are refused. |
 | `debugger` for input and screenshots, `scripting` for reading | Same split. Trusted CDP input events, and `executeScript` for read_page, find and get_text. |
 | A11y tree with `ref_N` ids, `find` by natural language | A tree of interactive elements with refs. `find` is a substring match (no LLM call). |
-| Per-site allow: once, always, or decline | Server-side allowlist of registrable domains. Acting on, or navigating to, a site not on the list goes to Boathouse's approval card, and approving adds the site. The extension popup can allow or remove sites. |
+| Per-site allow: once, always, or decline | Server-side allowlist of registrable domains. Acting on, or navigating to, a site not on the list goes to Tabs' approval card, and approving adds the site. The extension popup can allow or remove sites. |
 | Always asks: sensitive input, downloads, authorizations | Always asks (`destructive`): clicks classified as payment, send or login, and typing into a password field. This reuses and extends `classifyControl` from the computer plugin. |
-| Autonomy modes | Boathouse's existing surface modes on a new `browser` surface. `skipApproval` waives the card on allowed sites only on attended owner turns. The core loop still asks on routines, subagents and tainted cases. |
+| Autonomy modes | Tabs' existing surface modes on a new `browser` surface. `skipApproval` waives the card on allowed sites only on attended owner turns. The core loop still asks on routines, subagents and tainted cases. |
 | Probes on tool results | A heuristic guard (`ponytail:`) flags instruction-like page text, adds a warning and writes to the audit log. Page content also taints the turn (`untrusted`), so outbound tools such as email asks the owner afterwards. Hidden and aria-hidden elements and password values are left out of reads. |
-| Action classifier vs original request | Not built. Boathouse's auto-review and the danger list cover part of this. Possible follow-up. |
-| Native messaging + bridge for Claude Code | The extension holds an authenticated WebSocket to the Boathouse server (capture token), so no native host is needed. Claude Code reaches the same tool through an owner-only MCP endpoint (`/api/chromectl/mcp`). Asks for MCP calls appear in an extension-owned popup window, which the page cannot click. |
+| Action classifier vs original request | Not built. Tabs' auto-review and the danger list cover part of this. Possible follow-up. |
+| Native messaging + bridge for Claude Code | The extension holds an authenticated WebSocket to the Tabs server (capture token), so no native host is needed. Claude Code reaches the same tool through an owner-only MCP endpoint (`/api/chromectl/mcp`). Asks for MCP calls appear in an extension-owned popup window, which the page cannot click. |
 | Side panel chat | Built (`clients/browser-extension/sidepanel.js`). Chat uses the same transcript; and the extension side panel has chat, connection state, Stop/Resume and site controls. |
 | Stop | A trusted-click "Stop" pill in each controlled tab (closed shadow root), plus Stop in the popup. Stopped refuses every command until Resume. |

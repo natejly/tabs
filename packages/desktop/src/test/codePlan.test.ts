@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { cardModel } from '../renderer/src/plugins/claude-code/cardModel'
 import { statusOf, type StatusSrc } from '../renderer/src/plugins/claude-code/status'
 import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoHead, todoSummary, todosFrom, todosIdle, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'

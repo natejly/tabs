@@ -1,5 +1,5 @@
 import { clipboard } from 'electron'
-import { SEARCH_ENGINES } from '@boathouse/protocol'
+import { SEARCH_ENGINES } from '@tabs/protocol'
 import { parseSuggestions, suggestUrl } from '../shared/searchSuggest'
 
 /**

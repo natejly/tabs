@@ -1,4 +1,4 @@
-import type { WorkflowRunRow, WorkflowRunView, WorkflowServer, WorkflowsView } from '@boathouse/protocol'
+import type { WorkflowRunRow, WorkflowRunView, WorkflowServer, WorkflowsView } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { req } from '../../api'
 import { useApp } from '../../context'

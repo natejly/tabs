@@ -11,7 +11,7 @@ import { showChat } from '../stage'
 const DIR = mkdtempSync(join(tmpdir(), 'audio-e2e-')), GO = join(DIR, 'go'), MODEL = join(DIR, 'model.bin')
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), '../../../server/src/plugins/transcription/fakewhisper.sh')
 copyFileSync(FAKE, join(DIR, 'ffmpeg')); chmodSync(join(DIR, 'ffmpeg'), 0o755)
-Object.assign(process.env, { BOATHOUSE_WHISPER_CLI: FAKE, FAKE_WHISPER_GO: GO, PATH: `${DIR}${delimiter}${process.env.PATH}` })
+Object.assign(process.env, { TABS_WHISPER_CLI: FAKE, FAKE_WHISPER_GO: GO, PATH: `${DIR}${delimiter}${process.env.PATH}` })
 { const b = Buffer.alloc(1_000_001); b.writeUInt32LE(0x67676d6c, 0); writeFileSync(MODEL, b) } // looks like a whisper.cpp model file
 
 test.use({ loopback: false }) // its own worker, so the server is started with the environment above

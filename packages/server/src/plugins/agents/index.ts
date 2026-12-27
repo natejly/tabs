@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { knownEngine, type Crew } from '@boathouse/protocol'
+import { knownEngine, type Crew } from '@tabs/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
 import { log } from '../../log.js'

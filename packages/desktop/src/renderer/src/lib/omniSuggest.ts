@@ -1,4 +1,4 @@
-import { SEARCH_ENGINES, type OwnerSite, type SearchEngineId } from '@boathouse/protocol'
+import { SEARCH_ENGINES, type OwnerSite, type SearchEngineId } from '@tabs/protocol'
 import { searchUrl, webTarget } from '../../../shared/webUrl'
 
 /**

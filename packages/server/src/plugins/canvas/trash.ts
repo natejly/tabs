@@ -1,4 +1,4 @@
-import type { Canvas, TrashItem } from '@boathouse/protocol'
+import type { Canvas, TrashItem } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { TRASH_DAYS } from '../files/disk.js'
 import { clearRefresh, linkOf } from './live.js'

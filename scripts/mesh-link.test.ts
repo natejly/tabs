@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { link, parseArgs } from './mesh-link.js'
 
-const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
+const ENV = { TABS_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
 
 test('parseArgs: url and code are required, flags parse, junk is refused', () => {

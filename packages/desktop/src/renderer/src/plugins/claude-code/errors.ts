@@ -1,4 +1,4 @@
-import { CODE_LOCAL_MACHINE } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE } from '@tabs/protocol'
 import { shownError } from '../../lib/visibility'
 
 /** What went wrong with a coding session, in plain words, for the owner. Dev mode keeps the raw text (shownError). The coding tab is the developer's own surface, so a cause we can name is named. */

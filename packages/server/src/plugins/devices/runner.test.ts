@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { WebSocket } from 'ws'
-import type { Entry, PairCompleteResponse } from '@boathouse/protocol'
+import type { Entry, PairCompleteResponse } from '@tabs/protocol'
 import { enroll } from '../../../../daemon/src/join.js'
 import { machineId } from '../../../../daemon/src/machine-id.js'
 import { checkDevice, loadServers } from '../../../../daemon/src/servers.js'
@@ -277,7 +277,7 @@ test('strict: the daemon of a paired runner joins, connects and runs a coding se
     const { deviceToken } = loadServers(join(home, 'data'))[0]!
     assert.equal(r.ctx.store<{ id: string; scope?: string }>('devices').get(id)?.scope, 'runner')
     // The real daemon, as another account of this computer starts it: its own home and data folder, and no server of its own.
-    daemon = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../../../../daemon/src/main.ts', import.meta.url))], { cwd: fileURLToPath(new URL('../../../../daemon', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: home, BOATHOUSE_DATA_ROOT: join(home, 'data'), BOATHOUSE_SERVER_URL: url } })
+    daemon = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../../../../daemon/src/main.ts', import.meta.url))], { cwd: fileURLToPath(new URL('../../../../daemon', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: home, TABS_DATA_ROOT: join(home, 'data'), TABS_SERVER_URL: url } })
     for (const out of [daemon.stdout!, daemon.stderr!]) out.on('data', (d) => { said += d })
     await waitFor(() => daemon!.exitCode !== null || r.ctx.bridge.listMachines().some((m) => m.machineId === id && m.online))
     assert.equal(daemon.exitCode, null, said)

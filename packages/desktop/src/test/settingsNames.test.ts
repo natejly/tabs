@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SETTINGS_PAGE_LABELS, SETTINGS_PATHS, SETTINGS_WHERE, type SettingsPageId } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, SETTINGS_PATHS, SETTINGS_WHERE, type SettingsPageId } from '@tabs/protocol'
 import { ADVANCED_PAGES, SETTINGS_PAGES, botsWithOwnLevel } from '../renderer/src/lib/nav'
 
 const SRC = path.join(import.meta.dirname, '..')

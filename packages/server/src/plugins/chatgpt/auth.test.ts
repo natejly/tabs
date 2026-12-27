@@ -10,7 +10,7 @@ import { browser, clientFor, planModels, readFlag, signIn, signOut } from './ses
 import { forgetPlan, planHooks } from './session.js'
 
 const ISSUER = 'https://auth.openai.com'
-const CLIENT = 'boathouse-test-client'
+const CLIENT = 'tabs-test-client'
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
 const ACCESS = 'access-token-value-one'
 const REFRESH = 'refresh-token-value-one'

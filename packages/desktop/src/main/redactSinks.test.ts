@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { rememberSecret } from '@boathouse/protocol/redact'
+import { rememberSecret } from '@tabs/protocol/redact'
 import { crashDialogText, reportCrash, type CrashDeps } from './crashes'
 import { notificationFor, redactLines } from './logic'
 

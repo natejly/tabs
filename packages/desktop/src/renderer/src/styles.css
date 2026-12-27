@@ -1,5 +1,5 @@
 /*
- * Boathouse design system.  Default theme is dark; [data-theme='light'] on <html> switches.
+ * Tabs design system.  Default theme is dark; [data-theme='light'] on <html> switches.
  *
  * TOKENS (contract): --bg --surface --surface-2 --surface-hover --border --border-strong
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
@@ -1300,7 +1300,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
 .pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
 .pb[data-off], .pb[data-off] * { animation-play-state: paused !important; }
-/* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
+/* Tabs mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
 .rail .pb > svg,

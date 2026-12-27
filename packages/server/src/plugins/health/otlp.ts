@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import os from 'node:os'
-import type { TelemetrySettings } from '@boathouse/protocol'
+import type { TelemetrySettings } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { recentErrors } from '../../errors.js'
 import { log } from '../../log.js'

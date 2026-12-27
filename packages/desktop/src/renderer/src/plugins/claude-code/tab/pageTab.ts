@@ -1,4 +1,4 @@
-import type { CodeMediaRef, CodeSession } from '@boathouse/protocol'
+import type { CodeMediaRef, CodeSession } from '@tabs/protocol'
 import { openItem, stageGet } from '../../../lib/stage'
 
 /** One html_render page as its own Stage tab beside the session: ref `render:<session>:<media id>`, a `codeview`. */

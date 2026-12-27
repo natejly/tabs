@@ -1,6 +1,6 @@
 // Pure helpers for the canvas: scheme (no electron import: tests load this directly).
-import { CODE_PAGE_BYTES } from '@boathouse/protocol'
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import { CODE_PAGE_BYTES } from '@tabs/protocol'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import { createHash } from 'node:crypto'
 import { PAGE_STUB } from '../shared/canvasFrame'
 export const CANVAS_CSP =

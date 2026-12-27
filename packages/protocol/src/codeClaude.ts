@@ -18,7 +18,7 @@ export interface CodeCaps {
   at: number
 }
 
-/** Claude Code's own permission modes Boathouse runs. bypassPermissions and auto are never passed: both approve calls without Boathouse's gate. */
+/** Claude Code's own permission modes Tabs runs. bypassPermissions and auto are never passed: both approve calls without Tabs' gate. */
 export const CODE_CC_MODES = ['default', 'acceptEdits', 'plan', 'dontAsk'] as const
 export type CodeCcMode = (typeof CODE_CC_MODES)[number]
 export const CODE_CC_MODE_LABELS: Record<CodeCcMode, string> = { default: 'Normal', acceptEdits: 'Auto-accept edits', plan: 'Plan mode', dontAsk: "Don't ask" }

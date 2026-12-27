@@ -1,5 +1,5 @@
 import { session } from 'electron'
-import type { CopyLoginsResult } from '@boathouse/protocol'
+import type { CopyLoginsResult } from '@tabs/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { checkRequest, candidatesOf, payloadFor, wipe } from './botLoginCopyLogic'
 import { ownerSavedLogins } from './chromeOwner'

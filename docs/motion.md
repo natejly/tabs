@@ -32,7 +32,7 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 - Rows and cards light up only with `--hv-card` or `--hv-fill`, never another colour (G-18). No layout shift and no cursor change. Inputs get no hover border.
 - Icon-only buttons answer with their glyph (180ms, holds while hovered): it grows to 1.1; a gear turns, a plus spins, Send lifts, a chevron or arrow leans its way. Not on disabled, busy, stop or warning icons, and not on keyboard focus.
 - Anything that moves on hover or press sits in `@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)` under `html:not([data-motion-off]):not([data-lowfx])`. Keyboard focus shows the ring and highlight at once, with no movement.
-- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `BOATHOUSE_LOWFX=1` or `0` forces it.
+- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `TABS_LOWFX=1` or `0` forces it.
 
 ## Variables
 

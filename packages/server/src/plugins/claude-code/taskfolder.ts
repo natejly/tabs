@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeProjectRepo, CodeRepo, CodeTaskRepo } from '@boathouse/protocol'
+import type { CodeProjectRepo, CodeRepo, CodeTaskRepo } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import { prune } from './checkpoint.js'
 import { BRANCH_NAME, addWorktree, git, removeWorktree, resolveBase } from './git.js'

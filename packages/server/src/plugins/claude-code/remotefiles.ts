@@ -1,4 +1,4 @@
-import { CODE_ATTACH_LIMITS as L } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { isSecretPath, rankFiles } from './attach.js'

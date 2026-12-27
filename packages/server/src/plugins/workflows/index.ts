@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { WorkflowsView } from '@boathouse/protocol'
+import type { WorkflowsView } from '@tabs/protocol'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { denyCli, denyNonApp, denyNonOwner } from '../../auth.js'
@@ -20,8 +20,8 @@ interface State { engine: Engine; loader: Loader }
 const states = new CtxWeakMap<State>()
 const st = (ctx: Ctx): State => states.get(ctx) ?? (() => { throw new Error('Workflows are not started') })()
 const on = (ctx: Ctx): boolean => ctx.settings.get().workflowsEnabled === true
-/** `BOATHOUSE_WORKFLOWS` moves the folder; the default sits in the data root. */
-export const folderOf = (ctx: Ctx): string => process.env.BOATHOUSE_WORKFLOWS || path.join(ctx.cfg.dataRoot, 'workflows')
+/** `TABS_WORKFLOWS` moves the folder; the default sits in the data root. */
+export const folderOf = (ctx: Ctx): string => process.env.TABS_WORKFLOWS || path.join(ctx.cfg.dataRoot, 'workflows')
 
 const startIn = z.object({ workflow: z.string().min(1).max(64), version: z.string().max(64).optional(), input: z.unknown().optional(), key: z.string().min(1).max(200).optional() })
 const signalIn = z.object({ name: z.string().min(1).max(100), value: z.unknown().optional() })

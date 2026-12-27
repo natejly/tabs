@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { uid } from '../../util.js'

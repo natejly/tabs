@@ -2,7 +2,7 @@ import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
 import { useApp } from '../context'
 import { openItem, openPanel } from '../lib/stage'
-import type { ThreadInfo } from '@boathouse/protocol'
+import type { ThreadInfo } from '@tabs/protocol'
 import type { MenuItem } from '../ui'
 import { t } from '../../../shared/i18n'
 

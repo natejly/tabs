@@ -74,10 +74,10 @@ async function coldOnce() {
     cwd: desktopDir,
     env: isolated({
       PORT: String(port),
-      BOATHOUSE_DATA_ROOT: join(dir, 'data'),
-      BOATHOUSE_FAKE_PROVIDER: '1',
-      BOATHOUSE_NO_DAEMON: '1',
-      BOATHOUSE_NO_FOCUS: '1',
+      TABS_DATA_ROOT: join(dir, 'data'),
+      TABS_FAKE_PROVIDER: '1',
+      TABS_NO_DAEMON: '1',
+      TABS_NO_FOCUS: '1',
     }),
   })
   try {
@@ -171,9 +171,9 @@ async function serverPhase() {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: isolated({
       PORT: String(port),
-      BOATHOUSE_DATA_ROOT: data,
-      BOATHOUSE_FAKE_PROVIDER: '1',
-      BOATHOUSE_FAKE_SCRIPT: script,
+      TABS_DATA_ROOT: data,
+      TABS_FAKE_PROVIDER: '1',
+      TABS_FAKE_SCRIPT: script,
     }),
   })
   let log = ''

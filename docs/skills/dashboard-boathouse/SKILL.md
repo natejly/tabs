@@ -1,9 +1,9 @@
 ---
 name: dashboard-boathouse
-description: Match Boathouse canvas style: reuse the desktop app's own fonts, dark/light colors, radii, and 4px spacing so a canvas feels native. Use when the owner wants it to look like the app.
+description: Match Tabs canvas style: reuse the desktop app's own fonts, dark/light colors, radii, and 4px spacing so a canvas feels native. Use when the owner wants it to look like the app.
 ---
 
-# Dashboard style: Match Boathouse
+# Dashboard style: Match Tabs
 
 Use when the canvas should look like part of the app: same neutrals, same restrained accent, same radii and spacing. The app is flat, dense but calm, and dark-first; follow its own UI rules: no gradients or glow, no emoji ornament, no filler copy, no generated icons, one plain version per surface.
 

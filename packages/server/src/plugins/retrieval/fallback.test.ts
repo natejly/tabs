@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { featureOf } from '@boathouse/protocol'
+import { featureOf } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { payerOf } from '../../usage.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

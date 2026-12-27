@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeF
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { APP_PROFILES, HOME_SECRETS } from '@boathouse/protocol'
+import { APP_PROFILES, HOME_SECRETS } from '@tabs/protocol'
 import { deniedCommand, deniedPath } from './deny.js'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'deny-home-')))
@@ -30,7 +30,7 @@ test('linux credential stores are denied', () => {
 // ---- the refusal text: the data folder gets an actionable one, everything else keeps the generic text ----
 import { createExecutor } from './executor.js'
 import { commandDenial, DENIED_COMMAND, DENIED_DATA_ROOT, DENIED_PATH } from './deny.js'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 
 test('a command naming the data folder is refused with the library_export text; other denials keep the generic one', () => {
   const lib = `${data}/library/3f9a8c1e-4b2d-4c7a-9e51-0a1b2c3d4e5c/Econ Memo.docx`

@@ -1,4 +1,4 @@
-import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type HostLoad, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
+import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type HostLoad, type UcHelloRequest, type UcPollResponse } from '@tabs/protocol'
 import { describeError } from './errors.js'
 
 export interface SseEvent { event: string; data: string }

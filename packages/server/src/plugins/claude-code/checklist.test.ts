@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { codeChecklist, type CodeEvent } from '@boathouse/protocol'
+import { codeChecklist, type CodeEvent } from '@tabs/protocol'
 import { openTodos } from './handoff.js'
 import { capEventInput } from './plan.js'
 
