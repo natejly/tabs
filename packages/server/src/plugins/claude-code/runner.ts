@@ -263,6 +263,8 @@ const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesBy
 /** finish('idle') is waiting for its end checkpoint: out of `livesOf` but still reading `running`, so a stop has to find it here and replace that idle. */
 const sealingByCtx = new CtxWeakMap<Map<string, Live>>()
 const sealingOf = (ctx: Ctx): Map<string, Live> => sealingByCtx.get(ctx) ?? (sealingByCtx.set(ctx, new Map()), sealingByCtx.get(ctx)!)
+/** The record such a session's idle is about to be saved from. It is not `liveRec` any more, but it has not ended either: `stop` still acts on it, and a change made only to the stored copy is written over. */
+export const sealingRec = (ctx: Ctx, id: string): Rec | undefined => sealingOf(ctx).get(id)?.rec
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
 /** A new turn begins: fresh turn id, remember the brief. */

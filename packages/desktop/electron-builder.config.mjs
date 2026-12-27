@@ -64,7 +64,7 @@ export default {
   },
   // Unpacked and unsigned, for this machine: `pnpm install-local` copies it to ~/.local/opt/Tabs and writes the launcher entry. No auto-update.
   linux: { target: [{ target: 'dir' }], executableName: 'tabs', icon: 'build/icon.png', category: 'Office' },
-  // Update feed: electron-builder writes latest-mac.yml (or beta-mac.yml when the app version has a -beta.N suffix; the channel comes from the version) next to the zip. The zip target above is required by electron-updater's MacUpdater.
+  // Update feed: electron-builder writes latest-mac.yml next to the zip, for a -beta.N version too: with the GitHub provider it does not take the feed's name from the version. The zip target above is required by electron-updater's MacUpdater.
   // Private repo: the app reads releases with BOATHOUSE_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
   // (publish: never is passed by `pnpm package`).
   publish: [{ provider: 'github', owner: 'natejly', repo: 'tabs', private: true }],

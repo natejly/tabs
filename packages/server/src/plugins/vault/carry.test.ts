@@ -11,7 +11,7 @@ import { createCtx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { redact } from '../../redact.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { snapshots } from '../backup/engine.js'
+import { backup, listFiles, snapshots } from '../backup/engine.js'
 import { deps as backupDeps, localBackups } from '../backup/index.js'
 import type { KeyStore } from '../backup/crypto.js'
 import { copiedLogins, signOutEverywhere } from '../boathouse-browser/copy.js'
@@ -98,6 +98,19 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
     assert.equal(r.status, 'ok', JSON.stringify(r))
     return r as { status: string; message?: string; snapshot: string }
   }
+  /** A snapshot of a damaged database, as versions before the check of the copy made them. A run refuses now, but those are still there to restore. Returns what that run said. */
+  const backUpDamaged = async (table: string) => {
+    await backUp()
+    damage(old.ctx, old.root, table)
+    const now = (await api(old.ctx)('POST', '/run', {})).json.lastRuns.local
+    assert.deepEqual([now.status, now.message, now.snapshot], ['error', 'The database may be damaged, so nothing was backed up. Earlier backups are kept.', undefined])
+    const lines: string[] = [], db = path.join(tmp, 'damaged.db')
+    const values = await vault.backupSecrets!(old.ctx, (l) => void lines.push(l))
+    await old.ctx.db.backup(db)
+    const { snapshot } = await backup(repo(), keyStore.get(`${repoId()}.passphrase`)!, old.root, db, listFiles(old.root, []), values && { [vault.id]: values })
+    assert.equal(snapshots(repo())[0], snapshot)
+    return lines.join(' ')
+  }
   /** The first Mac is gone: its Keychain items and the backup key it kept go with it. */
   const newMac = () => { kc.items.clear(); keyStore.clear(); resetKeys() }
   const dest = path.join(tmp, 'restored')
@@ -116,7 +129,7 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
     password: fieldsOf(c, byName(c, 'site')!).password, card: fieldsOf(c, byName(c, 'visa')!).number,
     login: secretsFor(c, bot, 'https://example.com')[0]?.password, cookie: openWeb(c, bot, 'example.com')[0]?.value,
   })
-  return { kc, tmp, ctx: old.ctx, root: old.root, bot, dest, repo, api, fresh, fill, fillVault, fillBot, shareWeb, boxKey, rename, backUp, newMac, restore, start, opened }
+  return { kc, tmp, ctx: old.ctx, root: old.root, bot, dest, repo, api, fresh, fill, fillVault, fillBot, shareWeb, boxKey, rename, backUp, backUpDamaged, newMac, restore, start, opened }
 }
 // What a backup says. The vault's lines start with "The" (no entry opens) or "Some of the".
 const NO_KEY = "can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them."
@@ -458,8 +471,7 @@ const PART = /^Part of the saved data could not be read, so some passwords, card
 test('a table that cannot be read leaves neither the backup nor the restored folder without the vault key', async (t) => {
   const s = setup(t)
   s.fill()
-  damage(s.ctx, s.root, 'canvas_versions') // nothing to do with the vault
-  assert.match((await s.backUp()).message!, PART)
+  assert.match(await s.backUpDamaged('canvas_versions'), PART) // nothing to do with the vault
   s.newMac()
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
@@ -471,8 +483,7 @@ test('a Touch ID table that cannot be read does not keep the vault key out of th
   const s = setup(t)
   s.fill()
   assert.equal(enroll(s.ctx, crypto.randomBytes(32).toString('base64')), 'new')
-  damage(s.ctx, s.root, 'vault_meta')
-  assert.match((await s.backUp()).message!, PART)
+  assert.match(await s.backUpDamaged('vault_meta'), PART)
   s.newMac()
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
@@ -502,8 +513,7 @@ test('a wrong key that went along because the check was cut short does not stop 
   s.fill()
   const right = s.rename()
   assert.notEqual(vaultKey(s.ctx)!.toString('base64'), right)
-  damage(s.ctx, s.root, 'canvas_versions')
-  await s.backUp()
+  await s.backUpDamaged('canvas_versions')
   s.kc.items.set(nameOf(s.root), right); resetKeys() // moved back
   const { warnings } = await s.restore(s.ctx)
   assert.equal(warnings.length, 1)
