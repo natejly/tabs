@@ -32,6 +32,7 @@ export function writeFile(ctx: Ctx, f: BotFile, author: 'agent' | 'owner', label
 export const BAD_TYPE = 'Only text files (md, txt, csv, json) can be written here. Upload PDF, DOCX, XLSX or images from the Files panel.'
 export const READ_ONLY = 'Binary files are read-only; create a text file instead.'
 export const TOO_LONG = 'This file is too long to edit here. Open it from its folder in another app.'
+export const TOO_LONG_TO_SAVE = 'This text is too long to save here (1 MB at most). Shorten it, or keep the rest in another file.'
 export const refOf = (f: Pick<BotFile, 'agentId' | 'ownerKind'>): OwnerRef => ({ id: f.agentId, shared: !!f.ownerKind })
 
 /** Delete for good: no trash, no history (a revoked source, a deleted Bot). */
@@ -81,7 +82,7 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: '
   const old = files(ctx).byPath(ref, rel)
   const author = by.author ?? 'owner'
   const extra = { ...(by.source ? { source: by.source } : {}), ...(by.delivered ? { delivered: by.delivered } : {}) }
-  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) files(ctx).del(old.id) // a text upload replaces a binary of the same name; to the Trash, as its copy in the folder may be the only one
+  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) files(ctx).del(old.id, by.source) // a text upload replaces a binary of the same name; to the Trash, as its copy in the folder may be the only one
   // Text too big for a text row arrives with its original in the blob store: it is kept like any binary (read-only, excerpt in `text`).
   if ((p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) return old && !old.blobId && old.kind !== 'other' ? writeFile(ctx, { ...old, text: textOk(p.text), ...extra }, author) : createFile(ctx, agentId, rel, p.text, author, by.source, ownerKind, by.delivered ? { delivered: by.delivered } : {})
   if (!old && files(ctx).count(ref) >= caps.files) throw new Error(`At most ${caps.files} files per Bot`)
@@ -135,6 +136,7 @@ export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string
   if (!cur || baseVersion !== cur.version) return undefined
   if (unread(cur)) throw new Error(TOO_LONG) // the editor was given no text, so what it saves is not the file
   if (draft && baseRev !== undefined && baseRev !== cur.updatedAt) return undefined
+  if (draft && Buffer.byteLength(text) > MAX_TEXT) throw new Error(TOO_LONG_TO_SAVE) // a row that long reads as empty: every later save would be refused, a shorter one too
   if (draft) return cur.text === text ? cur : files(ctx).put({ ...cur, text: textOk(text), updatedAt: Math.max(Date.now(), cur.updatedAt + 1) })
   const next = writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
   noteOwnerEdit(ctx, next)

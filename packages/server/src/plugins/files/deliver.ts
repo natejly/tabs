@@ -101,20 +101,22 @@ export async function adoptDelivered(ctx: Ctx, agentId: string, rel: string, by:
 const RETRY_MS = [1_000, 2_000, 4_000] // a refresh that fails to save is retried with backoff; the old copy keeps serving meanwhile
 export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string, attempt = 0): Promise<void> {
   if (ref.shared) return
-  const store = diskFiles(ctx), f = store.get(id), refresh = store.stale(id)
-  const d = f && (f.kind === 'other' && !f.blobId || store.stale(id)) ? byExt(f.name) : undefined
+  const store = diskFiles(ctx), refresh = store.stale(id)
+  /** The row, while its content is still to be read. */
+  const due = () => { const c = store.get(id); return c && c.agentId === ref.id && (c.kind === 'other' && !c.blobId || store.stale(id)) ? c : undefined }
+  const f = due(), d = f && byExt(f.name)
   if (!f || !d || d.kind === 'text' || d.kind === 'csv' || cleanName(f.name) !== f.name) return // (an odd name would land on a different path)
   try {
     const abs = resolveIn(store.ensure(ref), f.path ?? f.name).abs
     const seen = fs.lstatSync(abs, { throwIfNoEntry: false }), bytes = seen && readFileSafe(abs, READ_MAX)
     if (!bytes) return
     await serial(async () => {
-      const cur = store.get(id)
-      if (!cur || (cur.kind !== 'other' || cur.blobId) && !store.stale(id)) return // changed while waiting
+      if (!due()) return // changed while waiting
       const p = await prepare(ctx, ref.id, f.name, bytes)
-      const now = fs.lstatSync(abs, { throwIfNoEntry: false })
-      if (now && !sameState(now, seen)) return void sweep(ctx) // saved again meanwhile: these bytes are old, and that save is read on its own
-      try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name), seen }) } catch (e) { sweep(ctx); throw e }
+      const cur = due(), now = fs.lstatSync(abs, { throwIfNoEntry: false }), same = !now || sameState(now, seen)
+      if (cur && cur.path !== f.path) { sweep(ctx); return void extractAdopted(ctx, ref, id) } // moved meanwhile: read it where it is now
+      if (!cur || !same && !readFileSafe(abs, READ_MAX)?.equals(bytes)) return void sweep(ctx) // saved again meanwhile: these bytes are old, and that save is read on its own (one that was only touched is not)
+      try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name), seen: now ?? seen }) } catch (e) { sweep(ctx); throw e }
     })
   } catch (e) {
     if (refresh && store.stale(id)) { // still stale: try again later, warn only when out of tries
