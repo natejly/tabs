@@ -6,7 +6,7 @@
 
 Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
 
-A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. If a run fails, a card in the Bot's chat says why; no internet or an expired sign-in never switches a routine off. Each routine shows what it used.
+A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. If a run fails or cannot start, a card in the Bot's chat says why; no internet or an expired sign-in never switches a routine off. Each routine shows what it used.
 
 ## Watches, check-ins and heartbeat
 

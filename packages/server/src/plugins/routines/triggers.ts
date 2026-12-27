@@ -12,7 +12,7 @@ import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { carded, clearFailures, flag, onlyReads } from './failures.js'
+import { carded, clearFailures, flag, flagStart, onlyReads } from './failures.js'
 import { doneEvents, heldPayload, holdOf, holds, keepEvent, setGateState, setResume } from './hold.js'
 import { putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -391,11 +391,13 @@ export class Triggers {
       await ctx.loop.sendPrompt({ agentId: r.agentId, messageId: uid(), text: `${r.reminder ?? r.prompt}${event}`, wrapAs: r.name, initiator: 'routine', why: `Routine "${r.name}" ran` })
       putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: 'ok', summary: 'Sent to the chat' })
       doneEvents(ctx, r.id, payload?.refs)
+      clearFailures(ctx, r.id)
     } catch (e) {
       ctx.audit.log('routine_error', r.agentId, { routineId: r.id, error: scrub(errMsg(e)) })
       putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: 'failed', summary: scrub(errMsg(e)) })
       const cur = ctx.scheduler.get(r.id) as Stored | undefined
       if (cur) ctx.scheduler.put({ ...cur, lastResult: { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) } })
+      if (cur) flagStart(ctx, this.notifier, cur, e, scrub(errMsg(e)))
     } finally {
       this.release(r.id)
     }
@@ -438,9 +440,10 @@ export class Triggers {
       const cur = ctx.scheduler.get(r.id) as Stored | undefined
       if (cur?.code && cur.code.destination !== 'new' && cur.code.sessionId !== out.sessionId) ctx.scheduler.put({ ...cur, code: { ...cur.code, sessionId: out.sessionId } })
       const c2 = ctx.scheduler.get(r.id) as Stored | undefined
-      if (c2) ctx.scheduler.put({ ...c2, lastResult: { at: this.now(), outcome: 'reported', text: out.summary } })
+      if (c2) ctx.scheduler.put({ ...c2, ...(autoPaused(c2) ? { state: 'active', errStreak: 0, pausedBy: undefined } : {}), lastResult: { at: this.now(), outcome: 'reported', text: out.summary } })
       putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: out.queued ? 'queued' : 'ok', summary: out.summary })
       doneEvents(ctx, r.id, payload?.refs)
+      clearFailures(ctx, r.id)
     } catch (e) {
       const text = scrub(errMsg(e))
       const skipped = text.startsWith('Skipped')
@@ -448,6 +451,7 @@ export class Triggers {
       putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: skipped ? 'skipped' : 'failed', summary: text })
       const cur = ctx.scheduler.get(r.id) as Stored | undefined
       if (cur) ctx.scheduler.put({ ...cur, lastResult: { at: this.now(), outcome: skipped ? 'rejected' : 'error', text } })
+      if (cur) flagStart(ctx, this.notifier, cur, e, text, !!payload?.refs?.length && payload.group !== 'gate') // a gate script asks again at its next slot
     } finally {
       this.release(r.id)
     }

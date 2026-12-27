@@ -1,6 +1,7 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { NotStarted } from '../claude-code/routinerun.js'
 import { doneEvents, holdOf, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
@@ -23,7 +24,7 @@ export function onlyReads(ctx: Ctx, routineId: string): boolean {
   return rows.every((r) => reads.has(r.n))
 }
 
-interface Options { href?: string; connect?: string; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean }
+interface Options { href?: string; connect?: string; /** A button to the page where the owner fixes it (NAVIGATE in inbox.ts). */ open?: { label: string; to: string }; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean }
 interface Member { name: string; agentId: string; acted?: boolean }
 type Members = Record<string, Member>
 
@@ -38,6 +39,7 @@ const onCard = (ctx: Ctx, item: { id: string }): string[] => {
 function buttons(ctx: Ctx, ids: string[], acted: boolean, o: Options = {}): InboxPublish['actions'] {
   return [
     ...(o.connect ? [{ id: 'connect', label: 'Reconnect', style: 'primary' as const, navigate: `connect:${o.connect}` }] : []),
+    ...(o.open ? [{ id: 'open', label: o.open.label, navigate: o.open.to }] : []),
     ...(o.fix ? [] : [{ id: 'run', label: acted ? 'Run again' : 'Run now' }]),
     // A card with no button is never posted, so the model picker's card needs this one too.
     ...(o.fix || ids.some((x) => holdOf(ctx, x)?.events.length) ? [{ id: 'dismiss', label: 'Dismiss' }] : []),
@@ -68,6 +70,25 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
     })
     if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
+}
+
+const ROUTINES = { label: 'Open routines', to: 'settings:bots' } // the Bot's routines, where the task is edited
+/** What the card says when a run in a coding session did not start, and where to fix it. */
+const STARTS: Record<NotStarted['code'], { reason: string; open?: Options['open'] }> = {
+  project: { reason: 'its project is gone', open: ROUTINES },
+  session: { reason: 'its session was discarded', open: ROUTINES },
+  engine: { reason: 'its coding tool is not ready', open: { label: 'Open Models', to: 'settings:models' } },
+  attended: { reason: 'its coding tool takes work only from you', open: ROUTINES },
+  memory: { reason: 'this computer is low on memory' },
+  busy: { reason: 'its session is busy' },
+}
+
+/** A coding task or crew routine whose run did not start: one card per routine whatever the reason. A busy session is no news: the next slot tries again. Unless there is none (a one-off), or this run was for an event (`held`), which would wait unseen. */
+export function flagStart(ctx: Ctx, notifier: Notifier, r: Stored, e: unknown, text: string, held = false): void {
+  const code = e instanceof NotStarted ? e.code : undefined
+  if (code === 'busy' && !held && r.trigger.kind !== 'once') return
+  const { reason, open } = code ? STARTS[code] : { reason: 'it failed', open: undefined }
+  flag(ctx, notifier, r, 'failed', reason, `${text.replace(/^Skipped: ./, (s) => s.at(-1)!.toUpperCase())}${held ? ' Its event is kept.' : ''}`, { open })
 }
 
 /** Is the shared card for `why` on screen, and does it name this routine? */
