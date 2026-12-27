@@ -14,7 +14,7 @@ import { claimOffers, pairBack } from './pairback'
 import * as tailscale from './tailscale'
 import { switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
-import { pairTarget, unreachable } from './pairaddress'
+import { pairFailure, pairTarget } from './pairaddress'
 import { isPairableUrl, LOCAL_URL } from './remote'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
@@ -53,7 +53,7 @@ export async function pairWithHome(s: { url: string; code?: string }): Promise<{
     const back = letItUseThis(backendId) // the other direction, while the question below is open
     await offerSwitch(name, backendId)
     return { ok: true, grant, secrets: j.secrets === true, backendId, name, back: await back }
-  } catch { return { ok: false, error: unreachable(n.url) } }
+  } catch (e) { return { ok: false, error: pairFailure(e, n.url) } }
 }
 
 /** The address of a pair link the owner said yes to, for the form to start from. The code in the link is dropped: it is typed by hand. */
@@ -151,7 +151,7 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
       only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe }) }
       void syncDaemonServers().catch(() => {})
       results.push({ ...r, ok: true, backendId: only.id })
-    } catch { results.push({ ...r, ok: false, error: unreachable(n.url) }) }
+    } catch (e) { results.push({ ...r, ok: false, error: pairFailure(e, n.url) }) }
   }
   if (nodes.length === 1 && only) await offerSwitch(only.name, only.id) // a one-server link is "use that server": offer it, as a code does
   return { ok: results.some((x) => x.ok), results }

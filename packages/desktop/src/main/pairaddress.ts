@@ -30,3 +30,9 @@ export function unreachable(url: string): string {
   try { host = new URL(url).host } catch { /* show raw */ }
   return `Can't reach ${host}. Check that Tabs is open there with "Let other computers use this server" on, and that Tailscale is on here and there.`
 }
+
+/** What to say when pairing threw: the address did not answer, or what went wrong here (a pairing that could not be saved is not a network problem). */
+export function pairFailure(e: unknown, url: string): string {
+  const network = !(e instanceof Error) || e.name === 'TimeoutError' || e.name === 'AbortError' || (e instanceof TypeError && /fetch|network|terminated/i.test(e.message))
+  return network ? unreachable(url) : e.message
+}

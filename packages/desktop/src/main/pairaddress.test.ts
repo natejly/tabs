@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isPairableUrl } from '@boathouse/protocol/joinlink'
-import { pairTarget, unreachable } from './pairaddress'
+import { pairFailure, pairTarget, unreachable } from './pairaddress'
 import { ipOf, parseIpOf } from './tailscale'
 
 const names: Record<string, string> = { 'box.tail1.ts.net': '100.64.0.6' }
@@ -44,4 +44,11 @@ test('ipOf asks this computer\'s Tailscale, not DNS', async () => {
   assert.equal(parseIpOf({ ...st, BackendState: 'Stopped' }, 'box.tail1.ts.net'), undefined)
   assert.equal(await ipOf('box.tail1.ts.net', async () => JSON.stringify(st), 'tailscale'), '100.64.0.6')
   assert.equal(await ipOf('box.tail1.ts.net', async () => { throw new Error('down') }, 'tailscale'), undefined)
+})
+
+test('only a network failure is called unreachable', async () => {
+  const url = 'http://100.64.0.6:4000'
+  assert.equal(pairFailure(await fetch('http://127.0.0.1:1').catch((e) => e), url), unreachable(url))
+  assert.equal(pairFailure(new DOMException('timed out', 'TimeoutError'), url), unreachable(url))
+  assert.equal(pairFailure(new Error('Could not save the pairing'), url), 'Could not save the pairing')
 })
