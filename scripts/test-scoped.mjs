@@ -55,6 +55,7 @@ if (['packages/protocol/src/display.ts', 'packages/desktop/src/renderer/src/lib/
 if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
 const scriptTests = []
+if (changed.has('pnpm-lock.yaml')) scriptTests.push('scripts/audit.test.mjs') // offline: an updated package must not leave its audit exception behind
 for (const f of changed) {
   if (!/^(scripts|clients)\//.test(f) || f.includes('..')) continue // clients/: the browser extension's plain-JS modules, tested as *.test.mjs
   if (/\.test\.(ts|mjs)$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
