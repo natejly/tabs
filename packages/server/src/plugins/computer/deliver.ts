@@ -3,7 +3,7 @@ import { boxPath, COPY_CALL_MAX, PrivatePathError } from './docker.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
-import { adoptDelivered, deliveredFile, postDelivered, storeDelivered } from '../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered, storeDelivered, unreadNote } from '../files/deliver.js'
 import { BOX_FILES } from '../files/paths.js'
 import type { DeliveredData } from '../files/widgets.js'
 
@@ -96,7 +96,7 @@ export const deliverTool: ToolDef = {
     if (!zip && folders && files.length > LOOSE_FOLDER_FILES) throw new Error(`That is ${files.length} files. Pass zip=true to deliver them as one zip`)
 
     // One file in memory at a time when delivering loose files; a zip keeps its deflated entries only, never the originals.
-    const stored: DeliveredData['files'] = [], problems: string[] = []
+    const stored: DeliveredData['files'] = [], problems: string[] = [], notes: string[] = []
     const keep = async (name: string, data: Buffer, from: string[]) => {
       try {
         const row = await storeDelivered(ctx, t.agent.id, name, data, { source })
@@ -113,6 +113,8 @@ export const deliverTool: ToolDef = {
       try {
         const row = await adoptDelivered(ctx, t.agent.id, p.slice(BOX_FILES.length + 1), { source })
         stored.push(deliveredFile(row, row.size ?? 0))
+        const big = unreadNote(row)
+        if (big) notes.push(big)
         const seen = done.get(c.turn) ?? new Set<string>()
         seen.add(p)
         done.set(c.turn, seen)
@@ -151,6 +153,6 @@ export const deliverTool: ToolDef = {
     ctx.audit.log('deliver', t.agent.id, { files: stored.map((f) => ({ name: f.name, size: f.size })), ...(source ? { source } : {}) })
     const note = typeof i.note === 'string' ? i.note.slice(0, 500) : undefined
     postDelivered(c, stored, { ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) })
-    return [`Delivered to the owner: ${stored.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}. They are in your Bot files.`, ...problems.map((p) => `Not delivered: ${p}`)].join('\n')
+    return [`Delivered to the owner: ${stored.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}. They are in your Bot files.`, ...notes, ...problems.map((p) => `Not delivered: ${p}`)].join('\n')
   },
 }

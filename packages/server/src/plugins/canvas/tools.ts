@@ -82,7 +82,8 @@ export const canvasTools: ToolDef[] = [
         const f = fileFind(c, { path: p.replace(/^\.?\//, '') })
         const mime = f.kind === 'image' ? f.mediaType ?? mimeOf(f.name) : undefined
         taint(c, f.source)
-        return mime && f.blobId ? { mime, bytes: readBlob(c.ctx.cfg.dataRoot, f.blobId) ?? Buffer.alloc(0) } : undefined
+        const bytes = mime && f.blobId ? readBlob(c.ctx.cfg.dataRoot, f.blobId) : undefined
+        return mime && bytes ? { mime, bytes } : undefined // no bytes: reported as not found, not embedded as an empty picture
       }
       const r = embedImages(str(i.html, 'html'), load)
       if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)

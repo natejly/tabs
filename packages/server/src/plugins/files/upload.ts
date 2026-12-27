@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { libraryUploadError, type UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
@@ -7,16 +8,18 @@ import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize, webOf } from './attach.js'
-import { diskFiles } from './disk.js'
+import { diskFiles, unread } from './disk.js'
 import { isBotReadable, storeLibraryUpload } from './libupload.js'
-import { createFile, fileMeta, files, uploadFile } from './tools.js'
+import { openFileSafe } from './paths.js'
+import { createFile, fileMeta, files, refOf, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
 const guard = <T>(ctx: Ctx, fn: () => T): T => { try { return fn() } catch (e) { sweep(ctx); throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) } }
 
 /** Direct opens can't run anything: nosniff + sandbox. Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type. */
-const safe = (bytes: Buffer, name: string, mediaType?: string, cache = 'private, max-age=3600') => new Response(new Uint8Array(bytes), {
+const safe = (body: Buffer | ReadableStream<Uint8Array>, name: string, mediaType?: string, cache = 'private, max-age=3600', size?: number) => new Response(Buffer.isBuffer(body) ? new Uint8Array(body) : body, {
   headers: {
+    ...(size === undefined ? {} : { 'content-length': String(size) }),
     'content-type': mediaType ?? 'application/octet-stream',
     'content-disposition': `${mediaType ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
     'x-content-type-options': 'nosniff',
@@ -24,6 +27,27 @@ const safe = (bytes: Buffer, name: string, mediaType?: string, cache = 'private,
     'cache-control': cache,
   },
 })
+/** A file in a Bot's or crew's folder, a chunk at a time (it can be any size). Opened when the first chunk is asked for, so an answer nobody reads holds nothing open. Undefined when it is not a plain file. */
+function folderFile(abs: string, root: string): { size: number; body: ReadableStream<Uint8Array> } | undefined {
+  const now = openFileSafe(abs, root)
+  if (!now) return undefined
+  fs.closeSync(now.fd)
+  let f: ReturnType<typeof openFileSafe>, left = now.size
+  const close = () => { if (f) fs.closeSync(f.fd); f = undefined }
+  return { size: now.size, body: new ReadableStream<Uint8Array>({
+    pull(ctl) {
+      try {
+        f ??= openFileSafe(abs, root)
+        const b = Buffer.allocUnsafe(Math.min(left, 1_048_576)), n = f && left ? fs.readSync(f.fd, b, 0, b.length, null) : 0
+        if (!f || (left && !n)) throw new Error('The file changed while it was being read')
+        left -= n
+        if (n) ctl.enqueue(b.subarray(0, n))
+        if (!left) { close(); ctl.close() }
+      } catch (e) { close(); ctl.error(e) }
+    },
+    cancel: close,
+  }, { highWaterMark: 0 }) }
+}
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
   /** The multipart body is streamed to a temp file (no body limit, bounded memory); the caller must `discardStaged` it. */
@@ -72,7 +96,11 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
     const to = blobUrl(f.blobId, f.name)
-    if (!to) throw new HttpError(404, 'No original for this file')
+    if (!to) { // no stored original. A row with text is read from there; without any, the file in the folder is the original
+      const store = diskFiles(ctx), at = f.kind === 'other' || unread(f) ? store.locate(f.id)?.file : undefined, disk = at ? folderFile(at, store.dirOf(refOf(f))) : undefined
+      if (!disk) throw new HttpError(404, 'No original for this file')
+      return safe(disk.body, cleanName(f.name), undefined, 'no-store', disk.size)
+    }
     const fresh = diskFiles(ctx).freshBytes(f.id) // rewritten on disk since it was indexed: the blob is stale
     return fresh?.length ? safe(fresh, cleanName(f.name), undefined, 'no-store') : c.redirect(to)
   })

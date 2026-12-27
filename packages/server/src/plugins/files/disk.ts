@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
-import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { assertUnder, baseName, BOT_DIR, cleanRel, copyFileSafe, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { readBlob } from '../../uploads/blobs.js'
 
@@ -16,6 +16,8 @@ import { readBlob } from '../../uploads/blobs.js'
  * Upload blobs (PDF, DOCX, XLSX, images, zips) stay content-addressed; their rows are index-only entries with a path.
  */
 export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
+/** The biggest file read whole into memory (to store an original, or to read its text). A bigger one stays in its folder as a plain file. */
+export const READ_MAX = 100 * 1_048_576
 /** The source marker for a file nobody could attribute (written while a turn ran for too long). It counts as untrusted like any other source. */
 export const UNKNOWN_SOURCE = 'unknown-source'
 /** How long a file written by an untrusted turn stays tainted. */
@@ -41,7 +43,11 @@ interface Entry {
 interface TrashRec { entry: Entry; deletedAt: number }
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
 export interface Change { type: 'created' | 'edited' | 'moved' | 'deleted'; id: string; path: string }
-export interface By { author?: 'bot' | 'owner'; source?: string }
+/** `done`: a path whose writer says it is finished, so it is taken even if it was written this very moment. */
+export interface By { author?: 'bot' | 'owner'; source?: string; done?: string }
+/** A disk file as it was just before its bytes were read. */
+export type Seen = Pick<fs.Stats, 'mtimeMs' | 'size'>
+export const sameState = (a: Seen, b: Seen): boolean => a.mtimeMs === b.mtimeMs && a.size === b.size
 
 // ---- text cache: validated by mtime+size on every read ----
 const cache = new Map<string, string>()
@@ -214,7 +220,7 @@ export class FileStore {
     const o = this.byId.get(id), e = o?.entries.get(id)
     const abs = o && e?.blobId ? this.fastAbs(o, e.path) : undefined
     const st = abs ? fs.lstatSync(abs, { throwIfNoEntry: false }) : undefined
-    return abs && st && (e!.stale || st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, 100 * 1_048_576) : undefined
+    return abs && st && (e!.stale || st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, READ_MAX) : undefined
   }
   /** Folders that exist on disk (including empty ones), relative, sorted. */
   folders(ref: OwnerRef): string[] {
@@ -237,7 +243,8 @@ export class FileStore {
   }
 
   // ---- writing ----
-  put(f: BotFile): BotFile {
+  /** `seen`: the new blob holds what the file's own copy in the folder held at that moment (a delivery in place, a refresh). That copy is then never written to; if it changed since, the row stays stale and is read again. */
+  put(f: BotFile, seen?: Seen): BotFile {
     this.load()
     const o = this.owner({ id: f.agentId, shared: !!f.ownerKind })
     const from = this.byId.get(f.id)
@@ -268,6 +275,7 @@ export class FileStore {
         e = { ...this.base(f, rel), size: had.size, h: prev.h, mt: prev.mt }
       } else {
       const h = sha1(body)
+      if (prev && had?.isFile() && had.size > MAX_TEXT) this.setAside(o, { ...prev, path: rel }) // no version holds text this long
       if (!(prev?.h === h && had && had.mtimeMs === prev.mt && had.size === body.length)) atomicWrite(abs, body, o.files) // unchanged since we wrote it: no rewrite
       e = { ...this.base(f, rel), size: body.length, h, mt: fs.statSync(abs).mtimeMs }
       }
@@ -285,7 +293,10 @@ export class FileStore {
         this.moveOnDisk(o, oldRel, rel)
       }
       e = { ...this.base(f, rel), ...(f.size !== undefined ? { size: f.size } : prev?.size !== undefined ? { size: prev.size } : {}), ...(prev?.h ? { h: prev.h, mt: prev.mt } : {}) }
-      if (f.blobId && prev?.blobId && prev.blobId !== f.blobId) this.syncCopy(o, e, f.blobId)
+      if (f.blobId && seen) this.keepCopy(o, e, seen)
+      else if (f.blobId && prev?.stale && prev.blobId === f.blobId) e.stale = true // moved or marked as delivered: its new content is still to be read
+      else if (f.blobId && prev?.blobId && prev.blobId !== f.blobId) this.syncCopy(o, e, f.blobId, prev)
+      else if (f.blobId && prev && !prev.blobId && prev.kind === 'other' && !this.copyIs(o, prev.path, f.blobId)) { this.setAside(o, prev); delete e.h; delete e.mt }
     }
     if (prev) o.drop(f.id)
     o.add(strip(e))
@@ -294,14 +305,40 @@ export class FileStore {
     return this.row(o, o.entries.get(f.id)!)
   }
   /** A blob-backed file that also sits on disk (adopted from a folder): a new blob (an Office save, a restore) must replace that copy too, or /blob would serve the old disk bytes as "fresh". */
-  private syncCopy(o: Owner, e: Entry, blobId: string): void {
+  private syncCopy(o: Owner, e: Entry, blobId: string, prev: Entry): void {
     const abs = this.fastAbs(o, e.path)
     const bytes = abs ? readBlob(this.ctx.cfg.dataRoot, blobId) : undefined
     if (!abs || !bytes) return
-    if (readFileSafe(abs, 100 * 1_048_576)?.equals(bytes)) return
+    if (readFileSafe(abs, READ_MAX)?.equals(bytes)) return
+    const had = fs.lstatSync(abs)
+    if ((prev.stale || had.mtimeMs !== prev.mt || had.size !== prev.size) && !this.copyIs(o, e.path, prev.blobId!)) { // saved since we last read it: no blob holds it
+      const { blobId: _b, pages: _p, sheets: _s, stale: _t, ...rest } = prev
+      this.setAside(o, { ...rest, path: e.path, kind: this.hash(abs, had, o.files).text === undefined ? 'other' : textKindOf(baseName(e.path)) ?? 'txt' })
+    }
     atomicWrite(abs, bytes, o.files)
     const st = fs.statSync(abs)
     e.mt = st.mtimeMs; e.size = st.size; e.h = sha1(bytes)
+  }
+  private copyIs(o: Owner, rel: string, blobId: string): boolean {
+    const abs = this.fastAbs(o, rel), have = abs && readFileSafe(abs, READ_MAX)
+    return !!have && !!readBlob(this.ctx.cfg.dataRoot, blobId)?.equals(have)
+  }
+  /** The blob was read from the disk copy: record which state of it, and that it has moved on when it has. */
+  private keepCopy(o: Owner, e: Entry, seen: Seen): void {
+    const abs = this.fastAbs(o, e.path), st = abs ? fs.lstatSync(abs, { throwIfNoEntry: false }) : undefined
+    if (!st) return
+    e.mt = seen.mtimeMs; e.size = seen.size
+    if (!sameState(st, seen)) e.stale = true
+  }
+  /** Something else is about to take the place of a file whose only copy is the one on disk (no blob, no version): that copy goes to the Trash as an item of its own. */
+  private setAside(o: Owner, e: Entry): void {
+    const abs = this.fastAbs(o, e.path)
+    if (!abs) return
+    const id = crypto.randomUUID(), t = path.join(o.trashDir, id)
+    o.trashRecs.set(id, { entry: { ...e, id, size: fs.lstatSync(abs).size }, deletedAt: Date.now() })
+    o.save()
+    fs.mkdirSync(t, { recursive: true, mode: 0o755 })
+    fs.renameSync(abs, path.join(t, 'data'))
   }
   private base(f: BotFile, rel: string): Entry {
     return {
@@ -360,6 +397,24 @@ export class FileStore {
     const f = this.get(id)
     if (!f) throw new Error('No such file')
     return this.put({ ...f, path: cleanRel(to), name: baseName(cleanRel(to)) })
+  }
+  /** A second file with the same bytes, made from the one on disk: for a file whose row has no text to make it from. */
+  copy(id: string, to: string): BotFile {
+    this.load()
+    const o = this.byId.get(id), e = o?.entries.get(id), abs = this.locate(id)?.file
+    if (!o || !e || !abs) throw new Error('That file could not be read')
+    if (o.entries.size >= caps.files) throw new Error(`At most ${caps.files} files per ${o.ref.shared ? 'crew' : 'Bot'}`)
+    const r = resolveIn(o.files, to, true)
+    if (o.fold.has(foldKey(r.rel)) || fs.lstatSync(r.abs, { throwIfNoEntry: false })) throw new Error(`"${to}" already exists`)
+    assertUnder(o.files, path.dirname(r.abs))
+    const tmp = path.join(path.dirname(r.abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
+    copyFileSafe(abs, tmp, o.files)
+    fs.renameSync(tmp, r.abs)
+    const st = fs.lstatSync(r.abs), now = Date.now()
+    const next: Entry = strip({ ...e, id: crypto.randomUUID(), path: r.rel, version: 1, createdAt: now, updatedAt: now, author: 'owner' as const, delivered: undefined, autoSaved: undefined, size: st.size, mt: st.mtimeMs, h: this.hash(r.abs, st, o.files).h })
+    o.add(next); this.byId.set(next.id, o)
+    o.save()
+    return this.row(o, next)
   }
   /** Remove a folder's empty folders, deepest first, once its files are gone (Trash). Never follows a link; a folder that still holds anything stays. */
   pruneFolder(ref: OwnerRef, rel: string): void {
@@ -420,7 +475,7 @@ export class FileStore {
         const o = this.byId.get(fileId), e = o?.entries.get(fileId)
         return o && e ? this.histRows(o, e, false) : []
       },
-      put: (r: BotFileVersion & Record<string, unknown>): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label, x: blobPart(r) }); return r },
+      put: (r: BotFileVersion & Record<string, unknown>): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e && (r.text || !unread(this.row(o, e)))) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label, x: blobPart(r) }); return r },
       del: (rid: string): boolean => {
         const s = split(rid)
         if (!s) return false
@@ -521,7 +576,7 @@ export class FileStore {
       assertUnder(o.files, path.dirname(dest))
       fs.renameSync(data, dest)
       const st = fs.statSync(dest)
-      e.mt = st.mtimeMs; e.size = st.size
+      if (!e.blobId) { e.mt = st.mtimeMs; e.size = st.size } // a stored file keeps what was recorded: a copy saved again just before it went to the Trash still shows as newer
     }
     const hist = path.join(t, 'history')
     if (fs.lstatSync(hist, { throwIfNoEntry: false })?.isDirectory()) { fs.mkdirSync(path.dirname(o.hist(rel)), { recursive: true }); fs.renameSync(hist, o.hist(rel)) }
@@ -530,6 +585,7 @@ export class FileStore {
     o.add(e)
     this.byId.set(e.id, o)
     o.save()
+    if (e.kind === 'other' && !e.blobId) this.adopted?.(o.ref, [{ type: 'created', id: e.id, path: e.path }]) // a PDF or Office file kept as it was gets its viewer back
     this.ctx.hub.publish('canvas', { type: 'updated', id: e.id, version: e.version })
     return this.row(o, e)
   }
@@ -557,8 +613,9 @@ export class FileStore {
       for (const v of Object.values(meta ?? {})) if (v?.x?.blobId) out.push(v.x.blobId)
     }
     for (const o of this.all()) {
-      for (const e of o.entries.values()) if (e.blobId) read(o.hist(e.path))
-      for (const [tid, r] of o.trashRecs) if (r.entry.blobId) read(path.join(o.trashDir, tid, 'history'))
+      // 'other' without a blob: a file with saved originals that was then replaced by one too big to store
+      for (const e of o.entries.values()) if (e.blobId || e.kind === 'other') read(o.hist(e.path))
+      for (const [tid, r] of o.trashRecs) if (r.entry.blobId || r.entry.kind === 'other') read(path.join(o.trashDir, tid, 'history'))
     }
     return out
   }
@@ -597,7 +654,7 @@ export class FileStore {
       }
     }
     walk(o.files, '', 1)
-    const now = Date.now()
+    const now = Date.now(), done = by.done === undefined ? undefined : foldKey(by.done)
     const gone: Entry[] = []
     const seen = new Set<string>()
     let waiting = false
@@ -606,9 +663,10 @@ export class FileStore {
         const k = foldKey(e.path), d = disk.get(k)
         seen.add(k)
         if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
-        if (now - d.st.mtimeMs < SETTLE_MS) { waiting = true; continue } // still being written: look again once it is quiet
+        if (now - d.st.mtimeMs < SETTLE_MS && k !== done) { waiting = true; continue } // still being written: look again once it is quiet
         const { h } = this.hash(d.abs, d.st, o.files)
-        e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
+        if (d.st.size > READ_MAX) { e.kind = 'other'; delete e.blobId; delete e.pages; delete e.sheets; delete e.stale } // no new blob can be made from it: the file in the folder is the file now
+        else e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
         e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
         if (by.source) e.source = by.source
         out.push({ type: 'edited', id: e.id, path: e.path })
@@ -746,6 +804,8 @@ export class FileStore {
     return stop
   }
 }
+/** A text file too long (or impossible) to read as text: its row says '' although the file on disk is not empty. Takes a row with its text (`get`, not `meta`). */
+export const unread = (f: Pick<BotFile, 'text' | 'size' | 'blobId'>): boolean => !f.blobId && !f.text && !!f.size
 const busy = (ctx: Pick<Ctx, 'agents'>, ow: Owner) => !ow.ref.shared && (ctx.agents.get(ow.ref.id)?.status ?? 'idle') !== 'idle'
 
 const stores = new CtxWeakMap<FileStore>()

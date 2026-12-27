@@ -119,19 +119,41 @@ export function assertUnder(root: string, dir: string): void {
 }
 
 /**
- * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
- * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
+ * Open a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
+ * (O_NONBLOCK), and refuses anything that is not a regular file. The caller closes `fd`. Undefined when it is refused or missing.
  */
-export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+export function openFileSafe(abs: string, root?: string): { fd: number; size: number } | undefined {
   let fd: number | undefined
   try {
     fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
     const st = fs.fstatSync(fd)
-    if (!st.isFile() || st.size > max) return undefined
-    if (root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
+    let ok = st.isFile()
+    if (ok && root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
       const real = fs.realpathSync.native(abs), r = fs.realpathSync.native(root), at = fs.lstatSync(real)
-      if (!real.startsWith(r + path.sep) || at.ino !== st.ino || at.dev !== st.dev) return undefined
+      ok = real.startsWith(r + path.sep) && at.ino === st.ino && at.dev === st.dev
     }
-    return fs.readFileSync(fd)
-  } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
+    if (ok) return { fd, size: st.size }
+  } catch { /* refused below */ }
+  if (fd !== undefined) fs.closeSync(fd)
+  return undefined
+}
+
+/** The bytes of such a file (see `openFileSafe`). Undefined when it is refused, unreadable or over `max` bytes: that is not an empty file, so never store or serve it as one. */
+export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+  const f = openFileSafe(abs, root)
+  if (!f) return undefined
+  try { return f.size > max ? undefined : fs.readFileSync(f.fd) } catch { return undefined } finally { fs.closeSync(f.fd) }
+}
+
+const CHUNK = 1_048_576
+/** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time. Throws when it cannot be read. */
+export function copyFileSafe(abs: string, dest: string, root: string): void {
+  const f = openFileSafe(abs, root)
+  if (!f) throw new Error('That file could not be read')
+  let out: number | undefined
+  try {
+    out = fs.openSync(dest, 'wx')
+    const b = Buffer.allocUnsafe(CHUNK)
+    for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) fs.writeFileSync(out, b.subarray(0, n)) // on a descriptor this appends, and never writes short
+  } catch (e) { if (out !== undefined) fs.rmSync(dest, { force: true }); throw e } finally { fs.closeSync(f.fd); if (out !== undefined) fs.closeSync(out) }
 }

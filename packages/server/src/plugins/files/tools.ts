@@ -5,12 +5,12 @@ import { forgetItem } from '../core/ctxindex.js'
 import { activeCrew, crews, crewsOf } from '../crew/store.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
+import { byExt, CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
 import { searchHow } from '../../slots.js'
 import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
-import { caps, diskFiles, MAX_TEXT, type FileStore } from './disk.js'
+import { caps, diskFiles, MAX_TEXT, unread, type FileStore, type Seen } from './disk.js'
 import { baseName, cleanRel, SHARED_PREFIX, type OwnerRef } from './paths.js'
 import { searchFiles, searchHybrid, showHits } from './search.js'
 import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versioned.js'
@@ -18,6 +18,7 @@ import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versio
 export { MAX_TEXT }
 const V = versioned<BotFile>({
   noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', extra: ['blobId', 'size', 'mediaType', 'pages', 'sheets'], onRemove: (ctx) => void sweep(ctx), beforeRestore: (ctx, id) => void commitDraft(ctx, id),
+  derive: (f) => (f.blobId && f.kind === 'other' ? { kind: byExt(f.name)?.fileKind ?? 'other' } : {}), // a saved original coming back over a file that was too big to store
   // Files live in folders on disk (disk.ts), not in the Coll tables; those tables are what the migration reads.
   stores: { items: (ctx) => diskFiles(ctx) as unknown as CollLike<BotFile>, versions: (ctx) => diskFiles(ctx).versions as unknown as CollLike<object> },
 })
@@ -30,6 +31,7 @@ export function writeFile(ctx: Ctx, f: BotFile, author: 'agent' | 'owner', label
 }
 export const BAD_TYPE = 'Only text files (md, txt, csv, json) can be written here. Upload PDF, DOCX, XLSX or images from the Files panel.'
 export const READ_ONLY = 'Binary files are read-only; create a text file instead.'
+export const TOO_LONG = 'This file is too long to edit here. Open it from its folder in another app.'
 export const refOf = (f: Pick<BotFile, 'agentId' | 'ownerKind'>): OwnerRef => ({ id: f.agentId, shared: !!f.ownerKind })
 
 /** Delete for good: no trash, no history (a revoked source, a deleted Bot). */
@@ -73,13 +75,13 @@ export function freePath(ctx: Ctx, agentId: string, rel: string, ownerKind?: 'cr
 }
 
 /** An upload landing on a Bot's Files. Text kinds go through versioned (a same-name upload is a new version); binary kinds bypass it: one row, no history. */
-export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'crew', by: { author?: 'agent' | 'owner'; source?: string; delivered?: number; folder?: string } = {}): BotFile {
+export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'crew', by: { author?: 'agent' | 'owner'; source?: string; delivered?: number; folder?: string; seen?: Seen } = {}): BotFile {
   const rel = cleanRel(by.folder ? `${by.folder}/${p.name}` : p.name)
   const ref = { id: agentId, shared: !!ownerKind }
   const old = files(ctx).byPath(ref, rel)
   const author = by.author ?? 'owner'
   const extra = { ...(by.source ? { source: by.source } : {}), ...(by.delivered ? { delivered: by.delivered } : {}) }
-  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) files(ctx).purge(old.id) // a text upload replaces a binary of the same name
+  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) files(ctx).del(old.id) // a text upload replaces a binary of the same name; to the Trash, as its copy in the folder may be the only one
   // Text too big for a text row arrives with its original in the blob store: it is kept like any binary (read-only, excerpt in `text`).
   if ((p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) return old && !old.blobId && old.kind !== 'other' ? writeFile(ctx, { ...old, text: textOk(p.text), ...extra }, author) : createFile(ctx, agentId, rel, p.text, author, by.source, ownerKind, by.delivered ? { delivered: by.delivered } : {})
   if (!old && files(ctx).count(ref) >= caps.files) throw new Error(`At most ${caps.files} files per Bot`)
@@ -88,7 +90,7 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: '
     id: old?.id ?? uid(), agentId, name: baseName(rel), path: old?.path ?? rel, kind: p.d.fileKind, ...(ownerKind ? { ownerKind } : {}), version: (old?.version ?? 0) + 1, text: p.text, mediaType: p.d.mediaType,
     ...(p.blobId ? { blobId: p.blobId } : {}), size: p.size, ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
     createdAt: old?.createdAt ?? now, updatedAt: now, author: old?.author ?? (author === 'agent' ? 'bot' : 'owner'), ...extra,
-  })
+  }, by.seen)
   ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
   if (old) sweep(ctx)
   return row
@@ -131,6 +133,7 @@ export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string
   files(ctx).reconcile(refOf(f)) // an edit made in an editor a moment ago counts: the base is stale then
   const cur = files(ctx).get(f.id)
   if (!cur || baseVersion !== cur.version) return undefined
+  if (unread(cur)) throw new Error(TOO_LONG) // the editor was given no text, so what it saves is not the file
   if (draft && baseRev !== undefined && baseRev !== cur.updatedAt) return undefined
   if (draft) return cur.text === text ? cur : files(ctx).put({ ...cur, text: textOk(text), updatedAt: Math.max(Date.now(), cur.updatedAt + 1) })
   const next = writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
@@ -141,7 +144,7 @@ export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string
 /** Make the owner's uncommitted draft its own owner version. Returns the new file, or undefined when the text matches the latest version. */
 export function commitDraft(ctx: Ctx, id: string, label = 'manual'): BotFile | undefined {
   const cur = files(ctx).get(id)
-  if (!cur || cur.blobId || cur.kind === 'other') return
+  if (!cur || cur.blobId || cur.kind === 'other' || unread(cur)) return
   if (cur.version > 0 && versions(ctx).get(`${id}:${cur.version}`)?.text === cur.text) return
   const next = V.write(ctx, cur, 'owner', label)
   noteOwnerEdit(ctx, next)
@@ -283,7 +286,7 @@ export const fileTools: ToolDef[] = [
       const f = find(c, i)
       taint(c, f.source)
       if (f.kind === 'image' || f.kind === 'other') return `version ${f.version}\n(${f.kind === 'image' ? 'image' : 'binary file'}: no text to read)`
-      if (!f.text && f.size) throw new Error(`"${f.path}" is ${f.size} bytes: over the ${MAX_TEXT / 1_048_576} MiB limit (or unreadable) for file_read, so it has no text here. Read it with python_run or the shell.`)
+      if (unread(f)) throw new Error(`"${f.path}" is ${f.size} bytes: over the ${MAX_TEXT / 1_048_576} MiB limit (or unreadable) for file_read, so it has no text here. Read it with python_run or the shell.`)
       const r = readRange(f.text, i)
       return `version ${f.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
