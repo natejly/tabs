@@ -1,0 +1,234 @@
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { Locator } from '@playwright/test'
+import { expect, test } from '../fixtures'
+import { openSessionTab } from '../stage'
+
+// File links in a coding session's replies, against the real file routes: the session is a row in the throwaway server's database and its folder a real git repo made here. Only the
+// transcript's events are stubbed. Nothing here writes to the machine's clipboard: both ways to it are replaced. SHOT_DIR, when set, receives screenshots named by the project.
+test.use({ keys: false })
+const SHOTS = process.env.SHOT_DIR
+const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
+const shot = async (page: any, name: string, info: any) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png` }) } }
+
+const REPLY = `Greeting is in [greeting.ts](src/greeting.ts:90), and the rest of [the folder](src/) is as it was.
+
+- the written guide: [guide.md](docs/guide.md:40), with [its title](docs/guide.md)
+- the run's log: [big.log](logs/big.log:45000)
+- a picture of the data: [blob.bin](data/blob.bin)
+- the old one: [gone.ts](src/gone.ts:3), and [past the end](src/short.ts:900)
+- [the docs](https://example.com/docs)`
+
+let root = '', wt = ''
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) }) // the missing file, asked for on purpose
+test.beforeEach(async ({ env }) => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'filelinks-'))); wt = join(root, 'wt')
+  for (const d of ['src', 'docs', 'logs', 'data']) mkdirSync(join(wt, d), { recursive: true })
+  execFileSync('git', ['-C', wt, 'init', '-q'], { stdio: 'ignore' })
+  writeFileSync(join(wt, 'src', 'greeting.ts'), Array.from({ length: 160 }, (_, i) => `export const greeting${i + 1} = "hello ${i + 1}"`).join('\n') + '\n')
+  writeFileSync(join(wt, 'src', 'short.ts'), 'export const a = 1\nexport const b = 2\n')
+  writeFileSync(join(wt, 'docs', 'guide.md'), Array.from({ length: 80 }, (_, i) => (i ? `Paragraph ${i + 1}.` : '# The guide')).join('\n') + '\n')
+  writeFileSync(join(wt, 'logs', 'big.log'), Array.from({ length: 60_000 }, (_, i) => `row ${i + 1} the tide at the harbour gate was measured again`).join('\n') + '\n')
+  writeFileSync(join(wt, 'data', 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 255, 254]))
+  await env.app.evaluate(({ clipboard }) => {
+    const g = globalThis as any
+    g.copied = []; g.clipWas = clipboard.write
+    ;(clipboard as any).write = async (items: any[]) => { for (const it of items) { const got: Record<string, string> = {}; for (const ty of it.types) { const v = await it.getType(ty); got[ty] = typeof v === 'string' ? v : await v.text() } g.copied.push(got) } }
+  })
+})
+test.afterEach(async ({ env }) => {
+  await env.app.evaluate(({ clipboard }) => { (clipboard as any).write = (globalThis as any).clipWas })
+  rmSync(root, { recursive: true, force: true })
+})
+const copied = (env: any): Promise<Record<string, string>[]> => env.app.evaluate(() => (globalThis as any).copied)
+
+/** Opens the session's tab; its reply holds the links. */
+async function boot(page: any, env: any): Promise<Locator> {
+  const id = `fl${Date.now()}`, now = Date.now()
+  const db = new (createRequire(join(serverDir, 'package.json'))('better-sqlite3'))(join(env.root, 'data', 'server.db'))
+  db.prepare('INSERT INTO claude_code_sessions(id, agent_id, data) VALUES(?,?,?)').run(id, env.throwaway, JSON.stringify({
+    id, agentId: env.throwaway, repoId: 'r1', cwd: wt, title: 'Add greeting helper', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'cc/add-greeting-helper',
+    state: 'done', live: false, files: [], costUsd: 0.1, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 60_000, startedAt: now - 60_000, result: { at: now, base: 'origin/main' },
+  }))
+  db.close()
+  await page.addInitScript(({ id, reply }: any) => {
+    const orig = window.fetch.bind(window), now = Date.now()
+    const events = [{ kind: 'note', text: 'Owner: add a greeting', from: 'owner' }, { kind: 'text', text: reply }, { kind: 'result', costUsd: 0.1, turns: 1, durationMs: 9_000, subtype: 'success' }].map((e, i) => ({ seq: i + 1, at: now - 5000 + i, ...e }))
+    window.fetch = async (input: any, init?: any) => {
+      const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
+      if (u.pathname === `/api/claude-code/sessions/${id}/events`) return new Response(JSON.stringify(events.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0))), { status: 200, headers: { 'content-type': 'application/json' } })
+      return orig(input, init)
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { (window as any).copiedText = x }, readText: async () => '', write: async () => {} } })
+  }, { id, reply: REPLY })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openSessionTab(page, id)
+  if (await page.locator('.cs-chat.over').isVisible()) { await page.keyboard.press('ControlOrMeta+o'); await expect(page.locator('.cs-chat.over')).toHaveCount(0) } // at 900px the chat lies over the tab
+  const scroll = page.getByTestId('code-session').locator('.ct-scroll')
+  await expect(scroll.getByRole('button', { name: 'greeting.ts' })).toBeVisible({ timeout: 15_000 })
+  return scroll
+}
+const linkIn = (scroll: Locator, name: string) => scroll.getByRole('button', { name, exact: true })
+/** The marked line is on screen, inside the box that scrolls. */
+const lineShown = (box: Locator) => expect.poll(() => box.evaluate((el) => { const h = el.querySelector('.fr-hit')?.getBoundingClientRect(), b = el.getBoundingClientRect(); return !!h && h.top >= b.top && h.bottom <= b.bottom })).toBe(true)
+/** The text on the marked line. */
+const lineText = (box: Locator) => box.evaluate((el) => {
+  const h = el.querySelector('.fr-hit')!.getBoundingClientRect()
+  const r = document.caretRangeFromPoint(el.querySelector('.fr-src')!.getBoundingClientRect().left + 40, h.top + h.height / 2)!
+  const code = r.startContainer.parentElement!.closest('code')!, upTo = document.createRange()
+  upTo.setStart(code, 0); upTo.setEnd(r.startContainer, r.startOffset)
+  const all = code.textContent!, at = upTo.toString().length
+  return all.slice(all.lastIndexOf('\n', at - 1) + 1, (all.indexOf('\n', at) + 1 || all.length + 1) - 1)
+})
+
+test('a click shows the file over the chat at its line, and Escape goes back to the link', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const link = linkIn(scroll, 'greeting.ts')
+  await link.click()
+  const dialog = page.getByRole('dialog', { name: 'greeting.ts' })
+  await expect(dialog).toBeVisible()
+  const code = dialog.getByTestId('files-code')
+  await lineShown(code)
+  expect(await lineText(code)).toBe('export const greeting90 = "hello 90"')
+  await expect(page.getByTestId('code-files')).toHaveCount(0) // the side panel is left alone
+  await expect(code).toBeFocused() // the arrow keys scroll the text
+  expect(await code.locator('.fr-gutter').evaluate((el) => el.clientHeight >= el.scrollHeight)).toBe(true) // the numbers go all the way down, not only over the first screenful
+  await shot(page, 'dialog', info)
+  const top = await code.evaluate((el) => el.scrollTop)
+  await page.keyboard.press('PageDown')
+  await expect.poll(() => code.evaluate((el) => el.scrollTop)).toBeGreaterThan(top)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(link).toBeFocused()
+  // The keyboard way in and out.
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(code).toBeFocused()
+  await shot(page, 'dialog-keyboard', info)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(link).toBeFocused()
+  // A Markdown file at a line is its source at that line, whatever view it was left in; without one it is as it was left.
+  await linkIn(scroll, 'its title').click()
+  const guide = page.getByRole('dialog', { name: 'guide.md' })
+  await guide.getByTestId('files-render').click()
+  await expect(guide.getByRole('heading', { name: 'The guide' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await linkIn(scroll, 'guide.md').click()
+  await lineShown(guide.getByTestId('files-code'))
+  expect(await lineText(guide.getByTestId('files-code'))).toBe('Paragraph 40.')
+  await guide.getByTestId('files-render').click() // and Preview still turns it over
+  await expect(guide.getByRole('heading', { name: 'The guide' })).toBeVisible()
+  await page.keyboard.press('Escape')
+})
+
+test('Open in panel, a Ctrl or Cmd click and a folder go to the side panel', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  await linkIn(scroll, 'greeting.ts').click()
+  const dialog = page.getByTestId('file-dialog'), files = page.getByTestId('code-files')
+  await dialog.getByTestId('files-code').waitFor()
+  await page.getByTestId('file-dialog-panel').click()
+  await expect(dialog).toHaveCount(0)
+  await lineShown(files.getByTestId('files-code'))
+  expect(await lineText(files.getByTestId('files-code'))).toBe('export const greeting90 = "hello 90"')
+  await shot(page, 'panel', info)
+  await linkIn(scroll, 'guide.md').click({ modifiers: ['ControlOrMeta'] })
+  await expect(files.getByTestId('files-preview')).toContainText('Paragraph 40.')
+  await expect(dialog).toHaveCount(0)
+  await linkIn(scroll, 'the folder').click()
+  await expect(files.locator('.fv-row[data-path="src/short.ts"]')).toBeVisible()
+  await expect(files).toHaveAttribute('data-open', 'tree')
+  await expect(dialog).toHaveCount(0)
+  // With the panel in use, a click on a link still shows the file over the chat and leaves the panel as it is.
+  await linkIn(scroll, 'greeting.ts').click()
+  await lineShown(dialog.getByTestId('files-code'))
+  await expect(files).toHaveAttribute('data-open', 'tree')
+  await page.keyboard.press('Escape')
+  await expect(linkIn(scroll, 'greeting.ts')).toBeFocused()
+})
+
+test('a file that cannot be shown says why', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const dialog = page.getByTestId('file-dialog'), away = () => page.keyboard.press('Escape')
+  await linkIn(scroll, 'gone.ts').click()
+  await expect(dialog.getByTestId('files-err')).toContainText('This file was not found. It may have been renamed, moved or deleted.')
+  await shot(page, 'missing', info)
+  writeFileSync(join(wt, 'src', 'gone.ts'), 'one\ntwo\nback again\n')
+  await dialog.getByRole('button', { name: 'Retry' }).click()
+  await expect(dialog.getByTestId('files-code')).toContainText('back again')
+  rmSync(join(wt, 'src', 'gone.ts')) // deleted while it is open
+  await expect(dialog.getByTestId('files-gone')).toContainText('This file was renamed or deleted. It is shown as it was.', { timeout: 10_000 })
+  await away()
+  await linkIn(scroll, 'blob.bin').click()
+  await expect(dialog.getByTestId('files-binary')).toContainText('No preview for this file. Binary, 7 B.')
+  await shot(page, 'binary', info)
+  await away()
+  await linkIn(scroll, 'past the end').click()
+  await expect(dialog.getByTestId('files-past-end')).toHaveText('Line 900 is past the end of this file. It has 2 lines.')
+  await expect(dialog.locator('.fr-hit')).toHaveCount(0)
+  await away()
+  await linkIn(scroll, 'big.log').click() // over the preview limit: read on in slices until the line is there
+  await expect(dialog.getByTestId('files-large')).toContainText('Large file:')
+  await lineShown(dialog.getByTestId('files-code'))
+  expect(await lineText(dialog.getByTestId('files-code'))).toBe('row 45000 the tide at the harbour gate was measured again')
+  await shot(page, 'large', info)
+  await away()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('links have the reply menu, and Copy file puts the file on the clipboard', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  const scroll = await boot(page, env)
+  const menu = page.getByRole('menu'), row = (name: string) => menu.getByRole('menuitem', { name, exact: true })
+  const link = linkIn(scroll, 'greeting.ts'), uri = pathToFileURL(join(wt, 'src', 'greeting.ts')).href
+  await link.click({ button: 'right' })
+  for (const name of ['Open file', 'Open in panel', 'Open in editor', 'Copy file', 'Copy relative path', 'Copy path']) await expect(row(name)).toBeVisible()
+  await shot(page, 'menu', info)
+  await row('Copy file').click()
+  await expect(page.getByText('File copied')).toBeVisible()
+  const got = await copied(env)
+  expect(got).toHaveLength(1)
+  expect(got[0]!['text/uri-list']).toBe(uri)
+  if (process.platform === 'linux') expect(Object.entries(got[0]!).find(([k]) => k.includes('x-special/gnome-copied-files'))?.[1]).toBe(`copy\n${uri}`)
+  await link.click({ button: 'right' })
+  await row('Copy path').click()
+  expect(await page.evaluate(() => (window as any).copiedText)).toBe(join(wt, 'src', 'greeting.ts'))
+  // From the menu the file opens over the chat too, and the link gets the focus back.
+  await link.click({ button: 'right' })
+  await row('Open file').click()
+  await lineShown(page.getByTestId('file-dialog').getByTestId('files-code'))
+  await page.keyboard.press('Escape')
+  await expect(link).toBeFocused()
+  // A folder and a file that is gone cannot be copied; a web link has its own rows.
+  for (const name of ['the folder', 'gone.ts']) {
+    await linkIn(scroll, name).click({ button: 'right' })
+    await expect(row('Copy path')).toBeVisible()
+    await expect(row('Copy file')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+  }
+  await linkIn(scroll, 'the docs').click({ button: 'right' })
+  for (const name of ['Open', 'Open beside', 'Open in system browser', 'Copy link']) await expect(row(name)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // The Files tree has the same row, for files only.
+  await linkIn(scroll, 'the folder').click()
+  const files = page.getByTestId('code-files')
+  await files.locator('.fv-row[data-path="src/short.ts"]').click({ button: 'right' })
+  await shot(page, 'files-menu', info)
+  await row('Copy file').click()
+  await expect.poll(async () => (await copied(env)).length).toBe(2)
+  expect((await copied(env))[1]!['text/uri-list']).toBe(pathToFileURL(join(wt, 'src', 'short.ts')).href)
+  await files.locator('.fv-row[data-path="src"]').click({ button: 'right' })
+  await expect(row('Copy path')).toBeVisible()
+  await expect(row('Copy file')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+})

@@ -600,6 +600,7 @@ Modal dialog: three widths, focus moves in and is trapped, the page behind is in
 | `size?` | `'sm' \| 'md' \| 'lg'` |  |
 | `onClose` | `() => void` |  |
 | `dismissable?` | `boolean` |  |
+| `actions?` | `ReactNode` |  |
 | `footer?` | `ReactNode` |  |
 | `role?` | `'dialog' \| 'alertdialog'` |  |
 | `bare?` | `boolean` |  |
