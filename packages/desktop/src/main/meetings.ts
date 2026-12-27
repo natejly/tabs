@@ -84,15 +84,16 @@ export function registerMeetings(handle: IpcHandle, getWindow: () => BrowserWind
         if (keep || win.isDestroyed()) return
         // Closing this window ends its page, so it goes out of sight first and closes once the last audio is sent. Opened again meanwhile, it stays.
         hideWindow(win)
+        // Unsaved edits make the page refuse to close, then or at a Quit: out of sight it would hold both back and nobody would know why. No focus: by then the owner is typing elsewhere.
+        wc.once('will-prevent-unload', () => win.showInactive())
         setTimeout(() => { if (!win.isDestroyed() && !win.isVisible()) win.close() }, FLUSH_MS).unref()
       })
     })
   }
   handle('meetings:sck:start', async function () {
-    const was = listener
     watch(this.sender)
-    listener = this.sender
-    try { await sck.start() } catch (e) { if (sck.running()) listener = was; throw e } // another window's meeting is using it
+    if (!sck.running()) listener = this.sender // running: another window's meeting is using it, and start() refuses
+    await sck.start()
   })
   handle('meetings:sck:stop', () => sck.stop())
   handle('meetings:setRecording', function (state) {

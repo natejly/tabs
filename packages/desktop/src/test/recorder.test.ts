@@ -4,9 +4,12 @@ import { mock, test } from 'node:test'
 // The recorder's order of events on the way out: the shell hides the window on setRecording(false), so that must come after the last track. No real capture.
 const log: string[] = []
 let ended = false
+/** Set: the server's answer to a meeting start (and with `prompt`, the microphone) comes when this settles. */
+let hold: Promise<unknown> | null = null, prompt: Promise<unknown> | null = null
+const held = async <T>(v: () => T): Promise<T> => { await hold; return v() }
 const api = {
   meetingsSetup: async () => ({ transcriber: { ready: true }, providers: [], resolved: 'mic' }),
-  meetingStart: async () => ({ id: 'm1', agentId: 'a', title: 'M', state: 'recording', startedAt: 0, notes: '', tracks: { me: true, them: 'none' } }),
+  meetingStart: async () => held(() => ({ id: 'm1', agentId: 'a', title: 'M', state: 'recording', startedAt: 0, notes: '', tracks: { me: true, them: 'none' } })),
   meetingPrefs: async () => null,
   meetingChunk: async () => { log.push('chunk') },
   meetingNotes: async () => {},
@@ -33,7 +36,7 @@ Object.assign(globalThis, {
   MediaRecorder: FakeRecorder, AudioContext: FakeAudio,
   window: { desktop: { meetings: { sck: { available: async () => false }, setRecording: async (on: boolean) => { log.push(`recording ${on}`) } } } },
 })
-Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Linux', mediaDevices: { getUserMedia: async () => mic } } })
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Linux', mediaDevices: { getUserMedia: async () => { if (prompt) { await prompt; log.push('mic on') } return mic } } } })
 const later = globalThis.setTimeout
 let quick = false // the recorder's own limits (seconds) pass 100 times faster
 globalThis.setTimeout = ((f: () => void, ms = 0) => { const t = later(f, quick && ms >= 1000 ? ms / 100 : ms); if (!quick && ms >= 10_000) t.unref(); return t }) as typeof setTimeout // stop()'s 15 s limit must not hold the run open
@@ -41,7 +44,7 @@ const { recorder } = await import('../renderer/src/plugins/meetings/lib/recorder
 
 const turn = () => new Promise((r) => setImmediate(r))
 const settle = async () => { for (let i = 0; i < 10; i++) await turn() }
-const release = () => { const f = flush; flush = []; f.forEach((x) => x()) }
+const release = (f = flush) => { if (f === flush) flush = []; f.forEach((x) => x()) }
 const begin = async () => { log.length = 0; flush = []; ended = false; await recorder.start({ consented: true, providerPick: 'mic' }); await new Promise((r) => setTimeout(r, 150)) /* one loudness sample, or the audio counts as silent */ }
 
 test('stop: the microphone is off before the shell hears it, and the last audio and the end still go out', async () => {
@@ -117,4 +120,85 @@ test('a pause tells the shell that the microphone is still on', async () => {
   release()
   await done
   assert.deepEqual(log.filter((l) => /^recording|^mic/.test(l)), ['recording true', 'recording paused', 'recording true', 'mic off', 'recording false'])
+})
+
+test('a pause that answers after the microphone went off says nothing', async () => {
+  await begin()
+  quick = true
+  try {
+    const paused = recorder.pause()
+    const done = recorder.stop()
+    await new Promise((r) => later(r, 60))
+    assert.deepEqual(log, ['recording true', 'mic off', 'recording false'])
+    release()
+    await Promise.all([paused, done])
+    assert.deepEqual(log.filter((l) => l.startsWith('recording')), ['recording true', 'recording false'])
+  } finally { quick = false }
+})
+
+test('a pause that answers during the next meeting leaves that one alone', async () => {
+  await begin()
+  quick = true
+  const paused = recorder.pause()
+  const answer = release.bind(null, flush)
+  try { await recorder.stop() } finally { quick = false }
+  await begin()
+  answer()
+  await paused
+  assert.equal(recorder.getSnapshot().paused, false)
+  assert.deepEqual(log.filter((l) => l.startsWith('recording')), ['recording true'])
+  const done = recorder.stop()
+  await settle()
+  release()
+  await done
+})
+
+const signal = () => { let go!: () => void; return { on: new Promise<void>((r) => { go = r }), go } }
+const opts = { consented: true, providerPick: 'mic' } as const
+
+test('a stop while the meeting is still starting: the microphone goes off at once, and the meeting the server made ends', async () => {
+  log.length = 0
+  const server = signal()
+  hold = server.on
+  const started = recorder.start(opts)
+  await settle()
+  assert.equal(recorder.getSnapshot().phase, 'starting')
+  assert.deepEqual(log, ['recording true'], 'the shell knows of the microphone before the server has answered')
+  await recorder.stop()
+  assert.deepEqual(log, ['recording true', 'mic off', 'recording false'])
+  hold = null
+  server.go()
+  await started
+  assert.deepEqual(log, ['recording true', 'mic off', 'recording false', 'end'])
+  assert.deepEqual([recorder.getSnapshot().phase, recorder.getSnapshot().error], ['idle', null])
+})
+
+test('a stop while the microphone question is open: a yes that comes later starts no meeting', async () => {
+  log.length = 0
+  const yes = signal()
+  prompt = yes.on
+  try {
+    const started = recorder.start(opts)
+    await settle()
+    assert.deepEqual(log, ['recording true'], 'a window that closes now would hide a meeting that starts later')
+    await recorder.stop()
+    assert.deepEqual(log, ['recording true', 'recording false'])
+    yes.go()
+    await started
+    assert.deepEqual(log, ['recording true', 'recording false', 'mic on', 'mic off'])
+    assert.equal(recorder.getSnapshot().phase, 'idle')
+  } finally { prompt = null }
+})
+
+test('a start that fails: the microphone is off, then the shell hears it', async () => {
+  log.length = 0
+  hold = Promise.reject(new Error('no server'))
+  try { await assert.rejects(recorder.start(opts), /no server/) } finally { hold = null }
+  assert.deepEqual(log, ['recording true', 'mic off', 'recording false'])
+  assert.match(recorder.getSnapshot().error ?? '', /no server/)
+  await begin() // the next one starts
+  const done = recorder.stop()
+  await settle()
+  release()
+  await done
 })

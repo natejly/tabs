@@ -28,14 +28,15 @@ export interface SckDeps {
 
 export function createSck(d: SckDeps) {
   let child: ChildProcess | null = null
-  let starting = false
+  let cancel: (() => void) | null = null // set while the helper is being found or built, which can take minutes
 
+  const running = () => child !== null || cancel !== null
   async function start(): Promise<void> {
-    if (child || starting) throw new Error('System audio capture is already running.')
-    starting = true
+    if (running()) throw new Error('System audio capture is already running.')
+    let mine!: () => void
+    const stopped = new Promise<never>((_, reject) => { mine = cancel = () => reject(new Error('Capture was stopped.')) })
     let bin: string
-    try { bin = await d.binary() } finally { starting = false }
-    if (child) throw new Error('System audio capture is already running.')
+    try { bin = await Promise.race([d.binary(), stopped]) } finally { if (cancel === mine) cancel = null }
     const p = d.spawn(bin)
     child = p
     const parser = new FrameParser((pcm) => { if (pcm.length % 2 === 0) d.onFrame({ sampleRate: SAMPLE_RATE, pcm }) }) // s16 frames are even-sized; a torn one would throw in the renderer
@@ -69,6 +70,8 @@ export function createSck(d: SckDeps) {
 
   const stopping = new WeakSet<ChildProcess>()
   async function stop(): Promise<void> {
+    cancel?.()
+    cancel = null
     const p = child
     if (!p) return
     stopping.add(p)
@@ -82,7 +85,8 @@ export function createSck(d: SckDeps) {
     })
   }
 
-  return { start, stop, running: () => child !== null }
+  /** `running` = a start would be refused. */
+  return { start, stop, running }
 }
 
 export interface BinDeps {

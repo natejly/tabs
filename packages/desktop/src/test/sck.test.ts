@@ -67,6 +67,27 @@ test('second start while running is refused', async () => {
   assert.equal(spawned(), 1)
 })
 
+test('stop while the helper is still being built: that start ends at once and nothing is spawned; the next start works', async () => {
+  const fake = new Fake()
+  let built!: (bin: string) => void, spawned = 0
+  const compile = new Promise<string>((r) => { built = r })
+  const sck = createSck({ spawn: () => (spawned++, fake as unknown as ChildProcess), binary: () => compile, onFrame: () => {}, onError: () => {} })
+  const p = sck.start()
+  assert.equal(sck.running(), true, 'a second start would be refused')
+  const refused = assert.rejects(p, /stopped/)
+  await sck.stop()
+  assert.equal(sck.running(), false)
+  const again = sck.start()
+  await refused
+  assert.equal(sck.running(), true, 'the old start does not undo the new one')
+  built('/bin/x')
+  await tick()
+  assert.equal(spawned, 1)
+  fake.stderr.emit('data', Buffer.from('READY\n'))
+  await again
+  await sck.stop()
+})
+
 test('stop sends SIGTERM, then SIGKILL if it hangs', async () => {
   const { fake, sck } = setup()
   fake.exitOn = null

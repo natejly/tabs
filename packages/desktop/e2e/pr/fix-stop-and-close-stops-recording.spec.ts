@@ -12,12 +12,16 @@ const bots = async (env: Env) => await (await fetch(`${env.url}/api/agents`, { h
 /** The server's side of the meetings recorded in this page: each one's state, and how much audio arrived. */
 async function meetingsApi(page: Page, agentId: string) {
   const states: ('recording' | 'ended')[] = []
-  const got = { states, chunks: 0 }
+  const got = { states, chunks: 0, /** The answer to a meeting start waits for this. */ slow: Promise.resolve() as Promise<unknown> }
   const meeting = (i: number) => ({ id: `m${i}`, agentId, title: 'Standup', state: states[i], startedAt: Date.now(), notes: '', tracks: { me: true, them: 'none' }, ...(states[i] === 'ended' ? { endedAt: Date.now(), fileId: 'f1' } : {}) })
-  await stubApi(page, /^\/api\/meetings(\/|$)/, ({ method, path }) => {
+  await stubApi(page, /^\/api\/meetings(\/|$)/, async ({ method, path }) => {
     if (path === '/api/meetings/setup') return { json: { transcriber: { ready: true }, providers: [], resolved: 'mic' } }
     if (path === '/api/meetings/prefs') return { json: { summary: true, liveExpand: false, liveAnswers: false, diarize: false, autoAnswer: false, fastSilenceMs: 700, questionCheck: 'off' } }
-    if (path === '/api/meetings') return { json: method === 'POST' ? meeting(states.push('recording') - 1) : [] }
+    if (path === '/api/meetings') {
+      if (method !== 'POST') return { json: [] }
+      await got.slow
+      return { json: meeting(states.push('recording') - 1) }
+    }
     const [, i, sub] = /^\/api\/meetings\/m(\d+)(?:\/(.+))?$/.exec(path) ?? []
     if (i === undefined) return { json: [] }
     if (sub === 'chunks') { got.chunks++; return { json: { text: '' } } }
@@ -154,6 +158,33 @@ test('a paused meeting: closing asks, because the microphone is still on, and St
   await show(env.app, page)
 })
 
+test('a meeting that is still starting: closing asks, and Stop and close leaves nothing recording', async ({ page, env }) => {
+  const bot = (await bots(env))[0]!
+  const api = await meetingsApi(page, bot.id)
+  await page.addInitScript(fakeMic)
+  await page.reload()
+  await page.waitForFunction(() => !!(window as any).__recorder)
+  let answer!: () => void
+  api.slow = new Promise<void>((r) => { answer = r })
+  const start = () => page.evaluate((agentId) => { void (window as any).__recorder.start({ consented: true, providerPick: 'mic', agentId, title: 'Standup' }) }, bot.id)
+  const phase = () => page.evaluate(() => (window as any).__recorder.getSnapshot().phase)
+  await start()
+  await expect.poll(() => mic(page)).toEqual(['live'])
+  await answerWith(env.app, 'Stop and close')
+  await closeWindow(env.app, page)
+  await expect.poll(() => visible(env.app, page)).toBe(false)
+  expect(await asked(env.app)).toEqual(['Keep recording?'])
+  expect(await mic(page)).toEqual(['ended'])
+  answer() // the server made the meeting all the same
+  await expect.poll(phase).toBe('idle')
+  expect([await mic(page), api.states]).toEqual([['ended'], ['ended']])
+  await show(env.app, page)
+  await start() // the next one records
+  await expect.poll(phase).toBe('recording')
+  await page.evaluate(() => (window as any).__recorder.stop())
+  await expect.poll(phase, { timeout: 20_000 }).toBe('idle')
+})
+
 /** The Bot's chat in its own window, with the fake microphone. */
 async function openChat(page: Page, env: Env, bot: { id: string; name: string }) {
   const [pop] = await Promise.all([
@@ -246,6 +277,25 @@ test('a meeting recorded in a chat window: both windows stop that microphone', a
   await expect.poll(() => visible(env.app, page)).toBe(false)
   expect(await asked(env.app), 'the closed window leaves nothing to ask about').toEqual(['Keep recording?'])
   await show(env.app, page)
+})
+
+test('a chat window with unsaved edits comes back when its page refuses to close', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const { pop, api } = await openChat(page, env, (await bots(env))[0]!)
+  // What the Word editor and the coding file editor do while a change is not saved (plugins/office/session.ts). Chromium asks only a page the owner has used.
+  await pop.evaluate(() => { const w = window as any; w.__unsaved = true; window.addEventListener('beforeunload', (e) => { if (w.__unsaved) { e.preventDefault(); e.returnValue = '' } }) })
+  await pop.locator('.composer textarea').first().click()
+  await record(pop, (await bots(env))[0]!.id)
+  await answerWith(env.app, 'Stop and close')
+  await closeWindow(env.app, pop)
+  await expect.poll(() => visible(env.app, pop)).toBe(false)
+  expect(await mic(pop)).toEqual(['ended'])
+  await expect.poll(() => api.states).toEqual(['ended'])
+  await expect.poll(() => visible(env.app, pop), { timeout: 30_000 }).toBe(true)
+  expect(pop.isClosed()).toBe(false)
+  await pop.evaluate(() => { (window as any).__unsaved = false })
+  await closeWindow(env.app, pop)
+  await expect.poll(() => pop.isClosed()).toBe(true)
 })
 
 for (const how of ['the tray', 'the app'] as const) test(`Quit from ${how} while recording: no question, and the app is gone with its microphone`, async ({ env }) => {

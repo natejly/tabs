@@ -11,6 +11,7 @@ class Win extends EventEmitter {
   sent: string[] = []
   visible = true
   dead = false
+  unsaved = false // the page's beforeunload handler refuses to go
   webContents = Object.assign(new EventEmitter(), { isDestroyed: () => this.dead, send: (ch: string) => { this.sent.push(ch) } })
   constructor() { super(); wins.push(this) }
   isDestroyed() { return this.dead }
@@ -18,10 +19,13 @@ class Win extends EventEmitter {
   isFullScreen() { return false }
   setFullScreen() {}
   hide() { this.visible = false }
+  showInactive() { this.visible = true }
   close() {
     const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
     this.emit('close', e)
-    if (!e.defaultPrevented) this.destroy()
+    if (e.defaultPrevented) return
+    if (this.unsaved) this.webContents.emit('will-prevent-unload', e)
+    else this.destroy()
   }
   destroy() { this.dead = true; this.webContents.emit('destroyed') }
 }
@@ -40,7 +44,9 @@ mock.module(here('../main/overlay.ts'), { namedExports: { createOverlay: () => (
 mock.module(here('../main/local-settings.ts'), { namedExports: { getOverlay: () => ({}), setOverlay: () => ({}) } })
 let helperStops = 0
 const real = await import('../main/sck')
-mock.module(here('../main/sck.ts'), { namedExports: { ...real, createSck: () => ({ start: async () => {}, stop: async () => { helperStops++ }, running: () => false }) } })
+type SckDeps = Parameters<typeof real.createSck>[0]
+let helper: Partial<SckDeps> | null = null // set: the real createSck with these in place of the real helper
+mock.module(here('../main/sck.ts'), { namedExports: { ...real, createSck: (d: SckDeps) => (helper ? real.createSck({ ...d, ...helper }) : { start: async () => {}, stop: async () => { helperStops++ }, running: () => false }) } })
 Object.assign(globalThis, { __dirname: import.meta.dirname }) // the main bundle is CommonJS
 const { registerMeetings } = await import('../main/meetings')
 const { lifecycle } = await import('../main/state')
@@ -126,6 +132,38 @@ test('a chat window opened again while it finishes stays open', async (t) => {
   chat.visible = true
   t.mock.timers.tick(20_000)
   assert.equal(chat.dead, false)
+  m.stop()
+})
+
+test('a chat window with unsaved edits comes back: its page refuses to close, and out of sight nobody would know', async (t) => {
+  const { chat, m, call } = await setup()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  chat.unsaved = true
+  await call(chat, 'meetings:setRecording', true)
+  chat.close()
+  await settle()
+  await call(chat, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(chat.visible, false)
+  t.mock.timers.tick(20_000)
+  assert.deepEqual([chat.dead, chat.visible], [false, true])
+  m.stop()
+})
+
+test('a quit while that window is out of sight: the edits that hold the quit back are shown', async (t) => {
+  const { chat, m, call } = await setup()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  chat.unsaved = true
+  await call(chat, 'meetings:setRecording', true)
+  chat.close()
+  await settle()
+  await call(chat, 'meetings:setRecording', false)
+  await settle()
+  assert.equal(chat.visible, false)
+  lifecycle.isQuitting = true
+  chat.close() // what app.quit() does
+  assert.deepEqual([chat.dead, chat.visible], [false, true])
+  lifecycle.isQuitting = false
   m.stop()
 })
 
@@ -257,3 +295,48 @@ test('a quit closes the recording window without a question; a quit that was hel
   lifecycle.isQuitting = false
   m.stop()
 })
+
+/** The real helper code around a fake process; `built` ends the compile. */
+async function withHelper(run: (x: Awaited<ReturnType<typeof setup>> & { built: () => void; procs: (EventEmitter & { stdout: EventEmitter; stderr: EventEmitter })[] }) => Promise<void>) {
+  let built!: () => void
+  const compiled = new Promise<string>((r) => { built = () => r('/bin/x') })
+  const procs: (EventEmitter & { stdout: EventEmitter; stderr: EventEmitter })[] = []
+  helper = {
+    binary: () => compiled,
+    spawn: () => {
+      const p = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => { setImmediate(() => p.emit('exit', null)); return true } })
+      procs.push(p)
+      return p as never
+    },
+  }
+  try { await run({ ...(await setup()), built, procs }) } finally { helper = null }
+}
+const frame = Buffer.from([2, 0, 0, 0, 5, 6])
+
+test('a second window asks for the system audio while the first one still builds the helper: refused, and the sound goes to the first', () => withHelper(async ({ main, chat, m, call, built, procs }) => {
+  const first = call(main, 'meetings:sck:start') as Promise<void>
+  await assert.rejects(call(chat, 'meetings:sck:start') as Promise<void>, /already running/)
+  built()
+  await settle()
+  procs[0]!.stderr.emit('data', Buffer.from('READY\n'))
+  await first
+  procs[0]!.stdout.emit('data', frame)
+  assert.deepEqual([main.sent, chat.sent], [['meetings:sck:frame'], []])
+  m.stop()
+}))
+
+test('a window that goes away while the helper is being built: it never starts, and the next window can', () => withHelper(async ({ main, chat, m, call, built, procs }) => {
+  const first = call(chat, 'meetings:sck:start') as Promise<void>
+  const refused = assert.rejects(first, /stopped/)
+  chat.destroy()
+  await refused
+  const second = call(main, 'meetings:sck:start') as Promise<void>
+  built()
+  await settle()
+  assert.equal(procs.length, 1)
+  procs[0]!.stderr.emit('data', Buffer.from('READY\n'))
+  await second
+  procs[0]!.stdout.emit('data', frame)
+  assert.deepEqual([main.sent, chat.sent], [['meetings:sck:frame'], []])
+  m.stop()
+}))
