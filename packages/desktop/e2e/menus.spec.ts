@@ -1,6 +1,7 @@
-import { test, expect, inside, boxOf, viewport, expectInside, shownChat, SHOWN_CHAT } from './fixtures'
+import { test, expect, viewport, expectInside, shownChat, SHOWN_CHAT } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
 import { openSettingsPage } from './settingsNav'
+import { sweepSelects } from './sweepSelects'
 
 /** Settings, Routines and Activity are sidebar pages. Everything else is a palette command. */
 async function go(page: Page, label: string) {
@@ -13,35 +14,6 @@ async function go(page: Page, label: string) {
   await page.locator('.palette input').fill(label)
   await page.getByRole('option', { name: new RegExp(`^${label}\\b`) }).first().click() // the ⌘N box row's name carries its shortcut or verb hint (Create ↵), so match the label as a prefix
   await expect(page.locator('.palette')).toHaveCount(0)
-}
-
-/** Every native <select> on screen: scrolls to it, checks it sits inside the window, picks the last option, then restores the original. */
-async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
-  // Tag the selects up front: sections such as Voice load their data late and insert selects mid-sweep, which would shift an nth() index onto a different control.
-  const tag = `sw${Date.now()}`
-  const n = await scope.locator('select:not([disabled])').evaluateAll((els, t) => els.forEach((e, i) => e.setAttribute('data-sweep', `${t}-${i}`)), tag).then(() => scope.locator(`select[data-sweep^="${tag}-"]`).count())
-  for (let i = 0; i < n; i++) {
-    const s = scope.locator(`select[data-sweep="${tag}-${i}"]`)
-    if (!(await s.isVisible())) continue
-    const name = (await s.getAttribute('aria-label')) ?? (await s.evaluate((e) => (e as HTMLSelectElement).labels?.[0]?.textContent ?? e.id)) ?? `#${i}`
-    // Re-scrolled on every poll: a section that fills in late (Devices lists its machines after the page opens) shifts the select off the screen after the first scroll.
-    await expect.poll(async () => { await s.scrollIntoViewIfNeeded(); return inside(await boxOf(s), await viewport(page)) }, { message: `select "${name}" inside the window` }).toBe(true)
-    if (name === 'Model size') continue // picking an undownloaded whisper model starts a real multi-hundred-MB download and locks the select
-    const vals = await s.evaluate((e) => [...(e as HTMLSelectElement).options].filter((o) => !o.disabled).map((o) => o.value))
-    const orig = await s.inputValue()
-    if (vals.length < 2) continue
-    if (name === 'Autonomy' && orig === 'mixed') continue // Mixed is only listed while the surfaces disagree; picking one removes it
-    const last = vals[vals.length - 1]!
-    await s.selectOption(last)
-    await expect(s, `select "${name}" took its last option`).toHaveValue(last) // saves are async: the value settles after the round trip
-    // Some engines can't be picked again once left (Transcription: "Local (whisper.cpp) - not set up" turns disabled): the control is right to refuse, so there is nothing to restore.
-    if (await s.locator('option').evaluateAll((os, v) => os.some((o) => (o as HTMLOptionElement).value === v && (o as HTMLOptionElement).disabled), orig)) continue
-    // A limit that is not one of the presets (the fixture's 20) is only listed while it is the value; picking another preset removes it, so there is nothing to restore.
-    if (!(await s.locator('option').evaluateAll((os, v) => os.some((o) => (o as HTMLOptionElement).value === v), orig))) continue
-    await s.selectOption(orig, { timeout: 3000 }).catch(() => { throw new Error(`select "${name}" lost its original option ${orig} after changing`) })
-    await expect(s).toHaveValue(orig)
-  }
-  return n
 }
 
 async function checkMenu(page: Page, menu: Locator, what: string) {
@@ -134,12 +106,17 @@ test.describe('select-like controls', () => {
     const count = await tabs.count()
     expect(count).toBeGreaterThan(5)
     let selects = 0
+    const asked: string[] = [], body = page.locator('.settings-body')
     for (let i = 0; i < count; i++) {
       await tabs.nth(i).click()
       await expect(page.getByText('Talk mode: checking')).toHaveCount(0) // Voice fills in late; sweeping while it grows moves every control
-      selects += await sweepSelects(page, page.locator('.settings-body'))
+      if (await tabs.nth(i).getAttribute('aria-label') === 'Advanced') await expect(body.getByLabel('Document search engine')).toBeVisible() // Services shows nothing until its list arrives: without this the sweep went past it
+      const r = await sweepSelects(page, body)
+      selects += r.count
+      asked.push(...r.asked)
     }
     expect(selects, 'found selects to sweep').toBeGreaterThan(5)
+    expect(asked, 'the sweep reached the selects that ask before they switch').toEqual(expect.arrayContaining(['When a session wants to act', 'Terminal approvals', 'Document search engine']))
   })
 
   test('timezone combobox: whole list reachable, last option pickable', async ({ page }) => {
@@ -167,7 +144,7 @@ test.describe('select-like controls', () => {
     await expect(combo).toHaveValue(name)
   })
 
-  test('model pickers: Settings, Bot editor and Library selects', async ({ page }) => {
+  test('model pickers: Settings, Bot editor and Library selects', async ({ page, env }) => {
     await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
@@ -175,8 +152,14 @@ test.describe('select-like controls', () => {
     await openSettingsPage(page, 'Models')
     const model = page.locator('.settings-body').getByRole('combobox', { name: 'Main model', exact: true }) // not .first() of the optgroup selects: the Background model renders before the provider list loads and has 4 options
     await expect(model).toBeVisible()
-    expect(await model.locator('option').count()).toBeGreaterThan(30)
+    // The whole list the server offers, not a cut or half-loaded one. (It is short here: the engines are scripted fakes, and there are no API-key models any more.)
+    const offered = await (await fetch(`${env.url}/api/providers`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { connected: boolean; models: { id: string }[] }[]
+    const ids = offered.filter((p) => p.connected).flatMap((p) => p.models.map((m) => m.id))
+    expect(ids.length, 'the server offers models').toBeGreaterThan(3)
+    const shown = await model.locator('option').evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value))
+    expect(ids.filter((id) => !shown.includes(id)), 'models missing from the picker').toEqual([])
     await sweepSelects(page, page.locator('.settings-body'))
+    await page.getByRole('button', { name: 'Close settings' }).click() // ⌘K is off while a dialog is open
     await go(page, 'New Bot')
     const modal = page.getByRole('dialog')
     await expect(modal).toBeVisible()

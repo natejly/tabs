@@ -21,9 +21,9 @@ test('service plist, install and uninstall with a fake launchctl', () => {
 })
 
 test('a test server never installs a service in the real account', () => {
-  const had = process.env.BOATHOUSE_FAKE_PROVIDER, calls: string[] = []
+  const had = process.env.TABS_FAKE_PROVIDER, calls: string[] = []
   Object.assign(deps, { platform: process.platform, home: os.homedir(), electron: false, run: (c: string) => (calls.push(c), '') })
-  process.env.BOATHOUSE_FAKE_PROVIDER = '1'
-  try { assert.throws(() => install(path.join(os.tmpdir(), 'svc-none'), 4000), /test server/) } finally { if (had === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = had }
+  process.env.TABS_FAKE_PROVIDER = '1'
+  try { assert.throws(() => install(path.join(os.tmpdir(), 'svc-none'), 4000), /test server/) } finally { if (had === undefined) delete process.env.TABS_FAKE_PROVIDER; else process.env.TABS_FAKE_PROVIDER = had }
   assert.deepEqual(calls, [])
 })

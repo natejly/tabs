@@ -37,7 +37,7 @@ const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim();
 /** A bot's own emoji, or '' when unset. The old '🤖' default (stored on existing installs) counts as unset. */
 export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); return e === '🤖' ? '' : e; };
 
-/** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
+/** Sensitive cards (Touch ID, vault) can only be approved in the Tabs app; the panel offers Deny and says so. */
 export function approvalActions(b, bot = '') {
   if (b.status !== 'pending' || !b.actionHash) return []; // no hash = a card from before the upgrade: the server would refuse any answer
   const sensitive = b.strength === 'touchid' || !!b.vault;
@@ -115,7 +115,7 @@ export function approvalsByBot(pending, botId) {
 
 /** Why the control socket last closed, in plain words ('' when there is nothing useful to say). */
 export function closeReason(c) {
-  if (c.code === 4401) return 'Boathouse rejected this browser\'s token (' + (c.reason || 'unauthorized') + '). Open options to pair again';
+  if (c.code === 4401) return 'Tabs rejected this browser\'s token (' + (c.reason || 'unauthorized') + '). Open options to pair again';
   if (c.code === 4002) return 'Another browser is connected';
   if (c.code === 4000) return 'another browser took over';
   return c.reason || '';
@@ -130,7 +130,7 @@ export function controlLabel(st) {
   return st.controlling ? ['use', 'Controlling a tab'] : ['ok', 'Connected, ready'];
 }
 
-/** Tabs of the Boathouse group for the status list. `current` is the tab commands default to; `controlling` marks it as in use. */
+/** Tabs of the Tabs group for the status list. `current` is the tab commands default to; `controlling` marks it as in use. */
 export function tabRows(tabs, st) {
   return tabs.map((t) => {
     let host = '';

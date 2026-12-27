@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { execFileSync } from 'node:child_process'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'

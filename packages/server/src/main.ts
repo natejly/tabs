@@ -1,11 +1,14 @@
+import '@tabs/protocol/envcompat' // first: later modules read env as they load
 import { join } from 'node:path'
-import { dataRootWarning, leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
-import { resolveLoginPath } from '@boathouse/protocol/loginpath'
+import { dataRootWarning, leaveAppBundle, resolveDataRoot } from '@tabs/protocol/dataroot'
+import { resolveLoginPath } from '@tabs/protocol/loginpath'
 import { log } from './log.js';
 import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
 import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
+import { IN_USE_EXIT } from '@tabs/protocol/datalock'
+import { inUseText, lockDataRoot } from './datalock.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { keyForBase, localBaseFor } from './plugins/local/index.js'
@@ -26,9 +29,15 @@ if (split) log.error('server', `[server] ${split}`)
 loadEnvFiles()
 rememberEnvSecrets()
 const cfg = loadConfig()
+// Before the database is opened: recover() ends the jobs and replays the messages of a server that still runs.
+const lock = await lockDataRoot(cfg.dataRoot, cfg.port)
+if (lock.inUse) {
+  log.error('server', inUseText(cfg.dataRoot, lock.inUse.by))
+  process.exit(IN_USE_EXIT)
+}
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
+ctx = createCtx({ cfg, claude: process.env.TABS_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
 await recover(ctx)
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)
@@ -53,7 +62,7 @@ server.on('upgrade', onUp)
 // A second server on a taken port (pnpm dev while the installed app holds 4000) died as a bare uncaughtException that was retried 8 times.
 server.on('error', (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EADDRINUSE') throw e
-  log.error('server', busyPortText(cfg.port))
+  log.error('server', busyPortText(cfg.port), { fatal: true }) // the desktop's start dialog shows a fatal line's words
   process.exit(1)
 })
 configureServer(server as unknown as import('node:http').Server)
@@ -69,6 +78,7 @@ const shutdown = async () => {
   closeExtra()
   server.close()
   ctx.db.close()
+  lock.release() // last: the next server starts the moment it is free
   process.exit(0)
 }
 process.on('SIGINT', () => void shutdown())

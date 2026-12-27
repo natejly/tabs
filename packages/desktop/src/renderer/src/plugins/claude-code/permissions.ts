@@ -1,4 +1,4 @@
-import type { CodePermissions } from '@boathouse/protocol'
+import type { CodePermissions } from '@tabs/protocol'
 import { msg } from '../../../../shared/i18n'
 
 /** What runs without a card in every session; the session's own permission (its Auto reviews commands) decides the rest, so none of these promises that a command asks. */

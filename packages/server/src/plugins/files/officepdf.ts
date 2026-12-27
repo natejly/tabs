@@ -115,7 +115,7 @@ export const run: Runner = (bin, args, o) => new Promise((resolve, reject) => {
 })
 
 export class NoSoffice extends Error { constructor() { super('LibreOffice is not installed on this machine'); this.name = 'NoSoffice' } }
-export class TooBig extends Error { constructor() { super('That file is too big to convert'); this.name = 'TooBig' } }
+export class TooBig extends Error { constructor() { super(`This file is over ${PDF_INPUT_MAX / 1_048_576} MB, too big to turn into a PDF here. Download it to open it.`); this.name = 'TooBig' } }
 
 /**
  * Office file -> PDF with LibreOffice headless. Each run has its own temp dir (input copy, output, private profile) that is always removed;

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeBrowseRes } from '@boathouse/protocol'
+import type { CodeBrowseRes } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'

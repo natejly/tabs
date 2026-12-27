@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { DesktopUpdateStatus } from '@boathouse/protocol'
+import type { DesktopUpdateStatus } from '@tabs/protocol'
 import { setLocale } from '../shared/i18n'
 import { nothingToUpdateLine, summarize, updateLine } from '../renderer/src/lib/updates'
 

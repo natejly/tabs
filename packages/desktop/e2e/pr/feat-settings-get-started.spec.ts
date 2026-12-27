@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-// Settings > General > Get started: a list whose rows reopen the setup page there. The Browser row reads only the fixture root (BOATHOUSE_CHROME_ROOT, set by fixtures.ts), and nothing is imported: Import is never pressed.
+// Settings > General > Get started: a list whose rows reopen the setup page there. The Browser row reads only the fixture root (TABS_CHROME_ROOT, set by fixtures.ts), and nothing is imported: Import is never pressed.
 // SHOTS_DIR=<dir> saves one screenshot of the Settings entry.
 const dir = process.env.SHOTS_DIR
 const api = (env: { url: string; token: string }, path: string) => fetch(env.url + path, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } })

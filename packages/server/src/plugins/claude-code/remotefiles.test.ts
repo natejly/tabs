@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { Hono } from 'hono'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { codeRoutes } from './routes.js'
 import { config, saveConfig, sessions, type Rec } from './store.js'
@@ -97,6 +97,20 @@ test('files list and file preview of a remote session read over exec; secrets an
     assert.equal((await r.get('/sessions/s1/file?path=a.txt')).status, 200)
     assert.equal((await r.get('/sessions/s1/file?path=../etc/passwd')).status, 400)
     assert.equal((await r.get('/sessions/s1/files?path=..')).status, 400)
+    assert.ok(allExec(r.frames))
+  } finally { r.done() }
+})
+
+test('a link to a folder on another computer is a folder, and one to a secret folder stays shut', async () => {
+  const r = rig()
+  try {
+    fs.mkdirSync(path.join(r.dir, '.aws')); fs.writeFileSync(path.join(r.dir, '.aws', 'config'), 'k\n')
+    for (const [name, to] of [['linkdir', 'src'], ['link.ts', 'src/x.ts'], ['gone', 'nowhere'], ['keys', '.aws']] as const) fs.symlinkSync(to, path.join(r.dir, name))
+    const top = await r.get('/sessions/s1/files')
+    assert.deepEqual(top.j.entries.map((e: { name: string; kind: string }) => `${e.kind}:${e.name}`), ['dir:keys', 'dir:linkdir', 'dir:src', 'file:.env', 'file:a.txt', 'file:gone', 'file:link.ts', 'file:new.txt'])
+    const sub = await r.get('/sessions/s1/files?path=linkdir')
+    assert.deepEqual([sub.status, sub.j.entries.map((e: { path: string }) => e.path)], [200, ['linkdir/x.ts']])
+    assert.equal((await r.get('/sessions/s1/files?path=keys')).status, 403)
     assert.ok(allExec(r.frames))
   } finally { r.done() }
 })

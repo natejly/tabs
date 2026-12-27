@@ -1,4 +1,4 @@
-import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@tabs/protocol'
 import { customProvider, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
@@ -134,7 +134,7 @@ const tablePrice = (model: string): Price | undefined => {
 
 /** "claude-opus-5-6" and dated ids ("claude-haiku-4-5-20251001"): family, major, minor. */
 const CLAUDE_VERSION = /^claude-(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/
-/** The Claude models offered when the CLI cannot be asked for its own list (claude-plan/models.ts): the current one of each family, then the ones before. */
+/** The Claude models offered whatever the CLI's own list says, or when it cannot be asked (claude-plan/models.ts): the current one of each family, then the ones before. */
 export const CLAUDE_FALLBACK = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']
 /** Whether no model of the same family in `ids` has a higher version. An id that names no version is never called old. */
 export function newestOfFamily(id: string, ids: readonly string[]): boolean {

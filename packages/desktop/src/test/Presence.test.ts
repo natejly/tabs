@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StatusIndicator } from '../renderer/src/components/TypingIndicator'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 
 const agent = (id: string): Agent => ({ id, name: 'Ada', status: 'idle', isMain: false, isGroup: false, createdAt: 0, updatedAt: 0 } as unknown as Agent)
 

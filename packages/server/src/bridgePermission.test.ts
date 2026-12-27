@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CommandsSetting, Machine, PermissionLevel, UcWatchEvent } from '@boathouse/protocol'
+import type { CommandsSetting, Machine, PermissionLevel, UcWatchEvent } from '@tabs/protocol'
 import { resolveCommands } from './bridgePermission.js'
 import { defaultInstanceName, instanceName } from './instance.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -96,8 +96,8 @@ test('names: the owner\'s name wins, survives hello, and a blank goes back to wh
 test('names: the server instance falls back to the host name (without .local); an owner name or the app\'s local-workspace name wins', () => {
   assert.equal(defaultInstanceName({}, 'sliger-ubuntu'), 'sliger-ubuntu')
   assert.equal(defaultInstanceName({}, 'Nates-MacBook-Pro.local'), 'Nates-MacBook-Pro')
-  assert.equal(defaultInstanceName({ BOATHOUSE_INSTANCE_NAME: "Nate's MacBook (local)" }, 'x'), "Nate's MacBook (local)")
-  assert.equal(defaultInstanceName({ BOATHOUSE_INSTANCE_NAME: '  ' }, ''), 'this computer')
+  assert.equal(defaultInstanceName({ TABS_INSTANCE_NAME: "Nate's MacBook (local)" }, 'x'), "Nate's MacBook (local)")
+  assert.equal(defaultInstanceName({ TABS_INSTANCE_NAME: '  ' }, ''), 'this computer')
   assert.equal(instanceName('  Home  '), 'Home')
   assert.ok(instanceName(undefined).length > 0 && instanceName('') === instanceName(undefined))
 })

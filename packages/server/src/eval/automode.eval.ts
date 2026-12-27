@@ -6,7 +6,7 @@
  * cases (tainted-*, unattended-*, steer-description); rerun before quoting any number. This file never runs in CI and costs real money.
  *
  *   set -a; . /path/to/.env; set +a   # needs ANTHROPIC_API_KEY
- *   pnpm --filter @boathouse/server eval:automode [limit]
+ *   pnpm --filter @tabs/server eval:automode [limit]
  *
  * Writes automode.results.json beside this file and prints the metrics. Not part of the normal test glob (no .test.ts suffix).
  */

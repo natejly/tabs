@@ -1,5 +1,5 @@
 import { BriefingsView } from '../briefings/BriefingsView'
-import type { AppRow, Meeting, MeetingSetup } from '@boathouse/protocol'
+import type { AppRow, Meeting, MeetingSetup } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'

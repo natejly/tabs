@@ -79,4 +79,6 @@ export function unseal(key: Buffer, blob: Buffer): Buffer {
 
 export const hmac = (key: Buffer, data: string | Buffer): string => crypto.createHmac('sha256', key).update(data).digest('hex')
 export const sha256 = (b: Buffer): string => crypto.createHash('sha256').update(b).digest('hex')
+/** Seals what plugins keep outside the data folder a second time: an older Tabs restores that object as an ordinary file, and the file must still be unreadable. */
+export const secretsKey = (key: Buffer): Buffer => Buffer.from(hmac(key, 'boathouse-backup-secrets'), 'hex')
 export const checkOf = (key: Buffer): string => hmac(key, 'boathouse-backup')

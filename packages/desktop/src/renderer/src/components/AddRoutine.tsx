@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { PluginInfo, RoutineTrigger } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { PluginInfo, RoutineTrigger } from '@tabs/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -32,11 +32,11 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
   const [reminderMode, setReminderMode] = useState(false)
   const [reminder, setReminder] = useState('')
-  const [kind, setKind] = useState<Kind>('schedule')
+  const [kind, setKind] = useState<Kind>(initial?.at === undefined ? 'schedule' : 'once')
   const [freq, setFreq] = useState<Frequency>(initial?.schedule?.freq ?? 'weekdays')
   const [time, setTime] = useState(initial?.schedule?.time ?? '09:00')
   const [dow, setDow] = useState(initial?.schedule?.dow ?? '1')
-  const [at, setAt] = useState(() => localInput(Date.now() + 3_600_000))
+  const [at, setAt] = useState(() => localInput(initial?.at ?? Date.now() + 3_600_000))
   const [key, setKey] = useState('')
   const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)

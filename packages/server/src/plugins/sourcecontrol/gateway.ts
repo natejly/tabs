@@ -1,6 +1,6 @@
 // The forge allowlist for token hosts: every call a driver makes goes through `forgeCall`. It sends the owner's token only to the provider's own API host, only to a fixed endpoint
 // template (hosts.ts), never follows a redirect off that host, and logs each use without the value. Drivers pass ids; a Bot never passes a path.
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { HOSTS, matchTemplate, type Method, type TokenKind } from './hosts.js'

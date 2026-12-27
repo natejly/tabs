@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { FC, ReactNode } from 'react'
 import type { SetupSection } from './onboarding/sections/types'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { MoreRows, MoreSec, Sec } from '../pages/common'
 
-type PanelProps = { agentId?: string; /** The chat-status row's phase (plugins/avatar/mood.ts rowMood). */ mood?: 'thinking' | 'working'; /** The `chat-top` slot: the open thread's entries, its session and whether it is running. */ thread?: { entries: Entry[]; sessionId: string; busy: boolean } }
+type PanelProps = { agentId?: string; /** The `chat-top` slot: the open thread's entries, its session and whether it is running. */ thread?: { entries: Entry[]; sessionId: string; busy: boolean } }
 type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC>; routeMeters?: Record<string, FC>; setupSections?: Record<string, SetupSection> }
 // plugins/<id>/surfaces.tsx exports `panels` / `settingsSections` / `routeMeters` / `setupSections`; no edit here to add a plugin's.
 const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.tsx', { eager: true })).map(([path, m]) => [/plugins\/([^/]+)\/surfaces\.tsx$/.exec(path)![1]!, m] as const)
@@ -29,12 +29,12 @@ export function PluginSyncGate({ children }: { children: ReactNode }) {
 }
 
 /** Every enabled panel in the slot. */
-export function PluginPanels({ slot, agentId, mood, thread, fallback, pick }: { slot: string; agentId?: string; mood?: 'thinking' | 'working'; thread?: PanelProps['thread']; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode; /** Only the panels this accepts (the rail foot splits the bell from the rest). */ pick?: (s: { pluginId: string; id: string }) => boolean }) {
+export function PluginPanels({ slot, agentId, thread, fallback, pick }: { slot: string; agentId?: string; thread?: PanelProps['thread']; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode; /** Only the panels this accepts (the rail foot splits the bell from the rest). */ pick?: (s: { pluginId: string; id: string }) => boolean }) {
   const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id] && (!pick || pick(s)))
   if (!panels.length) return <>{fallback}</>
   return <>{panels.map((s) => {
     const C = PANEL[s.pluginId]![s.id]!
-    return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} mood={mood} thread={thread} />
+    return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} thread={thread} />
   })}</>
 }
 

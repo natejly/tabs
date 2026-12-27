@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { ALREADY_RAN, RESTARTED, createExecutor } from './executor.js'
 import { JOURNAL_FILE, createJournal } from './journal.js'
 

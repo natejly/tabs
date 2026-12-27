@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SETTINGS_PATHS, slotPath, type CapabilitySlot } from '@boathouse/protocol'
+import { SETTINGS_PATHS, slotPath, type CapabilitySlot } from '@tabs/protocol'
 import { autoLabel, confirmText, defaultLabel, optionDisabled, optionLabel, providerPill, slotRow, visibleSlots } from '../renderer/src/lib/capabilities'
 
 type P = CapabilitySlot['providers'][number]

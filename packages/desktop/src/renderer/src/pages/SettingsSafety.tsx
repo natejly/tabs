@@ -1,7 +1,7 @@
 import {
   ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES,
   autonomyOfStep, autonomyPatch, stepOfAutonomy, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Surface,
-} from '@boathouse/protocol'
+} from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText, req } from '../api'
 import { useApp } from '../context'

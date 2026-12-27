@@ -1,4 +1,4 @@
-import type { CodeSentMessage } from '@boathouse/protocol'
+import type { CodeSentMessage } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

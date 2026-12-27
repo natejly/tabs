@@ -1,4 +1,4 @@
-import type { TrashItem } from '@boathouse/protocol'
+import type { TrashItem } from '@tabs/protocol'
 import { useState, type ReactNode } from 'react'
 import { kindIcon } from '../lib/thumb'
 import { displayName } from '../lib/uploads'

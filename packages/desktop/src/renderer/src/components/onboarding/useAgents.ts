@@ -1,4 +1,4 @@
-import { DEFAULT_PROFILE_ID, type AcpAgentView, type ClaudePlanSignin, type ClaudePlanStatus, type CodexLogin, type CursorStatus, type ProfileStatus, type ProviderInfo, type ProviderUpdateState } from '@boathouse/protocol'
+import { DEFAULT_PROFILE_ID, type AcpAgentView, type ClaudePlanSignin, type ClaudePlanStatus, type CodexLogin, type CursorStatus, type ProfileStatus, type ProviderInfo, type ProviderUpdateState } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { acpApi } from '../../plugins/acp-engine/api'

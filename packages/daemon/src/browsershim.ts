@@ -3,7 +3,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BROWSER_SHIM_SH } from '@boathouse/protocol/browsershim'
+import { BROWSER_SHIM_SH } from '@tabs/protocol/browsershim'
 
 export function applyBrowserShim(env: Record<string, string>, platform: NodeJS.Platform = process.platform, tmp = tmpdir(), inherited: NodeJS.ProcessEnv = process.env): void {
   const on = env.TABS_BROWSER_SHIM === '1'

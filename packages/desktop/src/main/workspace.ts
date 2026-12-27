@@ -1,4 +1,4 @@
-import type { WorkspaceInfo } from '@boathouse/protocol'
+import type { WorkspaceInfo } from '@tabs/protocol'
 
 // Which server this run uses when a home (remote) server is configured. Pure (no electron) so it can be unit-tested.
 // The choice is fixed for the run: switching either way relaunches the app (see main/server.ts).

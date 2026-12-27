@@ -1,4 +1,4 @@
-import { SECRET_REF, type PluginInfo, type Settings } from '@boathouse/protocol'
+import { SECRET_REF, type PluginInfo, type Settings } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

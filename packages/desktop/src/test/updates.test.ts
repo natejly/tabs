@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DesktopUpdateStatus, ProviderUpdateRow } from '@boathouse/protocol'
+import type { DesktopUpdateStatus, ProviderUpdateRow } from '@tabs/protocol'
 import { remoteBehind, summarize, updateLine } from '../renderer/src/lib/updates'
 
 const row = (o: Partial<ProviderUpdateRow>): ProviderUpdateRow => ({ id: 'codex', name: 'Codex', installed: true, outdated: false, owner: 'npm', updateCommand: '', manual: false, installCommand: '', advisory: { level: 'ok' }, updateRequired: [], ...o })

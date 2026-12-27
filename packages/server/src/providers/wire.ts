@@ -14,8 +14,12 @@ export class ProviderError extends Error {
   resetsInSeconds?: number
   resetsAt?: number
   retryAfter?: number
-  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter }
+  /** Down or out of reach, and the client has already retried (see `isOutage`). */
+  outage?: boolean
+  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number; outage?: boolean }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter; this.outage = o?.outage }
 }
+/** No local server is up: an outage, but not one a quick retry fixes. */
+export const noLocalServer = (): Error => Object.assign(new Error('No local model server is running'), { outage: true })
 
 /** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
 export class StreamStall extends Error {
@@ -27,8 +31,8 @@ export class StreamStall extends Error {
 export class TtftTimeout extends StreamStall {
   constructor(public capMs: number) { super(capMs); this.message = `no first token after ${Math.round(capMs / 1000)}s`; this.name = 'TtftTimeout' }
 }
-/** The slowest legit reasoning start seen was 176s, so 180s leaves a thin margin; raise BOATHOUSE_TTFT_MS if real starts get cut. */
-export const ttftCapMs = (): number => Number(process.env.BOATHOUSE_TTFT_MS) || 180_000
+/** The slowest legit reasoning start seen was 176s, so 180s leaves a thin margin; raise TABS_TTFT_MS if real starts get cut. */
+export const ttftCapMs = (): number => Number(process.env.TABS_TTFT_MS) || 180_000
 // Handshake/keepalive/rate-limit/heartbeat events that arrive before the model has produced anything.
 const NOT_REAL = /^(ping|keepalive|heartbeat|rate_limits|codex\.rate_limits|response\.(created|queued|in_progress|metadata))$|keep-?alive/i
 /** A chat-completions chunk (kind 'data') whose delta carries nothing but a role: the model has not produced anything yet. Unparseable or choice-less data counts as real. */

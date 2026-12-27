@@ -1,4 +1,4 @@
-import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeRepo, type Platform } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeRepo, type Platform } from '@tabs/protocol'
 
 /** Pure rules for the coding environment picker (which computer a session runs on). */
 export const platformLabel = (p: Platform | string): string => (p === 'darwin' ? 'Mac' : p === 'linux' ? 'Linux' : p === 'win32' ? 'Windows' : String(p))

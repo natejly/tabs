@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { rich } from '../../../lib/i18nRich'
 import { useState } from 'react'
 import { useApp } from '../../../context'

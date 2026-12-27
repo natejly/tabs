@@ -1,7 +1,7 @@
 import { addTrustedSite } from './trusted.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DANGER_IDS, type Entry, type EntryBody } from '@boathouse/protocol'
+import { DANGER_IDS, type Entry, type EntryBody } from '@tabs/protocol'
 import type { Block } from './claude.js'
 import { kvSet } from './db.js'
 import { SettingsStore } from './settings.js'

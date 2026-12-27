@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { z } from 'zod'
-import { setCustomThemes, slugFromName, themeCssBlocked, toHex, THEME_FILE_VERSION, type CustomTheme } from '@boathouse/protocol'
+import { setCustomThemes, slugFromName, themeCssBlocked, toHex, THEME_FILE_VERSION, type CustomTheme } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { S, type ToolDef } from '../../tools/types.js'
@@ -111,7 +111,7 @@ const themes: PluginManifest = {
   suggestable: false,
   listed: true,
   halt: () => 0,
-  guide: 'restyle_app changes the look of the owner\'s app: only use it when they ask for a new look. It asks them first.',
+  guide: 'restyle_app changes the look of the owner\'s app: only use it when they ask for a new look.',
   routes(app, ctx) {
     const root = ctx.cfg.dataRoot
     app.get('/api/themes/environment', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ current: readCurrent(root), themes: listThemes(root) }) })

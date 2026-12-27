@@ -25,9 +25,9 @@ export const downloadNote = (state: 'asked' | 'declined' | 'saved' | 'blocked' |
     case 'asked': return `Download: the page offered ${n}. The owner is being asked whether to save it; read the downloads action later to see if it was saved.`
     case 'declined': return `Download: the owner declined to save ${n}. Do not try again; tell the owner what you needed it for.`
     case 'saved': return `Download: ${n} was saved. The downloads action gives its path.`
-    case 'failed': return `Download: ${n} did not finish downloading.`
+    case 'failed': return `Download: ${n} did not finish downloading${why ? ` (${why})` : ''}.`
     case 'blocked': return `Download: ${n} was not saved${why ? ` (${why})` : ''}.`
   }
 }
-/** Why a download is refused before the owner is asked: a fixed phrase for each case. */
-export const BLOCKED = { size: 'larger than 1 GiB', busy: 'the owner already has downloads waiting to be answered', scheme: 'only web addresses can be saved' } as const
+/** Why a download is refused, or stopped on the way: a fixed phrase for each case. */
+export const BLOCKED = { size: 'larger than it said, or over 1 GiB without saying so', disk: 'not enough free disk space', busy: 'the owner already has downloads waiting to be answered', scheme: 'only web addresses can be saved' } as const

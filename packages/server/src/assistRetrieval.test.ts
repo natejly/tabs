@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import type { Meeting, MeetingAssistEvent } from '@boathouse/protocol'
+import type { Meeting, MeetingAssistEvent } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { createFile } from './plugins/files/tools.js'
 import { setTranscriber } from './plugins/meetings/slots.js'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { ContextResponse } from '@boathouse/protocol'
+import type { ContextResponse } from '@tabs/protocol'
 import { ContextMeter } from '../renderer/src/components/ContextPanel'
 import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows } from '../renderer/src/lib/ctxpanel'
 

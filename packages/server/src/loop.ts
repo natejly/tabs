@@ -1,11 +1,11 @@
-import { msgOf } from '@boathouse/protocol'
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { emitNotice } from './notices.js'
 import { randomUUID } from 'node:crypto'
 import { addTrustedSite } from './trusted.js'
 import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
-import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
+import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, Entry, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@tabs/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
 import { describeApiError, isImageError, isNodeNet, isTransient } from './claude.js'
 import { checkImage } from './image.js'
@@ -41,11 +41,11 @@ import { TOOL_DEADLINE_MS, type Target, type ToolCtx, type ToolDef, type TurnSta
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
 import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
-import { HttpError, cap, errMsg, uid } from './util.js'
+import { CUT_RESULT, HttpError, MAX_OUTPUT, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { checkable, turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
-import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
+import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@tabs/protocol'
 import { stopNotices } from './stopNotice.js'
 import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, exitOf, VERIFY_NUDGE, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
@@ -59,6 +59,8 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 /** A tool's own wait line (ToolDef.watches); a hook that throws is just not a wait. */
 const watchLine = (def: ToolDef, input: Record<string, unknown>, ctx: Ctx, t: Target): string | undefined => { try { return def.watches?.(input, { ctx, t }) || undefined } catch { return undefined } }
+/** Whether this call only asks how something is getting on (ToolDef.poll); a hook that throws is just not a poll. */
+const isPoll = (def: ToolDef | undefined, input: unknown, ctx: Ctx, t: Target): boolean => { const p = def?.poll; try { return typeof p === 'function' ? p((input ?? {}) as Record<string, unknown>, { ctx, t }) : !!p } catch { return false } }
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
 const FLOOD_MAX = 5
@@ -100,6 +102,8 @@ type Content = Exclude<Msg['content'], string>
 
 interface Queued {
   messageId: string
+  /** Ids of the messages that waited behind this one and run in the same turn (see `next`). */
+  merged?: string[]
   /** The owner's bubble is shown as waiting (`queued` on its entry) until `release`. Persisted with the queue so a restart still clears it. */
   held?: boolean
   text: string
@@ -146,6 +150,8 @@ interface Queued {
   sid?: string
   /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
   rerun?: boolean
+  /** The text reports background work that ended or stalled: plugins' `wakeNotes` are asked. Not every task turn does (the owner's Retry, an app notice). */
+  reportsWork?: boolean
 }
 /** The owner turns running now in a chat (the main one, then side turns). */
 type LiveTurn = { messageId: string; text: string }
@@ -293,6 +299,8 @@ export interface ConversationOpts {
   extraTools?: ToolDef[]
   /** Owner messages sent into this turn since the last boundary, as content to append (undefined/empty: none). Called after each tool round, and when a reply ends. `'now'`: only the ones sent with send-now (read before the step's tool calls run). */
   steer?: (when?: 'now') => Promise<Content | undefined>
+  /** See TurnState.read. `steer` adds to it. Default: `messageId` alone. */
+  read?: string[]
   /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
   native?: { at: number; content: Content }
   /** Final text is handed here instead of being posted to the transcript (a driver posts it itself, in its own order). Thinking is not posted either. */
@@ -537,7 +545,7 @@ export class Loop {
   }
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; /** Bot-to-Bot chain length a task wake carries on. */ chain?: number; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; /** Bot-to-Bot chain length a task wake carries on. */ chain?: number; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** See Queued.reportsWork. */ reportsWork?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
     const { ctx } = this
     const driver = ctx.plugins.threadDriver(req.agentId)
     if (driver) return driver.threads!.send(ctx, req)
@@ -597,14 +605,17 @@ export class Loop {
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}), ...(req.reportsWork ? { reportsWork: true } : {}),
     }
     // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it. One sent with send-now is a normal bubble from the start (see `sentNow`).
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed && !req.now ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
-    if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
+    if (this.runs.get(here)?.abort.signal.aborted) { // (no await otherwise: a send stays synchronous up to the run's start)
+      for (const c of carry) this.carried.add(c.messageId)
+      try { await this.unwind(here) } finally { for (const c of carry) this.carried.delete(c.messageId) }
+    }
     if (routed) { q.steer = true; if (req.now) { q.now = true; q.placed = true } }
     if (sided) { this.startSide({ ...agent, currentSessionId: here }, q, this.liveTurns(agent.id, here)); return { dispatched: true, mode: 'started' } }
     return this.place(agent, q, carry)
@@ -800,7 +811,7 @@ export class Loop {
   }
   private save(agentId: string): void {
     // Heartbeats are cheap to skip and are never replayed after a restart. One key per Bot: every thread's queue.
-    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')))
+    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ && !this.hasRow(r.sid, r.turnQ.messageId) ? [r.turnQ] : [])]).filter((q) => q.initiator !== 'heartbeat')))
   }
   /** The Bot's crash marker names another thread's running turn: this turn's end must not erase it. */
   private otherThreadMarker(t: { tAgentId: string; tSessionId: string }): boolean {
@@ -808,9 +819,9 @@ export class Loop {
     return !!f?.session && f.session !== t.tSessionId
   }
   /** The turn's user row is in history: a crash from here on is resumed from it, not from the queue. */
-  private hasRow(sid: string, q: Queued): boolean {
-    const tag = `<msg id="${q.messageId}"/>`
-    return !q.messageId || this.ctx.msgs.load(sid).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === tag))
+  private hasRow(sid: string, messageId: string): boolean {
+    const tag = `<msg id="${messageId}"/>`
+    return !messageId || this.ctx.msgs.load(sid).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === tag))
   }
 
   /** Next message to run. Messages that already waited out a turn (or a restart) merge into one turn, each ask kept distinct; a lone owner message starts at once. */
@@ -825,7 +836,7 @@ export class Loop {
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
         parts.push(n.text)
-        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
+        m = { ...m, merged: [...(m.merged ?? []), n.messageId], text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
       }
       // Messages that waited behind a turn: each ask stays distinct so none is skipped.
       if (run.waited && parts.length > 1) m = { ...m, text: `The owner sent ${parts.length} messages while you were busy. Do every one of them:\n\n${parts.map((x, i) => `Message ${i + 1}:\n${x}`).join('\n\n')}` }
@@ -856,9 +867,11 @@ export class Loop {
     const was = q.held || q.steer
     q.held = false
     q.steer = false
-    if (!was || q.placed) return // Send now placed it already: it stays where the owner sent it
     const e = this.ctx.tx.get(q.messageId)
-    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+    const unsteered = e?.body.kind === 'user_message' && e.body.steering === false // a steer a restart made an ordinary message
+    if (!was && !q.placed && !unsteered) return // it never waited
+    // Send now placed it already: it stays where the owner sent it, and only gets the mark.
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, read: true, ...(e && was && !q.placed ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
   }
 
   /** Send now: the owner's bubble stops waiting at once and sits after the entry that is newest now, a normal bubble on every client. The queue still holds the message as a steer that cuts the step in flight; a Stop before it is read marks it Not sent. */
@@ -880,9 +893,10 @@ export class Loop {
   }
 
   /** The turn's boundary: remove this Bot's pending steers from the queue and turn them into model content, oldest first. `'now'`: only the send-now ones (the step's tool calls have not run yet). */
-  private async takeSteers(t: Target, run: Run, when?: 'now'): Promise<Content | undefined> {
+  private async takeSteers(t: Target, run: Run, read: string[], when?: 'now'): Promise<Content | undefined> {
     const mine = run.queue.filter((q) => q.steer && (when !== 'now' || q.now))
     if (!mine.length) return undefined
+    read.push(...mine.map((q) => q.messageId))
     run.queue = run.queue.filter((q) => !mine.includes(q))
     this.save(t.tAgentId)
     this.ctx.approvals.clearSteers(t.tAgentId, t.mSessionId)
@@ -892,9 +906,9 @@ export class Loop {
   private async steerContent(t: Target, mine: Queued[]): Promise<Content | undefined> {
     if (!mine.length) return undefined
     this.steerRead(t.mSessionId)
+    for (const q of mine) this.delivered(q) // all at once, before any attachment loads: they left the queue together, and one still marked waiting would look lost (`settleWaiting`)
     const out: Content = []
     for (const [i, q] of mine.entries()) {
-      this.delivered(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(agentForTurn(this.ctx, t.agent, t.tSessionId), q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, { type: 'text' as const, text: mine.length > 1 ? `${STEER_HEAD} (${i + 1} of ${mine.length})` : STEER_HEAD }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
@@ -941,7 +955,25 @@ export class Loop {
       await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
       return true
     }
+    if (this.ctx.tx.get(messageId)?.agentId === agentId) this.settleWaiting(agentId, messageId) // no run holds it: nothing to send, and a bubble still marked waiting is stale
     return false
+  }
+
+  /** Taken over from a preempted run while the new send waits for it to unwind: in no queue for a moment, still going to run. */
+  private carried = new Set<string>()
+  /**
+   * Owner messages still marked waiting (`queued`/`steering`) that no run holds: nothing will ever clear them, and Send now has nothing to send. One the model met becomes a normal bubble, one it never did says Not sent.
+   * A send in progress is never caught here: a message is marked waiting in the same synchronous step that puts it in its run's queue.
+   */
+  private settleWaiting(agentId?: string, only?: string): void {
+    const held = new Set([...this.carried, ...[...this.runs.values()].flatMap((r) => [...r.queue, ...(r.turnQ ? [r.turnQ] : [])].map((q) => q.messageId))])
+    const stale = this.ctx.tx.waitingMessages(agentId).filter((e) => !held.has(e.entryId) && (!only || e.entryId === only))
+    for (const e of stale) this.ctx.tx.update(e.entryId, { queued: false, steering: false, ...(this.wasRead(e) ? { read: true } : { unsent: true }) })
+    if (stale.length) this.ctx.audit.log('waiting_settled', agentId, { n: stale.length })
+  }
+  /** By message id only, never by its words (a short "yes" is said more than once): the mark `delivered()` leaves on the entry, which outlasts a compacted or cut history; its id in the history (the turn's own message); a declined card's note that carried it. */
+  private wasRead(e: Entry): boolean {
+    return (e.body.kind === 'user_message' && !!e.body.read) || this.hasRow(e.sessionId, e.entryId) || this.ctx.approvals.isTold(e.entryId)
   }
 
   /** ⌘Enter on an empty box: everything the owner has waiting for the running turn (steers not read yet, and messages held behind it) goes in now, cutting the model step in flight. Returns how many. Idle: 0. */
@@ -1125,7 +1157,7 @@ export class Loop {
     const gate = this.bootGate
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
-      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q))) // a message queued in another chat is not run again from here; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId) && !(q.messageId && this.hasRow(q.sid ?? agent.currentSessionId, q.messageId))) // a message queued in another chat is not run again from here; one whose history row exists is the interrupted turn itself, resumed below (the queue is saved before the row is written, not after)
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
       // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.
@@ -1150,8 +1182,7 @@ export class Loop {
       for (const run of this.runsOf(agent.id)) run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     }
     // A bubble still marked waiting that no restored queue holds (queued in another chat, or the restart hit before it was saved) will never be read: say so instead of leaving it Queued for ever.
-    const held = new Set([...this.runs.values()].flatMap((r) => r.queue.map((q) => q.messageId)))
-    for (const e of ctx.tx.waitingMessages()) if (!held.has(e.entryId)) ctx.tx.update(e.entryId, { queued: false, steering: false, unsent: true })
+    this.settleWaiting()
   }
 
   /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client exists only after plugins start, and a turn resumed before that failed for want of a model client. */
@@ -1198,7 +1229,8 @@ export class Loop {
         if (agent) {
           run.current = run.resume.source
           const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { steer: (when) => this.takeSteers(t, run, when) } : {}) })
+          const read: string[] = []
+          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
           run.current = undefined
         }
       }
@@ -1227,7 +1259,8 @@ export class Loop {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check').catch((e) => log.error('loop', `[loop] heartbeat failed: ${errMsg(e)}`)) // a throw here would end the drain and drop every wake queued behind it
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
-            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: (when) => this.takeSteers(t, run, when) } : {}) })
+            const read = [m.messageId, ...(m.merged ?? [])]
+            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId)
           }
         } finally {
@@ -1249,8 +1282,9 @@ export class Loop {
         ctx.settings.setTurnModel(agentId, run.sid, null)
         if (this.runs.get(run.sid) === run) this.runs.delete(run.sid)
         this.ctx.approvals.clearSteers(agentId, run.sid)
-        if (run.abort.signal.aborted) run.queue.length = 0 // L6: nothing queued behind a stopped run replays at the next boot
+        for (const q of run.queue.splice(0)) this.unsent(q) // L6: nothing left behind an ended run (a Stop, a failed drain) replays at the next boot; its bubbles say Not sent
         this.save(agentId)
+        this.settleWaiting(agentId) // no bubble may go on waiting for a run that is gone
         if (!this.sides.has(agentId) && !this.hasActiveRun(agentId)) ctx.agents.setStatus(agentId, 'idle') // a side turn or another thread still running keeps the Bot busy
         this.changed(agentId)
       }
@@ -1279,8 +1313,8 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -1310,12 +1344,14 @@ export class Loop {
         const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
         const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
-        // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
+        // Plugin `notes` (owner-started turns only; `wakeNotes` on a turn that reports ended or stalled background work) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
             try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length), owner: !m.from && !m.wrapAs && !m.scripted }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
-          : Promise.resolve([])
+          : Promise.resolve((m.reportsWork ? ctx.plugins.activeFor(t.agent) : []).map((p) => {
+            try { return p.wakeNotes?.(ctx, t.agent, { text: m.text, t }) } catch (e) { log.error('plugin', `[plugin ${p.id}] wakeNotes failed: ${errMsg(e)}`); return undefined }
+          }))
         hint = m.text
         const where = source === 'user' && !m.from && !m.wrapAs && !m.scripted ? whereOverride(m.text) : undefined // owner-authored text only
         if (source === 'user' && !m.from && !m.wrapAs && !m.scripted) ctx.approvals.noteWhere(t.mSessionId, where)
@@ -1560,6 +1596,7 @@ export class Loop {
     }
     const answers = source === 'user' && !quiet && !o.child ? o.messageId : undefined
     turn.messageId = answers
+    turn.read = o.read ?? (answers ? [answers] : [])
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
     let injP: Promise<void> | undefined
     if (!quiet && !o.child) {
@@ -1602,7 +1639,7 @@ export class Loop {
 
     for (let round = 0; round < maxRounds; round++) {
       end.rounds = round + 1
-      guard.round = round
+      guard.round = turn.round = round
       if (signal.aborted) { end.reason = 'aborted'; return finalText }
       ctx.trace.event({ type: 'step', round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child, sessionId: t.mSessionId })
       status('thinking')
@@ -1824,7 +1861,8 @@ export class Loop {
 
       // H2: corrective ladder per call (note, then not run, then halt); streaks count rounds, not calls inside one parallel round.
       const sigOf = (u: ToolUse) => `${u.name}:${canon(u.input)}`
-      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })), maxRounds)
+      const polls = uses.map((u) => isPoll(snap.defs.find((d) => d.name === u.name), u.input, ctx, t))
+      const stuck = guard.stuck.plan(uses.map((u, i) => ({ name: u.name, sig: sigOf(u), poll: polls[i]! })), maxRounds)
       const stuckEvent = (kind: StuckKind, action: 'note' | 'block' | 'halt', tool: string) => ctx.trace.event({ type: 'stuck', kind, action, tool, turnId: guard.turnId })
       if (stuck.halt) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
@@ -1848,7 +1886,7 @@ export class Loop {
       uses.forEach((u, i) => {
         const p = stuck.calls[i]!
         if (p.block) return stuckEvent('repeat', 'block', u.name)
-        const same = !snap.defs.find((d) => d.name === u.name)?.poll && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
+        const same = !polls[i] && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })
@@ -1935,6 +1973,9 @@ export class Loop {
     return { type: 'tool_result', tool_use_id: u.id, content: k ? k.content || '(empty)' : 'Interrupted by restart', ...(k && !k.isError ? {} : { is_error: true }) }
   }
 
+  /** How each call ended, for a tool that called it (`ToolCtx.callTool`): the model-facing result only says error or not. */
+  private ended = new WeakMap<ToolResult, ToolStatus>()
+
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false, atCall?: ToolCtx['atCall']): Promise<ToolResult> {
     const started = Date.now()
     const { ctx } = this
@@ -1987,7 +2028,9 @@ export class Loop {
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
-      return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
+      const res: ToolResult = { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
+      this.ended.set(res, s)
+      return res
     }
     // Hard gate (also for bridged and subagent calls, which share this path): a Bot in plan mode may only call read-only tools.
     // Owner turns and workers only: a Bot left in Plan mode must not silently refuse its own routines' writes.
@@ -2182,7 +2225,7 @@ export class Loop {
         if (this.steerPending.has(t.mSessionId)) sac.abort() // the owner already spoke: a wait that honors steers returns now
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
-        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source: o.scripted && source === 'user' ? 'agent' : source, turn, routine: o.routine, vaultAllows: used.length ? sealed?.allows : undefined,
         readBefore: softTaint,
         ...(atCall ? { atCall } : {}),
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
@@ -2192,10 +2235,10 @@ export class Loop {
           if (th) thumb = th
         },
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
-        callTool: async (name, input) => {
+        callTool: async (name, input, opts) => {
           full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent, t.mSessionId)), model: ctx.settings.modelFor(t.agent, t.mSessionId), session: t.mSessionId, all: true })
-          const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
-          return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error }
+          const r = await this.runTool(opts?.signal ? { ...o, signal: AbortSignal.any([signal, opts.signal]) } : o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
+          return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error, status: this.ended.get(r) }
         },
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
@@ -2233,6 +2276,8 @@ export class Loop {
       }
       this.taint(snap, turn, u.name)
       taintFromResult(snap, turn, u.name, out)
+      const cutForCode = bridged && out.length > MAX_OUTPUT
+      if (cutForCode && def.noCut) throw new Error(`${u.name} failed because the text is too long: one call returns at most ${MAX_OUTPUT} characters. ${def.noCut}`)
       if (side) this.noteEffect(t, turn, u.name, input, out, hard && !HOLD_TEXT.test(out)) // reversible calls only refresh the step result; refusals are never memoised
       // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
       const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''
@@ -2242,7 +2287,8 @@ export class Loop {
         const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name), turn.tainted ? [...turn.sources] : undefined) // a spill from a tainted turn taints whoever reads it back
         return finish('done', out, false, spillView(out, id, spill) + undoNote)
       }
-      return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
+      const kept = cutForCode ? `${CUT_RESULT}\n${cap(out)}` : cap(out)
+      return finish('done', kept, false, undoNote ? kept + undoNote : undefined)
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true, began ? INTERRUPTED_RAN : INTERRUPTED_NOT_RUN)
       const err = scrub(errMsg(e))

@@ -1,4 +1,4 @@
-import type { ChromeWebShare } from '@boathouse/protocol'
+import type { ChromeWebShare } from '@tabs/protocol'
 import { siteOfUrl } from '../../../shared/webUrl'
 import { api } from '../api'
 import { pageUpload } from './pageContext'

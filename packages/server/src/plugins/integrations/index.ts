@@ -1,4 +1,4 @@
-import type { IntegrationItem, IntegrationsResponse } from '@boathouse/protocol'
+import type { IntegrationItem, IntegrationsResponse } from '@tabs/protocol'
 import { appOwner, denyNonOwner, type Principal } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'

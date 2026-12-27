@@ -1,7 +1,7 @@
 import { showToast } from '../../../lib/toast'
 import { toolCalls } from '../../../lib/visibility'
 import { promptLink } from '../../../lib/osLink'
-import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@tabs/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../../ui'

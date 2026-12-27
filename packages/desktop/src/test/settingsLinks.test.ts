@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
+import { SETTINGS_REGISTRY, settingsEntry } from '@tabs/protocol'
 import { ALIASES, botTabOf, currentSettingsPage, settingsPage, settingsRow, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 /** The page ids Settings had before the December 2026 rebuild. Notifications, pinned links, chat cards and saved selections hold them. */

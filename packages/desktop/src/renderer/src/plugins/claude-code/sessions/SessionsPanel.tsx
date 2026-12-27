@@ -1,6 +1,6 @@
-import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@boathouse/protocol'
+import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@tabs/protocol'
 import { forPlatform } from '../../../../../shared/platformWords'
-import { isSnoozed, parseRowLayout, parseSnoozePresets, SNOOZE_FOREVER, snoozeAt, snoozeLabel } from '@boathouse/protocol'
+import { isSnoozed, parseRowLayout, parseSnoozePresets, SNOOZE_FOREVER, snoozeAt, snoozeLabel } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { api, errText } from '../../../api'

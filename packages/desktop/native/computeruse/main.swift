@@ -1,4 +1,4 @@
-// boathouse-computeruse: Boathouse's own Accessibility / Screen Recording holder. Launched only through LaunchServices
+// boathouse-computeruse: Tabs' own Accessibility / Screen Recording holder. Launched only through LaunchServices
 // (`open -g -j -a ... --args --socket PATH`) so TCC attributes the grants to this app, not to Boathouse.app or Electron.
 // Wire: one connection = one JSON line in, one JSON line out; closing early cancels the run. Ops: ping, prompt, run, quit.
 // `run` takes a closed argv grammar (validated here again, the daemon is not trusted) and executes the bundled agent-desktop.
@@ -167,7 +167,7 @@ func peerToken(_ fd: Int32) -> [UInt32]? {
 }
 func sameUser(_ fd: Int32) -> Bool { var u: uid_t = 0, g: gid_t = 0; return getpeereid(fd, &u, &g) == 0 && u == getuid() }
 
-/// Signed helper: the peer must be validly signed by our certificate and be one of the Boathouse identifiers.
+/// Signed helper: the peer must be validly signed by our certificate and be one of the Tabs identifiers.
 func peerOK(_ tok: [UInt32]) -> Bool {
   guard let mine = myLeaf else { return false }
   var guest: SecCode?

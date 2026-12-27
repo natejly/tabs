@@ -2,7 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
 
-// Autofill for the owner's Browser tab, against a local login page and FIXTURE logins (held in memory through the BOATHOUSE_E2E seam: no Chrome, no Keychain, no real site).
+// Autofill for the owner's Browser tab, against a local login page and FIXTURE logins (held in memory through the TABS_E2E seam: no Chrome, no Keychain, no real site).
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const PW = 'fixture-pw-7731'
 const FORM = '<form><input id="u" type="text" placeholder="Email"><br><input id="p" type="password" placeholder="Password"></form>'

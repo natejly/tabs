@@ -49,6 +49,12 @@ test('POST /pair/tailnet: off by default, direct tailnet callers only, owner gra
     assert.equal((await pair({ addr: '100.64.0.20', headers: { host: 'evil.example' } })).status, 403) // DNS rebinding
     assert.equal((await pair({ addr: '100.64.0.21', headers: { origin: 'https://evil.example' } })).status, 403)
     assert.equal((await pair({ addr: '100.64.0.22', headers: { 'content-type': 'text/plain' } })).status, 415)
+    // through a proxy: the socket is the proxy's, so it does not say who asks
+    for (const h of ['x-forwarded-for', 'forwarded', 'x-real-ip', 'via']) {
+      assert.equal((await pair({ headers: { [h]: '203.0.113.5' } })).status, 403, h)
+      assert.equal((await app.request('/pair/tailnet', { headers: { [h]: '203.0.113.5' } }, from(IP))).status, 403, h)
+    }
+    for (const addr of ['127.0.0.1', '192.168.1.9']) assert.equal((await app.request('/pair/tailnet', { headers: addr === '127.0.0.1' ? { host: 'localhost' } : {} }, from(addr))).status, 403, addr) // whether it is on is told to tailnet callers only
     assert.equal((await pair({ addr: '100.64.0.23', body: { platform: 'ios' } })).status, 403)
     caller = 'other'
     assert.equal((await pair({ addr: '100.64.0.24' })).status, 403)

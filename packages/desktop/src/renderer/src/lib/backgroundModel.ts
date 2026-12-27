@@ -1,4 +1,4 @@
-import type { BackgroundModelInfo } from '@boathouse/protocol'
+import type { BackgroundModelInfo } from '@tabs/protocol'
 
 /** The Background model picker's groups with empty groups dropped. */
 export function backgroundGroups<O extends { id: string }>(groups: readonly { label: string; options: readonly O[] }[]): { label: string; options: O[] }[] {

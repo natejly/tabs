@@ -1,4 +1,4 @@
-import type { AppRow, PluginInfo } from '@boathouse/protocol'
+import type { AppRow, PluginInfo } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, req } from '../../api'
 import { notifyError, useApp } from '../../context'

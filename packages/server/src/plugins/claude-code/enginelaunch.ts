@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { SETTINGS_PATHS, DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, SECRET_REF, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@boathouse/protocol'
+import { SETTINGS_PATHS, DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, SECRET_REF, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
@@ -21,7 +21,7 @@ const coll = (ctx: Ctx) => ctx.store<Stored>('engine_launch')
 const idOf = (engine: string, profile: string): string => `${engine}/${profile}`
 
 /** Names that would hand the child a different program, loader or Tabs's own channel: never settable here. The account folder variables belong to the account itself. */
-const FORBIDDEN_KEY = /^(DYLD_|LD_|BOATHOUSE_|NODE_OPTIONS$|NODE_PATH$|CLAUDE_CONFIG_DIR$|CODEX_HOME$|PATH$|HOME$|TMPDIR$)/i
+const FORBIDDEN_KEY = /^(DYLD_|LD_|TABS_|BOATHOUSE_|NODE_OPTIONS$|NODE_PATH$|CLAUDE_CONFIG_DIR$|CODEX_HOME$|PATH$|HOME$|TMPDIR$)/i
 /** Arguments that would turn off the gate: bypass and approval flags, sandbox changes, settings and plugin loading. The owner's own permission modes stay in Tabs's session options. */
 const FORBIDDEN_ARG = /danger|bypass|yolo|skip-permission|full-auto|approval|sandbox|permission|--force\b|^-f$|settings|allowed-?tools|mcp-config|plugin-dir|add-dir|--trust\b/i
 
@@ -105,7 +105,7 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
     const sec = byName(ctx, name!)
     if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in ${SETTINGS_PATHS.codingAccounts}.`)
     if (sec.source === 'op') throw new HttpError(409, `${v.key} uses a 1Password entry. Save its value as a local vault secret to use it here.`)
-    out = fieldsOf(ctx, sec)[fieldKey(sec, field)]!
+    return fieldsOf(ctx, sec)[fieldKey(sec, field)]! // fieldsOf hides what is secret in it, and not a login's username: that is ordinary text
   }
   rememberSecret(out) // log lines and transcripts hide it from here on
   return out

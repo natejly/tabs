@@ -1,6 +1,6 @@
 // Electron-free half of the passkeys Tabs keeps itself: which site may use which key, the WebAuthn bytes, and the PIN. The Electron half is passkeys.ts.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, scryptSync, sign, timingSafeEqual } from 'node:crypto'
-import { isPublicSuffix } from '@boathouse/protocol'
+import { isPublicSuffix } from '@tabs/protocol'
 import type { PasskeyAnswer, PasskeyCreateReq, PasskeyGetReq } from '../shared/passkeyPage'
 
 export interface Passkey { id: string; rpId: string; rpName: string; userId: string; userName: string; displayName: string; /** PKCS#8, base64. Never leaves main. */ key: string; profile: string; createdAt: number; usedAt?: number }

@@ -1,4 +1,4 @@
-import type { WorkflowSignalAddress } from '@boathouse/protocol'
+import type { WorkflowSignalAddress } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import type { Engine } from './engine.js'

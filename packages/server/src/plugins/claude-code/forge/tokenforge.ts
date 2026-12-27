@@ -1,5 +1,5 @@
 // What the token-signed forges (Bitbucket, GitCafe, TanStack Source, Cursor Origin) share: reading a pull request reference, the plain-words problem line, and the tail of a log.
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { forgeCall, ForgeCallError, hasToken } from '../../sourcecontrol/gateway.js'
 import { HOSTS, type TokenKind } from '../../sourcecontrol/hosts.js'
 import { enabled } from '../../sourcecontrol/tokens.js'

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import dns from 'node:dns'
 import { beforeEach, mock, test } from 'node:test'
-import type { StageOpen } from '@boathouse/protocol'
+import type { StageOpen } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { EXTRA_READS, extraTools } from '../claude-code/sessiontools.js'
@@ -30,7 +30,7 @@ test('a session and its views open for the Bot that has the session, never for a
   try {
     seed(x.ctx, x.agentId)
     assert.match(String(await x.call({ what: 'diff', ref: 'login' })), /Opened "Diff · Fix login"/)
-    await x.call({ what: 'session' })
+    await x.call({ what: 'session', ref: '', split: false, path: '' }) // every field is required, so unset ones arrive blank
     await x.call({ what: 'files', path: 'src/a.ts' })
     assert.deepEqual(x.sent.map((s) => [s.kind, s.ref]), [['codeview', 'diff:aaaaaaaa-1'], ['code', 'aaaaaaaa-1'], ['codeview', 'file:aaaaaaaa-1:src/a.ts']])
     await assert.rejects(x.call({ what: 'pull_request' }), /no pull request/)

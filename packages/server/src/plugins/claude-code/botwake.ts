@@ -1,4 +1,4 @@
-import { codeBotsOf, engineLabel, type CodeNoteAsk, type Crew } from '@boathouse/protocol'
+import { codeBotsOf, engineLabel, type CodeNoteAsk, type Crew } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { ownerStop } from './savehooks.js'
 import { isMachineOfflineText } from '../../bridge.js'
@@ -66,16 +66,16 @@ export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
     const bots = botsOf(s, kind).filter((b) => ctx.agents.get(b))
     if (!bots.length || seen.get(s.id) === key) return bots // already told about this state
     seen.set(s.id, key)
-    return sendWake(ctx, s, bots, wakeText(ctx, s, kind, ask), `Coding session "${flat(s.title, 80)}" ${kind === 'needs' ? 'needs the owner' : kind}`)
+    return sendWake(ctx, s, bots, wakeText(ctx, s, kind, ask), `Coding session "${flat(s.title, 80)}" ${kind === 'needs' ? 'needs the owner' : kind}`, kind !== 'needs')
   } catch { return [] }
 }
 
-/** One hidden Bot-first task wake per Bot, back to where the work was asked for (a crew thread or mission step). Returns the Bots. */
-export function sendWake(ctx: Ctx, s: Rec, bots: string[], text: string, why: string): string[] {
+/** One hidden Bot-first task wake per Bot, back to where the work was asked for (a crew thread or mission step). `ended` = it reports that the session ended, not news about it (an ask, its pull request). Returns the Bots. */
+export function sendWake(ctx: Ctx, s: Rec, bots: string[], text: string, why: string, ended = false): string[] {
   for (const b of bots) {
     const from = s.parent?.agentId === b ? s.parent.sessionId : undefined
     const crew = from ? ctx.store<Crew>('crews').list().find((c) => c.threadSessionId === from) : undefined
-    void ctx.loop.sendPrompt({ agentId: crew?.id ?? b, messageId: uid(), text: crew ? `@${ctx.agents.get(b)!.name} ${text}` : text, initiator: 'task', why, ...(crew ? {} : wakeAt(ctx, b, from)), hidden: true, plain: true, inheritSources: ['claude-code', ...(s.taintSources ?? [])] }).catch((e) => wakeFailed(ctx, b, `Coding session "${s.title}"`, e))
+    void ctx.loop.sendPrompt({ agentId: crew?.id ?? b, messageId: uid(), text: crew ? `@${ctx.agents.get(b)!.name} ${text}` : text, initiator: 'task', ...(ended ? { reportsWork: true } : {}), why, ...(crew ? {} : wakeAt(ctx, b, from)), hidden: true, plain: true, inheritSources: ['claude-code', ...(s.taintSources ?? [])] }).catch((e) => wakeFailed(ctx, b, `Coding session "${s.title}"`, e))
   }
   return bots
 }

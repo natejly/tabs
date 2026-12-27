@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Backend, LocalExecDaemonState } from '@boathouse/protocol'
+import type { Backend, LocalExecDaemonState } from '@tabs/protocol'
 // One daemon per computer. When a standalone (headless service) daemon already owns this data root, the app spawns none: it writes its remote
 // backends into <dataRoot>/daemon-servers.json (marked source:'desktop') and that daemon serves them. Pure file logic, no electron, so it is testable.
 
@@ -41,7 +41,7 @@ export function writeHandoff(root: string, mine: readonly HandoffEntry[]): boole
 }
 
 /**
- * `boathouse-daemon join` already paired this computer (same machine id) with `url`: its token, so the app reuses it instead of
+ * `tabs-daemon join` already paired this computer (same machine id) with `url`: its token, so the app reuses it instead of
  * redeeming a code the server would refuse with "already paired" (one pairing per computer). Undefined when there is none or the server no longer accepts it.
  */
 export async function reusablePairing(root: string, url: string, machineId: string, f: typeof fetch = fetch): Promise<{ token: string; grant: 'owner' | 'device' } | undefined> {

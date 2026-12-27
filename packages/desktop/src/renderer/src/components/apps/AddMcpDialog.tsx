@@ -1,4 +1,4 @@
-import type { RecommendedHow } from '@boathouse/protocol'
+import type { RecommendedHow } from '@tabs/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useEffect, useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'

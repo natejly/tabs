@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { note } from './runner.js'
@@ -34,7 +34,7 @@ export function onSettle(ctx: Ctx, s: Rec): void {
 export async function runProjectAction(ctx: Ctx, s: Rec, a: ProjectAction, trigger: Trigger, signal?: AbortSignal): Promise<ActionResult> {
   const repo = repoOf(ctx, s.repoId)
   const key = repo?.id ?? s.repoId
-  const vars = { TABS_PROJECT_ROOT: repo?.path ?? s.cwd, TABS_WORKTREE_PATH: s.cwd, T3CODE_PROJECT_ROOT: repo?.path ?? s.cwd, T3CODE_WORKTREE_PATH: s.cwd, BOATHOUSE_CC_SESSION: s.id, TABS_BRANCH: s.branch ?? '', TABS_SESSION_ID: s.id, TABS_TRIGGER: trigger, ...portEnv(ctx, s) }
+  const vars = { TABS_PROJECT_ROOT: repo?.path ?? s.cwd, TABS_WORKTREE_PATH: s.cwd, T3CODE_PROJECT_ROOT: repo?.path ?? s.cwd, T3CODE_WORKTREE_PATH: s.cwd, TABS_CC_SESSION: s.id, TABS_BRANCH: s.branch ?? '', TABS_SESSION_ID: s.id, TABS_TRIGGER: trigger, ...portEnv(ctx, s) }
   const lk = `${s.id}:${a.id}`
   const prior = live.get(lk)
   if (prior) return { ok: true, code: null, output: '', previewUrl: prior.url, running: true }

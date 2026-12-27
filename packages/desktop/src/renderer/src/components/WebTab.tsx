@@ -1,8 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { inWebTab, keyInput, modOnly } from '../lib/keynav'
 import { webMeaning } from '../../../shared/appChords'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
-import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@tabs/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
 import { errCode, failHost, isCertCode, typedUnsafe } from '../../../shared/pageDialogs'
 import { CertDetails } from './CertDetails'
@@ -50,7 +50,7 @@ import { pickedText, type PickedElement } from '../../../shared/pickElement'
 import { codeSessionOf } from '../../../shared/codeTarget'
 import { addPageChip } from '../plugins/claude-code/tab/reviewComments'
 import { annotationText, type Annotation } from '../../../shared/annotate'
-import type { ImageInput } from '@boathouse/protocol'
+import type { ImageInput } from '@tabs/protocol'
 import { Favicon } from './Favicon'
 import { isPinned, leavesSite, patchPin, pinnedSites, usePinnedSites } from '../lib/pinnedSites'
 import { lastBotId } from '../lib/pinnedWorkspace'
@@ -626,7 +626,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         void stopRecording(g).then((r) => {
           setRecording(false)
           if (!r.ok) return toast(r.error)
-          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          showToast(r.truncated ? 'Recording saved. It stopped early: it reached 2 GB, or the disk is nearly full.' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
           void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
         })
         return
@@ -653,7 +653,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), pickBot: () => act.current!.pickBot(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, ...(codeSess ? { code: codeSess.title || 'the coding session' } : {}), act: proxy }), [codeSess?.id, codeSess?.title, shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, nav, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, ...(codeSess ? { code: codeSess.title || 'the coding session' } : {}), act: proxy }), [codeSess?.id, codeSess?.title, shownUrl, title, loading, nav, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   useEffect(() => () => { const g = guestId(); if (g !== null && isRecording(g)) void stopRecording(g) }, []) // closing the tab saves what was recorded
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
@@ -691,7 +691,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">{t('Press Esc to exit')}</div>}
-      <div className="web-fs-hot" aria-hidden="true" />
       <WebToolbar title={title} slim={!!pin} {...(trouble ? { trouble } : {})} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState, <ZoomRow percent={barState.zoom} by={zoomBy} />)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         {...(codeSess ? { pickFor: barState.code! } : {})} picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = codeSess ? 'code' : 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}

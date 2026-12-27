@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, nativeImage, Notification, ipcMain, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, nativeImage, Notification, ipcMain, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut, setSavedTheme } from './local-settings'
 import { confined, installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
+import { copyable, copyFile } from './copyFile'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
 import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
 import { officeExternal } from './officeExternal'
@@ -32,12 +33,13 @@ import { pathToFileURL } from 'node:url'
 import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
 import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
-import { isWidgetUrl, THEMES } from '@boathouse/protocol'
+import { fetchToFile } from './saveStream'
+import { isWidgetUrl, THEMES } from '@tabs/protocol'
 import { privacyPaneUrl } from './privacy'
 import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
-import type { PermKind } from '@boathouse/protocol'
+import type { PermKind } from '@tabs/protocol'
 import { openExternalSafe, setAppTheme } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
@@ -71,7 +73,7 @@ export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const dir = mkdtempSync(path.join(tmpdir(), 'tabs-export-'))
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -90,7 +92,8 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
 }
 
-export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** `this` is the call's event: `this.sender` is the window that asked (any of the app's windows may). */
+export type IpcHandle = (channel: string, fn: (this: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
 export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
@@ -98,7 +101,7 @@ export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => O
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
-  const handle = (channel: string, fn: (...args: any[]) => unknown) =>
+  const handle: IpcHandle = (channel, fn) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
@@ -107,7 +110,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
       const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
-      return fn(...args)
+      return fn.apply(event, args)
     })
 
   handle('desktop:getServerConnection', async () => {
@@ -286,6 +289,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       return r.canceled ? undefined : r.filePath
     },
     write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    fetch: async (file, from) => { await fetchToFile(file, serverUrl(), serverToken(), from) },
     exists: existsSync,
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
@@ -307,6 +311,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  // Copy file: the file itself on the clipboard, from the same roots as a file drag. `canCopyFile` answers for a menu, which leaves the row out for a folder or a file it may not take.
+  handle('desktop:canCopyFile', async (file) => !!(await copyable(file, { roots: [homedir(), tmpdir()] })))
+  handle('desktop:copyFile', (file) => copyFile(file, { roots: [homedir(), tmpdir()], platform: process.platform, write: (formats) => clipboard.write([new ClipboardItem(formats)]) }))
   // A drag of one or several tree rows, or a chat file chip or link, out to Finder or another app (webContents.startDrag); each must be an existing absolute file.
   handle('desktop:startFileDrag', async (file) => {
     const files = [...new Set((Array.isArray(file) ? file : [file]).slice(0, 50))]

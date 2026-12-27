@@ -29,14 +29,14 @@ import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferre
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
 
-const boathouseBrowser: PluginManifest = {
+const tabsBrowser: PluginManifest = {
   id: B.ID, name: 'Tabs browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own browser: tabs in this app that you can watch and take over, with their own cookies.",
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
   tools: [browserTool], hot: [], outbound: [],
   // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
   everyBot: true, defaultEnabled: true, suggestable: false, listed: true,
-  guide: "boathouse_browser browses in your own tabs (in the owner's app, or in a browser on the server when this Bot is set to run in the cloud, which keeps going when their laptop is closed), with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). When you need to be signed in somewhere, call request_login (site, why) to ask to use the owner's login. On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
+  guide: "boathouse_browser browses in your own tabs (in the owner's app, or on the server when this Bot runs in the cloud, which keeps going when their laptop is closed), with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>) or allows a request_login (site, why). On a sign-in wall call handoff (reason login); do not type credentials.",
   untrusted: [NAME],
   status: ready,
   provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (Chrome on the server computer, own profile)", impl: B.hostBrowser, status: ready }],
@@ -91,6 +91,7 @@ const boathouseBrowser: PluginManifest = {
     if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
     return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
   },
+  onAgentCopy: (ctx, from, to) => setOverride(ctx, to.id, overrideOf(ctx, from.id) ?? null), // where its browser runs; never its logins
   onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id); dropBotPrefs(ctx, id); dropAllPasswords(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
@@ -168,7 +169,7 @@ const boathouseBrowser: PluginManifest = {
       await shareSite(ctx, bot(c.req.param('id')).id, site)
       return c.json({ ok: true })
     })
-    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await ctx.plugins.call('chromeimport', 'revokeSite', bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) }))
+    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await signOutSite(ctx, bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) })) // its saved password too: this list does not show that one is left
     // Where this Bot's browser runs: its own pick over the global default. A running browser keeps going until it stops, unless nobody is using it (then it restarts where asked).
     app.get('/api/boathouse-browser/:id/backend', (c) => { const id = bot(c.req.param('id')).id; return c.json({ backend: overrideOf(ctx, id) ?? null, effective: backendOf(ctx, id), global: globalBackend(ctx), running: B.browsersOf(ctx).sessions.has(id) ? (B.browsersOf(ctx).sessions.get(id)!.l.desktop ? 'app' : 'cloud') : null, appConnected: relayOf(ctx).connected() }) })
     app.put('/api/boathouse-browser/:id/backend', async (c) => {
@@ -200,4 +201,4 @@ const boathouseBrowser: PluginManifest = {
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
   },
 }
-export default boathouseBrowser
+export default tabsBrowser

@@ -1,6 +1,6 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { execFileSync } from 'node:child_process'
-import type { AcpAgentView, AcpAgentsRes, CodeEngineId } from '@boathouse/protocol'
+import type { AcpAgentView, AcpAgentsRes, CodeEngineId } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'

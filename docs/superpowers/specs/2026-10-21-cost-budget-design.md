@@ -24,7 +24,7 @@ Date: 2026-10-21. Branch `cost-budget` (off `build`). Extends the existing daily
 2. **Alerts** at 50 %, 80 % and 100 % of every active limit, fired once per limit, threshold and day:
    - audit `budget_alert {key, pct, spent, cap}`
    - inbox item (`kind: 'info'`, id `budget:<key>:<day>`, href `usage`) so the app shows it
-   - ntfy push (title "Boathouse budget", one line, no private data) when `budget.ntfy` and the phone is set up
+   - ntfy push (title "Tabs budget", one line, no private data) when `budget.ntfy` and the phone is set up
    - evaluated after every `Usage.record` (so Claude Code sessions, reviewer and prewarm calls count too)
 3. **Hard stop**: `check(agentId, { source, model })` returns the first reached limit in order total → bot → provider → feature.
    With `hardStop` off it returns nothing (alerts only). Scopes `total`/`bot` keep pausing routines; `provider`/`feature` just refuse.

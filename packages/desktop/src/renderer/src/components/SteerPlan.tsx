@@ -1,6 +1,7 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../context'
+import { childAtWork } from '../lib/childStatus'
 import { latestPlan, pendingApproval, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
 import { Collapse } from './entries/Collapse'
 import { Icon } from './icons'
@@ -53,8 +54,7 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
   const was = useRef<{ id: string; open: boolean } | undefined>(undefined)
   const plan = latestPlan(entries)
   const approval = pendingApproval(entries)
-  const mine = tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli' && (!t.sessionId || t.sessionId === sessionId))
-  const nRun = mine.filter((t) => t.status === 'running').length
+  const nRun = tasks.filter((t) => t.agentId === agentId && childAtWork(t) && (!t.sessionId || t.sessionId === sessionId)).length
   const rows = stepRows(plan?.todos ?? [], approval, plan?.pause === 'held', !busy && nRun === 0) // a worker still running keeps its step running, not "Not finished"
   const live = !!plan && showCard(rows)
   const { done, total } = progress(rows)
@@ -105,7 +105,7 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
 /** A plan card in the transcript: one quiet line ("Plan · 3 of 7 done"), expandable to the steps. Updates live, like the dock. */
 export function PlanRecord({ todos, entry }: { todos: PlanItem[]; entry: Entry }) {
   const { agents, tasks } = useApp()
-  const idle = agents.find((a) => a.id === entry.agentId)?.status === 'idle' && !tasks.some((t) => t.agentId === entry.agentId && t.kind !== 'cli' && t.status === 'running')
+  const idle = agents.find((a) => a.id === entry.agentId)?.status === 'idle' && !tasks.some((t) => t.agentId === entry.agentId && childAtWork(t))
   const rows = stepRows(todos, undefined, false, idle)
   const { done, total } = progress(rows)
   return (

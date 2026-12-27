@@ -1,5 +1,5 @@
 // tabs mcp: where another agent on this computer reaches Tabs.
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { CliError, out, printJson, type Conn, type Global } from './client.js'
 
 export const MCP_USAGE = `tabs mcp url                  the MCP address for Claude Code, Codex or Cursor in your own terminal

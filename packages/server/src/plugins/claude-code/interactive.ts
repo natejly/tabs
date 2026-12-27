@@ -1,4 +1,4 @@
-import type { CodePermissions } from '@boathouse/protocol'
+import type { CodePermissions } from '@tabs/protocol'
 
 /**
  * Configured permission mode -> the CLI's --permission-mode. Never bypassPermissions from config: not for 'skipPermissions' either (only a session the owner's bypass switch allowed, via claudeArgs `bypass`).

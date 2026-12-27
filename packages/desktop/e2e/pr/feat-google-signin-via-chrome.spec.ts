@@ -9,7 +9,7 @@ import { OPEN_LOG, resetOpenLog } from '../openInChromeStub'
 import { gotoUrl } from '../stage'
 
 // Google refuses sign-in inside apps. At Google's sign-in/rejected pages the owner's tab offers Chrome instead: open the sign-in there, then bring the Google session over with the per-site import.
-// A 127.0.0.1 server stands in for accounts.google.com on the same paths (googleSignIn treats loopback as Google); the Chrome profile is the FIXTURE (BOATHOUSE_CHROME_ROOT), Open in Chrome is stubbed. No real site.
+// A 127.0.0.1 server stands in for accounts.google.com on the same paths (googleSignIn treats loopback as Google); the Chrome profile is the FIXTURE (TABS_CHROME_ROOT), Open in Chrome is stubbed. No real site.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/google-signin-chrome'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')

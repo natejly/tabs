@@ -1,4 +1,4 @@
-import type { Settings as SettingsT } from '@boathouse/protocol'
+import type { Settings as SettingsT } from '@tabs/protocol'
 import { useApp } from '../context'
 import { toolCalls, toolCallsPatch, zenPatch, type ToolCalls, type ToolSurface } from '../lib/visibility'
 import { Segmented, Switch } from '../ui'

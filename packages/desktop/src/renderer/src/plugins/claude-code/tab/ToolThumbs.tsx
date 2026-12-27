@@ -1,4 +1,4 @@
-import type { CodeAttachmentRef } from '@boathouse/protocol'
+import type { CodeAttachmentRef } from '@tabs/protocol'
 import { createContext, useEffect, useState } from 'react'
 import { tabApi } from './api'
 import { t } from '../../../../../shared/i18n'

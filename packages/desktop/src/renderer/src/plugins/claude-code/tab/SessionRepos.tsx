@@ -1,4 +1,4 @@
-import type { CodeSession, CodeSessionRepos } from '@boathouse/protocol'
+import type { CodeSession, CodeSessionRepos } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { Banner, Select } from '../../../ui'

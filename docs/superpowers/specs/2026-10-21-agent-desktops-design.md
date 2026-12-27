@@ -29,7 +29,7 @@ Server (`plugins/computer`, `slots.ts`, `config.ts`):
 
 - `Sandbox.stop?(agentId)`: `docker stop`, clears the idle timer. The Docker provider implements it. Fakes get a no-op.
 - `POST /api/agents/:id/box/stop`: closes that Bot's viewers, releases control if held (audited as `display_control {on:false, reason:'stopped'}`), stops the box, audits `box_stop`. `box/reset` now audits `box_reset`.
-- **Cap on running desktops.** `createDockerBox` takes `maxRunning`. Before a box is started or created, the provider counts running `boathouse-box-*` containers (`docker ps --filter label=boathouse.clone=1`). At the cap it stops the box that was touched longest ago and has nothing in flight (a box from a previous server process counts as oldest; a box with a running command is never stopped), then proceeds. If nothing can be evicted the start fails with "N desktops are running (limit N). Stop one from its Computer tab." The default is `clamp(floor(docker MemTotal / 2.5 GiB), 1, 6)` (3 on this Mac), overridable with `BOATHOUSE_MAX_BOXES`.
+- **Cap on running desktops.** `createDockerBox` takes `maxRunning`. Before a box is started or created, the provider counts running `boathouse-box-*` containers (`docker ps --filter label=boathouse.clone=1`). At the cap it stops the box that was touched longest ago and has nothing in flight (a box from a previous server process counts as oldest; a box with a running command is never stopped), then proceeds. If nothing can be evicted the start fails with "N desktops are running (limit N). Stop one from its Computer tab." The default is `clamp(floor(docker MemTotal / 2.5 GiB), 1, 6)` (3 on this Mac), overridable with `TABS_MAX_BOXES`.
 
 Desktop (`ScreenCard.tsx`, `lib/screen.ts`, `RightPane.tsx`, `api.ts`):
 

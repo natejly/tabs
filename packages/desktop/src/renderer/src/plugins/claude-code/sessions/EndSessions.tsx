@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { notifyError } from '../../../context'
 import { emit } from '../../../lib/bus'

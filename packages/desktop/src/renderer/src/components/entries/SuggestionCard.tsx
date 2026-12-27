@@ -1,9 +1,9 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { suggestionText } from '../../lib/apps'
-import { humanCron, suggestionPrefill } from '../../lib/routines'
+import { suggestionPrefill, suggestionWhen } from '../../lib/routines'
 import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AddRoutineDialog } from '../AddRoutine'
@@ -22,7 +22,8 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
   const [making, setMaking] = useState(false)
   const text = suggestionText(s.payload)
   // The stored title carries the raw cron; say it in words.
-  const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${humanCron(s.payload.cron) ? ` (${humanCron(s.payload.cron)})` : ''}` : s.title
+  const when = s.payload.kind === 'routine' ? suggestionWhen(s.payload) : null
+  const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${when ? ` (${when})` : ''}` : s.title
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }

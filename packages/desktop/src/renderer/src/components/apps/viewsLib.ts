@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import type { ComponentType } from 'react'
 
 /** `setting` is the registry id a view puts on its first section when it is mounted outside the app detail page. */

@@ -1,6 +1,6 @@
 # iOS look: messaging shape, Apple parts
 
-Paths are under `ios/Boathouse` unless said. Line numbers are as of 2026-12-25. Nothing here can be compiled on Linux.
+Paths are under `ios/Tabs` unless said. Line numbers are as of 2026-12-25. Nothing here can be compiled on Linux.
 
 ## Principles
 1. Looks like a messaging app: a flat list of Bots, a plain chat, one rounded composer.
@@ -11,7 +11,7 @@ Paths are under `ios/Boathouse` unless said. Line numbers are as of 2026-12-25. 
 6. Where the messaging shape and Apple's guidelines disagree, Apple wins (opaque cards, system header, visible controls, large title, readable grey).
 
 ## Must not change
-- Server calls, payloads, `BoathouseKit` logic.
+- Server calls, payloads, `TabsKit` logic.
 - Approval safety: `ApprovalRules.ui`/`canAlways`, `ApprovalDetail.canApprove` and cut note, expiry, offline disable, Face ID for `ApprovalSensitivity`, the "Always allow?" confirm, owner-only errors, notification actions. No "Allow all".
 - Permission and model sheets, every confirmationDialog, deep links, Lock, outbox, draft restore on failed send.
 - Identifiers: `botPill chatMore crewMemberStack speakerAvatar speakerName typingIndicator statusShimmer workingPresence slashMenu fresh-divider md-table voice-overlay voice-thread terminalRow-* terminalWeb`.
@@ -97,12 +97,13 @@ extension View { func tapTarget() -> some View { frame(minWidth: Metrics.tap, mi
 - Recording: keep the line, text "Listening" on phone (⌘D/Esc hint only with hardware keyboard or iPad).
 - Halted: red line with `stop.circle.fill`. Slash menu `.subheadline`/`.footnote`, rows 44.
 - Keep iPad Return / Shift+Return.
+- From the fourth line, an expand button (label "Edit full screen") above the mic and Send opens the same draft on the whole screen: a `TextEditor` on the composer's own text, its attachments below, Done and Send, and the "Replying will skip the pending card" caption under the bar when the composer has it. No copy of the draft, so closing it loses nothing. `LongDraft` (TabsKit) decides when.
 
 ## Bot details — C
 `BotDetailsView.swift` (signature unchanged), `List` `.insetGrouped` in a sheet with Done:
 1. Centred avatar `heroAvatar`, name `.title2.bold()`, status `.subheadline`.
 2. Computer (`display`, "Active" while working; sets `state.screen` after `dismiss()`), Library (`books.vertical`, same as chat's `openLibrary`).
-3. Routines: `RoutineCard` rows from `api.routines(agentId:)`; hidden when empty.
+3. Routines: `RoutineCard` rows from `api.routines(agentId:)`; hidden when empty. "Run now" follows the run it started (`RunNow` in TabsKit); the page reloads its rows when that run ends (`reloadsRoutines`).
 4. Context row, Model, Permissions, Bot settings; standing approvals with Revoke.
 Line 30 -> text style; ring 34 pt uses `@ScaledMetric`.
 - `BotControls.swift`: `SubtitleRow` chevron (50) `.footnote`; sheets otherwise as is.
@@ -125,7 +126,7 @@ Line 30 -> text style; ring 34 pt uses `@ScaledMetric`.
 | App/Theme.swift (first), App/Nav.swift | Chat/ChatView, EntryRow | Chat/BotDetailsView, BotControls, ScreenView, TalkView |
 | RootView, Sidebar/SidebarView | Chat/ApprovalCardView, ApprovalSheet, PlanCardView | Parity/BotEditorView, Shared, ContextView, LibraryView, FilesView |
 | Settings/AppSettingsSheet, Parity/SettingsPagesView | Composer/ComposerView, Attach/AttachmentPreview | Viewer/ViewerSheet, Work/CodeReviewView |
-| Pairing/PairingView, Work/QuickComposeSheet, IPadLayoutUITests | BoathouseUITests/ScreenUITests | |
+| Pairing/PairingView, Work/QuickComposeSheet, IPadLayoutUITests | TabsUITests/ScreenUITests | |
 - B and C start once step 0 is in.
 - UI tests (B): replace `app.buttons["Back"]` with `app.navigationBars.buttons.element(boundBy: 0)` (as `TerminalUITests` does), in `testChatOpensAtBottom`, `testLongHistoryOpensAtLatest`, `testTypingIndicator`, `testCrewSpeakerAvatars`. `testScreenControls` must pass unchanged.
 - A: `IPadLayoutUITests` finds "Grok" with `label CONTAINS`; keep that true for a pinned tile.

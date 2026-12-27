@@ -1,4 +1,4 @@
-import { codeDelivery, type CodeNote, type Entry } from '@boathouse/protocol'
+import { codeDelivery, type CodeNote, type Entry } from '@tabs/protocol'
 import { app, Notification, shell, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { LocalWhisperStatus } from '@boathouse/protocol'
+import type { LocalWhisperStatus } from '@tabs/protocol'
 import { modelError } from '../renderer/src/components/TranscriberFields'
 
 const FAILED = 'Downloading the model failed. Check the internet connection and try again.'

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CODE_ENGINE_LABELS, CODE_LOCAL_MACHINE, type Agent, type CodeConfig, type CodeRepo } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_LOCAL_MACHINE, type Agent, type CodeConfig, type CodeRepo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'

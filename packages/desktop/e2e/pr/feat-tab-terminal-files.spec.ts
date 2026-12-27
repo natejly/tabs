@@ -8,7 +8,7 @@ import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
 // Terminal and Files views of the coding tab against the REAL server routes: the session is a real row in the throwaway server's database, its worktree a real git repo
-// made here. Only the chat transcript is stubbed (it holds the card that opens the tab). Shots: large-dark and small-light, BOATHOUSE_NO_FOCUS=1.
+// made here. Only the chat transcript is stubbed (it holds the card that opens the tab). Shots: large-dark and small-light, TABS_NO_FOCUS=1.
 test.use({ keys: false })
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/tab-term'
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')

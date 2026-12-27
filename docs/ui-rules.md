@@ -1,6 +1,6 @@
 # UI design rules
 
-Nate's rules for every Boathouse UI change (desktop, iOS, plugins). Reviewers and agent runs should check against these.
+Nate's rules for every Tabs UI change (desktop, iOS, plugins). Reviewers and agent runs should check against these.
 
 ## UI design rules
 

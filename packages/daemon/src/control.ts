@@ -36,7 +36,7 @@ export async function startDaemon(root: string, explicitRoot: boolean): Promise<
   mkdirSync(join(root, 'logs'), { recursive: true, mode: 0o700 })
   const log = join(root, 'logs', 'daemon.log')
   const out = openSync(log, 'a', 0o600)
-  const env = { ...process.env, ...(explicitRoot ? { BOATHOUSE_DATA_ROOT: root } : {}) }
+  const env = { ...process.env, ...(explicitRoot ? { TABS_DATA_ROOT: root } : {}) }
   const child = spawn(cmd.node, cmd.args, { cwd: cmd.cwd, env, detached: true, stdio: ['ignore', out, out] })
   let exited: number | null = null
   child.on('exit', (code) => { exited = code ?? 1 })

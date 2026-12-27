@@ -40,7 +40,7 @@
  "--provider anthropic --model claude-x": "--provider anthropic --model claude-x",
  "-y\nsome-mcp-server": "-y\nsome-mcp-server",
  ". Then reopen this file.": "。然后重新打开此文件。",
- "./bin/boathouse-daemon install-cli": "./bin/boathouse-daemon install-cli",
+ "./bin/tabs-daemon install-cli": "./bin/tabs-daemon install-cli",
  ".dark [data-slot] { }": ".dark [data-slot] { }",
  "/Users/you/skills/my-skill": "/Users/you/skills/my-skill",
  "/absolute/path/mcp.json": "/absolute/path/mcp.json",
@@ -2924,7 +2924,6 @@
  "Run without sandbox on this Mac": "在这台 Mac 上不使用沙盒运行",
  "Run work on": "工作运行于",
  "Running": "运行中",
- "Running agents": "运行中的智能体",
  "Running in a terminal": "在终端中运行",
  "Running now": "正在运行",
  "Running…": "运行中…",
@@ -4130,7 +4129,7 @@
  "background": "后台",
  "before the latest commits": "早于最新提交",
  "beside": "并排",
- "boathouse-daemon status": "boathouse-daemon status",
+ "tabs-daemon status": "tabs-daemon status",
  "body.action or headers.x-github-event or body.items[].name": "body.action or headers.x-github-event or body.items[].name",
  "body.pull_request.number": "body.pull_request.number",
  "bot": "bot",
@@ -4366,7 +4365,6 @@
  "{n} that look like secrets are left out": {
   "other": "有 {n} 项疑似密钥的内容已被排除"
  },
- "{n} {v1} running": "{n} 个{v1}正在运行",
  "{n}h": "{n} 小时",
  "{n}h ago": "{n} 小时前",
  "{n}m": "{n} 分钟",

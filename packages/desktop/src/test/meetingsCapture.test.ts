@@ -1,4 +1,4 @@
-import type { MeetingSetup } from '@boathouse/protocol'
+import type { MeetingSetup } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { providerRows, resolveProvider, systemSources } from '../renderer/src/plugins/meetings/lib/captureSlot'

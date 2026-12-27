@@ -1,4 +1,4 @@
-import type { Settings as SettingsT } from '@boathouse/protocol'
+import type { Settings as SettingsT } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { DashboardStyleRow, EnvBadgeRow } from '../components/appearance/rows'
 import { FontSample } from '../components/appearance/Samples'

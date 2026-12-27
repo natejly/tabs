@@ -71,7 +71,7 @@ Client tests are in:
 - `packages/desktop/src/test/approvalCard.test.ts` (clock gating, Expired, rule line, 409/410 text).
 - `packages/desktop/src/test/touchid.test.ts` (the hash is posted).
 - `clients/browser-extension/panel-core.test.mjs`.
-- The iOS BoathouseKit tests (`ApprovalButtonsTests`, `SendPromptBodyTests`, `ProtocolFixtureTests`).
+- The iOS TabsKit tests (`ApprovalButtonsTests`, `SendPromptBodyTests`, `ProtocolFixtureTests`).
 
 ## Known limits
 

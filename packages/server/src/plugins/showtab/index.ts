@@ -1,4 +1,4 @@
-import { STAGE_LAYOUTS } from '@boathouse/protocol'
+import { STAGE_LAYOUTS } from '@tabs/protocol'
 import { S, type ToolDef } from '../../tools/types.js'
 import { find as findCanvas } from '../canvas/tools.js'
 import { pickSession } from '../claude-code/intent.js'
@@ -12,14 +12,14 @@ const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
 
 const showTab: ToolDef = {
   name: 'show_tab',
-  description: 'Open something as a tab beside the chat, so the owner sees it: one of your files, a page (canvas) you made, a coding session or its diff, terminal, files or pull request, or a panel. It can also switch to a tab that is already open (web pages too), put two side by side, and arrange the window. When the owner asks you to show them a document, code or anything else listed here, open it with this instead of pasting it. For a website that is not open yet use the browser tool. It does not replace saying what it is.',
+  description: 'Open something as a tab beside the chat, so the owner sees it: one of your files, a page (canvas) you made, a coding session or one view of it, or a panel. It can also switch to an open tab (web pages too), put two side by side, and arrange the window. When the owner asks to see one of these, open it instead of pasting it, and still say what it is. For a website that is not open yet use the browser tool.',
   properties: {
     what: { type: 'string', enum: [...WHAT], description: 'What to open' },
-    ref: S('file: its path or id. page: the canvas id. session views: the session, by id or words of its title (default: the live one). panel: Library, Computer, Coding or Details. open_tab: words of the open tab\'s title or address. layout: chat (chat only), split (chat and tabs) or full (tabs only).'),
-    split: { type: 'boolean', description: 'Show it side by side with the tab in view, to compare or keep both on screen' },
-    path: S('With what=files: one file of the session, relative to its folder'),
+    ref: S('file: path or id. page: canvas id. Session views: id or title words ("" = the live one). panel: Library, Computer, Coding, Details. open_tab: title or address. layout: chat, split or full (only tabs).'),
+    split: { type: 'boolean', description: 'Side by side with the tab in view, to compare or keep both' },
+    path: S('files: one file of the session, relative to its folder; else ""'),
   },
-  required: ['what'],
+  required: ['what', 'ref', 'split', 'path'], // all of them ("" and false mean unset): optional ones would take this tool, or another, out of the strict budget (snapshot.ts)
   readOnly: true, // shows the owner what they can already open; changes and sends nothing
   parentOnly: true,
   summary: (i) => `Open ${String(i.what ?? 'a tab').replace('_', ' ')}${strOf(i.ref) ? ` ${strOf(i.ref)}` : ''}`,
@@ -56,7 +56,7 @@ const showTab: ToolDef = {
 /** Lets a Bot put something it can already read in front of the owner, as a Stage tab. Coding sessions get the same through their own tools (claude-code/sessiontools.ts). */
 const showtab: PluginManifest = {
   id: 'showtab', name: 'Show in a tab', icon: 'panel', version: '1.0.0',
-  description: 'Lets a Bot open files, pages, coding sessions, diffs and panels as tabs beside the chat, switch between open tabs and split the screen',
+  description: 'Opens files, pages, coding sessions and panels as tabs beside the chat, or side by side',
   routes: tabRoutes,
   tools: [showTab], hot: ['show_tab'], outbound: [], defaultEnabled: true, childExcluded: true,
 }

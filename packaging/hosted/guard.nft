@@ -1,0 +1,24 @@
+# Who may open a connection to this server: the owner's devices, over Tailscale, on SSH and Tabs. Nothing else, from anywhere.
+# Loaded by tabs-firewall@guard.service. Loading it again replaces it in one step.
+table inet tabs_guard
+delete table inet tabs_guard
+
+table inet tabs_guard {
+  # The tailnet addresses that may connect. devices.nft fills them; both sets are empty without it, which lets nobody in.
+  set devices4 { type ipv4_addr; flags interval; }
+  set devices6 { type ipv6_addr; flags interval; }
+
+  chain input {
+    type filter hook input priority filter - 10; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    iifname "tailscale0" ip saddr @devices4 tcp dport { 22, 4000 } accept
+    iifname "tailscale0" ip6 saddr @devices6 tcp dport { 22, 4000 } accept
+    # Keeping the machine's own address: IPv6 neighbours and routers, and DHCP renewals that come back as a broadcast.
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, packet-too-big, time-exceeded, parameter-problem, destination-unreachable } accept
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+  }
+}
+
+include "devices.nft"

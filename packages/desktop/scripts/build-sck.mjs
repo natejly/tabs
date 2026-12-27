@@ -1,4 +1,4 @@
-// Compiles native/sck/main.swift -> resources/native/boathouse-sck (darwin only; skips with a warning without swiftc).
+// Compiles the Swift helpers in native/ into resources/native (darwin only; skips with a warning without swiftc, except in a release build).
 import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -6,10 +6,15 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 if (process.platform !== 'darwin') process.exit(0)
+/** A helper that cannot be built: a release (release.yml sets TABS_RELEASE_BUILD) must not ship without it, any other build goes on. */
+const without = (why, then) => {
+  if (process.env.TABS_RELEASE_BUILD === '1') throw new Error(`[build-sck] ${why}: a release needs every helper`)
+  console.warn(`[build-sck] ${why}; ${then}`)
+}
 try {
   execFileSync('swiftc', ['--version'], { stdio: 'ignore' })
 } catch {
-  console.warn('[build-sck] swiftc not found; skipping system-audio helper (it will be compiled on first use if swiftc appears)')
+  without('swiftc not found', 'skipping system-audio helper (it will be compiled on first use if swiftc appears)')
   process.exit(0)
 }
 const dest = join(root, 'resources/native')
@@ -44,10 +49,10 @@ try {
   execFileSync('xcrun', ['swiftc', '-O', '-swift-version', '5', '-parse-as-library', '-target', `${process.arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macos26.0`,
     join(root, 'native/apple-speech/AppleSpeech.swift'), join(root, 'native/apple-speech/AppleSpeechEngine.swift'), '-o', join(dest, 'boathouse-apple-speech')], { stdio: 'inherit' })
 } catch {
-  console.warn('[build-sck] Apple speech helper needs Xcode 26 or later; skipping (on-device Apple speech will not be offered in this build)')
+  without('Apple speech helper needs Xcode 26 or later', 'skipping (on-device Apple speech will not be offered in this build)')
 }
 
-// Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Boathouse. Bundles agent-desktop (arm64 only).
+// Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Tabs. Bundles agent-desktop (arm64 only).
 const cuaApp = join(dest, 'Boathouse Computer Use.app')
 const cuaMac = join(cuaApp, 'Contents/MacOS')
 const cuaAd = join(cuaApp, 'Contents/Resources/agent-desktop')
@@ -59,7 +64,7 @@ cpSync(join(root, 'native/computeruse/Info.plist'), join(cuaApp, 'Contents/Info.
 execFileSync('/usr/bin/plutil', ['-insert', 'BHDevAllowSameUser', '-bool', 'YES', join(cuaApp, 'Contents/Info.plist')])
 const adBin = join(root, '../server/node_modules/agent-desktop/bin')
 for (const f of ['agent-desktop-darwin-arm64', 'agent-desktop-macos-helper-darwin-arm64']) {
-  try { cpSync(join(adBin, f), join(cuaAd, f)); chmodSync(join(cuaAd, f), 0o755) } catch { console.warn(`[build-sck] ${f} not found; Computer Use helper will lack agent-desktop`) }
+  try { cpSync(join(adBin, f), join(cuaAd, f)); chmodSync(join(cuaAd, f), 0o755) } catch { without(`${f} not found`, 'Computer Use helper will lack agent-desktop') }
 }
 // Inner binaries first, then the bundle (ad-hoc; release signing re-signs with the Developer ID).
 const sign = (p) => execFileSync('codesign', ['-s', '-', '--force', p], { stdio: 'inherit' })

@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { MAX_ACTIVE_ROUTINES, uid } from '../../util.js'
 import { targetFor } from './perms.js'

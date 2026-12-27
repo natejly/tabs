@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SETTINGS_PAGE_LABELS, SETTINGS_REGISTRY, type InboxPublish } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, SETTINGS_REGISTRY, type InboxPublish } from '@tabs/protocol'
 import { navigable } from './inbox.js'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import type { PluginManifest } from './plugins/types.js'

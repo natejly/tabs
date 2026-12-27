@@ -1,9 +1,9 @@
 import os from 'node:os'
 import { loadNote } from '../health/host.js'
 import path from 'node:path'
-import type { CodeEngineId, CodeEvent, CodeForge, CodeRepo, EngineProfile } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEvent, CodeForge, CodeRepo, EngineProfile } from '@tabs/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, SCRATCH_REPO, chatStep, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, SCRATCH_REPO, chatStep, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
@@ -34,7 +34,7 @@ import { factsText, reviewFacts } from './reviewguide.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, originOf, sessions, type Rec } from './store.js'
-import type { CodeCaps, CodeControl } from '@boathouse/protocol'
+import type { CodeCaps, CodeControl } from '@tabs/protocol'
 import { BOT_OPS, control, dropBypass } from './sessionctl.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { makePrTool } from './prtools.js'
@@ -114,7 +114,7 @@ const startKey = (agentId: string, i: Record<string, unknown>): string => JSON.s
 /** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` marks the Bot overriding the owner; Skip approves it like everything else. */
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
 /** A Bot asking to join a session it is not part of: one card in every mode (the owner's consent is the approved card, never a flag the model sets). */
-/** A finish Boathouse performs itself (the worker cannot push) whose push the start card did not authorise: one card in every mode. */
+/** A finish Tabs performs itself (the worker cannot push) whose push the start card did not authorise: one card in every mode. */
 const PUSH = { _push: true } as const
 const JOIN = { _join: true } as const // joining a session the owner is typing into adds OWNER_ACTIVE (the override floor)
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */

@@ -1,4 +1,4 @@
-import type { ImageInput } from '@boathouse/protocol'
+import type { ImageInput } from '@tabs/protocol'
 import { useState } from 'react'
 import { emit } from '../../lib/bus'
 import { ImageViewer } from '../ImageViewer'

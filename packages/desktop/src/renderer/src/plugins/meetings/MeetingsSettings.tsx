@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

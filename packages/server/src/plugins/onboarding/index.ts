@@ -1,4 +1,4 @@
-import type { OnboardingStatus } from '@boathouse/protocol'
+import type { OnboardingStatus } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet } from '../../db.js'
 import { log } from '../../log.js'

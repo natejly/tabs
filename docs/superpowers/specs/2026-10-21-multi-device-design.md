@@ -1,4 +1,4 @@
-# Multi-device Boathouse: one home, paired computers, a chosen agent box
+# Multi-device Tabs: one home, paired computers, a chosen agent box
 
 Status: design, 2026-10-21. Branch `multi-device` off `build` (788b00a). Milestone 1 is implemented on this branch; later milestones are sized at the end.
 
@@ -65,7 +65,7 @@ export function isLoopback(c): boolean               // moved from plugins/vault
 - `main/pairing.ts`: `pairWithHome({ url, code })` normalises the URL, `POST /pair/complete` with `{ code, label: hostname(), platform, machineId }` (the same `machine-id` file the daemon uses), then `setRemoteServer({ url, token: deviceToken })`. Takes effect after restart like Remote mode today.
 - IPC and `DesktopApi`: `tailscaleStatus()`, `tailscaleServe()`, `pairWithHome(s)`, `machineId()`.
 - Renderer: new Settings page **Devices** (main list, not Tweaker; `nav.ts`), with the device table (dot, name, kind, last seen, Agent box badge, "Set as agent box" / "Use home", Revoke with confirm), **Pair a device** (needs Tailscale serve on: shows the serve button or the command to copy; then a QR of `boathouse://pair?url=<url>&code=<code>` plus the code and URL as text, countdown to expiry) and **Pair this computer with a home device** (URL + code fields, Pair, "Restart to switch"). The Tweaker Computers page drops its machine list (the Devices page owns it) and keeps Local execution and Bot computers. BotEditor (Tweaker) gets an "Agent box" select: Default (home or the global box) / each computer. `ToolCard` shows an `on <device>` chip when the input has `device`; `summarizeAudit` appends it for `tool_call` rows. QR via the `qrcode` package (renderer only).
-- Guide: a "Devices and the agent box" section in `docs/guide/BOATHOUSE.md`.
+- Guide: a "Devices and the agent box" section in `docs/guide/TABS.md`.
 
 ## Tests (node:test, one file at a time)
 

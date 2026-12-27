@@ -1,5 +1,5 @@
 /*
- * Boathouse design system.  Default theme is dark; [data-theme='light'] on <html> switches.
+ * Tabs design system.  Default theme is dark; [data-theme='light'] on <html> switches.
  *
  * TOKENS (contract): --bg --surface --surface-2 --surface-hover --border --border-strong
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
@@ -161,6 +161,8 @@
   --set-nav-w: 240px; --set-content-w: 896px; --set-header-h: 48px; --set-sec-title: 16px; --set-row-title: 14px;
   --set-select-w: 160px; --set-select-w-wide: 256px; --set-slider-w: 208px; --set-pulse: 650ms;
   --col-w: 960px;
+  /* In-chat visual items (live page card, UI card): the inset between the frame and what it holds, and the height of its header row. One place, so the frames stay equally thin. */
+  --frame-pad: var(--s-2); --frame-head-h: var(--row-h-medium);
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
@@ -268,7 +270,6 @@ hr { border: 0; border-top: var(--hairline) solid var(--border); margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .entry-flash { outline: 3px solid var(--accent); outline-offset: 2px; } /* no animation to carry the cue: keep a static highlight */
   .spinner { animation: spin 1.4s linear infinite !important; } /* a frozen ring reads as broken; slower, still turning */
 }
@@ -694,11 +695,11 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .chat { container-type: inline-size; --chat-col: var(--col-w); } /* the pane is the container: column cap and side inset follow the PANE width (split panes, side panel), never the window */
-.chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-4); }
-@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-6); } }
-@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-8); } }
+.chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-4); }
+@container (min-width: 560px) { .chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-6); } }
+@container (min-width: 900px) { .chat :is(.transcript, .composer-wrap, .chat-foot) { --chat-pad: var(--s-8); } }
 .chat .transcript { padding-inline: var(--chat-pad); }
-.chat .composer-wrap { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
+.chat :is(.composer-wrap, .chat-foot) { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
 .load-earlier { color: var(--text-3); }
 .flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
 @keyframes flash { 0%, 40% { background: var(--accent-soft); } }
@@ -1299,7 +1300,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
 .pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
 .pb[data-off], .pb[data-off] * { animation-play-state: paused !important; }
-/* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
+/* Tabs mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
 .rail .pb > svg,
@@ -1746,6 +1747,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 /* vault */
 .vault-row { flex-wrap: wrap; align-items: flex-start; }
 .vault-reveal { padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--surface-2); border: var(--hairline) solid var(--border); overflow-wrap: anywhere; }
+.vault-picks { display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
 .vault-tools { border: 0; padding: 0; margin: 0; }
 .vault-field { display: flex; gap: var(--s-2); }
 /* ---- uploads and rich viewers (all theme tokens: works in light and dark) ---- */
@@ -2276,7 +2278,7 @@ body:has(.ov) { background: transparent; }
 .ov-foot { padding: 0 var(--s-3) var(--s-2); flex: none; }
 /* inline canvas card + resizable embed (shared with .md-embed) */
 .canvas-card { display: block; width: 100%; max-width: 100%; min-width: 0; border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
-.canvas-card:has(> .resizable-embed[style*="width"]), .md-embed:has(> .resizable-embed[style*="width"]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it */
+.canvas-card:has(> .resizable-embed[data-sized]), .md-embed:has(> .resizable-embed[data-sized]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it. Never [style] inside :has(): every inline style write in the window then restyles the whole page */
 .canvas-card.canvas-card-chat { max-width: 720px; }
 .canvas-card.canvas-card-wide { max-width: 1000px; }
 .canvas-card:fullscreen { max-width: none; border-radius: 0; display: flex; flex-direction: column; }
@@ -2433,8 +2435,6 @@ body:has(.ov) { background: transparent; }
 .tile-close:hover { color: var(--text); transform: scale(1.06); }
 .tile-close:focus { outline: none; }
 .tile-close:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
-::view-transition-group(*) { animation-duration: var(--dur-spring); animation-timing-function: var(--spring-snappy); }
-::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .tile-close:hover { transform: none; }
 }
@@ -2510,8 +2510,6 @@ body:has(.ov) { background: transparent; }
 
 /* Typing indicator: three dots in a reply-side bubble until reply text streams in. Matches the iOS look. */
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
-.typing-row:has(.ava-mini) { align-items: center; }
-.sender-run:has(> .ava-mini) { display: flex; align-items: flex-start; gap: var(--s-2); } /* crew status row: the speaking Bot's character left of its name label */
 /* Pinned right so it stays put as the label changes; negative block margins keep the 26px button from growing the row. */
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
@@ -2917,6 +2915,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .fr-ed { overflow: hidden; }
 .fr-gutter, .fr-src, .fr-hl { margin: 0; padding: var(--s-2) 0; font: inherit; tab-size: inherit; }
 .fr-gutter { flex: none; min-width: 4ch; padding-inline: var(--s-2); text-align: right; color: var(--text-3); user-select: none; overflow: hidden; border-right: var(--hairline) solid var(--border); background: var(--surface); position: sticky; left: 0; }
+.fr-code > .fr-gutter { align-self: flex-start; min-height: 100%; } /* as tall as the text: stretched, it was cut at the first screenful and the numbers were gone further down */
 .fr-ed > .fr-gutter { position: static; }
 .fr-src { padding-inline: var(--s-3); white-space: pre; }
 .fr-stage { position: relative; flex: 1; min-width: 0; }
@@ -3196,6 +3195,10 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .inspect-media { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--s-4); }
 .inspect-media video { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); background: var(--black); }
 .inspect-media audio { width: min(480px, 100%); }
+.with-transcript > .inspect-media { flex: none; }
+.with-transcript > .inspect-bar { border: 0; }
+.with-transcript > :is(.banner, .empty-state) { margin: 0 var(--s-3); }
+.inspect-transcript { padding: 0 var(--s-3) var(--s-4); max-width: 72ch; white-space: pre-line; overflow-wrap: anywhere; user-select: text; font-size: var(--t-13); line-height: var(--lh-2); }
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
 

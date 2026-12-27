@@ -22,13 +22,16 @@ const DAY = /\b(?:tonight|tomorrow|sunday|monday|tuesday|wednesday|thursday|frid
 const CLOCK = /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat\s+\d{1,2}:\d{2}\b/i
 
 /** The time a promise names, on the owner's clock. A day with no time means 9 AM (7 PM for "tonight"). */
-function namedTime(line: string, now: number, tz: string): number | undefined {
+export function namedTime(line: string, now: number, tz: string): number | undefined {
   const inn = INN.exec(line)
   if (inn) return now + Math.max(1, Number(inn[1])) * { minute: 60_000, hour: 3_600_000, day: 86_400_000 }[inn[2]!.toLowerCase() as 'minute' | 'hour' | 'day']
   if (CLOCK.test(line)) return remindAt(line, now, tz)
   const day = DAY.exec(line)?.[0].toLowerCase()
   return day ? remindAt(`${day} at ${day === 'tonight' ? '7:00 pm' : '9:00 am'}`, now, tz) : undefined
 }
+
+/** Safe in a name: no markup. */
+export const plain = (s: string): string => s.replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
 
 /** A promise to check back or act once something lands. */
 export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: string; at: number; line: string } | null {
@@ -39,7 +42,7 @@ export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: s
   if (!BACK.test(line) && !lands && !(REMIND.test(line) && named)) return null
   let at = named ?? now + 60 * 60_000
   if (at < now + 60_000) at = now + 15 * 60_000
-  const what = (lands?.[1] ?? (named ? line : 'what you are waiting on')).replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
+  const what = plain(lands?.[1] ?? (named ? line : 'what you are waiting on'))
   return { what, at, line }
 }
 

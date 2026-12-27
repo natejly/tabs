@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { codeApi } from '../api'
 import { openSession } from './Handoff'
 import { uiPrefs } from '../../../lib/uiPrefs'

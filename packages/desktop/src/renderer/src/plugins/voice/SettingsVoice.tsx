@@ -1,4 +1,4 @@
-import { NATURAL_WPM, TALK_SILENCE_MAX, TALK_SILENCE_MIN, TALK_WPM_MAX, TALK_WPM_MIN, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, type AppleSpeechPrefs, type ExistingModel, type LocalWhisperStatus, type TalkListen, type TranscriptionInfo, type VoiceDevice, type VoiceIdleUnload } from '@boathouse/protocol'
+import { NATURAL_WPM, TALK_SILENCE_MAX, TALK_SILENCE_MIN, TALK_WPM_MAX, TALK_WPM_MIN, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, type AppleSpeechPrefs, type ExistingModel, type LocalWhisperStatus, type TalkListen, type TranscriptionInfo, type VoiceDevice, type VoiceIdleUnload } from '@tabs/protocol'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, errText, existingWhisperModels, linkWhisperModel, removeWhisperModel, setWhisperModel, transcriptionInfo, transcriptionLocal, unloadWhisper } from '../../api'
 import { Placed } from '../../components/PluginSurfaces'

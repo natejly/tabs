@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'

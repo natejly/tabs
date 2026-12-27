@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { t, tn } from '../../../../../shared/i18n'
 import { errText } from '../../../api'
 import { showError, showToast } from '../../../lib/toast'

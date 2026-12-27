@@ -1,10 +1,10 @@
-import type { Task } from '@boathouse/protocol'
+import type { Task } from '@tabs/protocol'
 
-/** A coding session or worker doing a turn right now. Shells (a dev server) never hold the Mac awake, and a task waiting on the owner or idle between turns does not either. */
-export const isBusyTask = (t: Pick<Task, 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt'>): boolean => t.status === 'running' && t.kind !== 'shell' && !t.idleAt && !t.waitingAt && !t.stalledAt
+/** A coding session or worker doing a turn right now. Shells (a dev server) never hold the Mac awake, and a task waiting on the owner, idle between turns or being stopped does not either. */
+export const isBusyTask = (t: Pick<Task, 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt' | 'stoppingAt'>): boolean => t.status === 'running' && t.kind !== 'shell' && !t.idleAt && !t.waitingAt && !t.stalledAt && !t.stoppingAt
 
 /** Keeps `busy` equal to the set of busy task ids as task updates arrive. */
-export function trackBusyTask(busy: Set<string>, t: Pick<Task, 'id' | 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt'>): void {
+export function trackBusyTask(busy: Set<string>, t: Pick<Task, 'id' | 'kind' | 'status' | 'idleAt' | 'waitingAt' | 'stalledAt' | 'stoppingAt'>): void {
   if (isBusyTask(t)) busy.add(t.id)
   else busy.delete(t.id)
 }

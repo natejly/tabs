@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch } from '@tabs/protocol'
 import { useEffect, useState, type FC, type KeyboardEvent } from 'react'
 import { errText } from '../api'
 import { notifyError, useApp } from '../context'

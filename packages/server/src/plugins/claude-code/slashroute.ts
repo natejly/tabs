@@ -1,4 +1,4 @@
-import { isKnownCommand } from '@boathouse/protocol'
+import { isKnownCommand } from '@tabs/protocol'
 import type { Rec } from './store.js'
 
 /** What an owner's typed message becomes in a Claude Code session. `chat`: ordinary words (a path like `/home/x is it` or an unknown `/word` too, as in Claude Code). `run`: a slash command the CLI runs now (idle). `hold`: a slash command behind a running turn. */

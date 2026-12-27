@@ -1,5 +1,5 @@
 import { ApiError, errText } from '../api'
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { useEffect, useState, type FC, type ReactNode } from 'react'
 import type { SettingsPage } from '../lib/nav'
 import { useDevMode } from '../lib/devMode'

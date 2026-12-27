@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { msgOf } from '@boathouse/protocol'
+import { msgOf } from '@tabs/protocol'
 import { emitNotice } from './notices.js'
 
 test('a notice built from a message id keeps the English text and carries the id for translating clients', () => {

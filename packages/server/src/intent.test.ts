@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { deterministicIntent } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'

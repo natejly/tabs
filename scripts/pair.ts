@@ -63,8 +63,8 @@ export function tailscaleIp(exec: (cmd: string, args: string[]) => string = (c, 
 export function readToken(dataRoot: string): string {
   const f = path.join(dataRoot, 'server.json')
   let t: unknown
-  try { t = JSON.parse(fs.readFileSync(f, 'utf8')).token } catch { throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set BOATHOUSE_DATA_ROOT to the folder it uses.`) }
-  if (typeof t !== 'string' || t.length < 32) throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set BOATHOUSE_DATA_ROOT to the folder it uses.`)
+  try { t = JSON.parse(fs.readFileSync(f, 'utf8')).token } catch { throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set TABS_DATA_ROOT to the folder it uses.`) }
+  if (typeof t !== 'string' || t.length < 32) throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set TABS_DATA_ROOT to the folder it uses.`)
   return t
 }
 
@@ -100,7 +100,7 @@ async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
     throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`)
   }
   if (theirs !== mine) {
-    throw new Fail(`The server on 127.0.0.1:${o.port} ${typeof theirs === 'string' ? `uses data root id ${theirs}` : 'did not say which data root it uses'}, but the owner token comes from ${o.dataRoot} (data root id ${mine}). That is a different server (or an old one), so nothing was sent. Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.`)
+    throw new Fail(`The server on 127.0.0.1:${o.port} ${typeof theirs === 'string' ? `uses data root id ${theirs}` : 'did not say which data root it uses'}, but the owner token comes from ${o.dataRoot} (data root id ${mine}). That is a different server (or an old one), so nothing was sent. Pass the right --port, or set TABS_DATA_ROOT to the folder that server uses.`)
   }
 }
 
@@ -116,7 +116,7 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
       throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}).`)
     }
     const j = (await r.json().catch(() => null)) as (T & { error?: string }) | null
-    if (r.status === 401) throw new Fail(`The server refused the owner token in ${path.join(o.dataRoot, 'server.json')}. Is BOATHOUSE_DATA_ROOT the folder the running server uses?`)
+    if (r.status === 401) throw new Fail(`The server refused the owner token in ${path.join(o.dataRoot, 'server.json')}. Is TABS_DATA_ROOT the folder the running server uses?`)
     if (!r.ok || !j) throw new Fail(`The server said no (${r.status})${j?.error ? `: ${String(j.error).slice(0, 200)}` : ''}.`)
     return j
   }
@@ -140,13 +140,14 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : [
       'In Tabs on the other computer, click or paste this link (Settings > Serving > Pair a new server), or type the address and code there:',
       `  ${encodeJoin([{ name: os.hostname(), url: address, code: code.code }])}`,
-      `Or in a terminal there, no app needed: bin/boathouse-daemon join ${address} ${code.code}`,
+      `Or in a terminal there, no app needed: bin/tabs-daemon join ${address} ${code.code}`,
     ]),
     '',
   ]
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isMain = (): boolean => { try { return !!process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href } catch { return false } } // realpath: a server runs it through a link, /opt/tabs/current
+if (isMain()) {
   loadEnvFiles() // the server's own .env may set PORT or the data root
   const o = parseArgs(process.argv.slice(2))
   if ('error' in o) { console.error(o.error); process.exit(2) }

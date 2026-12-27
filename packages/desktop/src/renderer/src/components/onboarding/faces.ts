@@ -1,4 +1,4 @@
-import { cleanAvatar, type Agent, type MateColor, type MateShape } from '@boathouse/protocol'
+import { cleanAvatar, type Agent, type MateColor, type MateShape } from '@tabs/protocol'
 import type { AgentPatch } from '../../api'
 
 export const NAME_MAX = 40

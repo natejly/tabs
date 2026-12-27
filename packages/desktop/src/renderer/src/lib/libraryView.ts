@@ -1,5 +1,5 @@
-import type { LibraryItem } from '@boathouse/protocol'
-import { libraryCategory, LIBRARY_CATEGORY_LABEL } from '@boathouse/protocol'
+import type { LibraryItem } from '@tabs/protocol'
+import { libraryCategory, LIBRARY_CATEGORY_LABEL } from '@tabs/protocol'
 import { baseOf, dirOf } from './filetree'
 import { hideEmptyRuns } from './library'
 import { scoped } from './workspace'

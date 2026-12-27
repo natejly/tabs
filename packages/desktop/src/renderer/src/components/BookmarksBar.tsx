@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
-import type { Bookmark } from '@boathouse/protocol'
+import type { Bookmark } from '@tabs/protocol'
 import { notifyError } from '../context'
 import { addBookmark, moveBookmark, removeBookmark, useBookmarks } from '../lib/bookmarks'
 import { emit } from '../lib/bus'

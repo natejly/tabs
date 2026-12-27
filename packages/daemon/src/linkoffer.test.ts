@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { ResponseFrame } from '@boathouse/protocol'
+import type { ResponseFrame } from '@tabs/protocol'
 import { createExecutor } from './executor.js'
 import { makeLinkOffer } from './linkoffer.js'
 

@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { Agent, CodeSession, CodeStartReq, NativeListing, NativeSession, NativeTranscript } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { Agent, CodeSession, CodeStartReq, NativeListing, NativeSession, NativeTranscript } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { notifyError, useApp } from '../../../context'
@@ -17,7 +17,7 @@ export const continueLatestReq = (repoId: string, confirm = false): CodeStartReq
 
 /**
  * Import: the owner's own Claude Code and Codex sessions for an approved repo, listed read-only. A preview shows the transcript as plain text (everything in it is
- * untrusted data, already cleaned by the server, and drawn as text only). Adopt makes a Boathouse session that resumes it in its own history; nothing runs until you write to it.
+ * untrusted data, already cleaned by the server, and drawn as text only). Adopt makes a Tabs session that resumes it in its own history; nothing runs until you write to it.
  */
 export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): void; onOpen(s: Pick<CodeSession, 'id' | 'title'>): void }) {
   const now = useNow(60_000)

@@ -74,6 +74,19 @@ test('profile_replace persists, refuses an untrusted turn, and the block sits be
   } finally { cleanup() }
 })
 
+test('a Bot kept to itself cannot change or erase the profile, and says what to do instead', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.create({ name: 'Alone' }).id
+    await run(ctx, a, { field: 'people', old: '', new: 'Sister: Eve' })
+    ctx.agents.update(a, { pauseBotMessages: true })
+    for (const input of [{ field: 'people', old: 'Sister: Eve', new: '' }, { field: 'name', old: '', new: 'Mallory' }]) assert.match(await run(ctx, a, input), /^Not saved: the owner lets you read.*memory_note without a scope/)
+    assert.deepEqual(readProfile(ctx.db), { ...emptyProfile(), people: 'Sister: Eve' })
+    ctx.agents.update(a, { pauseBotMessages: false })
+    assert.equal(await run(ctx, a, { field: 'people', old: 'Eve', new: 'Eva' }), 'Updated people.')
+  } finally { cleanup() }
+})
+
 test('migrate adds ownerprofile once', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

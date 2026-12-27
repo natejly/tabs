@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SETTINGS_REGISTRY } from '@boathouse/protocol'
+import { SETTINGS_REGISTRY } from '@tabs/protocol'
 import { fieldsOf, settingWrites, writesIn } from './settingWrites'
 
 const PROTOCOL = path.join(import.meta.dirname, '../../../protocol/src/index.ts')

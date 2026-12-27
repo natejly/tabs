@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { agentCount, foregroundWait, runningAgents } from '../renderer/src/plugins/claude-code/tab/model'
 import { agentsLast, buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
@@ -292,7 +292,7 @@ test('a background agent stays running after its launch result and ends with its
 test('background agents with no run_in_background in the input stay live between turns, and survive a reload', () => {
   n = 0
   const a = use('a', 'Agent', { description: 'Fix context ring UI', model: 'sonnet', prompt: 'x' })
-  const b = use('b', 'Agent', '{"description":"Pin queued messages at bottom","model":"sonnet","prompt":"Repo: Boathouse (pnpm mono...')
+  const b = use('b', 'Agent', '{"description":"Pin queued messages at bottom","model":"sonnet","prompt":"Repo: Tabs (pnpm mono...')
   const launch = (id: string) => res(id, 'Async agent launched successfully. (This tool result is internal metadata)\nagentId: ab3f5b0a751534c95\nThe agent is working in the background.')
   const evs = [a, launch('a'), b, launch('b'), done()]
   const cards = (t: Item[], id?: string) => t.flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : [])).filter((w) => !id || w.id === id)

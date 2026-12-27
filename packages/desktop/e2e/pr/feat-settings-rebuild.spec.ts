@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { SETTINGS_WHERE } from '@boathouse/protocol'
+import { SETTINGS_WHERE } from '@tabs/protocol'
 import { expect, stubApi, test } from '../fixtures'
 import { PAGE_LABELS, openFolds, openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'

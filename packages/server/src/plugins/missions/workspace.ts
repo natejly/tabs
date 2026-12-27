@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

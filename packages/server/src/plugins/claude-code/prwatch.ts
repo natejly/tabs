@@ -2,7 +2,7 @@
 // A watched PR is read about every 2 minutes through `gh pr view` (no webhook). A change that matters wakes the session's Bots (and steers the session when it is running).
 import { backgroundPaused } from '../health/background.js'
 import fs from 'node:fs'
-import type { CodeLinkedPr } from '@boathouse/protocol'
+import type { CodeLinkedPr } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'

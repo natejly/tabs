@@ -1,4 +1,4 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -166,11 +166,12 @@ export function SessionHostList({ config, save, error }: { config: CodeConfig; s
   const terminal = SESSION_TERMINALS.find((x) => x.value === (config.interactive ? 'live' : 'headless'))!
   return (
     <>
+      {/* `save` runs its callback after a round trip, when React has already put the select back: read the pick first. */}
       <SettingRow setting="coding.session-terminal" label={t('Session terminal')} desc={terminal.hint}>
-        {(id) => <select id={id} value={terminal.value} onChange={(e) => void save((c) => ({ ...c, interactive: e.target.value === 'live' }))}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
+        {(id) => <select id={id} value={terminal.value} onChange={(e) => { const interactive = e.target.value === 'live'; void save((c) => ({ ...c, interactive })) }}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
       </SettingRow>
       <SettingRow setting="coding.default-bot" label={t('Default Bot for sessions')} desc={t('Hosts the sessions you start here.')}>
-        {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => void save((c) => ({ ...c, defaultAgentId: e.target.value || undefined }))}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+        {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => { const defaultAgentId = e.target.value || undefined; void save((c) => ({ ...c, defaultAgentId })) }}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </SettingRow>
       {error && <Banner kind="error">{error}</Banner>}
     </>

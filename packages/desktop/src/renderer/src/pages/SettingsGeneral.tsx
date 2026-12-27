@@ -1,4 +1,4 @@
-import type { Settings as SettingsT } from '@boathouse/protocol'
+import type { Settings as SettingsT } from '@tabs/protocol'
 import { useApp } from '../context'
 import { isMac } from '../components/ShortcutList'
 import { Combobox, Segmented, Switch } from '../ui'

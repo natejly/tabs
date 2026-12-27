@@ -1,4 +1,4 @@
-import type { ProbeReason } from '@boathouse/protocol'
+import type { ProbeReason } from '@tabs/protocol'
 
 /** One line saying why the home server cannot be reached (banner copy). */
 export function outageDetail(reason: ProbeReason | undefined): string {

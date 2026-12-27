@@ -1,4 +1,4 @@
-import { AVATAR_ACCENTS, type AvatarAccessory, type AvatarBackground, type AvatarBadge, type AvatarEyewear, type AvatarGlyph, type AvatarHat, type AvatarOutfit, type AvatarProp, type FullAvatar } from '@boathouse/protocol'
+import { AVATAR_ACCENTS, type AvatarAccessory, type AvatarBackground, type AvatarBadge, type AvatarEyewear, type AvatarGlyph, type AvatarHat, type AvatarOutfit, type AvatarProp, type FullAvatar } from '@tabs/protocol'
 import type { ReactNode } from 'react'
 
 // Avatar parts: small SVG fragments in the Pebble's 0..100 box. Fills use the spec accent, outlines use the body's ink.

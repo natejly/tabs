@@ -1,5 +1,5 @@
 import type { Query } from '@anthropic-ai/claude-agent-sdk'
-import { engineLabel } from '@boathouse/protocol'
+import { engineLabel } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { windowFor } from './ctxcalc.js'

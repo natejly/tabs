@@ -1,4 +1,4 @@
-import { scrubSecrets, stepPhrase } from '@boathouse/protocol'
+import { scrubSecrets, stepPhrase } from '@tabs/protocol'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000

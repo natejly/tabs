@@ -1,6 +1,6 @@
-// Chrome control: a websocket to the Boathouse server and the commands it sends. Imported by background.js (MV3 service worker).
-// Everything acts only in tabs of the "Boathouse" tab group. Input and screenshots go through chrome.debugger so events are trusted.
-const GROUP = 'Boathouse';
+// Chrome control: a websocket to the Tabs server and the commands it sends. Imported by background.js (MV3 service worker).
+// Everything acts only in tabs of the "Tabs" tab group. Input and screenshots go through chrome.debugger so events are trusted.
+const GROUP = 'Tabs';
 const STOP_ERROR = 'The owner stopped Chrome control.';
 let ws = null;
 let backoff = 1000;
@@ -48,9 +48,9 @@ async function connect() {
     if (ws || !on) return;
     chrome.alarms?.create('bh-reconnect', { periodInMinutes: 0.5 }); // wakes a suspended service worker to reconnect (timers die with it)
     if (!token) {
-      // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
+      // Paired by the first Allow click or by an earlier Tabs; if Tabs wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
       if (!isLocal(serverUrl)) return;
-      try { await pair(); later(0); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } later(e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); }
+      try { await pair(); later(0); } catch (e) { if (e.status === 403) { console.warn('Tabs refused to pair; not retrying.', bhRedact(e.message)); return; } later(e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); }
       return; // pair() stored the token
     }
     granted = await hasControl(); // before the socket: onopen must reach hello synchronously
@@ -65,12 +65,12 @@ async function connect() {
       chrome.storage.local.remove('lastClose');
       updateBadge();
     };
-    sock.onmessage = (e) => { if (ws !== sock) return; try { onServer(sock, JSON.parse(e.data)); } catch (err) { console.error('Boathouse control:', err); } };
+    sock.onmessage = (e) => { if (ws !== sock) return; try { onServer(sock, JSON.parse(e.data)); } catch (err) { console.error('Tabs control:', err); } };
     sock.onclose = async (e) => {
       clearInterval(ping);
       if (ws !== sock) return; // a replaced socket must not take down the live one
       ws = null;
-      for (const w of waiting.values()) w.reject(new Error('Not connected to Boathouse.'));
+      for (const w of waiting.values()) w.reject(new Error('Not connected to Tabs.'));
       waiting.clear();
       updateBadge();
       unmarkAll().catch(() => {}); // no connection, no agent in the tab: the pill's Stop would have nothing to stop
@@ -96,9 +96,9 @@ async function connect() {
 
 function ask(type, extra) {
   return new Promise((resolve, reject) => {
-    if (!ws || ws.readyState !== 1) return reject(new Error('Not connected to Boathouse.'));
+    if (!ws || ws.readyState !== 1) return reject(new Error('Not connected to Tabs.'));
     const id = 'x' + ++reqId;
-    const timer = setTimeout(() => { waiting.delete(id); reject(new Error('Boathouse did not answer.')); }, 10000);
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error('Tabs did not answer.')); }, 10000);
     waiting.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
     send(ws, { type, id, ...extra });
   });
@@ -146,7 +146,7 @@ async function setStopped(v) {
 }
 
 // ---- tabs ----
-// Every group titled Boathouse, in any window (one per window at most: addToGroup never moves a tab across windows).
+// Every group titled Tabs, in any window (one per window at most: addToGroup never moves a tab across windows).
 async function groupTabs() {
   if (!chrome.tabGroups) return []; // optional permission, not granted yet
   const groups = await chrome.tabGroups.query({ title: GROUP });
@@ -154,7 +154,7 @@ async function groupTabs() {
 }
 
 // "not allowed yet" must stay: the server's isEnvError matches it to stop retries.
-const INACTIVE = `Chrome control is not allowed yet: Chrome's debugger access is inactive, so click, type, scroll and screenshot can't run, though reading pages still works. Ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel (or reload the extension); don't retry.`;
+const INACTIVE = `Chrome control is not allowed yet: Chrome's debugger access is inactive, so click, type, scroll and screenshot can't run, though reading pages still works. Ask the owner to turn "Let Tabs use Chrome" off and on in the Tabs side panel (or reload the extension); don't retry.`;
 // The server only fails fast on granted === false, and we report granted just at hello/onAdded, so tell it when an API turns out absent.
 function inactive() {
   if (granted !== false) { granted = false; send(ws, { type: 'state', stopped, granted }); }
@@ -197,7 +197,7 @@ async function tabFor(tabId) {
   const tabs = await groupTabs();
   let t = tabId == null ? tabs.find((x) => x.id === current) || tabs.at(-1) : tabs.find((x) => x.id === tabId);
   if (!t && tabId != null && bhOfferLive(offers, tabId, Date.now())) t = await adoptOffered(tabId);
-  if (!t) throw new Error(tabId == null ? 'No Boathouse tab yet. Use navigate or tab_new first.' : `Tab ${tabId} is not in the Boathouse group.`);
+  if (!t) throw new Error(tabId == null ? 'No Tabs tab yet. Use navigate or tab_new first.' : `Tab ${tabId} is not in the Tabs group.`);
   setCurrent(t.id);
   return t;
 }
@@ -255,7 +255,7 @@ function adopt(tab) {
 // ---- page scripts (self-contained: they run inside the page) ----
 const inPage = async (tabId, func, args = []) => (await chrome.scripting.executeScript({ target: { tabId }, func, args }))[0].result;
 
-// The "Boathouse is using this tab" pill. Closed shadow root; only a trusted click on Stop counts.
+// The "Tabs is using this tab" pill. Closed shadow root; only a trusted click on Stop counts.
 // ponytail: the page can remove the host element; it comes back on the next command.
 function pillScript(on) {
   if (window.__bhHost && !window.__bhHost.isConnected) window.__bhHost = null;
@@ -270,7 +270,7 @@ function pillScript(on) {
   btn.textContent = 'Stop';
   btn.style.cssText = 'margin-left:6px;border:0;border-radius:999px;padding:2px 8px;cursor:pointer;font:inherit';
   btn.addEventListener('click', (e) => { if (e.isTrusted) chrome.runtime.sendMessage({ type: 'stop' }); });
-  box.append('Boathouse is using this tab · ', btn);
+  box.append('Tabs is using this tab · ', btn);
   root.append(box);
   document.documentElement.append(host);
   window.__bhHost = host;
@@ -466,7 +466,7 @@ async function isPdf(t) {
   if (/\.pdf([?#]|$)/i.test(t.url || '')) return true;
   try { return (await inPage(t.id, () => document.contentType)) === 'application/pdf'; } catch { return false; }
 }
-const PDF_TEXT = 'This tab shows a PDF. Use get_text to read its text (find does not work on PDFs), or screenshot. If get_text still says this, ask the owner to reload the Boathouse extension in chrome://extensions.';
+const PDF_TEXT = 'This tab shows a PDF. Use get_text to read its text (find does not work on PDFs), or screenshot. If get_text still says this, ask the owner to reload the Tabs extension in chrome://extensions.';
 
 // PDF text: the server (after its site check on this tab's url) names a one-use upload slot; we fetch the tab's own url with the owner's cookies and post the bytes there.
 // Never a url from the server: only what the tab is on, and only if it is still the url the server checked (`expectUrl`).
@@ -496,7 +496,7 @@ async function readPdf(t, a) {
   if (!head.includes('%PDF-')) throw new Error('That tab did not return a PDF (a sign-in page or an error?). Try screenshot, or call handoff if it needs sign-in.');
   const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
   const up = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pdf/' + a.pdfUpload, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/pdf' }, body: new Blob(chunks, { type: 'application/pdf' }) });
-  if (!up.ok) throw new Error(`Boathouse did not accept the PDF (HTTP ${up.status}).`);
+  if (!up.ok) throw new Error(`Tabs did not accept the PDF (HTTP ${up.status}).`);
   return { text: `PDF sent (${n} bytes).`, pdf: true };
 }
 
@@ -508,9 +508,9 @@ function detachAll() {
   attached.clear();
 }
 // `noDebugger` marks the failures where click and scroll may fall back to a page script.
-const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
+const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Tabs use Chrome" off and on in the Tabs side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
-  const off = () => new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  const off = () => new Error('Chrome control is not allowed yet. Turn it on in the Tabs side panel.');
   if (!(await isEnabled())) throw off();
   if (!chrome.debugger) throw inactive(); // enabled and permitted, but the API is absent in this worker
   if (!(await hasControl())) throw off();
@@ -587,7 +587,7 @@ async function run(cmd, a) {
   switch (cmd) {
     case 'confirm': return confirmWithOwner(a);
     case 'navigate': {
-      if (a.tabId != null) return open(a.url, (await tabFor(a.tabId)).id); // only tabs of the Boathouse group
+      if (a.tabId != null) return open(a.url, (await tabFor(a.tabId)).id); // only tabs of the Tabs group
       await restoreCurrent();
       const tabs = await groupTabs();
       const id = (tabs.find((x) => x.id === current) || tabs.at(-1))?.id;
@@ -601,10 +601,10 @@ async function run(cmd, a) {
       for (const id of [...offers.keys()]) {
         if (!bhOfferLive(offers, id, Date.now()) || tabs.some((t) => t.id === id)) continue;
         const t = await chrome.tabs.get(id).catch(() => null);
-        if (t && bhTabHost(t.url)) lines.push(`[${t.id}] "${oneLine(t.title)}" ${t.url} (the owner's current tab, offered with "Using this tab"; it joins the Boathouse group when you use it)`);
+        if (t && bhTabHost(t.url)) lines.push(`[${t.id}] "${oneLine(t.title)}" ${t.url} (the owner's current tab, offered with "Using this tab"; it joins the Tabs group when you use it)`);
         else offers.delete(id);
       }
-      return { text: lines.length ? lines.join('\n') : 'No tabs in the Boathouse group yet.' };
+      return { text: lines.length ? lines.join('\n') : 'No tabs in the Tabs group yet.' };
     }
     case 'tab_close': {
       const t = await tabFor(a.tabId);
@@ -699,7 +699,7 @@ async function run(cmd, a) {
   }
 }
 
-// ---- asking the owner (MCP calls have no card in Boathouse): our own popup window, never an in-page dialog ----
+// ---- asking the owner (MCP calls have no card in Tabs): our own popup window, never an in-page dialog ----
 async function confirmWithOwner(a) {
   const id = crypto.randomUUID();
   const base = chrome.runtime.getURL('approve.html');
@@ -725,18 +725,18 @@ async function confirmWithOwner(a) {
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 
-// One-step pairing with a Boathouse on this Mac. Done here (not in the popup) so the request carries our chrome-extension:// Origin, which the server checks.
+// One-step pairing with a Tabs on this Mac. Done here (not in the popup) so the request carries our chrome-extension:// Origin, which the server checks.
 // panelOnly (the side panel's re-pair for an older install): mint just the chat device, leave the control token, switch and Stop state alone.
 async function pair(panelOnly = false) {
   const { serverUrl = LOCAL } = await store('serverUrl');
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
-  // A random id per Chrome profile, kept in this profile's storage: two profiles pairing with one Boathouse don't replace each other.
+  // A random id per Chrome profile, kept in this profile's storage: two profiles pairing with one Tabs don't replace each other.
   let { deviceId } = await store('deviceId');
   if (!deviceId) { deviceId = crypto.randomUUID(); await chrome.storage.local.set({ deviceId }); }
   let res;
-  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair?device=' + deviceId + (panelOnly ? '&panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
+  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair?device=' + deviceId + (panelOnly ? '&panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Tabs isn't running. Open the Tabs app and try again."); }
   const revoked = res.status === 403 && panelOnly && (await res.json().catch(() => ({}))).error?.startsWith('Revoked');
-  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Boathouse Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Tabs Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Tabs refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
   const { token, deviceToken } = await res.json();
   // deviceToken authenticates the side panel's chat calls (a Settings > Devices row, revocable there).
   if (panelOnly) await chrome.storage.local.set({ deviceToken });
@@ -805,7 +805,7 @@ chrome.alarms?.onAlarm.addListener(async (al) => {
 });
 chrome.tabs.onRemoved.addListener((id) => offers.delete(id));
 chrome.tabs.onUpdated.addListener(async (id, info) => {
-  if (info.groupId !== undefined && !(await groupTabs()).some((t) => t.id === id)) { offers.delete(id); return mark(id, false); } // dragged out: no standing offer either // the owner took it out of the Boathouse group: it is theirs again
+  if (info.groupId !== undefined && !(await groupTabs()).some((t) => t.id === id)) { offers.delete(id); return mark(id, false); } // dragged out: no standing offer either // the owner took it out of the Tabs group: it is theirs again
   // A reload drops the pill: put it back, but only on the tab being worked in and only while the agent is active.
   if (info.status === 'complete' && ws && !stopped && id === current && Date.now() - lastCmd < PILL_IDLE_MS && (await groupTabs()).some((t) => t.id === id)) mark(id, true);
 });

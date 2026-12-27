@@ -1,4 +1,4 @@
-import { USAGE_RANGES, type UsageRange, type UsageRangeResponse } from '@boathouse/protocol'
+import { USAGE_RANGES, type UsageRange, type UsageRangeResponse } from '@tabs/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'

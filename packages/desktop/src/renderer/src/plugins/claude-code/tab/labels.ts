@@ -1,4 +1,4 @@
-import type { CodeEngineOption } from '@boathouse/protocol'
+import type { CodeEngineOption } from '@tabs/protocol'
 import { modelDisplay } from '../../../lib/modelDisplay'
 
 /** One friendly name per Claude family, whether the session holds the alias ("sonnet") or a full id ("claude-sonnet-4-5"), so the chip reads the same wherever the session started. */

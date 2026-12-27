@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { ChaosServer, waitUntil } from './harness.js'
 
-// A server booted with BOATHOUSE_FAKE_PROVIDER=1 (every e2e and chaos run, with the owner's real HOME) must start no container runtime, no claude and no network call, even with a session on file.
+// A server booted with TABS_FAKE_PROVIDER=1 (every e2e and chaos run, with the owner's real HOME) must start no container runtime, no claude and no network call, even with a session on file.
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'seal-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
@@ -16,14 +16,14 @@ function sealed(extra: Record<string, string> = {}) {
   execFileSync('mkdir', ['-p', decoy, home]); writeFileSync(log, '')
   for (const b of ['colima', 'claude', 'docker', 'container', 'limactl', 'zsh', 'llama-server', 'pmset']) { writeFileSync(join(decoy, b), `#!/bin/sh\necho "decoy $0 $*" >> "${log}"\nexit 1\n`); chmodSync(join(decoy, b), 0o755) }
   const guard = fileURLToPath(new URL('./sealguard.mjs', import.meta.url))
-  return { log, env: { NODE_TEST_CONTEXT: '', HOME: home, PATH: `${decoy}:${process.env.PATH}`, BOATHOUSE_BIN_DIRS: decoy, NODE_OPTIONS: `--import ${guard}`, SEAL_LOG: log, SEAL_DECOY: decoy, ...extra } }
+  return { log, env: { NODE_TEST_CONTEXT: '', HOME: home, PATH: `${decoy}:${process.env.PATH}`, TABS_BIN_DIRS: decoy, NODE_OPTIONS: `--import ${guard}`, SEAL_LOG: log, SEAL_DECOY: decoy, ...extra } }
 }
 
 test('a fake-provider server with a Claude Code session on file starts no runtime, claude or network in 12 s, and a restart posts one notice and no model turn', { timeout: 120_000 }, async () => {
   const repo = join(tmp, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo]); execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'seed'])
   const script = join(tmp, 'script.json')
-  writeFileSync(script, JSON.stringify({ code: { match: 'zzcode', tool: 'code', input: { action: 'start', repo: 'r1', prompt: 'work on it', worktree: 'none', title: 'Sealed' } } }))
+  writeFileSync(script, JSON.stringify({ code: { match: 'zzcode', steps: [{ tool: 'tool_search', input: { query: 'code' } }, { tool: 'code', input: { action: 'start', repo: 'r1', prompt: 'work on it', worktree: 'none', title: 'Sealed' } }] } }))
   const { log, env } = sealed()
   const s = new ChaosServer({ fakeScript: script, env })
   try {
@@ -36,6 +36,9 @@ test('a fake-provider server with a Claude Code session on file starts no runtim
     await waitUntil(async () => (await agents()).status === 'idle', 20_000, 'setup turn')
     await s.api('PATCH', `/api/agents/${id}`, { plugins: [...(await agents()).plugins, 'claude-code'] })
     await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'go', text: 'please zzcode' })
+    // Working in the owner's own checkout always asks first.
+    const card = await waitUntil(async () => (await s.api<{ approvalId: string; actionHash: string }[]>('GET', '/api/approvals')).body[0], 20_000, 'the start card')
+    assert.equal((await s.api('POST', `/api/approvals/${card.approvalId}/resolve`, { resolution: 'allow-once', actionHash: card.actionHash })).status, 200)
     await waitUntil(async () => (await s.api<{ agentId: string }[]>('GET', '/api/claude-code/sessions')).body.some((x) => x.agentId === id), 20_000, 'a session on file')
     await waitUntil(async () => (await s.api<{ id: string; state: string }[]>('GET', '/api/claude-code/sessions')).body.some((x) => x.state === 'running'), 20_000, 'a running session')
     const turns = async () => (await s.api<{ entries: { body: { kind: string; initiator?: string; text?: string } }[] }>('GET', `/api/agents/${id}/transcript?limit=500`)).body.entries.map((e) => e.body)
@@ -43,7 +46,9 @@ test('a fake-provider server with a Claude Code session on file starts no runtim
     await s.restart() // the boot path that reconciles sessions
     await new Promise((r) => setTimeout(r, 12_000)) // colima setup fires 5 s after boot
     const after = await turns()
-    assert.equal(after.filter((b) => b.kind === 'notice' && /interrupted by a server restart/.test(b.text ?? '')).length, 1, 'one restart notice')
+    const said = after.filter((b) => b.kind === 'notice' && /server restart/.test(b.text ?? '')).map((b) => b.text)
+    assert.equal(said.length, 1, 'one restart notice: ' + JSON.stringify(said))
+    assert.match(said[0]!, /was cut off by a server restart on "Sealed" and was resumed where it left off/)
     assert.equal(after.filter((b) => b.kind === 'user_message').length, before, 'no model turn started at boot: ' + JSON.stringify(after.filter((b) => b.kind === 'user_message').slice(before)))
     assert.equal(readFileSync(log, 'utf8').trim(), '', 'nothing spawned or fetched:\n' + readFileSync(log, 'utf8'))
   } finally { await s.cleanup() }
@@ -86,12 +91,12 @@ test('a sealed box tool call goes through an approval card, fails plainly after 
   } finally { await s.cleanup() }
 })
 
-test('offline() is on only for BOATHOUSE_FAKE_PROVIDER=1, so production is unchanged', async () => {
+test('offline() is on only for TABS_FAKE_PROVIDER=1, so production is unchanged', async () => {
   const { offline } = await import('../offline.js')
-  const was = process.env.BOATHOUSE_FAKE_PROVIDER
+  const was = process.env.TABS_FAKE_PROVIDER
   try {
-    delete process.env.BOATHOUSE_FAKE_PROVIDER; assert.equal(offline(), false)
-    process.env.BOATHOUSE_FAKE_PROVIDER = '0'; assert.equal(offline(), false)
-    process.env.BOATHOUSE_FAKE_PROVIDER = '1'; assert.equal(offline(), true)
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = was }
+    delete process.env.TABS_FAKE_PROVIDER; assert.equal(offline(), false)
+    process.env.TABS_FAKE_PROVIDER = '0'; assert.equal(offline(), false)
+    process.env.TABS_FAKE_PROVIDER = '1'; assert.equal(offline(), true)
+  } finally { if (was === undefined) delete process.env.TABS_FAKE_PROVIDER; else process.env.TABS_FAKE_PROVIDER = was }
 })

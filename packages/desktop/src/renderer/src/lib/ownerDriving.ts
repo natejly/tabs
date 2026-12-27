@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { OWNER_HOLD_MS } from '@boathouse/protocol'
+import { OWNER_HOLD_MS } from '@tabs/protocol'
 
 /** Tabs (by guest webContents id) the owner is using right now: main saw real input there, and the server pauses the Bot's acts on it for the same OWNER_HOLD_MS. */
 let on: ReadonlySet<number> = new Set()

@@ -1,4 +1,4 @@
-import { MISSION_LIMITS, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@boathouse/protocol'
+import { MISSION_LIMITS, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@tabs/protocol'
 import { S, type ToolDef } from '../../tools/types.js'
 import { recordAsk, recordCheck, recordDraft, recordStepDone } from './runner.js'
 import { missionOfSession } from './store.js'

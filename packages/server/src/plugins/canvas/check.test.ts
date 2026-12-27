@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import { makeCtx, FakeClaude } from '../../testutil.js'
 import { offlinePage, themeStyle } from '../genui/htmlpreview.js'
 import { pageNote, setPageCheck } from './check.js'
@@ -16,7 +16,7 @@ const cv = (over: Partial<Canvas> = {}): Canvas => ({ id: 'c1', agentId: 'a', ti
 
 function setup() {
   const made = makeCtx(new FakeClaude([]))
-  process.env.BOATHOUSE_CANVAS_KIT = kit
+  process.env.TABS_CANVAS_KIT = kit
   const agent = made.ctx.agents.ensureMain()
   const tool = (name: string, input: Record<string, unknown>) => canvasTools.find((t) => t.name === name)!.run(input, { ctx: made.ctx, t: { agent, tAgentId: agent.id, tSessionId: 's', author: undefined }, turn: { sources: new Set<string>() } } as never) as Promise<string>
   return { ...made, tool }
@@ -38,7 +38,7 @@ test('a write returns what the page logged: errors and exceptions only, ten at m
     assert.match(await tool('canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: 'rows.length', new: '0' }] }), /\(version 2\)\nNo console errors\./)
     assert.match(await tool('canvas_edit', { id, baseVersion: 2, ops: [{ op: 'set_title', title: 'Same page' }] }), /\(version 3\)$/)
     assert.match(await tool('html_render', { title: 'P', html: '<p>p</p>' }), /No console errors\.$/)
-  } finally { delete process.env.BOATHOUSE_CANVAS_KIT; cleanup() }
+  } finally { delete process.env.TABS_CANVAS_KIT; cleanup() }
 })
 
 test('the check never fails or stalls a write: no browser, a crash, a hang, a page that needs the network', async () => {
@@ -57,7 +57,7 @@ test('the check never fails or stalls a write: no browser, a crash, a hang, a pa
     assert.equal(calls, 0)
     setPageCheck(ctx, () => new Promise((r) => setTimeout(() => r({ lines: ['error: late'] }), 200)))
     assert.equal(await pageNote(ctx, cv(), 40), '')
-  } finally { delete process.env.BOATHOUSE_CANVAS_KIT; cleanup() }
+  } finally { delete process.env.TABS_CANVAS_KIT; cleanup() }
 })
 
 test('a preview sees the theme variables, and the Bot is told how to use them', () => {

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { collectAppViews } from '../renderer/src/components/apps/viewsLib'
+import { RETIRED_SLOTS } from '../renderer/src/lib/pluginHost'
 import { pluginDesktops } from '../renderer/src/plugins/registry'
 import { renderers as coreNew } from '../renderer/src/plugins/core/widgets'
 import { renderers as imNew } from '../renderer/src/plugins/imessage/widgets'
@@ -36,17 +37,24 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
 })
 
 test('desktop descriptors keep their registration order', () => {
-  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'missions', 'dictation', 'chromeimport', 'commands', 'botcomputer', 'watches', 'devicepanel', 'pulls', 'showtab', 'issues', 'claude-plan', 'coding', 'claude-code', 'codex-cli', 'acp-engine', 'cursor-cli', 'cursor-engine', 'grok-cli', 'avatar', 'cloudsync', 'library', 'steerplan', 'waiting']) // alphabetical folder order, then desktopOrder
+  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'missions', 'dictation', 'chromeimport', 'commands', 'botcomputer', 'watches', 'devicepanel', 'pulls', 'showtab', 'issues', 'claude-plan', 'coding', 'claude-code', 'codex-cli', 'acp-engine', 'cursor-cli', 'cursor-engine', 'grok-cli', 'agents', 'avatar', 'cloudsync', 'library', 'steerplan', 'waiting', 'workers']) // alphabetical folder order, then desktopOrder
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
-  assert.deepEqual(ids(/^surfaces\.tsx$/), ['acp-engine', 'avatar', 'botcomputer', 'chromeimport', 'claude-code', 'claude-plan', 'cloudsync', 'codex-cli', 'coding', 'commands', 'cursor-cli', 'cursor-engine', 'devicepanel', 'dictation', 'grok-cli', 'issues', 'library', 'meetings', 'pulls', 'showtab', 'steerplan', 'voice', 'waiting', 'watches', 'workflows'])
+  assert.deepEqual(ids(/^surfaces\.tsx$/), ['acp-engine', 'agents', 'avatar', 'botcomputer', 'chromeimport', 'claude-code', 'claude-plan', 'cloudsync', 'codex-cli', 'coding', 'commands', 'cursor-cli', 'cursor-engine', 'devicepanel', 'dictation', 'grok-cli', 'issues', 'library', 'meetings', 'pulls', 'showtab', 'steerplan', 'voice', 'waiting', 'watches', 'workers', 'workflows'])
   const s = (id: string) => read(`plugins/${id}/surfaces.tsx`)
   assert.match(s('meetings'), /panels.*host: MeetingHost/)
   assert.ok(!fs.existsSync(path.join(R, 'plugins/notch')), 'the notch plugin is gone')
   assert.match(s('coding'), /panels.*host: CodeDockHost/)
   assert.match(s('chromeimport'), /browser: BrowserSettings/)
   assert.match(s('claude-plan'), /plan: ClaudePlan/)
+})
+
+test('every panel a plugin registers is in a slot the app draws', () => {
+  const src = (fs.readdirSync(R, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => read(f)).join('\n')
+  const drawn = new Set([...src.matchAll(/<PluginPanels slot="([a-z-]+)"/g)].map((m) => m[1]!))
+  assert.deepEqual(pluginDesktops.flatMap((d) => (d.screens ?? []).filter((s) => s.kind === 'panel' && !drawn.has(s.slot)).map((s) => `${d.id}: ${s.slot}`)), [])
+  for (const slot of Object.keys(RETIRED_SLOTS)) assert.ok(!drawn.has(slot), `${slot} is retired, yet drawn`)
 })
 
 test('glob patterns match the filenames in use', () => {

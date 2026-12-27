@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context'
 import { useInlineAsks } from '../../lib/inlineAsks'

@@ -5,7 +5,7 @@ import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail }
 import { resourcePath } from '../../../resources.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../../tools/types.js'
 import { atomicWrite } from '../../files/disk.js'
-import { adoptDelivered, deliveredFile, postDelivered } from '../../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered, unreadNote } from '../../files/deliver.js'
 import { noteJob, taintJob, taintReadable } from '../../files/readable.js'
 import { cleanRel, filesDir, readFileSafe } from '../../files/paths.js'
 
@@ -18,7 +18,7 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 const MAX_SCRIPT = 500_000, MAX_IMAGE = 5 * 1024 * 1024
 const real = fs.realpathSync.native
 // The vendored render/check scripts: beside this file from source, in Resources/deck/py when packaged (the server is one bundle there).
-const DECK_PY = process.env.BOATHOUSE_RESOURCES ? resourcePath('deck', 'py') : path.join(import.meta.dirname, 'py')
+const DECK_PY = process.env.TABS_RESOURCES ? resourcePath('deck', 'py') : path.join(import.meta.dirname, 'py')
 export const SOFFICE_MISSING = 'LibreOffice not installed; install it from libreoffice.org to render decks'
 const OUT = 'decks'
 
@@ -83,7 +83,7 @@ const build: ToolDef = {
     const rows = []
     for (const n of made) rows.push(await adoptDelivered(c.ctx, botId, `decks/${job}/${n}`, { source: [...c.turn.sources][0] }))
     postDelivered(c, rows.map((f) => deliveredFile(f)), { note: `${OUT}/${job}/` })
-    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')} (shown to the owner as a card in chat; do not list them again)${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
+    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')} (shown to the owner as a card in chat; do not list them again)${rows.map(unreadNote).filter(Boolean).map((n) => `. ${n}`).join('')}${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
   },
 }
 

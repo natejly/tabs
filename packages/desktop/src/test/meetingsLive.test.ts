@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MeetingSuggestion } from '@boathouse/protocol'
+import type { MeetingSuggestion } from '@tabs/protocol'
 import { actionPrompt, EMPTY_SAY, editSay, liveMood, pickSuggestion, togglePick, whenLabel } from '../renderer/src/plugins/meetings/lib/liveSay'
 
 const s: MeetingSuggestion = { id: 'a', kind: 'answer', text: 'About 40 of the 600 accounts.', source: 'From Memory: latency', at: 0 }

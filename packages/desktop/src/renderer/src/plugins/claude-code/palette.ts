@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { pickStartRepo } from '../../components/NewTabCoding'
 import { emit, requestCodeComposer } from '../../lib/bus'
 import type { PaletteAction, PaletteEnv } from '../../lib/pluginActions'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SETTINGS_PAGE_LABELS, SETTINGS_REGISTRY, SETTINGS_WHERE, type SettingsPageId } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, SETTINGS_REGISTRY, SETTINGS_WHERE, type SettingsPageId } from '@tabs/protocol'
 
 // The guide is what Bots read to answer "where do I set ...", so a row that moves must take its directions with it.
 const ROOT = path.join(import.meta.dirname, '../../../..')

@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type CodeEngineOption, type CodeMachine, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type CodeEngineOption, type CodeMachine, type CodeSession, type ProfilesRes } from '@tabs/protocol'
 import { AccountBadge } from '../AccountBadge'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'

@@ -40,7 +40,7 @@
  "--provider anthropic --model claude-x": "--provider anthropic --model claude-x",
  "-y\nsome-mcp-server": "-y\nsome-mcp-server",
  ". Then reopen this file.": ". その後、このファイルを開き直してください。",
- "./bin/boathouse-daemon install-cli": "./bin/boathouse-daemon install-cli",
+ "./bin/tabs-daemon install-cli": "./bin/tabs-daemon install-cli",
  ".dark [data-slot] { }": ".dark [data-slot] { }",
  "/Users/you/skills/my-skill": "/Users/you/skills/my-skill",
  "/absolute/path/mcp.json": "/absolute/path/mcp.json",
@@ -2924,7 +2924,6 @@
  "Run without sandbox on this Mac": "この Mac でサンドボックスなしで実行",
  "Run work on": "作業の実行場所",
  "Running": "実行中",
- "Running agents": "実行中のエージェント",
  "Running in a terminal": "ターミナルで実行中",
  "Running now": "実行中",
  "Running…": "実行中…",
@@ -4130,7 +4129,7 @@
  "background": "バックグラウンド",
  "before the latest commits": "最新のコミットより前",
  "beside": "横",
- "boathouse-daemon status": "boathouse-daemon status",
+ "tabs-daemon status": "tabs-daemon status",
  "body.action or headers.x-github-event or body.items[].name": "body.action or headers.x-github-event or body.items[].name",
  "body.pull_request.number": "body.pull_request.number",
  "bot": "Bot",
@@ -4366,7 +4365,6 @@
  "{n} that look like secrets are left out": {
   "other": "シークレットのように見える {n} 件は除外されます"
  },
- "{n} {v1} running": "{n} {v1} が実行中",
  "{n}h": "{n}時間",
  "{n}h ago": "{n}時間前",
  "{n}m": "{n}分",

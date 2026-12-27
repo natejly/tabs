@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { beforeEach, test } from 'node:test'
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import type { TurnRequest } from '../../claude.js'
 import { describeApiError, isImageError, isTransient } from '../../claude.js'
 import { ProviderError } from '../../providers/wire.js'
@@ -89,7 +89,7 @@ test('no key and no plan throws the owner-readable message with code config', as
 
 test('fallback off stops; fallback on switches once and says so', async () => {
   const off = source({ token: async () => ({ failed: true }) })
-  await assert.rejects(payFor({ modelId: 'gpt-5', images: false, plan: off, apiKey: () => 'sk-test', noKey: 'no', run: async () => 1 }), (e: unknown) => e instanceof PlanStop && e.message === PLAN_SIGNED_OUT)
+  await assert.rejects(payFor({ modelId: 'gpt-5', images: false, plan: off, apiKey: () => 'sk-test', noKey: 'no', run: async () => 1 }), (e: unknown) => e instanceof PlanStop && e.message === PLAN_SIGNED_OUT && e.code === 'auth')
   const on = source({ token: async () => ({ failed: true }), allowFallback: () => true })
   const out = await payFor({ modelId: 'gpt-5', images: false, agentId: 'a', plan: on, apiKey: () => 'sk-test', noKey: 'no', run: async (t) => t })
   assert.equal(out.billing, 'api_key')
@@ -225,6 +225,15 @@ test('ChatGPT plan only never reaches for the key while signed in', async () => 
   assert.equal(ran, 1) // only the plan attempt that hit its limit
   // signed out: nothing to protect, the key is the only way
   assert.equal((await payFor({ ...base, plan: only({ serves: async () => false, token: async () => ({}) }) })).billing, 'api_key')
+})
+
+test('plan only: the code says what the owner has to fix, a spent plan, an expired sign-in or a model the plan does not have', async () => {
+  const code = (over: Partial<PlanSource>, run = async (): Promise<number> => 1) =>
+    payFor({ modelId: 'gpt-5', images: false, noKey: 'no', run, plan: source({ planOnly: () => true, ...over }) }).then(() => 'paid', (e: unknown) => describeApiError(e).code)
+  assert.equal(await code({ token: async () => ({ failed: true }) }), 'auth')
+  assert.equal(await code({ serves: async () => false, token: async () => ({ failed: true }) }), 'auth')
+  assert.equal(await code({ serves: async () => false }), 'config')
+  assert.equal(await code({}, async () => { throw new ProviderError('OpenAI', 429, 'usage limit reached') }), 'plan_limit')
 })
 
 test('the skip notice is posted once per agent per reason', async () => {

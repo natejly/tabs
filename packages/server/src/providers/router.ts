@@ -1,10 +1,11 @@
-import type { AnyProviderId } from '@boathouse/protocol'
+import type { AnyProviderId } from '@tabs/protocol'
 import { ConfigError, type BetaMessage, type ClaudeClient } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { createFireworks } from './fireworks.js'
 import { ATTENDED, providerClient, providerCompleterFactory, type Completer } from './cliclient.js'
 import { isCliChat, splitModel, type CliChatProvider } from './models.js'
 import { createOpenAI } from './openai.js'
+import { noLocalServer } from './wire.js'
 
 /** What a `cursor:` / `grok:` model says when its plugin has registered no client (the plugin is off, or the CLI is missing): never the Claude plan's "turn it on". */
 const CLI_CHAT_MISSING: Record<CliChatProvider, string> = { cursor: 'Cursor is not signed in. Run cursor-agent login in Terminal.', grok: 'Grok is not signed in. Run grok login in Terminal.' }
@@ -15,7 +16,7 @@ const CLI_CHAT_MISSING: Record<CliChatProvider, string> = { cursor: 'Cursor is n
  */
 export function createRouter(key: (p: AnyProviderId, model?: string) => string | undefined, f?: typeof fetch, localBase?: (model?: string) => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
   const openai = createOpenAI({ key: () => undefined, fetch: f, plan })
-  const localBaseOf = (m?: string) => localBase?.(m) || (() => { throw new Error('No local model server is running') })()
+  const localBaseOf = (m?: string) => localBase?.(m) || (() => { throw noLocalServer() })()
   const local = createFireworks({ name: 'Local', key: (m) => key('local', m) || 'local', fetch: f, base: localBaseOf })
   // One completer per provider id, built on first use from the registry (a memo, so its probe caches live as long as the router).
   const completers = new Map<string, Completer | null>()

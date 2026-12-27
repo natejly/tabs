@@ -2,7 +2,7 @@
 // safety key, ctx.approvals, ctx.bridge or ctx.vault without the right to would raise PluginScopeError here.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SLOT_IDS } from '@boathouse/protocol'
+import { SLOT_IDS } from '@tabs/protocol'
 import { recover } from '../ctx.js'
 import { ensureToken } from '../config.js'
 import { createApp } from '../http.js'
@@ -42,6 +42,7 @@ test('boot -> hooks -> Stop all -> stop with every built-in: no plugin scope vio
     assert.deepEqual(thrown.map(String), [], 'no hook threw')
     assert.ok(!thrown.some((e) => e instanceof PluginScopeError))
     assert.deepEqual(errs.filter((e) => /PluginScopeError|^plugin [\w:-]+: |kernel-only|needs the .* capability|safety key/.test(e)), [], 'no scope violation logged during boot, Stop all or stop')
+    assert.deepEqual(errs.filter((e) => e.startsWith('[migrate] ')), [], 'every plugin finished its start-up work')
     assert.ok(ctx.plugins.list().length >= BUILTIN.length)
   } finally { log.error = orig; cleanup() }
 })

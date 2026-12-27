@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { searchSettings, settingsEntry, type CapabilitySlot } from '@boathouse/protocol'
+import { searchSettings, settingsEntry, type CapabilitySlot } from '@tabs/protocol'
 import { serviceSlots } from '../renderer/src/pages/SettingsPlugins'
 
 const read = (p: string) => fs.readFileSync(new URL(`../renderer/src/${p}`, import.meta.url), 'utf8')

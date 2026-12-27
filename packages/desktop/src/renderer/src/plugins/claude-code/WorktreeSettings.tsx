@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeCleanupRules, CodeConfig, CodeRepo } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeCleanupRules, CodeConfig, CodeRepo } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { schemaPatch } from '../SchemaSettings'

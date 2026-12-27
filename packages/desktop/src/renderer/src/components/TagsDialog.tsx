@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MAX_THREAD_TAG, MAX_THREAD_TAGS, normalizeTags } from '@boathouse/protocol'
+import { MAX_THREAD_TAG, MAX_THREAD_TAGS, normalizeTags } from '@tabs/protocol'
 import { errText } from '../api'
 import { Banner, Button, Dialog } from '../ui'
 import { t } from '../../../shared/i18n'

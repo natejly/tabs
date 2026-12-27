@@ -1,4 +1,4 @@
-import type { CodeCardData } from '@boathouse/protocol'
+import type { CodeCardData } from '@tabs/protocol'
 import { useEffect, useRef, useState, type FC } from 'react'
 import { useApp } from '../../context'
 import { formatElapsed } from '../../lib/elapsed'
