@@ -11,10 +11,11 @@ import { errMsg, HttpError, uid } from './util.js'
 const MAX_NOTICES = 10
 const lc = (s: string) => s.trim().toLowerCase()
 
+/** What makes two cards the same. For a set time that is the whole prompt: a follow-up's name is cut short. */
 export const keyOf = (p: SuggestionPayload): string =>
-  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.at ?? p.cron.trim()}` : p.kind === 'profile' ? lc(p.text) : lc(p.name)
+  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? (p.at === undefined ? `${lc(p.name)}|${p.cron.trim()}` : `${p.prompt}|${p.at}`) : p.kind === 'profile' ? lc(p.text) : lc(p.name)
 
-export const whenOf = (ctx: Ctx, p: { cron: string; at?: number }): string =>
+const whenOf = (ctx: Ctx, p: { cron: string; at?: number }): string =>
   p.at === undefined ? p.cron : `once, ${new Date(p.at).toLocaleString('en-US', { timeZone: ctx.settings.timezone(), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
 
 const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>

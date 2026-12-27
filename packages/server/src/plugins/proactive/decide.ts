@@ -15,11 +15,11 @@ export function worthReporting(text: string): boolean {
 }
 
 const BACK = /\b(?:i'll|i will)\s+(?:check back|follow up|look again|ping you)\b/i
-export const LANDS = /\b(?:i'll|i will)\b[^.!\n]{0,80}\b(?:once|when)\s+(.{3,60}?)\s+(?:lands|arrives|finishes|ships|merges)\b/i
-export const INN = /\bin\s+(\d+)\s+(minute|hour|day)s?\b/i
-export const REMIND = /\b(?:i'll|i will)\s+(?:remind|text|message|nudge)\s+you\b/i
-export const DAY = /\b(?:tonight|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i
-export const CLOCK = /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat\s+\d{1,2}:\d{2}\b/i
+const LANDS = /\b(?:i'll|i will)\b[^.!\n]{0,80}\b(?:once|when)\s+(.{3,60}?)\s+(?:lands|arrives|finishes|ships|merges)\b/i
+const INN = /\bin\s+(\d+)\s+(minute|hour|day)s?\b/i
+const REMIND = /\b(?:i'll|i will)\s+(?:remind|text|message|nudge)\s+you\b/i
+const DAY = /\b(?:tonight|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i
+const CLOCK = /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat\s+\d{1,2}:\d{2}\b/i
 
 /** The time a promise names, on the owner's clock. A day with no time means 9 AM (7 PM for "tonight"). */
 export function namedTime(line: string, now: number, tz: string): number | undefined {
@@ -30,6 +30,9 @@ export function namedTime(line: string, now: number, tz: string): number | undef
   return day ? remindAt(`${day} at ${day === 'tonight' ? '7:00 pm' : '9:00 am'}`, now, tz) : undefined
 }
 
+/** Safe in a name: no markup. */
+export const plain = (s: string): string => s.replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
+
 /** A promise to check back or act once something lands. */
 export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: string; at: number; line: string } | null {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
@@ -39,7 +42,7 @@ export function promiseOf(text: string, now = Date.now(), tz = 'UTC'): { what: s
   if (!BACK.test(line) && !lands && !(REMIND.test(line) && named)) return null
   let at = named ?? now + 60 * 60_000
   if (at < now + 60_000) at = now + 15 * 60_000
-  const what = (lands?.[1] ?? (named ? line : 'what you are waiting on')).replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
+  const what = plain(lands?.[1] ?? (named ? line : 'what you are waiting on'))
   return { what, at, line }
 }
 

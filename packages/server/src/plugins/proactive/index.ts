@@ -3,9 +3,7 @@ import { z } from 'zod'
 import type { Agent, Routine, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { routineIntent } from '../../gateapi.js'
-import { promiseOf, followUp } from './decide.js'
-import { askOf, coverOf, fit, namesSubject, restates, type Part } from './promises.js'
-import { whenOf } from '../../suggestions.js'
+import { promiseOf, followUp, namedTime, plain } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg } from '../../util.js'
 import { greet } from './greet.js'
@@ -112,59 +110,36 @@ function schedule(ctx: Ctx, agentId: string, p: Promised): void {
   } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
 }
 
-/** A routine or a card for one set time. `words`: what it is about, uncut (a name is cut short): the promise in `promptFor`, or a plain reminder's own words. */
-interface Due { name: string; at: number; words: string; promise: boolean }
-function dueOf(r: { name: string; prompt: string; reminder?: string }, at: number): Due {
-  const line = /^You told the owner: "(.*)" That time is now/.exec(r.prompt)?.[1]
-  return { name: r.name, at, promise: !!line, words: line ? coverOf(line) : `${r.name} ${r.prompt} ${r.reminder ?? ''}` }
-}
+/** The promise in a card's title. A long line starts at "I'll": its opening would push out what the promise is about. The card shows the whole line. */
+const titleOf = (line: string): string => plain(line.length > 80 ? line.slice(Math.max(0, line.search(/\b(?:i'll|i will)\b/i))) : line)
 
-/** Ask first and Auto: a card, unless the owner already has the promise. The owner has read it either way, so the Bot hears whenever it does not hold: only a plain repeat of what is set says nothing. */
-function ask(ctx: Ctx, agent: Agent, text: string, promise: Promised): void {
-  const now = Date.now(), p = askOf(text, promise.line, promise.at, now, ctx.settings.timezone())
-  const nameFor = (parts: Part[]) => `Follow up: ${fit(p.title(parts), 89)}` // a routine's name is 100 at most
-  const name = nameFor(p.parts)
-  const near = (at: number, by = p.slack) => Math.abs(at - promise.at) < by
-  // "Tomorrow" is always 9 AM, so the time alone does not make two promises one, and the words alone do not either: "Wednesday is better" is a new time. An extra card costs a click; a lost one is a broken promise.
-  const covers = (d: Due, part: Part) => (p.generic && d.name === name) || ((near(d.at) || (p.open && d.promise && namesSubject(part.gist))) && restates(part.gist, d.words))
-  const nearest = <T extends Due>(all: T[]) => all.filter((d) => d.at > now).sort((a, b) => Math.abs(a.at - promise.at) - Math.abs(b.at - promise.at))
-  const when = (at: number) => (near(at, 60_000) ? 'for that time' : `(${whenOf(ctx, { cron: '', at })})`)
+/**
+ * Ask first and Auto: a card for every promise. Only the very same line is one made before, and where it names a time, only for that time.
+ * Nothing is guessed from the wording: an extra card costs a click, a promise taken for an old one is a reminder that never comes.
+ */
+function ask(ctx: Ctx, agent: Agent, p: Promised): void {
+  const now = Date.now(), prompt = promptFor(p.line), what = titleOf(p.line)
+  const timed = namedTime(p.line, now, ctx.settings.timezone()) !== undefined
+  const near = (at: number) => Math.abs(at - p.at) < 60_000
+  const again = (at: number) => near(at) || (!timed && at > now)
+  const set = ctx.scheduler.list(agent.id).flatMap((r) => (r.state === 'active' && !r.paused && r.trigger.kind === 'once' ? [{ name: r.name, prompt: r.prompt, at: r.trigger.at }] : []))
+  if (set.some((r) => r.prompt === prompt && again(r.at))) return
+
+  // The owner has read the promise, so the Bot must know when it does not hold.
   const tell = (s: string) => ctx.suggestions.addNotice(agent.id, s)
-  /** Empty when the reply says nothing that these do not hold. */
-  const doubt = (found: Due[]) => {
-    const words = found.map((d) => d.words).join(' '), onTime = found.every((d) => near(d.at, 60_000))
-    const sure = onTime && restates(p.rest, words, true) && p.parts.every((x) => namesSubject(x.gist) && restates(x.gist, words) && (!x.check || /\b(?:check|follow|look)/i.test(words)))
-    return sure ? '' : ` If you meant something else${onTime ? '' : ' or another time'}, that is not scheduled.`
-  }
-
-  const set = nearest(ctx.scheduler.list(agent.id).flatMap((r) => (r.state === 'active' && !r.paused && r.trigger.kind === 'once' ? [dueOf(r, r.trigger.at)] : [])))
-  const inSet = p.parts.map((part) => set.find((d) => covers(d, part)))
-  const waiting = p.parts.filter((_, i) => !inSet[i])
-  if (!waiting.length) {
-    const found = inSet.flatMap((d) => d ?? []), hint = doubt(found), first = found[0]!
-    if (hint) tell(`Nothing new was scheduled: "${first.name}" is already set ${when(first.at)}.${hint}`)
+  const cards = ctx.suggestions.list(agent.id).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined && s.payload.prompt === prompt ? [{ id: s.id, status: s.status, title: s.title, at: s.payload.at }] : []))
+  const asked = cards.find((s) => s.status === 'open' && again(s.at)) ?? cards.find((s) => near(s.at))
+  if (asked) {
+    tell(asked.status === 'open' ? `Not scheduled yet: ${what}. The owner already has a card to accept or dismiss: ${asked.title}.`
+      : asked.status === 'dismissed' ? `Not scheduled: ${what}. The owner dismissed the card for it, so do not say it is set.`
+      : `Not scheduled: ${what}. The owner accepted a card for it, but nothing is set for that time now (not approved yet, denied or removed). Do not say it is set.`)
     return
   }
-
-  const all = ctx.suggestions.list(agent.id).flatMap((s) => (s.payload.kind === 'routine' && s.payload.at !== undefined ? [{ id: s.id, status: s.status, title: s.title, ...dueOf(s.payload, s.payload.at) }] : []))
-  // A card whose time has passed can no longer be accepted, so it is no answer; one already answered is only an answer for its own time.
-  const cards = nearest(all).filter((s) => s.status === 'open' || near(s.at)).sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open'))
-  const inCard = waiting.map((part) => cards.find((s) => covers(s, part)))
-  const fresh = waiting.filter((_, i) => !inCard[i]), asked = [...new Set(inCard.flatMap((s) => s ?? []))]
-  const status = (s: (typeof all)[number]) => (s.status === 'open' ? 'The owner already has a card to accept or dismiss' : s.status === 'dismissed' ? 'The owner dismissed the card for it, so do not say it is set' : 'The owner accepted a card for it, but nothing is set for that time now (not approved yet, denied or removed), so do not say it is set')
-  if (!fresh.length) {
-    const s = asked[0]!
-    tell(`Not scheduled${s.status === 'open' ? ' yet' : ''}: ${p.title(waiting)}. ${asked.map((x) => `${status(x)}: ${x.title}.`).join(' ')}${doubt([...asked, ...inSet.flatMap((d) => d ?? [])])}`)
-    return
-  }
-  const card = nameFor(fresh)
-  const made = offerRoutine(ctx, agent, { name: card, prompt: promptFor(p.quote(fresh)), cron: '', at: promise.at }, 'It said it would do this. Nothing is scheduled unless you add it.')
-  if (made) for (const s of all) if (s.status === 'open' && s.at <= now && s.name === card) ctx.suggestions.dismiss(s.id) // the late one it takes over from
-  // The one at that time, or the one this may be a new time for.
-  const stays = set.find((d) => near(d.at)) ?? set.find((d) => fresh.some((x) => namesSubject(x.gist) && restates(x.gist, d.words)))
-  const also = asked.map((s) => ` ${s.title}: ${status(s)}.`).join('') + (p.later ? ' What you promised in later lines is not scheduled.' : '')
-  tell((made ? `Not scheduled yet: ${p.title(fresh)}. The owner has a card to accept or dismiss.` : `Not scheduled: ${p.title(fresh)}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.`)
-    + (stays ? ` "${stays.name}" is already set ${when(stays.at)} and stays.` : '') + also)
+  const there = set.filter((r) => near(r.at)).map((r) => `"${r.name}"`).join(', ')
+  const made = offerRoutine(ctx, agent, { name: `Follow up: ${what}`, prompt, cron: '', at: p.at }, `It said it would do this. Nothing is scheduled unless you add it.${there ? ` Already set for this time: ${there}. Add this only if it is something else.` : ''}`)
+  if (made) for (const s of cards) if (s.status === 'open' && s.at <= now) ctx.suggestions.dismiss(s.id) // the late one it takes over from
+  tell((made ? `Not scheduled yet: ${what}. The owner has a card to accept or dismiss.` : `Not scheduled: ${what}. No card was made, because the owner has other follow-ups to answer first. Do not say it is set, and tell the owner if they may be counting on it.`)
+    + (there ? ` Already set for that time, and it stays: ${there}.` : ''))
 }
 
 function onTurn(ctx: Ctx, e: TurnDone): void {
@@ -180,7 +155,7 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
     if (e.tools?.includes('routine_create') || e.tools?.includes('routine_update')) return
     // The Bot's own words are not a yes: they schedule only what routine_create could schedule without asking.
     if (ctx.settings.modeFor(agent, 'automation_write') === 'always-allow') schedule(ctx, agent.id, p)
-    else ask(ctx, agent, e.text, p)
+    else ask(ctx, agent, p)
     return
   }
   const offer = followUp(e.messageText, e.text, e.tools)
