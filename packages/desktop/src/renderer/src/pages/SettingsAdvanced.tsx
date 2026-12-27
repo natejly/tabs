@@ -230,6 +230,11 @@ export function BackendsSection({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
   const [msg, setMsg] = useState<string | null>(null)
   const [pairing, setPairing] = useState<string | null>(null) // the pair dialog: the address it starts from, '' for none
+  useEffect(() => { // a pair link opened from outside: the form starts from its address
+    const take = () => { void window.desktop.takePairAddress?.().then((u) => { if (u) setPairing(u) }).catch(() => {}) }
+    take()
+    return window.desktop.onNavigate?.((v) => { if (v === 'settings:backends') take() }) // this page may be open already
+  }, [])
   const [paired, setPaired] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(0)

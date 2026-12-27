@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parseCodeLink, parsePairLink } from '../main/remote'
 import { computers, parsePeers, parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, codeDigits, deviceKindLabel, freshPhone, grantLabel, hostOf, pairInput, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -91,10 +91,10 @@ test('parseChatLink: valid agent ids only', () => {
 })
 
 test('after pairing, the result says what this computer was granted; Settings shows each device\'s grant', () => {
-  assert.equal(pairedText('home.ts.net:4000', 'owner', true), 'Paired. Full control of home.ts.net:4000, and it can use saved secrets. Restart Tabs to switch to it.')
-  assert.equal(pairedText('home.ts.net:4000', 'owner', false), 'Paired. Full control of home.ts.net:4000. Restart Tabs to switch to it.')
-  assert.equal(pairedText('h', 'device', false), 'Paired. Limited access to h. Restart Tabs to switch to it.')
-  assert.equal(pairedText('h', undefined, undefined), 'Paired. Limited access to h. Restart Tabs to switch to it.') // an older server says nothing: never claim more
+  assert.equal(pairedText('home.ts.net:4000', 'owner', true), 'Paired. Full control of home.ts.net:4000, and it can use saved secrets. Switch to it any time under Servers.')
+  assert.equal(pairedText('home.ts.net:4000', 'owner', false), 'Paired. Full control of home.ts.net:4000. Switch to it any time under Servers.')
+  assert.equal(pairedText('h', 'device', false), 'Paired. Limited access to h. Switch to it any time under Servers.')
+  assert.equal(pairedText('h', undefined, undefined), 'Paired. Limited access to h. Switch to it any time under Servers.') // an older server says nothing: never claim more
   assert.equal(hostOf('http://100.64.1.2:4000'), '100.64.1.2:4000')
   assert.deepEqual([grantLabel('owner'), grantLabel('device'), grantLabel(undefined)], ['Full control', 'Limited', undefined])
 })
@@ -136,4 +136,25 @@ test('tailnet computers: asks online ones, ready ones first, direct address when
   ])
   assert.ok(!asked.some((u) => u.includes('off') || u.includes('100.64.0.3')))
   assert.deepEqual(await computers([], { cli: 'x', run: async () => { throw new Error('down') } }), [])
+})
+
+test('the pair form takes whatever was copied: a join link, the terminal command, an address', () => {
+  const link = 'boathouse://join?v=1&n=abc_-9'
+  assert.deepEqual(pairInput(` ${link} `), { link })
+  assert.deepEqual(pairInput(`Open this: ${link}`), { link })
+  assert.deepEqual(pairInput('boathouse-daemon join http://100.64.0.9:4000 12345678'), { url: 'http://100.64.0.9:4000', code: '12345678' })
+  assert.deepEqual(pairInput('bin/boathouse-daemon join http://100.64.0.9:4000 123456'), { url: 'http://100.64.0.9:4000', code: '123456' })
+  assert.deepEqual(pairInput(' 100.64.0.9:4000 '), { url: '100.64.0.9:4000' })
+  assert.deepEqual(pairInput(''), { url: '' })
+  // A pair link's code is never used on a computer (main/index.ts handlePairLink): the owner types it.
+  assert.deepEqual(pairInput('boathouse://pair?url=http%3A%2F%2F100.64.0.9%3A4000&code=123456'), { url: 'http://100.64.0.9:4000' })
+  assert.deepEqual(['9221 3017', '9221-3017', '123456', '123456789'].map(codeDigits), ['92213017', '92213017', '123456', '12345678'])
+})
+
+test('a phone counts as added only when it was not there before', () => {
+  const d = (id: string, kind: 'phone' | 'computer') => ({ id, kind, label: id })
+  const before = new Set(['old', 'mac'])
+  assert.equal(freshPhone(before, [d('old', 'phone'), d('mac', 'computer')]), undefined)
+  assert.equal(freshPhone(before, [d('old', 'phone'), d('box', 'computer')]), undefined) // a computer pairing meanwhile is not the phone
+  assert.equal(freshPhone(before, [d('old', 'phone'), d('new', 'phone')])?.id, 'new')
 })

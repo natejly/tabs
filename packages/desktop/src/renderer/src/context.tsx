@@ -263,6 +263,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
   agentsRef.current = agents
+  const crewsRef = useRef(crews)
+  crewsRef.current = crews
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
   const viewRef = useRef({ view, selectedId })
@@ -394,9 +396,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select(t.agentId, { open: true })
   }, [select])
 
-  const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
   /** The Bot a link from outside opens on: the open chat's, else the main Bot. */
   const linkOwner = () => (agentsRef.current.find((x) => x.id === selectedIdRef.current && x.kind === 'bot') ?? agentsRef.current.find((x) => x.isMain) ?? agentsRef.current[0])?.id
+  const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => {
+    const bot = [...agentsRef.current, ...crewsRef.current.crews].some((x) => x.id === agentId) ? agentId : linkOwner() ?? agentId // a link from another computer names a Bot this server does not have
+    openItem(itemFor({ type: 'code', id: sessionId, title }, bot)); select(bot)
+  }, [select]) // eslint-disable-line react-hooks/exhaustive-deps -- linkOwner reads refs
   const runOsTarget = (t: NonNullable<ReturnType<typeof osTarget>>) => {
     const id = linkOwner()
     if (t.kind === 'signin') { if (t.provider) { setPage('models'); return setView('settings') } showToast(tl('Signed in. You can close the browser tab.')); return }

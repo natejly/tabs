@@ -14,6 +14,8 @@ export interface MintDeps {
   localToken(): string
   fetch: typeof fetch
   now?: () => number
+  /** The https address `tailscale serve` publishes for the local server, for when its own listener is off. */
+  serveUrl?(): Promise<string | undefined>
 }
 
 const FIVE_MIN = 5 * 60_000
@@ -32,8 +34,9 @@ export async function mintJoinBundle(d: MintDeps, label = 'Phone'): Promise<Join
       const bind = await d.fetch(`${base}/api/bind`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { hosts?: string[]; tailnetIp?: string } | null
       if (!bind) return skip('Not answering')
       const ip = bind.tailnetIp && bind.hosts?.includes(bind.tailnetIp) && isTailnetBindHost(bind.tailnetIp) ? bind.tailnetIp : undefined
-      if (!ip) return skip('Only reachable on this computer')
-      reach = `http://${ip}:${new URL(d.localUrl).port || '80'}`
+      const at = ip ? `http://${ip}:${new URL(d.localUrl).port || '80'}` : await d.serveUrl?.().catch(() => undefined)
+      if (!at) return skip('Only reachable on this computer')
+      reach = at
     } else {
       if (LOOPBACK.has(hostOf(b.url))) return skip('Only reachable on this computer')
       base = reach = b.url; token = b.token

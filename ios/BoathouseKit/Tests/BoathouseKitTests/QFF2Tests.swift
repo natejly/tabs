@@ -83,6 +83,7 @@ final class QFF2Tests: XCTestCase {
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://connect/mcp%3Aacme/")!), .connect(pluginId: "mcp:acme"))
         XCTAssertEqual(DeepLink.parse(href: "connect/github"), .connect(pluginId: "github"))
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://code/bot-1/sess_2")!), .code(agentId: "bot-1", sessionId: "sess_2"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://thread/bot-1/sess_2")!), .code(agentId: "bot-1", sessionId: "sess_2"))
         for bad in ["boathouse://connect", "boathouse://connect/", "boathouse://connect/a/b", "boathouse://code/a", "boathouse://code/a/b/c", "https://connect/google"] {
             XCTAssertNil(DeepLink.parse(URL(string: bad)!), bad)
         }

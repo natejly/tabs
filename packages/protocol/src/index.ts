@@ -1394,7 +1394,7 @@ export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-d
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
-export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
+export interface JoinResult { name: string; url: string; ok: boolean; error?: string; /** Joined: its id in this computer's server list. */ backendId?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
@@ -2529,6 +2529,8 @@ export interface DesktopApi {
   /** The computers paired with the local server (not phones, not this one), to show a new one pairing and connecting. */
   localComputers?(): Promise<LocalComputer[]>
   joinNodes?(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }>
+  /** The address (never the code) of a boathouse://pair link the owner just opened, once: the pair form starts from it. */
+  takePairAddress?(): Promise<string | null>
   listBackends?(): Promise<BackendView[]>
   /** Health of every backend, probed in main with a short timeout. */
   backendStatus?(): Promise<BackendStatus>
@@ -2874,7 +2876,7 @@ export interface DesktopApi {
   oauthResult(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
-  onNavigate?(cb: (view: string) => void): void
+  onNavigate?(cb: (view: string) => void): () => void
   /** The owner's bookmarks and whether the bar is always shown, for the menu bar's Bookmarks menu (main rebuilds it). */
   bookmarksMenu?(items: Bookmark[], bar: boolean): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */

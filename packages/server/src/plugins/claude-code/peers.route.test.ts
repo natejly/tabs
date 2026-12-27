@@ -5,6 +5,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import { allowedRoutes, askProof } from '../../linkproof.js'
+import { createApp } from '../../http.js'
 import { seal } from '../../secrets.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { acceptSession } from './move.js'
@@ -205,5 +206,33 @@ test('a move whose answer got lost can be done again, unless the session was use
     await assert.rejects(acceptSession(ctx, { ...h, events: [ev(1), ev(2)] }), /already has that session/)
     await assert.rejects(acceptSession(ctx, { ...h, sdkSessionId: 'another' }), /already has that session/)
     fs.rmSync(h.path, { recursive: true, force: true })
+  } finally { cleanup() }
+})
+
+test('a link to a session on a computer that is off says so instead of calling it deleted, and opens once that computer is back', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok'), owner = { authorization: 'Bearer tok' }
+    const get = async (id: string, h: Record<string, string> = owner) => { const r = await app.request(`/api/claude-code/sessions/${id}`, { headers: h }); return { status: r.status, body: (await r.json()) as { error?: string; message?: string } } }
+    assert.equal((await get('s1')).status, 404) // nothing is linked: it is simply not here
+
+    const at = await listen(box('link-token').h), row = link(ctx, at.url)
+    await stop(at.srv) // linked, and off since this server started: nothing here knows whose session s1 is
+    const off = await get('s1')
+    assert.deepEqual([off.status, off.body.error], [502, 'peer_offline'])
+    assert.match(off.body.message!, /not on this server.*Box is not reachable\.$/)
+
+    // A paired computer that may not use sessions is told nothing about the linked ones.
+    const json = { 'content-type': 'application/json' }
+    const { code } = (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: { ...json, ...owner }, body: JSON.stringify({ url: 'https://x.ts.net' }) })).json()) as { code: string }
+    const { deviceToken } = (await (await app.request('/pair/complete', { method: 'POST', headers: { ...json, host: 'localhost' }, body: JSON.stringify({ code, label: 'Box', platform: 'linux' }) }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json()) as { deviceToken: string }
+    const stranger = await get('s1', { authorization: `Bearer ${deviceToken}` })
+    assert.ok(stranger.status === 403 || stranger.status === 404, String(stranger.status))
+    assert.doesNotMatch(JSON.stringify(stranger.body), /Box|linked computer/)
+
+    await listen(box('link-token').h, at.port)
+    await retryPeer(ctx, row.id)
+    assert.equal((await get('s1')).status, 200)
+    assert.equal((await get('never-was')).status, 404) // every linked computer answered and none has it
   } finally { cleanup() }
 })

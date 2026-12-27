@@ -191,7 +191,7 @@ async function cmdRemove(f: Flags): Promise<number> {
   const all = loadServers(f.dataRoot)
   const e = /^\d+$/.test(which) ? all[Number(which) - 1] : all.find((x) => urlKey(x.url) === urlKey(normalizePairUrl(which) ?? which))
   if (!e) { err(`No joined server matches "${which}". See: boathouse-daemon list`); return 1 }
-  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (Settings > Server).`); return 1 }
+  if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (Settings > Serving).`); return 1 }
   removeServer(f.dataRoot, e.url) // first: the daemon drops the connection within a few seconds
   out(`Removed ${e.url} from ${serversFile(f.dataRoot)}.`)
   try {

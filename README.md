@@ -142,4 +142,4 @@ Host (the computer that runs the agents):
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.boathouse/server.json`.
 
-Use it from the app on another computer with **Settings > Serving > Pair a new server** (a pairing code or join link; `tabs pair --owner` prints one). To lend another computer to this server, see [linked computers](docs/guide/linked-computers.md). Use the HTTPS Tailscale URL, not plain http, over a network.
+Use it from the app on another computer with **Settings > Serving > Pair another computer** (a pairing code or join link; `tabs pair --owner` prints one). To lend another computer to this server, see [linked computers](docs/guide/linked-computers.md). Use the HTTPS Tailscale URL, not plain http, over a network.

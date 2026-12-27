@@ -106,6 +106,19 @@ export function parsePeers(statusJson: unknown): Peer[] {
   return out
 }
 
+/** Pure: the tailnet number `status --json` lists for a MagicDNS name. */
+export function parseIpOf(statusJson: unknown, name: string): string | undefined {
+  const s = rec(statusJson)
+  if (s.BackendState !== 'Running') return undefined
+  const hit = Object.values(rec(s.Peer)).map(rec).find((p) => typeof p.DNSName === 'string' && p.DNSName.replace(/\.$/, '').toLowerCase() === name.toLowerCase())
+  return (Array.isArray(hit?.TailscaleIPs) ? hit.TailscaleIPs : []).find((x): x is string => typeof x === 'string' && isTailnetIpv4(x))
+}
+/** The tailnet number of a MagicDNS name, from this computer's Tailscale (not DNS). */
+export async function ipOf(name: string, exec: Run = run, cli = findCli()): Promise<string | undefined> {
+  if (!cli) return undefined
+  try { return parseIpOf(JSON.parse(await exec(cli, ['status', '--json'])), name) } catch { return undefined }
+}
+
 const answers = async (url: string): Promise<boolean> => {
   try {
     const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500), redirect: 'error' })

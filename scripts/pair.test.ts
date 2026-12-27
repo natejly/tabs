@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { parseJoin } from '../packages/protocol/src/joinlink.js'
-import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
+import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, terminalQr, type Deps, type Opts } from './pair.js'
 
 const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
@@ -47,7 +48,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
     const json = (v: unknown, status = o.status ?? 200) => new Response(JSON.stringify(v), { status })
     if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}) })
     if (u.pathname === '/api/bind') { bound = body.host; return json({ hosts: ['127.0.0.1', bound], tailnetIp: bound, ...(o.restart ? { restartRequired: true } : {}) }) }
-    return json({ code: '123456', url: body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
+    return json({ code: '123456', url: body.phone ? 'http://box.tail1.ts.net:4000' : body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
   }) as unknown as typeof fetch
   const asked: string[][] = []
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
@@ -159,4 +160,37 @@ test('--link: parses as an owner code and mints with scope mesh; it cannot be mi
   assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4000', grant: 'owner', secrets: false, scope: 'mesh' })
   assert.match(out, /pnpm mesh-link/)
   assert.ok(!out.includes(TOKEN))
+})
+
+/** The terminal's half blocks back to pixels, read like a camera would. */
+function readQr(lines: string[]): string | undefined {
+  const jsQR = (createRequire(new URL('../packages/desktop/package.json', import.meta.url))('jsqr') as { default: (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null }).default
+  const rows = lines.map((l) => l.replace(/\x1b\[[\d;]*m/g, '')), px = 4, w = rows[0]!.length * px, h = rows.length * 2 * px
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ch = rows[Math.floor(y / px / 2)]![Math.floor(x / px)]!, top = Math.floor(y / px) % 2 === 0
+    const lit = ch === '\u2588' || (top ? ch === '\u2580' : ch === '\u2584')
+    data.fill(lit ? 255 : 0, (y * w + x) * 4, (y * w + x) * 4 + 3); data[(y * w + x) * 4 + 3] = 255
+  }
+  return jsQR(data, w, h)?.data
+}
+
+test('mint --phone: the address an iPhone accepts (the name, not the number), and a QR code that decodes to the same link', async () => {
+  const s = fake({ bound: '100.64.1.2' })
+  const lines = await mint(opts({ phone: true }), s.deps(() => ''))
+  assert.equal(s.calls.at(-1)!.body.phone, true)
+  const out = lines.join('\n')
+  assert.match(out, /Address:\s+http:\/\/box\.tail1\.ts\.net:4000/)
+  assert.doesNotMatch(out, /100\.64\.1\.2/)
+  assert.doesNotMatch(out, /boathouse-daemon join/) // a phone has no terminal
+  const link = /boathouse:\/\/join\?\S+/.exec(out)![0]
+  const qr = lines.filter((l) => l.startsWith('\x1b[40;97m'))
+  assert.equal(readQr(qr), link)
+  assert.match(Buffer.from(new URL(link).searchParams.get('n')!, 'base64url').toString(), /"url":"http:\/\/box\.tail1\.ts\.net:4000","code":"123456"/)
+  assert.deepEqual(terminalQr(link), qr)
+})
+
+test('mint without --phone prints no QR code: that code cannot pair a phone', async () => {
+  const lines = await mint(opts(), fake({ bound: '100.64.1.2' }).deps(() => ''))
+  assert.ok(!lines.some((l) => l.includes('\x1b')))
 })

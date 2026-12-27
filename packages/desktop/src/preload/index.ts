@@ -62,6 +62,7 @@ const api: DesktopApi = {
   localServe: () => ipcRenderer.invoke('desktop:localServe'),
   mintComputerCode: () => ipcRenderer.invoke('desktop:mintComputerCode'),
   localComputers: () => ipcRenderer.invoke('desktop:localComputers'),
+  takePairAddress: () => ipcRenderer.invoke('desktop:takePairAddress'),
   joinNodes: (link) => ipcRenderer.invoke('desktop:joinNodes', link),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
@@ -325,9 +326,7 @@ const api: DesktopApi = {
   dock: (item) => ipcRenderer.invoke('desktop:dock', item),
   onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
   bookmarksMenu: (items, bar) => ipcRenderer.send('bookmarks:menu', items, bar),
-  onNavigate: (cb) => {
-    ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
-  },
+  onNavigate: (cb) => sub('desktop:navigate', (view: unknown) => { if (typeof view === 'string') cb(view) }),
   onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
   showMenu: (items, pos) => ipcRenderer.invoke('desktop:showMenu', items, pos),
   openFile: () => ipcRenderer.invoke('desktop:openFile'),

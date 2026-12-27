@@ -4,12 +4,32 @@ export const pairLink = (url: string, code: string) => `boathouse://pair?url=${e
 
 export const deviceKindLabel = (k: DeviceKind) => (k === 'home' ? 'Home' : k === 'phone' ? 'Phone' : 'Computer')
 
-/** Settings > Devices badge for a paired device; undefined for rows that have no grant (the home computer). */
+/** Settings > Serving badge for a paired device; undefined for rows that have no grant (the home computer). */
 export const grantLabel = (g: PairGrant | undefined): string | undefined => (g === 'owner' ? 'Full control' : g === 'device' ? 'Limited' : undefined)
+
+/** The phone that was not there before (`before`: every device id then), once the server lists it. */
+export const freshPhone = (before: ReadonlySet<string>, now: readonly Pick<Device, 'id' | 'kind' | 'label'>[]): Pick<Device, 'id' | 'label'> | undefined => now.find((d) => d.kind === 'phone' && !before.has(d.id))
+
+/**
+ * What was typed or pasted in the address box of "Pair another computer": a join link (it carries its own code), the terminal command from Add a computer or `pnpm pair` (address and code), or an address.
+ * A phone's pair link gives its address only: its code is typed by hand, as when the link is opened.
+ */
+export function pairInput(raw: string): { link: string } | { url: string; code?: string } {
+  const s = raw.trim()
+  const link = /boathouse:\/\/join\?\S+/i.exec(s)
+  if (link) return { link: link[0] }
+  const cmd = /\bjoin\s+(\S+)\s+(\d{8}|\d{6})(?!\d)/.exec(s)
+  if (cmd) return { url: cmd[1]!, code: cmd[2]! }
+  const pair = /boathouse:\/\/pair\?\S+/i.exec(s)
+  if (pair) try { return { url: new URL(pair[0]).searchParams.get('url') ?? '' } } catch { /* shown as typed */ }
+  return { url: s }
+}
+/** A code as typed or pasted (`9221 3017`, `9221-3017`) to its digits. */
+export const codeDigits = (raw: string): string => raw.replace(/\D/g, '').slice(0, 8)
 
 /** What this computer was granted, said after pairing succeeds (the code's minter chose it on the server). */
 export const pairedText = (host: string, grant: PairGrant | undefined, secrets: boolean | undefined): string =>
-  `Paired. ${grant === 'owner' ? `Full control of ${host}` : `Limited access to ${host}`}${secrets ? ', and it can use saved secrets' : ''}. Restart Tabs to switch to it.`
+  `Paired. ${grant === 'owner' ? `Full control of ${host}` : `Limited access to ${host}`}${secrets ? ', and it can use saved secrets' : ''}. Switch to it any time under Servers.`
 
 /** What came of setting up the other direction, and what to do about it. */
 export const backText = (name: string, back: PairBack | undefined): string => ({

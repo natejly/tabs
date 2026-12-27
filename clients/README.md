@@ -4,7 +4,7 @@ Send the page you're reading, a selection, a link, or a file to Boathouse. Both 
 
 ## Get a token
 
-In Boathouse: Settings > Devices > Browser & Mac capture > Create token. It's shown once; Rotate revokes the old one.
+In Boathouse: Settings > Server & logs (turn on Dev mode) > Browser & Mac capture > Create token. It's shown once; Rotate revokes the old one.
 
 ## Server URL
 

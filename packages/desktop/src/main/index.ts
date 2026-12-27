@@ -18,7 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { argvTargets, osHtmlFile, osLinkTarget } from './links'
-import { askPairRequest, joinNodes, watchOffers } from './pairing'
+import { askPairRequest, joinNodes, offerPairAddress, watchOffers } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -215,13 +215,13 @@ function navigate(view: string) {
 
 /** A boathouse://pair link that arrived before the app was ready. */
 let pendingPair: { url: string; code: string } | null = null
-/** The link's code is never used: the user reads the host here, then types the code in Settings > Serving, where pairWithHome asks for the final confirmation. */
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Serving (its address is filled in), where pairWithHome asks for the final confirmation. */
 async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
   const host = new URL(p.url).host
-  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Serving.`, buttons: ['Open Serving', 'Cancel'], defaultId: 1, cancelId: 1 }
-  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, type the code shown there. The address is filled in for you.`, buttons: ['Open Serving', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) { offerPairAddress(p.url); navigate('settings:backends') }
 }
 
 // boathouse://join?v=1&n=… clicked anywhere (pnpm pair and Add a computer print one): joinNodes asks first, then offers to switch.

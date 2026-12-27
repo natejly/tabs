@@ -4,6 +4,7 @@ import { errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { rich } from '../../lib/i18nRich'
 
 const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'no-tailscale': 'Tailscale is not installed on this computer.',
@@ -101,7 +102,7 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {!c && busy && <div className="pair-status"><Spinner /> {t('Getting a code…')}</div>}
         {c && !expired && (
           <>
-            <CopyBox key={`l${c.code}`} label={t('Tabs app on the other computer')} text={c.link} hint={t('Click the link there, or paste it in Settings > Serving > Pair another computer.')} />
+            <CopyBox key={`l${c.code}`} label={t('Tabs app on the other computer')} text={c.link} hint={t('Open the link there, or paste it in Settings > Serving > Pair another computer.')} />
             <CopyBox key={`c${c.code}`} label={t('Or a terminal there, no app needed')} text={c.command} />
             {!joined && <span className="hint tnum">{t('Works once · expires in {v0}', { v0: mmss(left) })}</span>}
             {watch && <JoinStatus joined={joined} now={now} />}
@@ -139,7 +140,7 @@ function JoinStatus({ joined, now }: { joined: (LocalComputer & { at: number }) 
   if (!joined) return <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for the other computer…')}</div>
   if (joined.online) return <div className="pair-status" role="status"><span className="dot ok" aria-hidden /> <span><strong>{joined.label}</strong> {t('is connected. It can now run tools for this server.')}</span></div>
   if (now - joined.at > STUCK_MS) return (
-    <Banner kind="warn"><strong>{joined.label}</strong> {t('paired but has not connected. On that computer,')} <span className="mono">{t('boathouse-daemon status')}</span> {t('says why.')}</Banner>
+    <Banner kind="warn"><strong>{joined.label}</strong> {rich('is paired and can use this server, but it is not running tools for it. If you want that, join again there with "Let these servers run commands" ticked. If it was ticked, <c>boathouse-daemon status</c> there says why.', { c: (x) => <span className="mono">{x}</span> })}</Banner>
   )
   return <div className="pair-status" role="status"><Spinner label={t('Connecting')} /> <span><strong>{joined.label}</strong> {t('paired. Waiting for it to connect…')}</span></div>
 }

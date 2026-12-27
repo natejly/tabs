@@ -1,14 +1,14 @@
-import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
-import QRCode from 'qrcode'
+import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type JoinResult, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { backText, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
+import { backText, codeDigits, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairInput, pairLink, phoneReach, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, Dialog, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
-import { AddPhoneDialog, JoinWithLink } from './JoinNodes'
+import { AddPhoneDialog, JoinResults } from './JoinNodes'
+import { pairQr } from './qr'
 import { useViewActive } from '../../components/KeepAlive'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
@@ -110,7 +110,7 @@ export function DevicesPage() {
         </ul>}
       </Sec>
       {addPhone && (window.desktop.mintJoinBundle
-        ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}>{(again) => <PairDevice typed onOpen={again} />}</AddPhoneDialog>
+        ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}>{(again, typing) => <PairDevice typed auto={typing} onOpen={again} />}</AddPhoneDialog>
         : <Dialog title={t('Add a phone')} size="md" onClose={() => { setAddPhone(false); load() }}><PairDevice title={t('Pairing code')} /></Dialog>)}
     </>
   )
@@ -140,14 +140,14 @@ export function LoadBalancing() {
   )
 }
 
-/** Also used by the first-run wizard. `onOpen`: a phone can reach this computer from now on. `typed`: inside a dialog that already shows a QR code, so only the code and address to type. */
-export function PairDevice({ setting, title, onOpen, typed }: { setting?: string; title?: string; onOpen?(): void; typed?: boolean } = {}) {
+/** Also used by the first-run wizard. `onOpen`: a phone can reach this computer from now on. `typed`: inside a dialog that shows its own QR code, so only the code and address to type. `auto`: the owner asked for a code already, so it is made without another press. */
+export function PairDevice({ setting, title, onOpen, typed, auto }: { setting?: string; title?: string; onOpen?(): void; typed?: boolean; auto?: boolean } = {}) {
   const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [bind, setBind] = useState<BindStatus | null>(null)
   const [pair, setPair] = useState<PairStartResponse | null>(null)
-  const [qr, setQr] = useState('')
+  const [qr, setQr] = useState<{ src: string; size: number } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ok, setOk] = useState<string | null>(null)
@@ -163,12 +163,16 @@ export function PairDevice({ setting, title, onOpen, typed }: { setting?: string
   const now = useNow(1000, pair !== null)
   const left = pair ? Math.max(0, Math.ceil((pair.expiresAt - now) / 1000)) : 0
   useEffect(() => {
-    if (!pair) return
-    QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
-  }, [pair])
+    if (!pair || typed) return
+    pairQr(pairLink(pair.url, pair.code)).then(setQr).catch(() => setQr(null))
+  }, [pair, typed])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); setOk(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
   const at = phoneReach(ts, bind, port)
   const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, at })
+  const show = () => run(async () => setPair(await api.pairStart(at!)))
+  const asked = useRef(false)
+  const canShow = gate.action === 'code' && !!at
+  useEffect(() => { if (auto && canShow && !asked.current) { asked.current = true; void show() } }, [auto, canShow]) // eslint-disable-line react-hooks/exhaustive-deps -- once
   const openAccess = async () => {
     const ip = (await window.desktop.tailscaleIp?.())?.ip
     if (!ip) throw new Error('This computer has no private address yet. Open the private-network app and sign in, then try again.')
@@ -186,13 +190,15 @@ export function PairDevice({ setting, title, onOpen, typed }: { setting?: string
         <div className="stack gap">
           {pair && left > 0 ? (
             <>
-              {qr && !typed && <img src={qr} width={200} height={200} alt={t('Pairing QR code')} />}
+              {qr && !typed && <img src={qr.src} width={qr.size} height={qr.size} alt={t('Pairing QR code')} />}
+              {typed && <p className="hint">{t('In the Tabs app on your phone, choose Enter a code instead, then type both of these.')}</p>}
               <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
-              <span className="hint mono">{pair.url}</span>
+              <span className="mono">{pair.url}</span>
+              {typed && pair.grant === 'device' && <p className="hint">{t('This code gives the phone limited access to this server: chat and reading. The QR code gives it full control of every server listed there.')}</p>}
               <span className="hint tnum">{t('Expires in {v0}:{v1}', { v0: Math.floor(left / 60), v1: String(left % 60).padStart(2, '0') })}</span>
             </>
           ) : (
-            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(at)))}>{t('Show pairing code')}</Button></div>
+            <div><Button disabled={busy} loading={busy} onClick={() => void show()}>{t('Show pairing code')}</Button></div>
           )}
           {ts?.serveUrl && window.desktop.tailscaleUnserve && (
             <div><Button disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })} variant="ghost" size="sm">{t('Turn off access')}</Button></div>
@@ -240,29 +246,47 @@ export async function pairBackAndTell(backendId: string, name: string): Promise<
   } catch (e) { return { kind: 'error', text: errText(e) } }
 }
 
-/** The address and code form, in the "Pair another computer" dialog. `at`: an address to start from. */
+/** "Pair another computer": one box for its address, a join link or the pasted terminal command, and the code when the box does not carry one. `at`: an address to start from. */
 export function PairWithHome({ at = '' }: { at?: string }) {
   const [url, setUrl] = useState(at)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [joined, setJoined] = useState<JoinResult[] | null>(null)
   const codeRef = useRef<HTMLInputElement>(null)
+  const given = pairInput(url), link = 'link' in given ? given.link : null
+  const ready = !!url.trim() && (!!link || code.length === 6 || code.length === 8)
+  const take = (v: string) => {
+    const g = pairInput(v)
+    setMsg(null); setJoined(null)
+    if ('link' in g || g.url === v.trim()) return setUrl(v)
+    setUrl(g.url) // a pasted command or pair link: what it says goes in the fields, for the owner to read
+    if (g.code) setCode(g.code); else codeRef.current?.focus()
+  }
   const go = async () => {
-    setBusy(true); setMsg(null)
-    setMsg(await pairAndTell(url.trim(), code.trim())); setBusy(false)
+    if (!ready || busy) return
+    setBusy(true); setMsg(null); setJoined(null)
+    if (!link) setMsg(await pairAndTell(url.trim(), code))
+    else try {
+      const r = await window.desktop.joinNodes!(link)
+      if (r.results) setJoined(r.results)
+      else if (r.error !== 'Cancelled') setMsg({ kind: 'error', text: errText(r.error ?? 'Could not join') })
+    } catch (e) { setMsg({ kind: 'error', text: errText(e) }) }
+    setBusy(false)
   }
   useEffect(() => { if (at) codeRef.current?.focus() }, [at])
+  const enter = (e: { key: string }) => { if (e.key === 'Enter') void go() }
+  const error = msg?.kind === 'error' ? msg.text : undefined
   return (
     <div className="stack gap">
-      <p className="hint">{t('Use a Tabs that runs on another computer.')}</p>
-      <Field label={t('Its address')}>{(id) => <input id={id} value={url} placeholder={t('https://my-server.example.com')} onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label={t('Pairing code')} error={msg?.kind === 'error' ? msg.text : undefined}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
-      <p className="hint">{t('Get the code on that computer: Settings > Serving > Add a computer.')}</p>
+      <p className="hint">{t('On the other computer, open Settings > Serving > Add a computer. Paste its link here, or type its address and code.')}</p>
+      <Field label={t('Its address or link')} error={link ? error : undefined}>{(id) => <input id={id} value={url} placeholder={t('http://100.x.y.z:4000 or https://…')} autoComplete="off" spellCheck={false} onKeyDown={enter} onChange={(e) => take(e.target.value)} />}</Field>
+      {!link && <Field label={t('Pairing code')} error={error}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" autoComplete="off" placeholder="12345678" onKeyDown={enter} onChange={(e) => setCode(codeDigits(e.target.value))} />}</Field>}
       {msg?.kind === 'ok' && <span className="hint" role="status">{msg.text}</span>}
+      {joined && <JoinResults results={joined} {...(window.desktop.pairBack ? { onBack: pairBackAndTell } : {})} />}
       <div className="row gap end">
-        <Button variant="primary" disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={() => void go()}>{t('Pair')}</Button>
+        <Button variant="primary" disabled={busy || !ready} loading={busy} onClick={() => void go()}>{link ? t('Join') : t('Pair')}</Button>
       </div>
-      {window.desktop.joinNodes && <details className="pres-details"><summary>{t('Or use a join link')}</summary><JoinWithLink onDone={() => {}} /></details>}
     </div>
   )
 }

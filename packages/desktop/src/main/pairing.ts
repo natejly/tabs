@@ -14,7 +14,8 @@ import { claimOffers, pairBack } from './pairback'
 import * as tailscale from './tailscale'
 import { switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
-import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
+import { pairTarget, unreachable } from './pairaddress'
+import { isPairableUrl, LOCAL_URL } from './remote'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
 export async function confirmServerSwitch(url: string): Promise<boolean> {
@@ -27,9 +28,8 @@ export async function confirmServerSwitch(url: string): Promise<boolean> {
 
 /** Redeems a pairing code; on success the server is added to the backends list with this desktop's own device token (the same URL updates its token), then the owner is asked whether to switch to it now. */
 export async function pairWithHome(s: { url: string; code?: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string; back?: PairBack }> {
-  const n = normalizeServerUrl(String(s?.url))
-  if ('error' in n) return { ok: false, error: n.error } // warning (http to non-local) is ignored: Tailscale serve is https
-  if (!isPairableUrl(n.url)) return { ok: false, error: 'Pairing needs https (or http to a Tailscale address)' }
+  const n = await pairTarget(String(s?.url ?? ''), tailscale.ipOf)
+  if ('error' in n) return { ok: false, error: n.error }
   if (!(await confirmServerSwitch(n.url))) return { ok: false, error: 'Cancelled' }
   try {
     const reuse = await reusablePairing(dataRoot(), n.url, machineId())
@@ -48,15 +48,18 @@ export async function pairWithHome(s: { url: string; code?: string }): Promise<{
     if (!j?.deviceToken) return { ok: false, error: 'Pairing failed' }
     const grant = j.grant === 'owner' ? 'owner' as const : 'device' as const // the grant is the server's answer, shown after the fact; the code's minter chose it
     const name = await nameOf(n.url, j.deviceToken)
-    const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true })
+    const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true, noServe: false }) // the question above said both ways, so an earlier unticked join link no longer holds
     void syncDaemonServers().catch(() => {}) // the daemon serves this server too, no relaunch
     const back = letItUseThis(backendId) // the other direction, while the question below is open
     await offerSwitch(name, backendId)
     return { ok: true, grant, secrets: j.secrets === true, backendId, name, back: await back }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }
-  }
+  } catch { return { ok: false, error: unreachable(n.url) } }
 }
+
+/** The address of a pair link the owner said yes to, for the form to start from. The code in the link is dropped: it is typed by hand. */
+let linkAddress: string | null = null
+export const offerPairAddress = (url: string): void => { linkAddress = url }
+export const takePairAddress = (): string | null => { const u = linkAddress; linkAddress = null; return u }
 
 /** What that server calls itself: its /health says nothing over a network, so it is asked with the token it just gave. */
 async function nameOf(url: string, token: string): Promise<string> {
@@ -112,7 +115,7 @@ async function offerSwitch(name: string, backendId: string): Promise<void> {
 }
 
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
-export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch })
+export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } })
 
 /** What the join dialog says: the origins, and that a joined server can run commands and read files here. Exported for its test. */
 export const joinDetail = (nodes: readonly { name: string; url: string }[]): string => `${nodes.map((n) => `${n.name}\n${new URL(n.url).origin}`).join('\n\n')}\n\nThese servers will be able to use this computer. If you let them serve it below, they can run commands and read and write files here. Only continue if you made this link yourself.`
@@ -123,7 +126,7 @@ export const joinPrompt = (nodes: readonly { name: string; url: string }[]) => (
 /** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). Only a one-server link offers to switch to it. */
 export async function joinNodes(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }> {
   const nodes = parseJoin(String(link))
-  if (!nodes) return { ok: false, error: 'That is not a valid join link' }
+  if (!nodes) return { ok: false, error: 'That is not a complete join link. Copy it again from Add a computer on the other computer.' }
   const opts = joinPrompt(nodes)
   const win = BrowserWindow.getFocusedWindow()
   const ans = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
@@ -147,8 +150,8 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
       const name = instanceNameOf(health) ?? n.name
       only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe }) }
       void syncDaemonServers().catch(() => {})
-      results.push({ ...r, ok: true })
-    } catch (e) { results.push({ ...r, ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }) }
+      results.push({ ...r, ok: true, backendId: only.id })
+    } catch { results.push({ ...r, ok: false, error: unreachable(n.url) }) }
   }
   if (nodes.length === 1 && only) await offerSwitch(only.name, only.id) // a one-server link is "use that server": offer it, as a code does
   return { ok: results.some((x) => x.ok), results }

@@ -53,6 +53,10 @@ test('pairing adds a backend; re-pairing the same URL updates its token, not the
   const b = again.backends.find((x) => x.id === one.id)!
   assert.equal(b.token, 'B')
   assert.equal(b.name, 'sliger-ubuntu') // the owner's name for it survives
+  const noServe = (l: typeof base, id_: string) => l.find((x) => x.id === id_)!.noServe
+  const unticked = upsertRemote(again.backends, { url: 'http://100.99.2.50:4000', token: 'B', name: 'x', noServe: true }, 21, id).backends // a join link with the box left empty
+  assert.equal(noServe(upsertRemote(unticked, { url: 'http://100.99.2.50:4000', token: 'B2', name: 'x' }, 22, id).backends, one.id), true) // a fresh token says nothing about it
+  assert.equal(noServe(upsertRemote(unticked, { url: 'http://100.99.2.50:4000', token: 'B3', name: 'x', noServe: false }, 23, id).backends, one.id), undefined) // paired by code later, both ways: served again
   const two = upsertRemote(again.backends, { url: 'https://box.example.com', token: 'C', name: 'box' }, 30, id)
   assert.equal(two.backends.length, 3)
 })

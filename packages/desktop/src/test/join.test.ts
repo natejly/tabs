@@ -65,3 +65,13 @@ test('mintJoinBundle: a local server with no tailnet bind is skipped, and an emp
   const r = await mintJoinBundle({ backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', fetch: fake })
   assert.equal(r.link, ''); assert.equal(r.skipped[0]!.reason, 'Only reachable on this computer')
 })
+
+test('mintJoinBundle: a server published over https is offered at that address when its own listener is off, and the listener wins when both are on', async () => {
+  const run = (hosts: string[], tailnetIp?: string, serveUrl: () => Promise<string | undefined> = async () => 'https://mac.tail1234.ts.net') => mintJoinBundle({
+    backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', serveUrl,
+    fetch: (async (url: string, init?: RequestInit) => (url.endsWith('/api/bind') ? Response.json({ hosts, tailnetIp }) : Response.json({ code: '12345678', url: JSON.parse(String(init!.body)).url, expiresAt: 5000 }))) as unknown as typeof fetch,
+  })
+  assert.deepEqual((await run(['127.0.0.1'])).included, [{ name: 'My Mac', url: 'https://mac.tail1234.ts.net' }])
+  assert.deepEqual((await run(['127.0.0.1', '100.99.2.10'], '100.99.2.10')).included, [{ name: 'My Mac', url: 'http://100.99.2.10:4000' }])
+  for (const none of [async () => undefined, async () => { throw new Error('no tailscale') }]) assert.equal((await run(['127.0.0.1'], undefined, none)).skipped[0]!.reason, 'Only reachable on this computer') // never a loopback address in a QR code
+})

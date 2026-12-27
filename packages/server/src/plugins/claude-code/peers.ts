@@ -180,6 +180,9 @@ export async function peerOwning(ctx: Ctx, id: string): Promise<PeerRow | undefi
   return peerById(ctx, pid)
 }
 
+/** Why each linked server that did not answer could not be asked. After a restart nothing here says whose a session is, so one this server does not know may be on any of them. */
+export const silentPeers = (ctx: Ctx): string[] => rows(ctx).list().flatMap((p) => { const c = cache(ctx).get(p.id); return c?.online ? [] : [c?.error ?? `${p.name} is not reachable`] })
+
 /** The linked server a machine id means: its own computer (the id its server reports, which may also be a daemon row here) or the `peer:` row. */
 export function peerForMachine(ctx: Ctx, machineId: string | undefined | null): PeerRow | undefined {
   if (!machineId) return undefined

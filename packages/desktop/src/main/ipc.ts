@@ -12,7 +12,7 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing } from './pairing'
+import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing, takePairAddress } from './pairing'
 import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
@@ -236,6 +236,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:localComputers', () => localComputers(localServing))
+  handle('desktop:takePairAddress', () => takePairAddress())
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
   handle('desktop:machineId', () => machineId())
   // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.

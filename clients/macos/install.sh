@@ -16,7 +16,7 @@ if [ -z "$BOATHOUSE_URL" ]; then
   BOATHOUSE_URL=${BOATHOUSE_URL:-http://localhost:4000}
 fi
 if [ -z "$BOATHOUSE_CAPTURE_TOKEN" ]; then
-  printf 'Capture token (Settings > Devices > Browser & Mac capture): '
+  printf 'Capture token (Settings > Server & logs > Browser & Mac capture): '
   stty -echo 2>/dev/null || true; read -r BOATHOUSE_CAPTURE_TOKEN; stty echo 2>/dev/null || true; echo
 fi
 [ -n "$BOATHOUSE_CAPTURE_TOKEN" ] || { echo "token required" >&2; exit 1; }

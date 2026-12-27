@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, retryPeer, unlinkPeer } from './peers.js'
+import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, retryPeer, silentPeers, unlinkPeer } from './peers.js'
+import { sessions } from './store.js'
 import type { Principal } from '@boathouse/protocol'
 import { denyPhoneMode, ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
 import { acceptSession, moveSession, type Handover } from './move.js'
@@ -18,9 +19,12 @@ export async function ownedElsewhere(ctx: Ctx, c: Context): Promise<Response | u
   if (!listPeerRows(ctx).length) return undefined
   const id = new URL(c.req.url).pathname.split('/')[4] // /api/claude-code/sessions/<id>/...
   const p = id ? await peerOwning(ctx, id) : undefined
-  if (!p) return undefined
+  const silent = p || !id || sessions(ctx).get(id) ? [] : silentPeers(ctx)
+  if (!p && !silent.length) return undefined
   const pathname = new URL(c.req.url).pathname
-  const no = PHONE_SESSION_PATH.test(pathname) ? ownerOrPhone(ctx, c) : denyNonOwner(c) ?? denyPhoneMode(ctx, c, pathname); if (no) return no
+  const no = PHONE_SESSION_PATH.test(pathname) ? ownerOrPhone(ctx, c) : denyNonOwner(c) ?? denyPhoneMode(ctx, c, pathname); if (no) return p ? no : undefined
+  // Not here, and not known to be gone: 502 like any unreachable peer, so a client keeps trying instead of dropping the session as deleted.
+  if (!p) return c.json({ error: 'peer_offline', message: `This session is not on this server. It may be on a linked computer that could not be asked: ${silent.map((x) => x.replace(/\.$/, '')).join('; ')}.` }, 502)
   return relay(ctx, p, c, pathname)
 }
 

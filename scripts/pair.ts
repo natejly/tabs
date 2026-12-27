@@ -3,6 +3,7 @@
 // Shows the port, data root and grant first and asks before sending anything (the wrong-server guard), then prints the address to enter on the other computer and the code. Prints nothing else secret.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -14,7 +15,7 @@ import { loadEnvFiles } from '../packages/server/src/config.js'
 
 export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone (any other code refuses a phone)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
+const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone, and a QR code to scan is printed (any other code refuses a phone)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Serving\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
@@ -104,6 +105,19 @@ async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
   }
 }
 
+/** A link as a QR code for the terminal, with the white border a phone needs to find it whatever the terminal's colours. */
+export function terminalQr(text: string): string[] {
+  const { modules } = (createRequire(new URL('../packages/desktop/package.json', import.meta.url))('qrcode') as { create(t: string, o: object): { modules: { size: number; get(row: number, col: number): number } } }).create(text, { errorCorrectionLevel: 'L' })
+  const quiet = 4, dark = (y: number, x: number) => y >= 0 && x >= 0 && y < modules.size && x < modules.size && !!modules.get(y, x)
+  const out: string[] = []
+  for (let y = -quiet; y < modules.size + quiet; y += 2) { // two rows a line: the upper half block is the first, the background the second
+    let line = ''
+    for (let x = -quiet; x < modules.size + quiet; x++) line += dark(y, x) ? (dark(y + 1, x) ? ' ' : '\u2584') : dark(y + 1, x) ? '\u2580' : '\u2588'
+    out.push(`\x1b[40;97m${line}\x1b[0m`)
+  }
+  return out
+}
+
 /** The whole command; returns the lines to print. Throws `Fail` with a message meant for the person at the terminal. */
 export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   const token = d.readToken(o.dataRoot)
@@ -122,24 +136,33 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   }
   let bind = await call<BindStatus>('GET', '/api/bind')
   if (!bind.tailnetIp) {
-    if (!o.bind) throw new Fail('This server has no Tailscale address set, so the other computer would have nowhere to connect. Run pnpm pair again with --bind to set it from "tailscale ip -4" (this adds a listener on your tailnet), or set it in Settings > Server.')
+    if (!o.bind) throw new Fail('This server has no Tailscale address set, so the other computer would have nowhere to connect. Run pnpm pair again with --bind to set it from "tailscale ip -4" (this adds a listener on your tailnet), or turn on "Let other computers use this server" in Settings > Serving.')
     bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp() }) // throws with instructions when Tailscale is down
   }
   if (!bind.tailnetIp) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
   const address = `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}`
   const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.phone ? { phone: true } : {}), ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
+  const at = o.phone ? code.url || address : address // an iPhone refuses plain http to a bare number: the server answers with its Tailscale name
+  const link = encodeJoin([{ name: os.hostname(), url: at, code: code.code }])
   const mins = Math.max(1, Math.round((code.expiresAt - d.now()) / 60_000))
   return [
     '',
-    `  Address:  ${address}`,
+    `  Address:  ${at}`,
     `  Code:     ${code.code}`,
     `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly, link: o.link })}`,
     '',
     `The code works once and expires in ${mins} minutes.`,
-    ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : [
-      'In Tabs on the other computer, click or paste this link (Settings > Serving > Pair a new server), or type the address and code there:',
-      `  ${encodeJoin([{ name: os.hostname(), url: address, code: code.code }])}`,
+    ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : o.phone ? [
+      'In Tabs on the phone, choose Scan the QR code, or Enter a code instead and type the address and code above.',
+      '',
+      ...terminalQr(link),
+      '',
+      'Or send this link to the phone, copy it there and choose Paste pairing link:',
+      `  ${link}`,
+    ] : [
+      'In Tabs on the other computer, open or paste this link (Settings > Serving > Pair another computer), or type the address and code there:',
+      `  ${link}`,
       `Or in a terminal there, no app needed: bin/boathouse-daemon join ${address} ${code.code}`,
     ]),
     '',
