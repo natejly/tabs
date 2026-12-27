@@ -18,7 +18,7 @@ export type BackupConfig = {
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
 export type BackupPlace = { name: string; path: string }
-export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; /** How many files were left out, and the first ones by name (unset on an older server, and when none were). */ skipped?: number; left?: { path: string; why: 'large' | 'read' }[] }
+export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; /** How many files were left out. */ skipped?: number; /** The first of them by name; an older server sends only the count, which also holds files deleted meanwhile, so it is not shown. */ left?: { path: string; why: 'large' | 'read' }[] }
 export type BackupState = { /** False when the server has no keychain (not a Mac); unset on an older server. */ keychain?: boolean; config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
 export type BackupSnapshot = { id: string; at: number; repo: string; current: boolean }
 /** PUT body: the config plus a passphrase only when mode is 'passphrase'. The server never echoes it. */
