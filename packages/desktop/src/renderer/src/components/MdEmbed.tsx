@@ -121,7 +121,7 @@ const staticFrame = (title: string, html: string) => <span className="md-embed">
 export function HtmlPreview({ code }: { code: string }) {
   const ctx = useContext(EmbedCtx)
   // The block runs from main's canvas scheme (a srcdoc frame inherits the app's script policy, so no script in it ever ran): sandboxed without same-origin, no network. While it registers (or when it
-  // cannot: no desktop shell, over 2 MB) the frame shows the block as plain markup with scripts off.
+  // cannot: no desktop shell, over 10 MB) the frame shows the block as plain markup with scripts off.
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     setSrc(null)

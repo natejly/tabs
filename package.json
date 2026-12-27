@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "box:build": "pnpm --filter @boathouse/server box:build",
     "package": "node scripts/package.mjs",
+    "server-release": "node scripts/server-release.mjs",
     "install-local": "node scripts/install-local.mjs",
     "wt:prune": "node scripts/wt-prune.mjs",
     "daemon-join": "sh bin/boathouse-daemon join",

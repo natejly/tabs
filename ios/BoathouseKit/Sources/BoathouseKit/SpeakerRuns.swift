@@ -58,9 +58,9 @@ public enum Typing {
         return []
     }
 
-    /// Shimmer for work still running after the main turn ended: newest child's status, "· +N more" when several run (desktop `childStatus`).
+    /// Shimmer for work still running after the main turn ended: newest child's status, "· +N more" when several run (desktop `childStatus`). A job being stopped is not work in progress.
     public static func childStatus(_ tasks: [TaskItem], agentId: String) -> String? {
-        let run = tasks.filter { $0.agentId == agentId && $0.status == "running" }.sorted { ($0.startedAt ?? 0) > ($1.startedAt ?? 0) }
+        let run = tasks.filter { $0.agentId == agentId && $0.status == "running" && $0.stoppingAt == nil }.sorted { ($0.startedAt ?? 0) > ($1.startedAt ?? 0) }
         guard let t = run.first else { return nil }
         let tail = t.kind == "subagent" ? t.result?.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last(where: { !$0.isEmpty }) : nil
         let label = Visibility.presenceLine(tail) ?? Visibility.presenceLine(t.title) ?? "Working in the background"
