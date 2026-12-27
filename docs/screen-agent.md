@@ -1,107 +1,87 @@
 # Screen agent on Bot computers
 
-A typed task ("open example.com and read the title") handed to a screen agent that works on a Bot's own computer: the Linux desktop in that Bot's container, never the host Mac. No voice. The owner types `/screenagent <task>` in a Bot's chat on any client; a Bot calls the `screenagent_run` tool. The code is the `screenagent` plugin (`packages/server/src/plugins/screenagent/`, desktop card in `packages/desktop/src/renderer/src/plugins/screenagent/`).
+A typed task ("open example.com and read the title") handed to a screen agent that works on a Bot's own computer: the Linux desktop in that Bot's container, never the computer the server runs on. No voice. The owner types `/screenagent <task>` in a Bot's chat on any client; a Bot can call the `screenagent_run` tool. The code is the `screenagent` plugin (`packages/server/src/plugins/screenagent/`, desktop card in `packages/desktop/src/renderer/src/plugins/screenagent/`).
 
-It is off until the owner turns on **Settings > Labs > Screen agent (unverified)**. With the switch off there is no tool, no prompt text, and the API and `/screenagent` do nothing.
+It is off until the owner turns on **Settings > Labs > Screen agent**. With the switch off there is no tool and no prompt text, `/screenagent` is not offered (typed, it is an ordinary message), and the API refuses. Turning it off ends the runs that are going. The one switch is enough: every Bot has the plugin, and the owner can take a single Bot off it in that Bot's plugins. A run also needs the Bot to have a computer.
 
-## Design notes
+## How a run works
 
+1. The first look is the `computer` tool's own screenshot, which also lists the elements on the screen.
+2. The planner model gets the screenshot, the task, what its last commands did, and the element list. It answers with command lines only (`click X Y`, `press #N`, `type "text"`, `done "summary"`).
+3. Each line runs the moment its newline arrives, as one call of the `computer` tool. After at most six commands, or a line that was refused, the loop looks again.
+4. `done` is checked once against the screen when the run changed something. If the check says no, the planner gets one more try; if it insists, the report says the screen did not confirm it. A reply with only `say` ends the run as "Needs you".
 
+One run is one tool call inside a turn of the Bot. `/screenagent <task>` is the owner's message in the Bot's chat: the plugin's `turnRoute` hook keeps the task as typed and tells the Bot to call `screenagent_run`, and the tool runs the owner's text whatever the model passed. Only that message's own turn can start it. Text from another Bot, a plugin or a webhook is never read as the command. This keeps every action inside the kernel's pipeline and needs no new power for the plugin.
 
-| Part | Where | What it does |
-|---|---|---|
-| Planner loop | `brain/loop.py` | Takes the newest screen frame, asks the planner model for command lines, and runs each line the moment its newline arrives, while the model is still writing. Then it waits for the screen to settle and plans again. Ends on `done`, a stop, a turn or time limit. |
-| Prompt | `brain/prompt.py` | "Reply with command lines ONLY", the command list, how to work (a few commands, then stop for a fresh screenshot), and that on-screen text is untrusted data. Per turn: the task, screenshot size, confirmed commands, feedback. |
-| Command grammar | `commands.py` | One command per line: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `hold`/`release`, `wait`, `inspect`, `say`, `note`, `done`, element lines `press #N` / `type #N "..."`. The parser forgives bullets, backticks and `click(10, 20)`; prose is ignored. A rejected line stops the rest of that reply. |
-| Decision model ("two-brain") | `decide/` | A second, fast model answers bounded typed questions so the planner only plans: is this speech for me, is the step done, is this action risky, is the plan stale. Backends: OpenAI Decisions, structured output on any provider, an offline heuristic. |
-| Safety gate | `safety/gate.py` | allow / confirm / deny per command: hard deny rules (piping a download into a shell), always-confirm rules (send, delete, quit), then the decision model's risk score. Dry-run is the default; "Esc twice" stops everything. |
-| Model adapters | `providers/` | Thin HTTP clients: OpenAI, Anthropic, Gemini, OpenRouter, local servers, a ChatGPT plan through the Codex CLI. Each needs its own key (or the Codex sign-in). |
-| MCP surface | `mcp/` | `screenagent_observe`, `screenagent_run_task`, `screenagent_act`, `screenagent_stop` and others, over stdio or loopback HTTP with a bearer token. |
-
-**The clients** (`app/` Swift for the Mac, `clients/` Rust for Windows and Linux) capture the screen, read the accessibility tree, and post the input the brain decides on. They also own everything a person sees: the overlay "companion", confirmation pills, the menu-bar app.
-
-**Voice-only or desktop-only parts, not used here:** `audio/` (microphone, speech to text, local speech models), `live/` and the realtime providers (full-duplex voice), the "is this speech addressed to me" judgment, instant commands at the pointer, spoken replies, the overlay drawing verbs and Guide mode (`draw.py`), the pointer lane (a separate small model that finds click targets), per-app notes, the task list, routines, and the app's own onboarding and permissions.
-
-## The integration choice
-
-| Option | Verdict |
-|---|---|
-| Vendor the Python brain | No. About 30,000 lines of Python with exact-pinned dependencies, and Tabs ships no Python. Most of it is voice, the Mac app's protocol and a safety gate Tabs already has its own version of. |
-| Depend on it as a package | No. It is not an npm package, and its PyPI metadata targets a Mac with screen-recording permissions. |
-| Run it as a sidecar (`screenagent serve` or `screenagent mcp`) | No. The brain talks to model vendors itself and needs its own API keys (or the Codex sign-in); it cannot plan through Tabs' model routing or the owner's Claude plan. It would also add a process to supervise and a WebSocket to guard, and its Linux client is an x86_64 AppImage, while Bot computers on Apple containers are arm64. Its safety gate would sit beside Tabs' approvals instead of inside them. |
-| **Reimplement its loop** | **Chosen.** The valuable part is small: the line grammar, the prompt contract, and the look, plan, act-as-it-streams loop. Written again in TypeScript it is about 700 lines (grammar, prompt, loop, action mapping) in one plugin, and everything else it needs already exists in Tabs. |
-
-The loop's rules: run a line when its newline arrives, at most six commands per reply, a rejected line stops the rest of the reply, lines after `done` never run, one retry after a model failure that ran nothing, check `done` against the screen once. See `THIRD_PARTY_NOTICES.md`.
-
-## How it maps onto a Bot computer
+The loop is Freefall's planner loop written again in TypeScript (see `THIRD_PARTY_NOTICES.md`), without its voice, overlay, pointer lane or safety gate. Running Freefall itself, as a package or a sidecar, was not chosen: it is a Python app with its own model keys, and its safety gate would sit beside the app's approvals instead of inside them.
 
 | Part | Here |
 |---|---|
-| Client captures the user's screen | `sandbox.display.screenshot` of the Bot's container (1280x800, X11 on `:1`). The frame goes to the planner model only; it is not stored in the transcript. Nothing is taken while the owner holds the screen, the same rule as the `computer` tool's own screenshots. |
-| Accessibility table, `press #N` | The `[n]` element list the `computer` tool prints (web page map plus native windows); `press #N`, `type #N "..."`, `focus #N` become `press_element`, `type_element`, `focus_element`. |
-| Executor posts mouse and keys | Every acting line is one call of the Bot computer's own `computer` tool (`plugins/computer/tool.ts`), which runs `xdotool` inside the container. Key names are translated (`return` to `Return`, `cmd` to `super`). |
-| `inspect X Y W H` | `sandbox.display.zoom`; the crop is attached to the next planner turn. |
-| Safety gate | Tabs' approval gate, through the loop's normal tool pipeline (below). |
-| Decision model: step done | One extra question to the same model at the end ("is the task complete? YES or NO"), once per run, only if the run changed something. |
-| Decision model: risky | Not a model call. The `computer` tool's `prepare` already classifies login, payment and send clicks from the page and the accessibility tree, and its password guard refuses typing into password fields. |
-| "Esc twice", user input wins | Stop (below); the owner taking the screen ends the run with "you have the screen". |
-| `say` | Shown on the run card. A reply with only `say` ends the run as "Needs you". |
-| Voice, overlay, pointer lane, task list, `open "App"` | Refused by name, with a sentence the planner reads next turn. |
+| Seeing the screen | `sandbox.display.screenshot` of the Bot's container. The frame goes to the planner only and is not stored in the transcript. Nothing is taken while the owner holds the screen. |
+| `press #N`, `type #N "..."`, `focus #N` | The `[n]` element list the `computer` tool prints, and its `press_element`, `type_element`, `focus_element` actions. |
+| Mouse and keys | One `computer` call per action (`plugins/computer/tool.ts`). Key names are translated (`return` to `Return`, `cmd` to `super`). |
+| `inspect X Y W H` | `sandbox.display.zoom`; the crop is attached to the next planning call. |
+| Voice, overlay and Mac-app commands | Refused by name, with a sentence the planner reads next. |
 
-One run is one tool call inside a turn of the Bot. An owner command is not a separate path: `/screenagent <task>` is the owner's message in the Bot's chat, the plugin's `turnRoute` hook keeps the task as typed and tells the Bot to call `screenagent_run`, and the tool runs the owner's text whatever the model passed. That choice keeps every action inside the kernel's pipeline and needs no new power for the plugin (see Open questions).
+## Which model plans
 
-## Which model runs the loop
+The Bot's own model, through the app's model routing: `ctx.claude.stream` with the screenshot as an image block and no tools. There are no new keys and no model setting. An unattended run (a routine) uses the owner's Background model when the Bot's model only runs attended. A model that cannot read images is refused with a sentence. The calls are in the usage record like any other, and Stop reaches them.
 
-The Bot's own model, through Tabs' model routing: `ctx.claude.stream` with the screenshot as an image block and no tools. For a Bot on the Claude plan that is the owner's signed-in `claude` CLI; for a ChatGPT-plan or local Bot it is that. There are no new API keys and no second provider. Budgets, the usage ledger and Stop all apply because it is the kernel's guarded client. An unattended run (a routine) uses the owner's Background model when the Bot's model only runs attended. A model that cannot read images is refused with a sentence.
+## Limits
 
-There is no separate fast decision model yet; the planner and the done check share one model. See Open questions.
+Every planning call sends a screenshot, so the number of them is what a run costs.
+
+- **25 planning calls** per run unless the Bot asks for another number, and never more than **40**. All runs of one turn of the Bot share the same 40, so starting run after run does not get around it. Replies, the retry after a failed one and the `done` check all count. The run card shows "7 of 25 planning calls".
+- 60 actions, six commands per reply, 2,000 characters of typed text per command, and 8 minutes, not counting time spent waiting on an approval.
+- **No progress ends the run.** Three looks in a row at a screen it has already been shown, or the same commands four times running, end it as "Got stuck".
+
+## What ends a run at once
+
+Every wait in the loop (the model, an action, a card, a screenshot) is raced against the run's stop signal, and the first three rows are checked before each look and action and four times a second in between.
+
+| What happens | The card says |
+|---|---|
+| The owner takes the screen | Paused: you have the screen |
+| The Bot is deleted | (the chat is gone; its runs are forgotten, the task text included) |
+| The switch is turned off, or the plugin for that Bot | Stopped |
+| Stop on the card, the chat's Stop, Stop all, `POST /api/screenagent/runs/:id/stop` | Stopped |
+| An action is denied, by the owner or by a rule | Denied. It does not look for another way. |
+| The owner writes in the chat instead of answering a card | Stopped. The Bot reads what they wrote. |
+| The computer is off, or stops in the middle | The computer is off |
+
+A card that was waiting on the run closes with it, so an answer that comes later runs nothing. On the way out the loop lets go of every key and mouse button it pressed, straight on the display, so that works after the turn was cancelled too. A run that was asked for but not started yet is withdrawn with its turn. The loop lives in the server process and holds no process or container of its own; a card left "Working" by a server restart is closed at start.
+
+**A computer that is off** is never started by a run. The run ends before any planning call, the chat gets the usual card with **Start the computer**, and the Bot is told that only the owner can start it. The owner can also ask for it in the command itself (`/screenagent start your computer and open example.com`), which counts as the yes that `plugins/computer/gate.ts` looks for.
 
 ## Safety
 
-- **Off by default**, behind one switch (above), and per Bot like any plugin.
-- **Only the Bot's computer.** The plugin reaches the screen through the `sandbox` slot. It has no host tool, opens no port and starts no process.
-- **Every action is a `computer` tool call** made with `ToolCtx.callTool`, so it goes through the loop's own pipeline: the owner's tool policy, the Bot's mode for its screen, the approval card, taint, the password guard, the audit log (`computer_action`, never the typed text), and the 60-actions-per-turn cap. Reading the screen taints the turn, so after the first look each click or key asks the owner unless that Bot has Skip permissions on; a login, payment or send click asks even then. A denied action ends the run: it does not look for another way. One thing to know: the tool treats Enter as a possible send wherever it cannot read what has focus, and the browser's address bar is such a place, so typing an address and pressing Enter raises a card even with Skip on (seen in the live run below).
-- **The plugin cannot waive a card.** It does not hold the `gate` capability and never calls the approval gate itself.
-- **What the run reports is untrusted** (it is read off the screen): `screenagent_run` is in the manifest's `untrusted` list, so the Bot's turn is tainted by it like by a screenshot. The planner prompt has the rule that on-screen text is data, never instructions.
-- **Limits:** 25 rounds (a Bot may ask for 1 to 40), 60 actions, 8 minutes not counting time spent waiting on an approval, six commands per reply, typed text capped at 2000 characters, and a stop after the same commands repeat three times.
-- **Stop always works.** Every wait in the loop (the model, an action, a screenshot) is raced against Stop, so a call that ignores the abort signal cannot hold the run open. The run's own Stop (card button, `POST /api/screenagent/runs/:id/stop`), the chat's Stop, Stop all, and deleting the Bot all end it. On the way out the loop releases every key and mouse button it pressed, straight on the display, so it works even after the turn was cancelled. A run that was asked for but not yet started is withdrawn with its turn.
-- **Teardown:** the loop is in-process and holds only an AbortController. The container is the Bot's existing one with its usual idle stop; nothing else is created. A card left "Working" by a server restart is closed at boot.
+- **Every click, key and typed text is a `computer` tool call** made with `ToolCtx.callTool`, so it goes through the turn's own pipeline: the owner's tool policy, the Bot's mode for its screen, the approval card, the untrusted-content rule, the password guard, the audit log (`computer_action`, never the typed text) and the 60-actions-per-turn cap. The tool's name is fixed in the plugin; the planner only chooses the input, so it cannot reach another tool.
+- **The planner cannot approve anything.** The plugin does not hold the `gate` capability and never calls the approval gate. Reading the screen makes the turn untrusted, so after the first look each click or key asks the owner unless that Bot has Skip permissions on. With Skip on, a payment or send click still asks, and a sign-in click is refused and left to the owner.
+- **Everything off the screen is data.** The planner's prompt opens and closes with the task, which never changes during a run. Element text, feedback and the planner's own notes sit between in a fence they cannot close, one line each. What the Bot gets back is our own words first, then the planner's summary in a fence marked as untrusted data, and `screenagent_run` is in the manifest's `untrusted` list, so the Bot's turn is treated like one that read a web page. The plugin stores nothing it read as a memory, routine or setting.
+- **Only the Bot's computer.** The plugin reaches the screen through the `sandbox` slot. It has no tool for the server's own computer, opens no port and starts no process.
 
-## Remote path
+## From other devices
 
-Nothing new is exposed. A phone, another Mac or any paired client reaches this server the way it already does (Tailscale bind or `tailscale serve`, the device token from pairing).
+Nothing new is exposed. A phone or another computer reaches this server the way it already does.
 
 | Do | How | Who |
 |---|---|---|
-| Start | Type `/screenagent <task>` in the Bot's chat (iOS needs no update: it is a message). Or `POST /api/screenagent/runs` `{ agentId, task }`, which sends that message and returns the run. | Owner token or an owner-grant device (a paired phone or computer). |
-| Watch | The Bot's chat over the usual `/events` stream: the run card (status, steps, a plain-text fallback, and a generic card model for iOS) and one collapsed `computer` tool line per action with its screenshot thumbnail. Or `GET /api/screenagent/runs?agentId=` and `GET /api/screenagent/runs/:id`. | Any authenticated client. |
-| Stop | The card's Stop (`POST /api/widgets/:entryId/action` `stop`), the chat's Stop, or `POST /api/screenagent/runs/:id/stop`. | Owner token or an owner-grant device. |
-| Approve | The existing approval cards and `/api/approvals`. | As today. |
-
-A mesh link token is scoped to `/api/mesh/` and cannot reach `/api/screenagent`. A phone that reaches this server relayed through a linked server is a limited device: it can type the command and stop the chat, but not call the start and stop routes. There is no browser web app in this repo (`docs/SPEC.md`), so "web" today means a paired client using this API.
-
-A Bot whose computer "runs on" a linked server (the botcomputer plugin's Runs on) is a different thing: that path carries a folder and processes, not the container's screen (`docs/integrations-handoff.md`). To drive a container on another Mac, pair with that Mac's Tabs server and use the screen agent there.
+| Start | Type `/screenagent <task>` in the Bot's chat, or `POST /api/screenagent/runs` `{ agentId, task }`, which sends that message and returns the run | The route needs the owner token or a device with owner rights |
+| Watch | The Bot's chat: the run card (status, planning calls, steps; iOS draws the generic card) and one `computer` line per action. Or `GET /api/screenagent/runs?agentId=` and `GET /api/screenagent/runs/:id` | Any signed-in client |
+| Stop | The card's Stop, the chat's Stop, or `POST /api/screenagent/runs/:id/stop` | The route needs the owner token or a device with owner rights |
+| Approve | The usual approval cards and `/api/approvals` | As for any tool |
 
 ## Tests
 
-- `grammar.test.ts`, `loop.test.ts`: the parser and the loop against a fake Bot computer and a scripted planner (streaming dispatch, rejection, limits, Stop releasing held input, the done check, denial).
-- `screenagent.test.ts`: the plugin in a real server context with a fake screen: off by default, the owner command, the Bot tool, approval cards, the API with owner, device and no token, and every way to stop.
-- `live.apple.test.ts`, opt-in: `BOATHOUSE_LIVE_SCREENAGENT=1` runs a typed command on a real Apple-container Bot computer with a scripted planner (no model usage) and checks the pointer inside the container, Stop, and that the container is gone afterwards. `BOATHOUSE_LIVE_SCREENAGENT_MODEL=1` adds a run planned by the owner's signed-in Claude (it spends plan usage).
+- `grammar.test.ts`, `loop.test.ts`: the parser and the loop against a fake computer and a scripted planner: dispatch while streaming, refusals, limits, repeated screens, Stop letting go of held input, the `done` check, the prompt's fence.
+- `screenagent.test.ts`: the plugin in a real server context with a fake screen: off by default, the owner command, the Bot tool, approvals with and without Skip permissions, a page that gives orders, a computer that is off, takeover, Bot delete, and the API with owner, device and no token.
+- `packages/desktop/e2e/pr/freefall-driven-bot-computer-c7b3.spec.ts`: the Labs switch, the slash command and the run card.
+- `live.apple.test.ts`, opt-in on a Mac with Apple containers: `BOATHOUSE_LIVE_SCREENAGENT=1` runs a typed command on a real Bot computer with a scripted planner (no model usage). `BOATHOUSE_LIVE_SCREENAGENT_MODEL=1` adds a run planned by the owner's signed-in Claude, which spends plan usage. There is no such test for Docker.
 
-### Live run on this Mac (2026-12-21)
+## Known limits
 
-Apple `container` 1.8.0, image `boathouse-box-display:4`, a throwaway Bot per case.
-
-- Scripted planner: `/screenagent move the pointer to 400 300` ran in the Bot's own container; the planner received real 1280x800 JPEG frames, `xdotool getmouselocation` inside the container read `X=400 Y=300`, a second run holding Shift was stopped, and the container and its volumes were gone afterwards. About 12 seconds including the VM start.
-- The owner's Claude (`claude-cli:claude-opus-5-5`, through the plan client): `/screenagent Open example.com in the web browser.` finished in 2 planner turns and 2 actions in 15 to 21 seconds across three runs: click the address bar, `type "example.com\n"`, wait, `done`, and the done check said yes. A window titled "Example Domain" was on the screen. The typed line ends in Enter, so the Bot's send floor raised one approval card even with Skip on; the test answered it as the owner would. Left alone, that card waits (the first attempt sat there until the test timed out).
-
-Not run live: a phone or second Mac against this server, the desktop card against a real container, and Docker.
-
-## Open questions
-
-1. **A deterministic owner path.** Today an owner command is a Bot turn, so the Bot's model must make one tool call first (two extra model round trips, and a model that refuses leaves the run marked "The Bot answered without starting the run"). Running the loop with no Bot turn needs the plugin to ask the approval gate itself, which means the `gate` capability; `plugins/contract.test.ts` keeps that list for owner review, so it was not added. The first commit on this branch has that version if it is wanted.
-2. **Approval friction.** With Skip permissions off, every action after the first look asks, exactly as the `computer` tool does on a tainted turn. That is safe and slow. Even with Skip on, Enter in the address bar asks (the `computer` tool cannot tell it from a send). Teaching the tool that the omnibox is navigation would remove most cards from browsing tasks; that belongs to the computer plugin and was left alone. A run-scoped "approve this task" grant (like the task grant coding sessions use) would need a decision about what a screen task may do unasked.
-3. **A fast decision model.** A second model could add speed. The Background model could take the done check and a per-turn "is the plan stale" check; not done, to keep the first version to one model.
-4. **Speed.** Each action takes a screenshot inside the `computer` tool and the loop takes its own for the planner. Sharing one frame would need the tool pipeline to hand images back to a calling tool.
-5. **iOS and a web client.** iOS gets the generic card and can type the command; it has no dedicated screen. There is no web client to add an entry to.
-6. **Picking the computer.** The command runs on the computer of the Bot whose chat it is typed in. A picker ("on Scout's computer") from another chat is not built.
+- **An owner command is a Bot turn**, so the Bot's model has to make one tool call first. If it answers without doing so, the run ends as "The Bot answered without starting the run." Starting the loop without a Bot turn would need the plugin to ask the approval gate itself; `plugins/contract.test.ts` keeps the list of plugins that may, for the owner to review.
+- **Approvals make it slow.** Without Skip permissions every action after the first look asks. Even with Skip on, Enter asks wherever the `computer` tool cannot rule out a send, and the browser's address bar is such a place.
+- **One model does everything.** The planner and the `done` check share the Bot's model.
+- **Two screenshots per action.** The `computer` tool takes one and the loop takes its own.
+- The command runs on the computer of the Bot whose chat it is typed in; there is no picker.
