@@ -9,14 +9,18 @@ import { workspaceLabel } from './composerLayout'
 import { detailsApi, type Details } from './viewApi'
 import { t } from '../../../../../shared/i18n'
 
-/** The composer's measured width, for the narrow layout (a ResizeObserver; null until measured). */
+/** The element's width with its padding, for a narrow or wide layout (a ResizeObserver; null until measured). The element may come later or be replaced, so every render looks; only a new one is observed again. */
 export function useWidth(el: React.RefObject<HTMLElement | null>): number | null {
   const [w, setW] = useState<number | null>(null)
+  const on = useRef<{ n: HTMLElement; ro: ResizeObserver } | null>(null)
   useEffect(() => {
-    const n = el.current; if (!n || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver((e) => setW(Math.round(e[0]?.contentRect.width ?? n.clientWidth)))
-    ro.observe(n); setW(n.clientWidth); return () => ro.disconnect()
+    const n = el.current; if (n === (on.current?.n ?? null)) return
+    on.current?.ro.disconnect(); on.current = null
+    if (!n || typeof ResizeObserver === 'undefined') return
+    const read = () => setW(n.clientWidth), ro = new ResizeObserver(read) // the same measure both times: two would take turns, and each turn is a render
+    ro.observe(n); on.current = { n, ro }; read()
   })
+  useEffect(() => () => { on.current?.ro.disconnect(); on.current = null }, [])
   return w
 }
 
