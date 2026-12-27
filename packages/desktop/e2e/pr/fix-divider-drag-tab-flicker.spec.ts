@@ -72,6 +72,22 @@ test('tabs stay put in the strip while the divider is dragged', async ({ page })
   await expect.poll(() => slides(page)).toBeGreaterThan(0)
 })
 
+test('with the panel on the left the strip keeps its left edge and only its width changes: still no slides', async ({ page, env }) => {
+  const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const cur = await (await fetch(`${env.url}/api/settings`, { headers })).json() as Record<string, unknown>
+  const side = (stageSide: string) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers, body: JSON.stringify({ ...cur, stageSide }) })
+  expect((await side('left')).ok).toBe(true)
+  try {
+    await openPages(page, 5) // reloads, so the setting is in
+    const left = async () => (await tabs(page).first().boundingBox())!.x
+    await watch(page)
+    const before = await left()
+    for (const dx of [-300, 300, -250]) await dragDivider(page, dx)
+    expect(Math.abs((await left()) - before), 'the strip starts where it did').toBeLessThan(1)
+    expect(await seen(page)).toEqual({ slides: 0, glides: [] })
+  } finally { await side('right') }
+})
+
 test('a grouped strip rides along too, open and collapsed', async ({ page }) => {
   test.setTimeout(120_000)
   await openPages(page, 5)
