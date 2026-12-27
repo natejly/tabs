@@ -10,7 +10,7 @@ import { cliEnv, sameModel } from './client.js'
 
 /**
  * Which Claude models the owner's plan can run, asked of the CLI that runs them (its `initialize` answer: no prompt, no model call), so a new model shows up as soon as the CLI knows it.
- * The built-in list is added to the answer: a CLI also runs models its menu does not name (one that listed Opus 5.5 as its newest ran Opus 5.6).
+ * The built-in list is added to the answer: a CLI also passes on a model id its menu does not name (2.1.307 lists Opus 5.5 as its newest and requests Opus 5.6 when asked for it).
  * The last good answer is kept in the plugin's kv row: a chat's model pick must not look disconnected while a restarted server asks again, or because one ask failed.
  */
 const KV = 'claudeplan:models'
