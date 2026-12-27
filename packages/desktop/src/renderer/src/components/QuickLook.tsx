@@ -2,6 +2,7 @@ import type { LibraryItem } from '@boathouse/protocol'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'
+import { fadeAway } from '../lib/motion'
 import { counter, excerpt, mediaType, previewMode, qlKey, when } from '../lib/quicklook'
 import { Avatar, modalOpen, Button } from '../ui'
 import { Markdown } from './Markdown'
@@ -63,7 +64,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
   onStep(d: 1 | -1): void; onClose(): void; onBeside(i: LibraryItem): void; onAsk(i: LibraryItem): void; onChanged(): void
 }) {
   const i = list[index]
-  const panel = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null), scrim = useRef<HTMLDivElement>(null)
   const born = useRef(performance.now())
   const [trash, setTrash] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -75,6 +76,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
     el.focus()
     if (at) { const r = el.getBoundingClientRect(); el.style.transformOrigin = `${at.x - r.left}px ${at.y - r.top}px` }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { const s = scrim.current, p = panel.current; return () => { if (s && p) fadeAway(s, p) } }, []) // closed by the mouse: fades like every dialog (ui/Dialog.tsx)
   useEffect(() => setErr(null), [i && qlKey(i)])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -107,7 +109,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
     }} onClick={(e) => {
       if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('ql-scrim')) onClose()
     }}>
-      <div className="ql-scrim" aria-hidden="true" />
+      <div ref={scrim} className="ql-scrim" aria-hidden="true" />
       <div ref={panel} className="ql-panel" role="dialog" aria-modal="true" aria-label={`Quick Look: ${name}`} tabIndex={-1} data-at={at ? '' : undefined}>
         <header className="ql-head">
           <div className="ql-who">

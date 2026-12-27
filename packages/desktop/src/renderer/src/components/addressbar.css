@@ -21,7 +21,7 @@
 .ab-shown > span { flex: 0 100 auto; }
 
 /* The address drop-down (AddressSuggest.tsx): under the pill, above the page's webview (the toolbar row stacks over the stage). */
-.ab-drop { position: absolute; top: -5px; left: -6px; right: -6px; min-width: 320px; z-index: 30; max-height: min(70vh, 480px); overflow-y: auto; padding: 39px 0 var(--s-2); animation: ab-fade 82ms ease-out; border: var(--hairline) solid var(--overlay-border); border-radius: 16px; background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
+.ab-drop { position: absolute; top: -5px; left: -6px; right: -6px; min-width: 320px; z-index: 30; max-height: min(70vh, 480px); overflow-y: auto; padding: 39px 0 var(--s-2); animation: view-in var(--dur-hover) var(--ease-out); border: var(--hairline) solid var(--overlay-border); border-radius: 16px; background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
 .ab-drop::before { content: ''; position: absolute; top: 5px; left: 6px; right: 6px; height: 34px; border-radius: var(--radius-full); background: var(--surface); outline: 3px solid var(--accent); outline-offset: -1px; pointer-events: none; } /* the bar's own fill and focus ring, inside the frame */
 .ab-rowwrap { position: relative; margin-right: 16px; }
 .ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 999px 999px 0; font-size: var(--t-13); }
@@ -48,9 +48,7 @@
 :is(.wtb, .bt-toolbar) .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
 [data-theme='light'] :is(.wtb, .bt-toolbar) .ui-btn.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 [data-theme='light'] :is(.wtb, .bt-toolbar) .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.wtb-reload svg { animation: ab-swap var(--dur-enter) var(--ease-out); }
-@keyframes ab-swap { from { opacity: 0; transform: rotate(-90deg) scale(.8); } }
-@keyframes ab-fade { from { opacity: 0; } }
+.wtb-reload svg { animation: view-in var(--dur-snap) var(--ease-out); } /* Reload and Stop swap twice on every load: a plain fade */
 @media (prefers-reduced-motion: reduce) { .wtb-reload svg, .ab-drop { animation: none; } }
 .wtb .ui-btn:is(.wtb-back, .wtb-fwd, .wtb-reload):disabled, .bt-toolbar > .ui-btn.icon:disabled { color: var(--label-3); }
 :is(.wtb, .bt-toolbar) .ab { margin: 0 7px; min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
@@ -110,12 +108,11 @@
 .native-fs .wb-item.web > .wtb .wtb-back { position: relative; }
 .native-fs .wb-item.web > .wtb .wtb-back::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 6px; }
 
-/* Page-action chips inside the bar (chrome-visual-082/083): 12px radius, 16px icon, 4px padding and icon gap, medium 12.5px label; the label slides open in 600ms. */
-.ab .wtb-zoom, .ab .wtb-popup { flex: 0 1 auto; max-width: 50%; height: 26px; padding: 0 4px; gap: 4px; border-radius: 12px; font-size: var(--t-12); font-weight: 500; overflow: hidden; animation: ab-chip-in var(--dur-enter) var(--ease-out); }
+/* Page-action chips inside the bar (chrome-visual-082/083): 12px radius, 16px icon, 4px padding and icon gap, medium 12.5px label; fades in at its full width, so the address does not shift while it does. */
+.ab .wtb-zoom, .ab .wtb-popup { flex: 0 1 auto; max-width: 50%; height: 26px; padding: 0 4px; gap: 4px; border-radius: 12px; font-size: var(--t-12); font-weight: 500; overflow: hidden; animation: view-in var(--dur-enter) var(--ease-out); }
 .ab .wtb-zoom svg, .ab .wtb-popup svg { width: 16px; height: 16px; }
-@keyframes ab-chip-in { from { max-width: 0; opacity: 0; } }
 /* The ⋯ button while an update waits (chrome-visual-071): a tinted pill with a label, padding 7/4/7/6, 2px gap. */
-.wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 400; animation: ab-chip-in var(--dur-enter) var(--ease-out); }
+.wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 400; animation: view-in var(--dur-enter) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .ab .wtb-zoom, .ab .wtb-popup, .wtb .ui-btn.wtb-more-update { animation: none; } }
 /* The ⋯ menu's zoom line (ZoomRow.tsx): the label sits in line with the rows' labels, the three controls at the right. */
 .wtb-zoomrow { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 2px 0 var(--s-2); }

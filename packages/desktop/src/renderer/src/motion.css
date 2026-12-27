@@ -99,12 +99,12 @@ html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --vi
 
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
 .thread-menu { transform-origin: top left; }
-.bar-pop { transform-origin: top right; }
+.bar-pop, .dock-pop { transform-origin: top right; }
 .ctx-pop { transform-origin: bottom right; }
 .approval-more > .bar-pop { transform-origin: bottom left; }
-html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop, .dock-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
 @starting-style {
-  html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
+  html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop, .dock-pop) { opacity: 0; scale: 0.96; }
 }
 
 
@@ -113,7 +113,7 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 .approval.settled .approval-line { transform-origin: left center; animation: tick-pop var(--dur-reveal) var(--spring-bouncy) backwards; }
 
 /* 5. Library: the first grid of a visit staggers in (decorative; every tile is clickable at once). The preview fades in over the skeleton. */
-@keyframes tile-in { from { opacity: 0; translate: 0 8px; } }
+@keyframes tile-in { from { opacity: var(--view-from, 0); translate: 0 var(--view-rise, 8px); } }
 .lib-grid[data-intro] > .lib-card { animation: tile-in var(--dur-tile) var(--ease-out) backwards; animation-delay: var(--d, 0ms); }
 .lib-img { opacity: 0; transition: opacity var(--dur-reveal) var(--ease-out); }
 .lib-img.on { opacity: 1; }

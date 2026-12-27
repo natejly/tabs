@@ -120,6 +120,10 @@ export function ChatStage() {
     if (was === drawer) return
     const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('[data-testid="chat-edge-tab"]') ?? document.querySelector<HTMLElement>('.top-rail .chat-id') // the window folds into the edge tab (else the Bot name)
     if (!win || !pill) return
+    const kids = [...win.children]
+    // Turned round part way: start from where it is, not from the far end (read before the cancel puts it back).
+    const live = morphs.current.some((a) => a.playState === 'running')
+    const at = live ? getComputedStyle(win).clipPath : 'none', kidsAt: Keyframe[] = !live ? [] : kids.map((k) => { const s = getComputedStyle(k); return { opacity: s.opacity, transform: s.transform } })
     morphs.current.forEach((a) => a.cancel()); morphs.current = []; win.removeAttribute('data-closing')
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, key = keyDriven() // ⌘L and Esc: no morph
     const out = motionToken('--ease-out', 'cubic-bezier(0.23, 1, 0.32, 1)'), snappy = motionToken('--spring-snappy', out)
@@ -129,15 +133,15 @@ export function ChatStage() {
     const small = `inset(${P.top - W.top}px ${W.right - P.right}px ${W.bottom - P.bottom}px ${P.left - W.left}px round ${Math.min(P.height / 2, 12)}px)`, full = `inset(0px 0px 0px 0px round ${r})`
     // opening leaves no clip behind (it would cut the shadow)
     const run = (el: Element, k: Keyframe[], o: KeyframeAnimationOptions) => { const a = el.animate(k, { fill: drawer ? 'backwards' : 'forwards', ...o }); morphs.current.push(a); return a }
-    const kids = [...win.children]
+    const from = (end: string) => (at !== 'none' ? at : end)
     let main: Animation
     if (calm || key) { main = run(win, [{ opacity: drawer ? 0 : 1 }, { opacity: drawer ? 1 : 0 }], { duration: key ? 0 : 100 }) }
     else if (drawer) {
-      main = run(win, [{ clipPath: small }, { clipPath: full }], { duration: motionMs('--dur-reveal', 240), easing: snappy })
-      kids.forEach((k) => run(k, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: motionMs('--dur-pop', 160), delay: 60, easing: out }))
+      main = run(win, [{ clipPath: from(small) }, { clipPath: full }], { duration: motionMs('--dur-reveal', 240), easing: snappy })
+      kids.forEach((k, i) => run(k, [kidsAt[i] ?? { opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: motionMs('--dur-pop', 160), delay: live ? 0 : 60, easing: out }))
     } else {
-      main = run(win, [{ clipPath: full }, { clipPath: small }], { duration: motionMs('--dur-pop', 160), easing: out }) // exits ease out too: the response snaps
-      kids.forEach((k) => run(k, [{ opacity: 1 }, { opacity: 0 }], { duration: motionMs('--dur-1', 90) }))
+      main = run(win, [{ clipPath: from(full) }, { clipPath: small }], { duration: motionMs('--dur-pop', 160), easing: out }) // exits ease out too: the response snaps
+      kids.forEach((k, i) => run(k, [kidsAt[i] ?? { opacity: 1 }, { opacity: 0 }], { duration: motionMs('--dur-1', 90) }))
     }
     if (!drawer) { win.setAttribute('data-closing', ''); const done = () => { if (!D.current.drawer || !D.current.strip) win.removeAttribute('data-closing') }; main.finished.then(done, () => win.removeAttribute('data-closing')) } // the window stays up for the morph, then hides
     if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})

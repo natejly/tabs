@@ -1,2 +1,2 @@
-.jump-latest { position: absolute; left: 50%; translate: -50% 0; bottom: var(--s-3); z-index: 3; }
+.jump-latest { position: absolute; left: 50%; translate: -50% 0; bottom: var(--s-3); z-index: 3; animation: view-in var(--dur-snap) var(--ease-out); } /* centred with `translate`, so opacity only */
 .chat .jump-latest { bottom: 168px; } /* above the floating composer (transcript bottom padding) */

@@ -1,7 +1,7 @@
 /* Library Quick Look. Entrance: the panel grows out of the clicked tile (opacity + transform only, 220ms); keyboard-opened and arrowing between files never animate. */
 .ql { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: var(--s-6); }
-.ql-scrim { position: absolute; inset: 0; background: var(--backdrop); }
-.ql-panel { position: relative; display: flex; flex-direction: column; width: min(1040px, 100%); height: min(86vh, 820px); background: var(--overlay-bg); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-2); overflow: hidden; }
+.ql-scrim { position: absolute; inset: 0; z-index: 65; background: var(--backdrop); } /* the closing fade (lib/motion.ts fadeAway) takes its layer from here */
+.ql-panel { position: relative; z-index: 65; display: flex; flex-direction: column; width: min(1040px, 100%); height: min(86vh, 820px); background: var(--overlay-bg); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-2); overflow: hidden; }
 .ql-head { flex: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: var(--hairline) solid var(--border); }
 .ql-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ql-name { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; }

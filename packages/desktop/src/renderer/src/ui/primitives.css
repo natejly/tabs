@@ -168,7 +168,7 @@ label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); }
 .ui-hit input:disabled:checked + .ui-radio i, .ui-hit input:disabled + .ui-track i { background: var(--text-3); }
 
 /* Dialog: radius 16, padding 24, widths 400 / 520 / 720 */
-.ui-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: var(--s-4); background: var(--backdrop); animation: fade var(--dur-1) var(--ease); }
+.ui-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: var(--s-4); background: var(--backdrop); } /* its fade is in motion.css, which knows about the keyboard */
 .ui-dialog { display: flex; flex-direction: column; gap: var(--s-4); box-sizing: border-box; width: min(520px, 100%); max-height: min(88vh, 760px); padding: var(--s-6); overflow: hidden; border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); }
 .ui-dialog.sm { width: min(400px, 100%); }
 .ui-dialog.lg { width: min(720px, 100%); }

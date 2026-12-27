@@ -541,7 +541,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 [data-sileo-viewport] { z-index: 150; }
 html [data-sileo-viewport][data-position^='bottom'] { bottom: var(--toast-lift, 0px); } /* lib/toast.tsx measures the composer in front ([data-toast-clear]): a toast stacks above it, never over Send, mic or Stop */
 /* One card, not sileo's goo blob: its pill and expanded body are two shapes (the "Open" ended up alone in a detached box). The goo canvas is hidden and the toast paints a single rounded surface; title row on top, text and Open inside it, full width at every size. */
-[data-sileo-viewport] { --sileo-width: 380px; }
+/* sileo's own timing is 400 to 600 ms with an overshoot. Here: 198 ms in, 300 ms to grow for a long message, --dur-close out (docs/motion.md). */
+[data-sileo-viewport] { --sileo-width: 380px; --sileo-duration: calc(var(--dur-enter) * 1.5); --sileo-spring-easing: var(--ease-out); }
+html [data-sileo-viewport] [data-sileo-toast][data-ready='true'][data-exiting='true'] { transition-duration: var(--dur-close); }
 [data-sileo-viewport] [data-sileo-canvas] { display: none; }
 /* Card geometry: sileo hardcodes 40 for the collapsed height and 40 + content when open, so the card adds 22 (20px top and bottom padding around a 22px title line); the body starts 12px above the 62px header's end. */
 html [data-sileo-viewport] [data-sileo-toast] { height: calc(var(--_h) + 22px); }
@@ -591,7 +593,7 @@ html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+@keyframes rise { from { opacity: var(--view-from, 0); translate: 0 var(--view-rise, 6px); scale: var(--view-scale, 0.99); } }
 @keyframes dot-pulse { 50% { opacity: 0.45; } }
 
 /* ===== sidebar rail (owned by shell agent) ===== */
@@ -830,8 +832,8 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .collapse.open .tool-group-body > * { animation: row-in var(--dur-snap) var(--ease-out) both; }
 .collapse.opening .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.opening .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.opening .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.opening .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.opening .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows, only while opening: a row that streams in later shows at once */
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
-.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
-.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; /* not visible: that showed an open section through the tab in front of its parked one */ transition-delay: 0s; }
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-close) var(--ease-out), opacity var(--dur-close) var(--ease-out), visibility 0s linear var(--dur-close); } /* closes faster than it opens */
+.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; /* not visible: that showed an open section through the tab in front of its parked one */ transition-duration: var(--dur-snap), var(--dur-snap), 0s; transition-delay: 0s; }
 .collapse-in { min-height: 0; overflow: hidden; }
 /* Leading icon slot: neutral icon cross-fades to the chevron on hover, focus and open. */
 .row-lead { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }
@@ -1921,7 +1923,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .dock-dot.rec { background: var(--bad); }
 .dock-dot.live { background: var(--st-working); }
 .dock-dot.busy { background: var(--warn); }
-.dock-pop { position: fixed; z-index: 46; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); font-size: var(--t-13); animation: rise var(--dur-2) var(--ease); }
+.dock-pop { position: fixed; z-index: 46; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); font-size: var(--t-13); } /* pointer-opened: grows from its button's corner (motion.css) */
 .dock-head { display: flex; align-items: center; gap: var(--s-3); }
 .dock-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dock-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
