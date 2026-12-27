@@ -17,7 +17,7 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
-| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
+| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `server-release.mjs` (the server alone, signed, for a Linux server; docs/shipping.md), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
 
 ## Processes at runtime
 
