@@ -37,6 +37,8 @@ final class TinyServer: @unchecked Sendable {
         func sseHeaders() { write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\n\r\n") }
         /// One chunk of the chunked body, like a real SSE server writes it.
         @discardableResult func body(_ s: String) -> Bool { write(String(s.utf8.count, radix: 16) + "\r\n" + s + "\r\n") }
+        /// Headers and one heartbeat. With no body yet, URLSession treats a hang-up as a failed request and repeats the GET itself (up to 3 in all), so one try would count as three.
+        func open() { sseHeaders(); body("event: ping\ndata: {}\n\n") }
         func status(_ code: Int) { write("HTTP/1.1 \(code) X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") }
         func frame(_ n: Int) { body("event: entry\ndata: {\"n\":\(n)}\n\n") }
         func close() { shutdown(fd, Int32(SHUT_RDWR)); Foundation.close(fd) }
@@ -213,7 +215,7 @@ final class EventStreamTests: XCTestCase {
     }
 
     func testBackoffGrowsWhileTheServerHangsUpAtOnce() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() } // answers 200 and hangs up
+        let srv = try TinyServer { _, c in c.open(); c.close() } // answers 200 and hangs up
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
         let es = stream({ port }, rec, base: 0.1, cap: 0.4); es.start(); defer { es.stop() }
@@ -269,7 +271,7 @@ final class EventStreamTests: XCTestCase {
 
         let back = Date()
         let srv = try TinyServer(port: port) { req, c in
-            c.sseHeaders()
+            c.open()
             if req.index == 1 { Thread.sleep(forTimeInterval: 0.6); c.close() } // held past stableAfter, then drops
             else if req.index == 0 { c.close() }                                 // a quick hang-up: backoff grows
             else { _ = c.waitForClientToLeave(10) }
@@ -288,7 +290,7 @@ final class EventStreamTests: XCTestCase {
 
     // (4) A path change or foreground trigger does not wait out the backoff or the watchdog.
     func testReconnectNowSkipsTheBackoffWait() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() }
+        let srv = try TinyServer { _, c in c.open(); c.close() }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
         let es = stream({ port }, rec, base: 30, cap: 30); es.start(); defer { es.stop() } // would wait 30 s
@@ -330,7 +332,7 @@ final class EventStreamTests: XCTestCase {
     }
 
     func testStopEndsEverythingAndDoesNotRestartOnItsOwn() async throws {
-        let srv = try TinyServer { _, c in c.sseHeaders(); c.close() }
+        let srv = try TinyServer { _, c in c.open(); c.close() }
         defer { srv.stop() }
         let rec = Recorder(); let port = srv.port
         let es = stream({ port }, rec); es.start()
