@@ -9,6 +9,7 @@ import { tool as exportPdf } from './pdf.js'
 import { libraryExport } from './export.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, claimImages, content, expire, sweep } from './attach.js'
+import { stopTranscripts } from './audio.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import './describe.js'
@@ -29,7 +30,7 @@ const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new
 
 const plugin: PluginManifest = {
   id: 'files',
-  halt: () => 0, // start() watches and indexes files (local, reactive); no agent turn or outbound action to stop
+  halt: (ctx) => stopTranscripts(ctx), // recordings being transcribed; start() only watches and indexes files (local, reactive)
   name: 'Files',
   icon: 'file',
   version: '1.0.0',
@@ -72,6 +73,7 @@ const plugin: PluginManifest = {
   onAgentDelete: (ctx, id) => {
     diskFiles(ctx).purgeOwner({ id, shared: false })
     attachments(ctx).delByAgent(id)
+    stopTranscripts(ctx, new Set(attachments(ctx).list().map((a) => a.blobId)))
     sweep(ctx)
   },
   start: (ctx) => {
@@ -94,7 +96,7 @@ const plugin: PluginManifest = {
     const stopWarm = warmThumbs(ctx)
     const t = setInterval(() => { d.sweepTrash(); expire(ctx) }, 3_600_000)
     t.unref()
-    return () => { stopWatch(); stopWarm(); clearInterval(t); d.adopted = undefined }
+    return () => { stopWatch(); stopWarm(); clearInterval(t); stopTranscripts(ctx); d.adopted = undefined }
   },
   notes: async (ctx, agent, m, has) => {
     const edit = takeOwnerEdits(ctx, agent.id)
