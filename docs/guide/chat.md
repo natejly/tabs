@@ -8,6 +8,7 @@ A **Bot** is an assistant with a name, a face, instructions, memory and files. E
 - **While it works**, Enter steers the running reply and Alt+Enter queues a message for after it. The Stop button (or Ctrl+.) stops it.
 - **Start fresh** (`/clear`) begins a new topic in the same chat. Memory and instructions stay; the history stays above.
 - **Slash commands**: type `/` to see them; `/help` lists them. `/remember` saves a memory, `/plan` makes the Bot plan first, `/model` changes this chat's model.
+- **Coming from another assistant**: Bot settings > Memory > **Import from another assistant** gives you a prompt to copy there and a place to paste the answer. You pick which memories to keep.
 - **Mention** `@name` to bring another Bot or a crew into a chat.
 - **Open anything** with Ctrl+K: Bots, sessions, old threads, files and canvases; type `>` for commands.
 
