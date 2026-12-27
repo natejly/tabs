@@ -198,6 +198,8 @@ interface Live {
   interrupted?: boolean
   /** An owner steer at priority `now` reached a turn in flight: the CLI aborts the tool or approval and ends that turn with a result of its own, which is not the end of the work. */
   steered?: boolean
+  /** The last turn's result is in and nothing has started since (the end checkpoint may still hold `running`): a message `now` has nothing to cut, so its answer is a whole turn. */
+  over?: boolean
   /** Bumped when the owner sends a message into a running turn (and when a queued one starts a turn): a pending end-of-turn seal that sees it changed does not publish idle. */
   seq?: number
   /** A turn ended with background tasks still running, so its finish was deferred to the turn that answers their notifications. */
@@ -448,6 +450,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   if ((m as { type: string }).type === 'tabs_event') return void addEvent(ctx, s.id, (m as unknown as { event: Parameters<typeof addEvent>[2] }).event) // an engine's own row (a picture, a compaction), in order with its messages
   if (answered(s, m as { type: string }, !!l.steered)) save(ctx, s)
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
+  if ((m.type === 'assistant' && !(m as { parent_tool_use_id?: string | null }).parent_tool_use_id) || (m.type === 'system' && m.subtype === 'init')) l.over = false
   if (m.type === 'system' && m.subtype === 'init') {
     l.ready = true
     if (l.start?.extra?.goal && claimGoal(s, l.start.extra.goal.id)) save(ctx, s) // the process answered: the goal change that started it has been read
@@ -783,6 +786,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 }
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
+  l.over = true
   const limited = !!err && !byOwner && !l.pty && isUsageLimit(err)
   const mode = ctx.settings.get().codeLimitRecovery
   let at = limited && mode !== 'off' ? resetAt(err!, clock.now()) : undefined
@@ -827,6 +831,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   const g = p.q[0]?.goal
   if (g) save(ctx, s)
   l.seq = (l.seq ?? 0) + 1
+  l.over = false
   let first = true
   const turn = (t: string, command = false): string => { const r = first ? beginTurn(ctx, s, t, command) : t; first = false; return r }
   if (g) l.input.push(markGoal(userMsg(turn(goalLine(g.text), true)), g.text)) // a goal change is a message of its own, as the engine's own command: no pin, note or words in front of it
@@ -875,7 +880,8 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   const p = takeHeld(ctx, s, (m) => m.from === 'owner' && (force || !m.wait), !force)
   if (!p) return false
   l.seq = (l.seq ?? 0) + 1
-  l.steered = true // the CLI's abort answers with a result that is not the end of the work (result())
+  l.steered = !l.over // the CLI's abort answers with a result that is not the end of the work (result())
+  l.over = false
   if (force) for (const a of asks) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
   handed(s, p.q)
   l.input.push(userMsg(p.joined + p.tails, 'now', p.blocks.length ? p.blocks : undefined))
@@ -893,7 +899,7 @@ const canMove = (l: Live): boolean => !l.rec.engine && !l.pty && l.ready === tru
 async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, tail = '', moved = false): Promise<void> {
   const s = l.rec
   const held = takeHeld(ctx, s, (m) => m.from === 'owner' && !(text && m.wait)) // owner words the server still holds go after the ones the CLI has
-  const add = (t: string, blocks?: readonly MsgBlock[]): void => void l.input.push(userMsg(t, 'next', blocks, randomUUID())) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
+  const add = (t: string, blocks?: readonly MsgBlock[]): void => void ((l.over = false), l.input.push(userMsg(t, 'next', blocks, randomUUID()))) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
   if (held) { handed(s, held.q); add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
   if (text) { handed(s, [heldOf(text, { from: 'owner' }, { blocks: [], refs: [], ...extra, tail })]); add(text + tail, extra?.blocks) }
   save(ctx, s)
@@ -1226,6 +1232,7 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
     if (l.done || ctx.settings.get().halted) return
     s.step = 'Thinking'
     l.activeAt = clock.now()
+    l.over = false
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
     save(ctx, s, true)
   }, Math.round(delay * timing.retryScale))
@@ -1259,6 +1266,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
     l.activeAt = clock.now()
     l.seq = (l.seq ?? 0) + 1
     setState(ctx, s, 'running')
+    l.over = false
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
   }
   l.limitTimer = setTimeout(() => {
@@ -2092,6 +2100,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     const entry: CliEntry = { uuid, text: shown, msg: { text: shown, from: 'owner', ...(tail + bash ? { tail: tail + bash } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }, ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) }
     ;(l.inCli ??= []).push(entry)
     l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
+    l.over = false // the CLI starts a turn with it
     l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
     s.lastBrief = shown; save(ctx, s)
     entry.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
@@ -2106,7 +2115,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return
   }
   l.seq = (l.seq ?? 0) + 1
-  if (priority === 'now' && !wake && !moved) { // the CLI aborts what is in flight and answers with a result: not an end of turn
+  if (priority === 'now' && !wake && !moved && !l.over) { // the CLI aborts what is in flight and answers with a result: not an end of turn
     l.steered = true
     if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
@@ -2115,6 +2124,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (extra?.goal) { claimGoal(s, extra.goal.id); save(ctx, s) }
   const kept = extra?.goal ? undefined : heldOf(shown, slash === 'run' ? { ...by, cmd: true } : by, { blocks: [], refs: [], ...extra, tail: tail + bash })
   if (kept) handed(s, [kept])
+  l.over = false
   const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run' || !!extra?.goal) : said) + tail + bash, slash === 'run' ? undefined : moved ? 'next' : priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
