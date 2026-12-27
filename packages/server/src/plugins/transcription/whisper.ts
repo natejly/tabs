@@ -128,14 +128,16 @@ export function armIdle(setting: keyof typeof IDLE_UNLOAD_MS): void {
   else if (ms > 0 && warm) { idle = setTimeout(stopWarm, ms); idle.unref?.() }
 }
 /** Whether this run should keep the GPU off: the owner chose CPU, or Auto already saw the GPU fail. */
-const cpuOnly = (device: string): boolean => device === 'cpu' || (device === 'auto' && gpuFailed)
+export const cpuOnly = (device: string): boolean => device === 'cpu' || (device === 'auto' && gpuFailed)
 export const resetGpuFallback = (): void => { gpuFailed = false }
+/** Auto saw the GPU fail: keep it off for the rest of this run. */
+export const noteGpuFailure = (): void => { gpuFailed = true }
 
-const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
+export const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
 const ownFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
 const LINKS = 'voice.whisperLinks' // { modelId: absolute path } of files the owner linked with "Use existing"
 const links = (ctx: Ctx): Record<string, string> => { try { const j = JSON.parse(kvGet(ctx.db, LINKS) ?? '{}') as Record<string, unknown>; return Object.fromEntries(Object.entries(j).filter(([id, v]) => typeof v === 'string' && MODELS.some((m) => m.id === id))) as Record<string, string> } catch { return {} } }
-const modelFile = (ctx: Ctx, id: string) => links(ctx)[id] ?? ownFile(ctx, id)
+export const modelFile = (ctx: Ctx, id: string): string => links(ctx)[id] ?? ownFile(ctx, id)
 
 /** A whisper.cpp model starts with the ggml magic ("lmgg" little-endian). Anything else is not handed to whisper. */
 export function isGgmlFile(file: string): boolean {
@@ -232,16 +234,21 @@ const serial = <T>(f: () => Promise<T>): Promise<T> => { const r = chain.then(f,
 
 const TS = /^\[(\d+):(\d+):(\d+)[.,](\d+) --> (\d+):(\d+):(\d+)[.,](\d+)\]\s*(.*)$/
 const ms = (h: string, m: string, s: string, f: string) => ((+h * 60 + +m) * 60 + +s) * 1000 + Number(f.padEnd(3, '0').slice(0, 3))
+/** One whisper-cli stdout line, `[hh:mm:ss.mmm --> hh:mm:ss.mmm]   text`; undefined for any other line. */
+export const segmentOf = (line: string): { t0: number; t1: number; text: string } | undefined => {
+  const m = TS.exec(line.trim())
+  return m ? { t0: ms(m[1]!, m[2]!, m[3]!, m[4]!), t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text: m[9]! } : undefined
+}
 /** whisper-cli `-tdrz` stdout (`[hh:mm:ss.mmm --> hh:mm:ss.mmm]   text`, `[SPEAKER_TURN]` ends a speaker's turn) to turns. */
 export function parseTdrz(stdout: string): { t0: number; t1: number; text: string }[] {
   const out: { t0: number; t1: number; text: string }[] = []
   let cur: { t0: number; t1: number; text: string } | undefined
   const flush = () => { if (cur?.text) out.push(cur); cur = undefined }
   for (const line of stdout.split('\n')) {
-    const m = TS.exec(line.trim())
-    if (!m) continue
-    const turn = /\[SPEAKER_TURN\]/.test(m[9]!), text = m[9]!.replace(/\[SPEAKER_TURN\]/g, ' ').replace(/\s+/g, ' ').trim()
-    cur = cur ? { ...cur, t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text: `${cur.text} ${text}`.trim() } : { t0: ms(m[1]!, m[2]!, m[3]!, m[4]!), t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text }
+    const s = segmentOf(line)
+    if (!s) continue
+    const turn = /\[SPEAKER_TURN\]/.test(s.text), text = s.text.replace(/\[SPEAKER_TURN\]/g, ' ').replace(/\s+/g, ' ').trim()
+    cur = cur ? { ...cur, t1: s.t1, text: `${cur.text} ${text}`.trim() } : { t0: s.t0, t1: s.t1, text }
     if (turn) flush()
   }
   flush()

@@ -27,6 +27,8 @@ export interface IndexItem {
   untrusted?: { source?: string }
   /** Summary shown until a model one exists (default: first line of text). */
   fallback?: string
+  /** Files the item only points at (a skill's sections). ctx_search looks in them and names the one that matched; they are not part of `text`, so not of the summary or the size either. Read only by a search. */
+  files?(): { name: string; text: string }[]
 }
 
 export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
@@ -194,8 +196,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Asked of every registered plugin, enabled or not (as the voice routing always was). `busy` = a turn is live or the message is being steered into one.
    * `turnModel` runs this turn on another model; `preface` and `note` are extra text blocks (preface, then the note) in the turn's user message.
    * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
+   * `from`, `scripted` and `wrapAs` say the text is not the owner's own typing: a hook that reads it as a command must check them.
    */
-  turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
+  turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest & { from?: BotFrom; scripted?: boolean; wrapAs?: string }; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
   capabilities?: Capability[]
   /**
@@ -267,6 +270,19 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /**
+   * What this plugin's data needs but the data folder does not hold (a key in the OS keychain), as named text values. A backup keeps them sealed inside its encrypted
+   * snapshot and hands each plugin back only its own. Undefined when there is nothing to keep. Throw, in plain words for the owner and never with a value in them, when
+   * there is something but it cannot be read now: the backup is still made and says so. Call `note` with one such line when the values can be read but will not open all of
+   * this plugin's data. Never create a value here, and never put one in a file or a log.
+   */
+  backupSecrets?(ctx: Ctx, note: (line: string) => void): Record<string, string> | undefined | Promise<Record<string, string> | undefined>
+  /**
+   * A backup was just restored into `targetRoot`, a folder no server runs from yet. `values` is what `backupSecrets` returned for it; undefined when the backup holds none
+   * (it is older than these hooks, or there was nothing to keep). Keep them where a server started on that folder will look: never in the folder, and never over a different
+   * value that is already there. Return one plain line for the owner when some of this plugin's data in that folder will not open.
+   */
+  restoreSecrets?(ctx: Ctx, targetRoot: string, values: Record<string, string> | undefined): string | undefined | Promise<string | undefined>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
