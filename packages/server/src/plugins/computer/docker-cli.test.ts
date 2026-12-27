@@ -25,7 +25,7 @@ import { boxTools } from './tools.js'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fakedocker-'))
 const home = path.join(root, 'home'), bin = path.join(root, 'bin'), canned = path.join(root, 'canned')
 fs.mkdirSync(home); fs.mkdirSync(bin)
-// `docker exec` runs the command here with /home/box, /home/chrome and HOME moved into the temp folder; `timeout` is dropped (macOS has none). A `for p in` or scrot script and box-a11y answer with the canned file, when there is one.
+// `docker exec` runs the command here with /home/box, /home/chrome and HOME moved into the temp folder; `timeout` is dropped (macOS has none), and so is the shell a command that can be stopped starts under, but for the pid it writes. A `for p in` or scrot script and box-a11y answer with the canned file, when there is one.
 fs.writeFileSync(path.join(bin, 'docker'), String.raw`#!/bin/sh
 [ "$1" = inspect ] && { echo true; exit 0; }
 [ "$1" = exec ] || exit 0
@@ -34,6 +34,7 @@ while :; do case "$1" in -i) shift;; -u) shift 2;; *) break;; esac; done
 shift
 case "$*" in *box-provision*) echo isolated; exit 0;; *"for p in "*|*scrot*|*box-a11y*) [ -e "$FAKE_CANNED" ] && exec cat "$FAKE_CANNED";; esac
 [ "$1" = timeout ] && shift 4
+case "$4" in /tmp/bh-*.log) echo "$4 $$" >&2; set -- bash -lc "$6";; esac
 n=$#
 while [ "$n" -gt 0 ]; do a=$1; shift; case "$a" in /home/box*) a="$FAKE_HOME${"$"}{a#/home/box}";; */home/chrome/*) a=$(printf '%s' "$a" | sed "s#/home/chrome/#$FAKE_HOME/chrome/#g");; esac; set -- "$@" "$a"; n=$((n-1)); done
 exec env HOME="$FAKE_HOME" "$@"
