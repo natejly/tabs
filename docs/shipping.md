@@ -91,7 +91,9 @@ xcrun stapler validate "$app"
 - Drafts: delete the draft; nothing reached users.
 - Published stable release with a bad build: mark it as a draft or delete it. `releases/latest` then points at the previous release, so no new installs update to it. Installs that already updated do not downgrade on their own: ship a new, higher version (for example `0.2.1`) built from the last good commit. Do not reuse a version number; electron-updater compares versions and the zip checksums in the yml.
 - Bad beta: delete the prerelease; beta installs fall back to the newest remaining release.
-- Database: the server snapshots `server.db` into `<dataRoot>/backups` before a schema migration (see `ARCHITECTURE.md`), and refuses to open a database newer than itself, so a rolled-back app does not silently corrupt a migrated database. Restore from the backup to go back.
+- Database: putting an older app back does not take back what the newer one did to the data. An app refuses a database with a newer schema than its own; without a schema change it opens the data as the newer build left it.
+  - The first start of a new build copies `server.db` into `<dataRoot>/backups` before anything changes it: `server-pre-v<N>-<time>.db` when the schema changes, else `server-pre-build-<old>-to-<new>-<time>.db` (`unknown` when the last build saved no name). The newest three of each are kept, beside the seven daily ones. Exception: with less than 2 GB left over after the copy there is no `server-pre-build-` one, and the log says so (`not enough free disk space to copy the database` in `<dataRoot>/logs/server.log`).
+  - To go back to that copy, stop Tabs and its server, move `server.db`, `server.db-wal`, `server.db-shm` and every copy in `backups` that is newer than the one you want out of the data folder, and start the older app. It restores the newest copy left. Anything after that copy is lost. Leave a newer copy there and that one is restored instead: a daily copy is often made right after an update. An app from before December 27, 2026 starts empty when `server.db` is gone: for one of those, also put the copy in its place as `server.db`.
 
 ## Computer Use helper
 

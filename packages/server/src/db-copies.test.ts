@@ -120,6 +120,17 @@ test('the copy named as good is the one a restore uses', async () => {
   db.close()
 })
 
+test('the copy before a new build is checked too: a bad one does not count, and none goes for it', async () => {
+  const { d } = await folder([1])
+  const dir = path.join(d, 'backups'), [good] = copies(d)
+  const older = ['A-to-B', 'B-to-C', 'C-to-D'].map((n, i) => `server-pre-build-${n}-2026-10-0${i + 1}T08-10-00-000Z.db`)
+  for (const n of older) fs.copyFileSync(path.join(dir, good!), path.join(dir, n))
+  damageIndex(path.join(d, 'server.db'))
+  const db = openDb(d, undefined, 'E')
+  db.close()
+  assert.deepEqual(copies(d), [good, ...older], 'and nothing is left of it')
+})
+
 test('a copy that cannot be read is passed over, and none readable is not the same as none good', async () => {
   const { d, good } = await folder([3, 2, 1])
   damage(path.join(d, 'server.db'))
