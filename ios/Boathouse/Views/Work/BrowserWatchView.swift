@@ -37,6 +37,7 @@ struct BrowserWatchListView: View {
 /// typing, the address bar, page dialogs, native select options, file chooser and "page copied text". Without control it only watches. Page text is shown as text only.
 struct BrowserWatchView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let browser: BotBrowser
     @State private var socket: BrowserSocket?
     @State private var page = BrowserPageState()
@@ -57,6 +58,14 @@ struct BrowserWatchView: View {
     @State private var asked = false
 
     private func send(_ m: BrowserClientMsg) { Task { await socket?.send(m) } }
+
+    /// The ZStack stays while the notice comes and goes, so there is something to animate the fade.
+    private var copiedNotice: some View {
+        ZStack {
+            if let toast { Text(toast).font(.footnote).padding(8).background(.thinMaterial, in: Capsule()).padding(.top, 48).transition(.opacity) }
+        }
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: toast)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,7 +109,7 @@ struct BrowserWatchView: View {
             }
             Text(footer).font(.caption2).foregroundStyle(Theme.text3).padding(6)
         }
-        .overlay(alignment: .top) { if let toast { Text(toast).font(.footnote).padding(8).background(.thinMaterial, in: Capsule()).padding(.top, 48).transition(.opacity) } }
+        .overlay(alignment: .top) { copiedNotice }
         .navigationTitle(browser.name.isEmpty ? "Browser" : browser.name).navigationBarTitleDisplayMode(.inline)
         .alert(dialog?.kind == .beforeunload ? "Leave this page?" : "The page says", isPresented: Binding(get: { dialog != nil }, set: { _ in })) {
             if dialog?.kind == .prompt { TextField("", text: $promptText) }

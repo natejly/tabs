@@ -7,13 +7,13 @@ export interface LastReply { id: string; text: string; streaming: boolean }
 const replies = new Map<string, LastReply | null>()
 const subs = new Set<() => void>()
 
-/** The last assistant text, unless you spoke after it (then there is nothing new to show). */
+/** The last assistant text, unless you spoke after it (then there is nothing new to show). A steer acknowledgement is not a reply. */
 export function replyOf(entries: readonly Entry[]): LastReply | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const b = entries[i]!.body
     if (b.kind === 'user_message') return null
     // the same extraction the transcript uses: a reply that echoes the <msg id/> scaffolding (or is only NO_REPLY) shows without it
-    if (b.kind === 'assistant_text') { const text = replyText(b); if (text.trim()) return { id: entries[i]!.entryId, text, streaming: b.streaming } }
+    if (b.kind === 'assistant_text' && !b.ack) { const text = replyText(b); if (text.trim()) return { id: entries[i]!.entryId, text, streaming: b.streaming } }
   }
   return null
 }

@@ -92,6 +92,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   cards?: Record<string, CardSpec>
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Version of what this plugin stores (tables, files, settings). Raise it when an older build could no longer read what this one writes; leaving it out counts as 1. Nothing reads it yet. */
+  dataVersion?: number
   /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
   childExcluded?: boolean
   /**
@@ -179,6 +181,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   connectPrompt?(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined
   /** A small status object for `/health` and the Dev mode summary, keyed by plugin id. Only loopback callers see it. Must be sync and never block; return undefined for nothing to report. Errors are skipped. */
   health?(ctx: Ctx): Record<string, unknown> | undefined
+  /** Why this server is not fit for use yet because of this plugin, as one plain sentence; undefined when it is. About the whole server, not a Bot: `status` says whether Bots can use the plugin. Must be sync and never block. Nothing calls it yet. */
+  ready?(ctx: Ctx): string | undefined
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
   halt?(ctx: Ctx): number | void | Promise<number | void>
   /** Stop a Bot (per-Bot Stop, and Stop all for idle Bots): stop this plugin's in-flight work for that one Bot only; returns how many things it stopped. Sync; a throw is logged and never blocks the stop. */
