@@ -51,10 +51,10 @@ export function dropGroup(gs: readonly TabGroup[], ids: readonly string[], over:
   return g && after && ids.filter((x) => g.tabs.includes(x)).at(-1) === over ? undefined : g
 }
 
-/** The grid columns of a drawn group (toprail.css): the name chip, then a track per member chip. A track can shrink to icon size but no further, so members never overlap. A collapsed group gives all but the tab in front no width. */
-export function groupColumns(members: readonly { on: boolean; pinned: boolean; split: boolean }[], collapsed: boolean): string {
-  const track = (m: (typeof members)[number]): string => (m.split ? 'minmax(min-content, 400px)' : collapsed && !m.on ? 'minmax(0px, 0px)' : m.pinned ? '64px' : m.on ? 'minmax(var(--g-front-min), var(--g-front-max))' : 'minmax(var(--g-min), var(--g-max))')
-  return ['max-content', ...members.filter((m) => !(collapsed && m.split && !m.on)).map(track)].join(' ')
+/** The grid columns of a drawn group (toprail.css): the name chip, then a track per member chip. A track can shrink to icon size but no further, so members never overlap. A collapsed group gives all but the tab in front no width. A split chip (`panes`) shrinks as a loose split does (toprail.css .bs-group). */
+export function groupColumns(members: readonly { on: boolean; pinned: boolean; panes: number }[], collapsed: boolean): string {
+  const track = (m: (typeof members)[number]): string => (m.panes ? `minmax(calc(94px + 34px * ${m.panes}), 400px)` : collapsed && !m.on ? 'minmax(0px, 0px)' : m.pinned ? '64px' : m.on ? 'minmax(var(--g-front-min), var(--g-front-max))' : 'minmax(var(--g-min), var(--g-max))')
+  return ['max-content', ...members.filter((m) => !(collapsed && m.panes && !m.on)).map(track)].join(' ')
 }
 
 let seq = 0

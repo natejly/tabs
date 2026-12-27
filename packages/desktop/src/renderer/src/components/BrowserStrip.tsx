@@ -176,10 +176,12 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const el = list.current
     if (!el) return
     const mark = () => { el.toggleAttribute('data-cut-l', el.scrollLeft > 1); el.toggleAttribute('data-cut-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 1) }
-    mark()
-    el.addEventListener('scroll', mark, { passive: true })
-    const ro = new ResizeObserver(mark); ro.observe(el)
-    return () => { el.removeEventListener('scroll', mark); ro.disconnect() }
+    // A tab still sliding (FLIP's transform) widens scrollWidth, and nothing resizes when it lands: measure again then. Endless ones (spinner, dot) are not waited for.
+    const settled = () => { mark(); const moving = el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity); if (moving.length) void Promise.allSettled(moving.map((a) => a.finished)).then(mark) }
+    settled()
+    el.addEventListener('scroll', mark, { passive: true }); el.addEventListener('transitionend', mark)
+    const ro = new ResizeObserver(settled); ro.observe(el)
+    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('transitionend', mark); ro.disconnect() }
   }, [tabs.length])
   // Keep each tab's no-drag box inside the strip's visible part (lib/stripHit.ts): on scroll, resize, and any change to the tabs.
   useLayoutEffect(() => {
@@ -327,7 +329,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const groupEl = (g: TabGroup, list: StageItem[]) => {
     const members = list.filter((x) => g.tabs.includes(x.id))
     // A split pair is one chip, in its first member's place. A collapsed group's other tabs shrink to nothing (so the collapse animates); the tab in front stays.
-    const columns = groupColumns(members.filter((x) => !pair?.includes(x.id) || x.id === first).map((x) => ({ on: pair?.includes(x.id) ? pair.includes(active ?? '') : x.id === active, pinned: isPinnedTab(x.id), split: !!pair?.includes(x.id) })), g.collapsed)
+    const columns = groupColumns(members.filter((x) => !pair?.includes(x.id) || x.id === first).map((x) => ({ on: pair?.includes(x.id) ? pair.includes(active ?? '') : x.id === active, pinned: isPinnedTab(x.id), panes: pair?.includes(x.id) ? pair.length : 0 })), g.collapsed)
     return <div key={`g-${g.id}`} className="bs-ug" role="group" aria-label={g.name || t('Tab group')} data-c={g.color} data-collapsed={g.collapsed || undefined} data-testid="tab-group" style={{ gridTemplateColumns: columns }}>
       <Tip label={g.name || t('Untitled group')} side="bottom"><span className="bs-ghw"><button type="button" className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`}
         onClick={() => editGroup(g.id, { collapsed: !g.collapsed })} onContextMenu={(e) => { e.preventDefault(); setBubble({ id: g.id, el: e.currentTarget }) }}
