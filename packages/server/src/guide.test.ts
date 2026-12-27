@@ -36,6 +36,17 @@ test('the guide skill is installed, enabled for existing and later Bots, and pin
   cleanup()
 })
 
+test('the size limit of a skill is for skills from elsewhere: the app\'s own guide may outgrow it, and no migration fails', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const long = 'x'.repeat(150_000)
+  ctx.skills.ensureBuiltin('app-notes', 'Notes about the app', long)
+  assert.ok(ctx.skills.verified('app-notes'))
+  assert.throws(() => ctx.skills.installText('bot-notes', 'Notes of a Bot', long), /larger than 100000 characters/)
+  await recover(ctx)
+  assert.deepEqual(ctx.boot.failedMigrations, [])
+  cleanup()
+})
+
 test('persona hints at the guide skill; GET /api/guide serves the guide behind auth', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   await recover(ctx)
