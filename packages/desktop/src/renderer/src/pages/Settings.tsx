@@ -24,6 +24,7 @@ import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { SystemPromptView } from '../components/SystemPromptView'
 import { PluginSettings } from '../components/PluginSurfaces'
+import { SchemaSettings } from '../plugins/SchemaSettings'
 import { CodingPage } from './SettingsCoding'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
@@ -291,7 +292,7 @@ function GeneralSettings({ save }: { save: Save }) {
         <Switch checked={settings.keepAwake !== false} label={t('Keep this Mac awake while work runs')} onChange={(v) => void save({ keepAwake: v })} />
       </SettingRow>
       <CheckInsRow />
-      <ResumeSetting /><ServiceSetting />
+      <ResumeSetting /><SchemaSettings id="failures" save={save} setting="autonomy.retry" /><ServiceSetting />
       <MoreRows>
       <SettingRow setting="general.power-profile" label={t('Power profile')} desc={t('Battery saver does less background work.')}>
         <Segmented<string> label={t('Power profile')} value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: t('Balanced') }, { value: 'performance', label: t('Performance') }, { value: 'battery', label: t('Battery saver') }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
