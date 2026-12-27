@@ -75,8 +75,8 @@ async function seed(url: string, token: string, theme: string) {
     return r.json() as Promise<any>
   }
   // Tool rows are hidden by default, and mode, model and context sit in the + menu; the specs here were written with them shown, as an owner gets from Settings > Chat.
-  // Likewise the Comfortable column and whole-reply streaming, the defaults when they were written. The app's own first look: e2e/pr/make-the-owner-s-1e6a.spec.ts.
-  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme, showBotToolCalls: true, composerControls: 'full', chatWidth: 'default', responseStreaming: 'full' })
+  // Likewise the plain Light and Dark pair, the Comfortable column and whole replies: the defaults when they were written. What a new install really looks like: e2e/pr/make-the-owner-s-1e6a.spec.ts.
+  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme, themeLight: 'light', themeDark: 'dark', showBotToolCalls: true, composerControls: 'full', chatWidth: 'default', responseStreaming: 'full' })
   await call('POST', '/api/onboarding/complete')
   // Bot computers are off by default since #637 (Code mode is on again since #640), and most specs script box_* tools to raise an approval card: seed every Bot with them on, as an owner would from Settings > Connections. The server here is offline (fake provider), so no runtime or image build starts.
   const mk = async (name: string): Promise<string> => {
