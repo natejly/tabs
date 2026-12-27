@@ -31,6 +31,7 @@ const answered: Ev[] = [
   owner('two more'),
   ask('c4', 'Rename the route?'), note('Waiting for your answer: Claude Code: Pick', { id: 'e4', call: 'c4', state: 'waiting', questions: ['Rename the route?'] }), note('Dismissed', { id: 'e4', call: 'c4', state: 'dismissed', questions: ['Rename the route?'] }), result('c4', 'The owner dismissed the question without answering; make a reasonable assumption and say so', true),
   ask('c5', 'Add a chart?'), note('Waiting for your answer: Claude Code: Pick', { id: 'e5', call: 'c5', state: 'waiting', questions: ['Add a chart?'] }), note('No answer in time', { id: 'e5', call: 'c5', state: 'timeout', questions: ['Add a chart?'] }), result('c5', 'No answer in time; make a reasonable assumption and say so', true),
+  ask('c6', 'Which port first?'), result('c6', 'Tabs could not show those questions. Ask the owner in plain text instead.', true), // refused before there was a card
   ...end('I kept the route and left the chart out.'),
 ]
 const PROMPT = ['Replace the sliding window in the rate limiter with a token bucket.', '', 'Keep `allow()` as it is, so no caller changes.', 'Cover a full burst, a refill and a clock that goes backwards.', '', ...Array.from({ length: 60 }, (_, i) => `Step ${i + 1}: read the module again and check that what it says about refills is still true, then go on to the next one.`), 'Finish with the word periwinkle.'].join('\n')
@@ -68,7 +69,10 @@ async function boot(page: any, env: any, o: { events: Ev[]; question?: string; r
       if (p === '/api/claude-code/sessions/s1') return json(session())
       if (p === '/api/claude-code/sessions/s1/events') return json(ev.filter((e: any) => e.seq > Number(u.searchParams.get('after') ?? 0)))
       if (o.running && p === '/api/claude-code/sessions/s1/events/stream') return new Response(new ReadableStream({ start(c) { // a running command's output, pushed by the test
-        (window as any).printed = (text: string) => c.enqueue(new TextEncoder().encode(`event: output\ndata: ${JSON.stringify({ id: 'x1', text })}\n\n`))
+        const send = (event: string, data: unknown) => c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+        let seq = ev.length
+        ;(window as any).printed = (text: string) => send('output', { id: 'x1', text })
+        ;(window as any).replied = (text: string) => send('ev', { seq: ++seq, at: Date.now(), kind: 'text', text })
       } }), { headers: { 'content-type': 'text/event-stream' } })
       if (p === '/api/claude-code/sessions/s1/question') return json(o.question ? { entryId: 'e1', title: 'Claude Code: Pick', questions: [{ id: 'q1', header: 'Pick', question: o.question, multi: false, options: [{ id: 'o1', label: 'Harbour feed' }, { id: 'o2', label: 'National feed' }] }] } : null)
       if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/tide', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
@@ -95,7 +99,7 @@ test('a question and its answer are one row that opens to the full text', async 
   await boot(page, env, { events: answered })
   const scroll = await openTab(page)
   const rows = scroll.getByTestId('tl-ask')
-  await expect(rows).toHaveCount(5, { timeout: 15_000 })
+  await expect(rows).toHaveCount(6, { timeout: 15_000 })
   await expect(scroll).not.toContainText('AskUserQuestion')
   await expect(scroll.locator('.ct-line.note')).toHaveCount(0) // "Waiting for your answer" and "Answered" are not rows of their own
   // The question is muted, the answer in the text colour and never cut while the question can give way.
@@ -122,6 +126,11 @@ test('a question and its answer are one row that opens to the full text', async 
   await expect(rows.nth(2).locator('.tl-ask-a')).toHaveText('Yes, for a month')
   await expect(rows.nth(3)).toContainText('Rename the route?'); await expect(rows.nth(3).locator('.tl-ask-end')).toHaveText('Dismissed')
   await expect(rows.nth(4).locator('.tl-ask-end')).toHaveText('No answer in time')
+  // One the owner never saw does not read as one they ignored, and opens to the reason.
+  await expect(rows.nth(5)).toHaveAttribute('data-state', 'unseen'); await expect(rows.nth(5).locator('.tl-ask-end')).toHaveText('Not shown')
+  await rows.nth(5).locator('.tl-row').click()
+  await expect(rows.nth(5).locator('.tl-ask-why')).toHaveText('Tabs could not show those questions. Ask the owner in plain text instead.')
+  await shot(page, 'question-not-shown', info)
   await first.scrollIntoViewIfNeeded()
   await shot(page, 'question-answered', info)
   // Open: every question with its own answer and file, nothing cut.
@@ -172,6 +181,14 @@ test('a Bot\u2019s long prompt is one line until opened, by a click or by find; 
   await scroll.page().locator('.find-bar input').fill('periwinkle')
   await expect(row).toHaveAttribute('aria-expanded', 'true')
   await expect(long).toContainText('Finish with the word periwinkle.')
+  // The match itself is brought into view, though the prompt around it is taller than the window.
+  const inView = () => scroll.evaluate((el) => { const m = [...((CSS as any).highlights.get('thread-find-current') ?? [])][0] as Range | undefined, r = m?.getBoundingClientRect(), b = el.getBoundingClientRect(); return r && r.top >= b.top && r.bottom <= b.bottom ? String(m) : '' })
+  const room = (await scroll.boundingBox())!.height
+  await expect.poll(async () => (await long.boundingBox())!.height).toBeGreaterThan(room) // once it is open
+  await expect.poll(inView).toBe('periwinkle')
+  await shot(page, 'find-in-prompt', info)
+  await page.locator('.find-bar input').fill('Step 3:')
+  await expect.poll(inView).toBe('Step 3:')
 })
 
 test('command output is one scroll area with a handle that resizes it', async ({ page, env }, info) => {
@@ -211,6 +228,36 @@ test('command output is one scroll area with a handle that resizes it', async ({
   await short.locator('.tl-row').click()
   await expect(short.locator('.tl-outscroll')).toContainText('M src/tide.ts')
   await expect(short.getByRole('separator')).toHaveCount(0)
+})
+
+test('resizing stops the transcript from following its foot; the pointer or a key passing over the handle does not', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await boot(page, env, { running: true, events: [...Array.from({ length: 20 }, (_, i) => ({ kind: 'text', text: `Earlier reply ${i + 1}` })), ...command.slice(0, 4)] }) // more than a window of it: only a scroll to the foot starts following
+  const scroll = await openTab(page)
+  const entry = scroll.locator('.tl-entry').first(), grip = entry.getByRole('separator', { name: 'Resize command output' })
+  await entry.locator('.tl-row').click({ timeout: 15_000 })
+  await expect(entry.locator('.collapse')).toHaveClass(/open/)
+  await expect(grip).toBeVisible()
+  await expect.poll(() => page.evaluate(() => typeof (window as any).replied)).toBe('function')
+  const left = () => scroll.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+  const toFoot = async () => { await expect.poll(async () => { await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight }); await page.waitForTimeout(100); return left() }).toBeLessThanOrEqual(1) }
+  const reply = async (n: number, word: string) => { for (let i = 1; i <= n; i++) await page.evaluate((t: string) => (window as any).replied(t), `${word} ${i}\n\nand a second paragraph`); await expect(scroll).toContainText(`${word} ${n}`) }
+  const focus = () => grip.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+  // A drag from the foot: the handle goes with the pointer, not back up to keep the foot in view.
+  await focus(); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowUp')
+  expect(await scroll.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100)
+  await toFoot()
+  const a = (await grip.boundingBox())!, x = a.x + a.width / 2, y = a.y + a.height / 2
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20); await page.mouse.move(x, y + 40)
+  await expect.poll(async () => Math.round((await grip.boundingBox())!.y - a.y)).toBe(40)
+  await page.mouse.up()
+  // Following again, and neither a key that is not the handle's nor the pointer going by ends it.
+  await toFoot()
+  await focus(); await page.keyboard.press('Shift')
+  const b = (await grip.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y - 30); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.move(b.x + b.width / 2, b.y + 40)
+  await reply(14, 'reply')
+  await expect.poll(left).toBeLessThanOrEqual(1)
 })
 
 test('a running command\u2019s output is followed until the reader scrolls up', async ({ page, env }) => {
