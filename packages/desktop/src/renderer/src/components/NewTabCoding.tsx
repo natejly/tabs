@@ -11,7 +11,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines, useFilesHere } from '../plugins/claude-code/useCodeMachines'
-import { chooseMachine, forPicker, reposOn } from '../lib/codeMachines'
+import { chooseMachine, forPicker, reposOn, serverMachineId } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { enterSends, folderPathText, promptLengthError } from '../lib/composerPrefs'
@@ -312,6 +312,9 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const att = useAttach({ id: 'start', engine: engine?.id, live: true }, io)
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const set = (p: Partial<Prefs>) => setPrefs((c) => { const n = { ...c, ...p }; keep(n); return n })
+  // "No Repo" is a folder made on the server's computer: when another computer is the one chosen, move to the server instead of leaving the box unable to start.
+  const serverId = serverMachineId(env.machines)
+  useEffect(() => { if (prefs.repoId === SCRATCH && away && serverId) setPickedMachine(serverId) }, [prefs.repoId, away, serverId])
   const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   const repoKey = scratch ? SCRATCH : repo?.id
   useEffect(() => { setPicked(undefined); setModelTouched(false) }, [repoKey])
@@ -466,7 +469,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   const repoItems: MenuEntry[] = [
-    ...(!machine || machine.server ? [{ label: t('No Repo'), desc: t('A scratch folder, no project'), checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
+    { label: t('No Repo'), desc: away ? t('A scratch folder on the server, no project') : t('A scratch folder, no project'), checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry,
     ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: t('Not a git folder') } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
     { label: t('Choose a folder…'), icon: 'plus', onSelect: () => void addRepo() },
@@ -510,7 +513,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
-        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
+        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { if (prefs.repoId === SCRATCH && id !== serverId) set({ repoId: undefined }); setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
       </div>
       <ComposerShell className="ncs-card" barClass="ncs-bar" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}
         top={<>

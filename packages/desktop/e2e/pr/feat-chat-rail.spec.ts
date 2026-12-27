@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, setMainSize, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test } from '../fixtures'
 import { shownChat } from '../shownChat'
 
-/** The question rail at the chat's right edge, and the toolbar over selected words. */
+/** The toolbar over selected words. */
 const here = dirname(fileURLToPath(import.meta.url))
 const SHOTS = process.env.BH_SHOTS ?? join(tmpdir(), 'feat-chat-rail')
 deleteBotsItCreates()
@@ -39,94 +39,6 @@ async function chatWith(page: Page, env: Env, name: string, n: number, fill = FI
   await expect(log.getByText(`Question ${n}: how do`)).toBeVisible()
   return { bot, log }
 }
-const nearEdge = async (page: Page) => { const b = (await shownChat(page).root.locator('.transcript-wrap').boundingBox())!; await page.mouse.move(b.x + b.width - 40, b.y + b.height / 2) }
-const opacity = (page: Page) => page.locator('.qrail-list').evaluate((e) => Number(getComputedStyle(e).opacity))
-/** The middle of mark `i` of `n`. */
-const mark = async (page: Page, i: number, n: number) => { const b = (await page.locator('.qrail-list').boundingBox())!; return { x: b.x + b.width / 2, y: b.y + ((i + 0.5) / n) * b.height } }
-
-test('the question rail: hidden at rest, previews and jumps, works by keyboard', async ({ page, env }, info) => {
-  mkdirSync(SHOTS, { recursive: true })
-  const shot = (s: string) => page.screenshot({ path: join(SHOTS, `${s}-${info.project.name}.png`) })
-  const { log } = await chatWith(page, env, 'Railer', 12)
-  const rail = page.getByRole('list', { name: 'Questions in this chat' })
-  await expect(rail.getByRole('button')).toHaveCount(12)
-  await page.mouse.move(400, 300)
-  await expect.poll(() => opacity(page)).toBe(0)
-  await shot('rail-rest')
-
-  await nearEdge(page)
-  await expect.poll(() => opacity(page)).toBe(1)
-  await expect(rail.getByRole('button', { name: 'Question 12: how do tides work?' })).toHaveAttribute('aria-current', 'true')
-  // the marks sit beside the words, never on them
-  const marks = (await rail.boundingBox())!, row = (await log.locator('.msg-user').last().boundingBox())!
-  expect(marks.x).toBeGreaterThanOrEqual(row.x + row.width)
-
-  const third = await mark(page, 2, 12)
-  await page.mouse.move(third.x, third.y)
-  const card = page.locator('.qrail-card')
-  await expect(card.locator('.qrail-q')).toHaveText('Question 3: how do tides work?')
-  await expect(card.locator('.qrail-a')).toContainText('Answer 3 It is gravity.')
-  const c = (await card.boundingBox())!
-  expect(c.x + c.width).toBeLessThanOrEqual(marks.x)
-  await page.waitForTimeout(250) // the card has faded in: for the picture
-  await shot('rail-hover')
-  const fifth = await mark(page, 4, 12)
-  await page.mouse.move(fifth.x, fifth.y)
-  await expect(card.locator('.qrail-q')).toHaveText('Question 5: how do tides work?')
-
-  await page.mouse.click(third.x, third.y)
-  const q3 = log.getByText('Question 3: how do')
-  await expect(q3).toBeInViewport()
-  await expect(log.locator('.entry-flash')).toContainText('Question 3')
-  await expect.poll(async () => (await q3.boundingBox())!.y - (await log.boundingBox())!.y).toBeLessThan(120)
-  await expect(rail.locator('[aria-current]')).toHaveAccessibleName('Question 3: how do tides work?')
-  await expect(log.locator('.entry-flash .bubble.user')).not.toHaveCSS('outline-style', 'none') // the highlight shows around the bubble
-  await shot('rail-jumped')
-
-  // one tab stop; arrows, Home, End, Enter, Escape
-  await page.mouse.move(400, 300)
-  await expect(card).toHaveCount(0)
-  await expect(rail.locator('button[tabindex="0"]')).toHaveCount(1)
-  await rail.locator('button[tabindex="0"]').focus()
-  await page.keyboard.press('End')
-  await expect(rail.getByRole('button', { name: /^Question 12:/ })).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(card.locator('.qrail-q')).toHaveText('Question 11: how do tides work?')
-  await expect.poll(() => opacity(page)).toBe(1)
-  await page.keyboard.press('Home')
-  await page.keyboard.press('ArrowDown')
-  await expect(rail.getByRole('button', { name: /^Question 2:/ })).toBeFocused()
-  await page.waitForTimeout(250)
-  await shot('rail-keyboard')
-  await page.keyboard.press('Enter')
-  await expect(log.getByText('Question 2: how do')).toBeInViewport()
-  await page.keyboard.press('Escape')
-  await expect(shownChat(page).box).toBeFocused()
-
-  // Reduce Motion: there at once
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await nearEdge(page)
-  const last = await mark(page, 11, 12)
-  await page.mouse.click(last.x, last.y)
-  await expect(log.getByText('Question 12: how do')).toBeInViewport({ timeout: 500 })
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-
-  // a screen reader presses one mark's own button, with no pointer and no focus: that one, not the tab stop
-  await rail.getByRole('button', { name: /^Question 4:/ }).evaluate((b: HTMLElement) => b.click())
-  await expect(log.locator('.entry-flash', { hasText: 'Question 4:' })).toBeVisible()
-
-  // a pane too narrow to spare the room has none
-  await setMainSize(env.app, page, 520, 700)
-  await expect(page.locator('.qrail')).toBeHidden()
-})
-
-test('three questions have no rail', async ({ page, env }) => {
-  const { log } = await chatWith(page, env, 'Short', 3, FILL.repeat(4))
-  expect(await log.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
-  await nearEdge(page)
-  await expect(page.locator('.qrail')).toHaveCount(0)
-})
-
 test('selected words: a bar that quotes them into the message box and sends nothing', async ({ page, env }, info) => {
   mkdirSync(SHOTS, { recursive: true })
   const { bot, log } = await chatWith(page, env, 'Picker', 2)

@@ -22,7 +22,7 @@ import { inWebTab, isKeyLetter, keyInput, MODAL, tabArrow } from '../lib/keynav'
 import { webMeaning } from '../../../shared/appChords'
 import { layoutChord, narrowView } from '../lib/layoutKeys'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
-import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
+import { heldIds, KEEP_KINDS, keptTabs, parkReplaced, stableOrder, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
@@ -405,7 +405,12 @@ export function ChatStage() {
   const { held } = useBotWeb()
   const hold = heldIds(st.items, held)
   const streams = useMemo(() => streamPanes(ids, front), [ids.join('|'), front]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id) || i.id === floating) // item order is stable: React never moves a mounted page's node (that would reload it)
+  const park = useRef<{ items: StageItem[]; parked: StageItem[] }>({ items: st.items, parked: [] })
+  if (park.current.items !== st.items) park.current = { items: st.items, parked: parkReplaced(park.current.parked, park.current.items, st.items, (i) => !!tabKindOf(i.kind)?.keepReplaced) }
+  const order = useRef<string[]>([])
+  const byId = new Map([...st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id) || i.id === floating), ...park.current.parked].map((i) => [i.id, i]))
+  order.current = stableOrder(order.current, [...byId.keys()])
+  const mounted = order.current.map((id) => byId.get(id)!) // first-drawn order: React never moves a mounted view's node (that would reload a page, or reset a scroll)
 
   const divide = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -522,6 +527,8 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   const host = useFloat().host
   const hidden = slot < 0 && !floating
   const count = floating ? 1 : panes // the floating preview is a pane of one
+  const left = useRef(false) // it has been behind another: coming back is instant, not a fade in from blank
+  if (hidden) left.current = true
   const parentLive = useViewActive()
   const props: TabViewProps = useMemo(() => ({
     tab: item, focused, close: () => close(item.id),
@@ -539,7 +546,7 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   const b = grid ? paneBox(rect!) : null
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
   const el = (
-    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind}
+    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind} data-seen={left.current || undefined}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} tabIndex={-1} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...b?.style }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>

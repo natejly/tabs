@@ -64,7 +64,7 @@ function Frame({ sessionId, id, title, fill, onGone }: { sessionId: string; id: 
       const cs = getComputedStyle(el)
       const theme = canvasTheme((v) => cs.getPropertyValue(v), el.closest<HTMLElement>('[data-theme]')?.dataset.theme === 'dark')
       setScheme(theme.scheme)
-      el.contentWindow?.postMessage({ t: 'canvas-theme', ...theme }, '*')
+      el.contentWindow?.postMessage({ t: 'canvas-theme', ...theme, ...(fill ? {} : { inplace: true }) }, '*')
     }
     const onLoad = () => { send(); setLoaded(true) }
     const onMsg = (e: MessageEvent) => {
@@ -79,7 +79,7 @@ function Frame({ sessionId, id, title, fill, onGone }: { sessionId: string; id: 
     el.addEventListener('load', onLoad)
     window.addEventListener('message', onMsg)
     return () => { mo.disconnect(); el.removeEventListener('load', onLoad); window.removeEventListener('message', onMsg) }
-  }, [src, id])
+  }, [src, id, fill])
   if (fail) return <p className="hint cm-page-note" role="alert">{t('Could not load this page.')} <Button size="sm" variant="ghost" onClick={() => setN((v) => v + 1)}>{t('Retry')}</Button></p>
   // Hidden until loaded: before the theme arrives a dark app would flash the page white.
   return src ? <iframe ref={frame} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} style={{ height: fill ? '100%' : h, colorScheme: scheme, opacity: loaded ? 1 : 0 }} />

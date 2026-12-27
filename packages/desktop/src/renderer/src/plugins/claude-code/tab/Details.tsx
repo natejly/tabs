@@ -6,16 +6,18 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { emit, on } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Banner, Button, Dialog, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
+import { Banner, Button, Dialog, MenuTrigger, Select, Skeleton, Tip, type MenuEntry, type SelectOption } from '../../../ui'
 import { Combobox } from '../../../ui/Select' // the new one: grouped SelectOption rows, not the legacy string list
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
+import { prsOf } from './prState'
 import { useFilesHere } from '../useCodeMachines'
 import { tabApi } from './api'
 import { handChoices, splitLineage } from './orchestration'
 import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
 import { gitPr, gitPush, gitState } from './gitCommands'
+import { sessionReads } from './readCache'
 import { CommitSheet, final } from './CommitSheet'
 import { SessionRepos } from './SessionRepos'
 import { ConfirmRun } from './ConfirmRun'
@@ -45,6 +47,7 @@ import '../../../components/planbars.css'
  * Translated to Boathouse tokens and icons; the data comes from the plugin's own routes (routes.details.ts).
  */
 const SERVER_PAGE = 4
+const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const PANEL_KEY = 'boathouse.cc.details'
 
 /** Open unless the owner closed it (their choice is saved). Whether the frame has room for it beside the transcript is the tab's layout rule (DETAILS_MIN), not the window's: a 1000px window with a roomy tab still shows it. */
@@ -63,12 +66,14 @@ function Section({ title, label, children, actions }: { title?: string; label: s
   )
 }
 
-export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalBusy }: { children?: ReactNode; s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
+const detailsReads = sessionReads<Awaited<ReturnType<typeof detailsApi.get>>>(), gitReads = sessionReads<Awaited<ReturnType<typeof gitState>>>(), lineageReads = sessionReads<Awaited<ReturnType<typeof detailsApi.lineage>>>() // the panel reopens with what it last showed, then refreshes
+
+export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal, goalBusy }: { children?: ReactNode; /** The buttons that open this session's views. */ views?: ReactNode; s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
   const id = s.id
-  const det = usePoll(() => detailsApi.get(id), 60_000, id) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
-  const git = usePoll(() => gitState(id).catch(() => null), 60_000, id)
+  const det = usePoll(() => detailsApi.get(id), 60_000, id, { store: detailsReads }) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
+  const git = usePoll(() => gitState(id).catch(() => null), 60_000, id, { store: gitReads })
   const ports = usePoll(() => detailsApi.ports(id).catch(() => [] as ServerPort[]), 3000, id) // polled only while this panel is mounted: the server scans nothing otherwise
-  const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id)
+  const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id, { store: lineageReads })
   const scripts = usePoll(() => (devMode ? viewApi.scripts(id) : Promise.resolve(null)), null, `${id}:${devMode}`)
   const actions = usePoll(() => viewApi.actions(id).catch(() => null), 4000, id) // .tabs/project.json, and the servers its actions started
   const [runAct, setRunAct] = useState<ProjectAction | null>(null)
@@ -176,16 +181,17 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
   const hasWorkspace = !!d
   const showVc = !!d?.branch
   const stateLabel = d ? '' : det.err ? 'Details could not be read.' : ''
+  const hand = choices.length > 0 && <div className="dp-pick" data-testid="dp-hand"><Select label={t('Hand to…')} value="" options={[{ value: '', label: t('Hand to…') }, ...choices]} onChange={(v) => { if (v) void shareWith('add', v) }} /></div>
   return (
     <aside className="dp" data-area ref={panel} data-testid="code-details" aria-label={t('Session details')}>
       <div className="dp-card">
         {children && <div className="dp-sec dp-session">{children}</div>}
-        {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || t('Loading…')}</p></div>}
+        {!d && <div className={`dp-sec dp-loading${s.vcs !== 'none' ? ' git' : ''}`} role="status" aria-label={stateLabel || t('Loading')}>{stateLabel ? <p className="dp-empty">{stateLabel}</p> : <Skeleton lines={3} />}</div>}
 
         {hasWorkspace && (
           <Section label={t('workspace')}>
-            <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
-              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} tip={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
+            <div className="dp-row static" data-testid="dp-folder"><Icon name="folder" /><Tip label={d.cwd}><span className="dp-label truncate" tabIndex={0}>{base(d.cwd)}</span></Tip>
+              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} tip={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="popout" /></Button>}
             </div>
             <SessionRepos s={s} />
             {actionMenu.length > 0 && (
@@ -258,19 +264,36 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
           </Section>
         )}
 
-        {hasWorkspace && (
+        {hasWorkspace && <MachineLoad sessionId={id} machineId={s.machineId} />}
+
+        {hasWorkspace && s.vcs !== 'none' && (
           <div className="dp-sec">
-            <MachineLoad sessionId={id} machineId={s.machineId} />
-            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} tip={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
+            <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} tip={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
-            <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
           </div>
         )}
 
+        {views && <div className="dp-sec dp-views">{views}</div>}
+
         <GoalSection goal={goal} last={s.lastGoal} busy={goalBusy} onSet={onGoal} />
 
-        {showVc && <Section label={t('pull-requests')} title={t('Pull requests')}><PullRequests s={s} /></Section>}
-        <Section label={t('linked-issues')} title={t('Linked items')}><LinkedIssues s={s} /></Section>
+        {(showVc || prsOf(s).length > 0) && <PullRequests s={s} />}
+        <LinkedIssues s={s} />
+
+        <section className="dp-sec" aria-labelledby="dp-h-shared">
+          <div className="dp-head"><h3 id="dp-h-shared">{t('Shared with')}</h3>{!shared.length && hand}</div>
+          <ul className="dp-chips" data-testid="dp-shared">
+            {shared.map((b) => (
+              <li key={b} className="dp-chip" data-testid="dp-bot">
+                <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">{t('home')}</span>}
+                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} tip={b === s.agentId && shared.length > 1 ? t('Remove. Another Bot becomes the home.') : t('Remove')} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
+              </li>
+            ))}
+            {!shared.length && !choices.length && <li className="dp-empty">{t('No Bot has joined.')}</li>}
+          </ul>
+          {shared.length > 0 && hand}
+          {!showVc && note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status">{note.text}</p>}
+        </section>
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}
@@ -285,22 +308,6 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
             <Tasks tasks={s.tasks ?? []} onStop={stopTask} defaultOpen />
           </Section>
         )}
-
-        {isClaude(s) && <CcDetails s={s} />}
-
-        <Section label={t('shared')} title={t('Shared with')}>
-          <ul className="dp-chips" data-testid="dp-shared">
-            {shared.map((b) => (
-              <li key={b} className="dp-chip" data-testid="dp-bot">
-                <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">{t('home')}</span>}
-                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} tip={b === s.agentId && shared.length > 1 ? t('Remove. Another Bot becomes the home.') : t('Remove')} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
-              </li>
-            ))}
-            {!shared.length && <li className="dp-empty">{t('No Bot has joined.')}</li>}
-          </ul>
-          {choices.length > 0 && <div className="dp-pick" data-testid="dp-hand"><Select label={t('Hand to…')} value="" options={[{ value: '', label: t('Hand to…') }, ...choices]} onChange={(v) => { if (v) void shareWith('add', v) }} /></div>}
-          {!showVc && note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status">{note.text}</p>}
-        </Section>
 
         {helpers.length > 0 && (
           <Section label={t('helpers')} title={t('Helpers')}>
@@ -325,13 +332,14 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
             </MenuTrigger>
           </Section>
         )}
-        {isActive(s) && (
-          <Section label={t('end')}>
-            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" tip={t('Stops its process. History stays.')} onClick={() => void ender.end([s])}>{t('End session')}</Button>
-            {ender.dialog}
-          </Section>
-        )}
+        {(isClaude(s) || hasWorkspace) && <CcDetails s={s} extra={hasWorkspace ? <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} /> : undefined} />}
       </div>
+      {isActive(s) && (
+        <section className="dp-end-sec" aria-label={t('End')}>
+          <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" tip={t('Stops its process. History stays.')} onClick={() => void ender.end([s])}>{t('End session')}</Button>
+          {ender.dialog}
+        </section>
+      )}
       {sheet && <CommitSheet id={id} title={s.title} onClose={() => setSheet(false)} onDone={(text, ok) => { setNote({ ok, text }); refresh(); emit('code:update', { sessionId: id }) }} />}
       {runAct && (
         <Dialog title={`Run ${runAct.name}?`} size="md" onClose={() => setRunAct(null)} footer={<><Button variant="ghost" onClick={() => setRunAct(null)}>{t('Cancel')}</Button><Button variant="primary" icon="play" loading={busy === 'action'} onClick={() => void runAction()}>{t('Run')}</Button></>}>

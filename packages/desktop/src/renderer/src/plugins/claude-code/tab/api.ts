@@ -33,6 +33,8 @@ export const tabApi = {
   /** Is the folder still there? (Check again.) */
   folder: (id: string) => req<{ gone: boolean; cwd: string }>('GET', `${B}/${encodeURIComponent(id)}/folder`),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
+  /** Give the session to another Bot: it joins and becomes the home, the sender leaves. */
+  rehome: (id: string, botId: string, from: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/rehome`, { botId, from }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
   /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
   plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),

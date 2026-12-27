@@ -43,6 +43,7 @@ import { emit, on } from '../../../lib/bus'
 import { TurnRail } from './TurnRail'
 import { activeMark, turnMarks } from './turnMarks'
 import { keepScroll, keptScroll } from './viewKeep'
+import { rowInView, seekRow } from './scrollAnchor'
 import { CodingFind } from './CodingFind'
 import { FindTarget } from './FindTarget'
 import { holder } from './findRows'
@@ -193,8 +194,16 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     if (!el || !k) return
     stick.current = k.follow; pinned.current = performance.now()
     el.scrollTop = k.follow ? el.scrollHeight : k.top
+    if (!k.follow) seekRow(el, k)
     lastTop.current = el.scrollTop // the clamped value, or the first scroll event would read as the reader moving up
+    if (k.follow) return
+    const raf = requestAnimationFrame(() => { if (!stick.current && seekRow(el, k)) lastTop.current = el.scrollTop }) // again once the rows around it have their real heights
+    return () => cancelAnimationFrame(raf)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on mount
+  useLayoutEffect(() => { // closing: note the row in view, while the lane is still there to measure
+    const el = box.current
+    return () => { if (el && sessionId && !stick.current) keepScroll(sessionId, el.scrollTop, false, rowInView(el)) }
+  }, [sessionId])
   useLayoutEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length]) // before paint: the window dropping old rows above moves the box (scroll anchoring); pinned at once, that is not the reader
   useEffect(() => { // the running-status row under the transcript shrinks the box, and a live row or a streamed result grows the lane without a new row: keep the foot in view while following
     const el = box.current
