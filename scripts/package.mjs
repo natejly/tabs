@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
 import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
+import { stageHelpers } from './native-helpers.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -74,10 +75,7 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 if (mac) run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // macOS arm64 only (Linux ships without the local speech and model binaries): whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-render', 'boathouse-snap', 'boathouse-apple-speech', 'boathouse-ptt', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
-  const src = resolve(root, 'packages/desktop/resources/native', bin)
-  if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
-}
+stageHelpers(resolve(root, 'packages/desktop/resources/native'), `${stage}/bin`) // built by the desktop build; signed with the app via Resources/bin
 // The dev-only "same user is enough" switch must never ship: strip it from the staged helper before electron-builder signs it, and fail if it is still there.
 const cuaPlist = `${stage}/bin/Boathouse Computer Use.app/Contents/Info.plist`
 if (existsSync(cuaPlist)) {
@@ -120,7 +118,7 @@ if (mac && env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
   for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
   run('codesign', ['--verify', '--deep', '--strict', app])
 }
-// The standalone `tabs` command for packaging/install.sh and the Homebrew cask: the same bundle the app carries, with its checksum. Release assets are published by hand (docs/cli.md).
+// The standalone `tabs` command for packaging/install.sh and the Homebrew cask: the same bundle the app carries, with its checksum. release.yml attaches both to the release (docs/cli.md).
 const rel = resolve(root, 'packages/desktop/release')
 copyFileSync(`${stage}/tabs/tabs.mjs`, `${rel}/tabs-cli.mjs`)
 writeFileSync(`${rel}/tabs-cli.mjs.sha256`, `${createHash('sha256').update(readFileSync(`${rel}/tabs-cli.mjs`)).digest('hex')}  tabs-cli.mjs\n`)

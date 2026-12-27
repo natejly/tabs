@@ -70,6 +70,13 @@ for (const f of changed) {
 const hosted = 'scripts/hosted-setup.test.mjs'
 if (touched.some((f) => f.startsWith('packaging/hosted/')) && existsSync(hosted) && !scriptTests.includes(hosted)) scriptTests.push(hosted)
 
+// A workflow is checked by this file only: nothing else notices a guard or a setting that went missing.
+const workflows = 'scripts/workflows.test.mjs'
+if (touched.some((f) => f.startsWith('.github/workflows/')) && existsSync(workflows) && !scriptTests.includes(workflows)) scriptTests.push(workflows)
+// What a release holds, and the name of its update feed, also depend on these: another electron-builder version can change both.
+const release = 'scripts/release-check.test.mjs'
+if (touched.some((f) => /^(packages\/desktop\/(package\.json|electron-builder\.config\.mjs|scripts\/build-sck\.mjs)|scripts\/(package|native-helpers)\.mjs)$/.test(f)) && existsSync(release) && !scriptTests.includes(release)) scriptTests.push(release)
+
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`
 const hasSpec = existsSync(spec)
 console.log(`scoped QA vs ${base} (${mb.slice(0, 8)}), ${changed.size} changed files, slug "${slug}"`)
