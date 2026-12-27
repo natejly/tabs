@@ -4445,6 +4445,7 @@
   "The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.": "The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.",
   "The app tried to navigate away, so its view was stopped.": "The app tried to navigate away, so its view was stopped.",
   "The assist overlay answers questions it hears from the other side.": "The assist overlay answers questions it hears from the other side.",
+  "The backup failed.": "The backup failed.",
   "The base set for this project": "The base set for this project",
   "The bot's screen": "The bot's screen",
   "The capture shrinks into the draft.": "The capture shrinks into the draft.",
@@ -5301,6 +5302,7 @@
   "open the sign-in page": "open the sign-in page",
   "opened": "opened",
   "or download it from libreoffice.org. Linux:": "or download it from libreoffice.org. Linux:",
+  "over 2 GB": "over 2 GB",
   "owner/repo": "owner/repo",
   "owner/repo, a git URL or a folder": "owner/repo, a git URL or a folder",
   "paired but has not connected. On that computer,": "paired but has not connected. On that computer,",
@@ -5472,6 +5474,10 @@
   "{n} downloads are in progress": {
     "one": "A download is in progress",
     "other": "{n} downloads are in progress"
+  },
+  "{n} files left out": {
+    "one": "{n} file left out",
+    "other": "{n} files left out"
   },
   "{n} files{v2}": {
     "one": "{n} file{v2}",
