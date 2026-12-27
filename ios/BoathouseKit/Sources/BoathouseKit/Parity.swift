@@ -234,8 +234,9 @@ public enum RoutineText {
         return ago
     }
 
-    /// The run a "Run now" tap started: the one the log did not have before. By id, not by time: the phone's clock may be off from the server's.
-    public static func started(_ runs: [RoutineRun], known: Set<String>) -> RoutineRun? { runs.first { !known.contains($0.id) } }
+    /// The run a "Run now" tap started: the oldest one the log did not have before. The log is newest first, and a webhook or the schedule can start another meanwhile.
+    /// By id, not by time: the phone's clock may be off from the server's.
+    public static func started(_ runs: [RoutineRun], known: Set<String>) -> RoutineRun? { runs.last { !known.contains($0.id) } }
 
     /// How a run ended: "Done", "Failed: No plan".
     public static func finished(_ run: RoutineRun) -> String {

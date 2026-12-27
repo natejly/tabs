@@ -21,6 +21,8 @@ struct Credentials: Codable, Equatable {
     var meshOrigin: Bool? = nil
     /// The owner's main server, as that server reports it.
     var main: Bool? = nil
+    /// The same server, also after it moved to another of its addresses.
+    func isSameServer(as other: Credentials) -> Bool { url == other.url || (serverId != nil && serverId == other.serverId) }
     var displayName: String {
         // A bare tailnet name ("nates-macbook-pro.tail912433.ts.net") reads as its first label.
         let host = url.host.map { $0.hasSuffix(".ts.net") ? String($0.split(separator: ".").first ?? "") : $0 }
