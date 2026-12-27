@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
+    "./datalock": "./src/datalock.ts",
     "./clishim": "./src/clishim.ts",
     "./browsershim": "./src/browsershim.ts",
     "./joinlink": "./src/joinlink.ts",
