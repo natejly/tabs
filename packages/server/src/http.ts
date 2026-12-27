@@ -180,10 +180,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   const cliRefused = (c: Context) => { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
+  /** The refusal of a limited token (pairing `scope`) for a route its scope does not open; undefined = go on. */
+  const outOfScope = (c: Context, p: Principal) => {
+    const path = new URL(c.req.url).pathname
+    if (scopeAllows(ctx, p, path, c.req.method)) return undefined
+    ctx.audit.log('scope_denied', undefined, { path, scope: p.scope })
+    return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+  }
   app.use('/api/*', async (c, next) => {
     const p = relayedAsPhone(authenticate(bearer(c)), c)
     if (!p) return deny(c)
-    if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
+    const no = outOfScope(c, p); if (no) return no
     // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
     if (isCli(p) && (c.req.path !== new URL(c.req.url).pathname || !cliMayCall(c.req.method, new URL(c.req.url).pathname))) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
     pc(c).set('principal', p)
@@ -212,7 +219,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('eventsToken', presented)
     const p = relayedAsPhone(authenticate(presented), c)
     if (!p) return deny(c)
-    if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+    const no = outOfScope(c, p); if (no) return no
     if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
     pc(c).set('principal', p)
     await actAs(p, next)
@@ -526,6 +533,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     app.use(path, async (c, next) => {
       const p = relayedAsPhone(authenticate(bearer(c)), c)
       if (!p) return deny(c)
+      const no = outOfScope(c, p); if (no) return no // for the ones outside /api
       if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed
       pc(c).set('principal', p)
       await actAs(p, next)

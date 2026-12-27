@@ -110,6 +110,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. `touch: false` is a stream's periodic re-check: answer the same, but slide no expiry and record no last-seen. */
   /** Paths a limited paired device (a code's `scope`) may reach: scope name -> path prefixes (an exact path or a prefix ending in `/`). A scoped token is refused everywhere else, owner grant or not. */
   principalScopes?: Record<string, readonly string[]>
+  /**
+   * Closed scopes: scope name -> every route a paired device with that scope may call, as 'METHOD /path' with no patterns. Everything else is refused, also a route added later, a longer path, and what every other scope may reach.
+   * The first plugin that declares a scope here owns it: what others say about it, here or in `principalScopes`, is ignored.
+   */
+  closedScopes?: Record<string, readonly string[]>
   principal?(ctx: Ctx, token: string, opts?: { touch?: boolean }): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
