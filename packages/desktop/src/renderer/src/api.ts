@@ -627,6 +627,7 @@ export const api = {
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
   defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
   setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
+  refreshClaudeModels: () => req<ClaudePlanStatus>('POST', '/api/claude-plan/models/refresh'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; viaCodex?: boolean; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
