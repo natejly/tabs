@@ -76,13 +76,13 @@ test('the snapshot carries fields as its own list, honours requires, keeps the o
   assert.deepEqual(h.snapshot().fields, [])
 })
 
-const MARK = '<textarea data-dictate="true" aria-label="Message" rows="1" placeholder="p"></textarea>'
+const MARK = '<textarea data-dictate="true" aria-label="Message" rows="1" aria-description="p" placeholder="p"></textarea>' // aria-description is always the whole placeholder, which the box may cut (70806abe6)
 const props = { rich: false, value: '', onText() {}, onCaret() {}, onKeyDown() {}, onPaste() {}, ariaLabel: 'Message', placeholder: 'p' }
 const field = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ComposerField, { ...props, ...extra }))
 
 test('ComposerField without a contribution renders the bare textarea as before', () => {
   assert.equal(field(), MARK)
-  assert.equal(field({ editing: true, ariaControls: 'l' }), '<textarea data-dictate="true" aria-label="Message" aria-controls="l" rows="1" data-editing="" placeholder="p"></textarea>')
+  assert.equal(field({ editing: true, ariaControls: 'l' }), '<textarea data-dictate="true" aria-label="Message" aria-controls="l" rows="1" aria-description="p" data-editing="" placeholder="p"></textarea>')
 })
 
 test('ComposerField with a textarea overlay wraps the textarea and draws the overlay beside it', async () => {

@@ -18,8 +18,8 @@ export function dropEmojiEcho(ctx: Ctx, agentId: string, ownerMsgId: string): vo
 export const reactTools: ToolDef[] = [
   {
     name: 'react',
-    description: 'React to one of the owner\'s messages with an emoji instead of a text reply. A reaction is a complete reply: send no text with it. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.',
-    properties: { emoji: { type: 'string', enum: [...REACTION_EMOJI], description: 'The reaction' }, message_id: S('Optional: an earlier owner message id (default: the one this turn answers)') },
+    description: 'React to one of the owner\'s messages with an emoji. When their message only acknowledges (thanks, ok, 👍), react instead of replying: a reaction is a complete reply, so send no text with it. Alongside a reply, do it sparingly, never on every message.',
+    properties: { emoji: { type: 'string', enum: [...REACTION_EMOJI], description: 'The reaction' }, message_id: S('An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)') },
     required: ['emoji'],
     parentOnly: true,
     when: (_c, a) => a.kind === 'bot',
@@ -38,8 +38,8 @@ export const reactTools: ToolDef[] = [
   },
   {
     name: 'reply_to',
-    description: 'Make the rest of this turn\'s text a reply to an earlier message, not the one you are answering. Use it when the owner sent several things and you are answering an older one. message_id is the id from its <msg> tag.',
-    properties: { message_id: S('Entry id of the message to reply to') },
+    description: 'Make the rest of this turn\'s text a reply to an earlier message: for when the owner sent several things and you are answering an older one.',
+    properties: { message_id: S('The id in that message\'s <msg> tag') },
     required: ['message_id'],
     parentOnly: true,
     when: (_c, a) => a.kind === 'bot',

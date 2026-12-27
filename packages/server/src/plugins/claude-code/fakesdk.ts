@@ -1,6 +1,10 @@
 // Test helper (not a test file): a scripted stand-in for the SDK's query().
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
+import { TEST_BIN, TEST_HOME } from '../codex-cli/cli.js'
 import { env as runnerEnv, timing } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, type Rec } from './store.js'
 
@@ -83,6 +87,18 @@ export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: {
     return f.asQuery()
   }) as never
   return { fakes, reports, restore: () => void (runnerEnv.query = orig, runnerEnv.report = origReport, runnerEnv.resolveCli = origCli) }
+}
+
+/** Codex for a test: the scripted fake CLI in a temp home (or, with `missing`, none at all), whatever this computer has installed or signed in to. Returns the undo. */
+export function fakeCodex(o: { missing?: boolean } = {}): () => void {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-codex-'))
+  const vars: Record<string, string> = { [TEST_BIN]: o.missing ? path.join(home, 'codex') : path.join(import.meta.dirname, '../codex-cli/fakecodex.mjs'), [TEST_HOME]: home }
+  const saved = Object.keys(vars).map((k) => [k, process.env[k]] as const)
+  Object.assign(process.env, vars)
+  return () => {
+    for (const [k, v] of saved) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 }
 
 // ---- scripted messages ----
