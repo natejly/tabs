@@ -5,7 +5,7 @@ import { optNum, S } from './types.js'
 export const RANGE_PROPS = {
   from: { type: 'number', description: 'First line (1-based)' },
   to: { type: 'number', description: 'Last line (inclusive)' },
-  heading: S('Read only the section under this heading (markdown "#" or html <h1>-<h6>); matched case-insensitively'),
+  heading: S('Read only the section under this heading (markdown "#" or html <h1>-<h6>), any case'),
 }
 
 /** `pages` like "3" or "1-5" (1-based), as host_read_pdf and attachment_read. */

@@ -224,6 +224,18 @@ export class Triggers {
   }
   stop(): void {
     for (const id of [...this.timers.keys()]) this.disarm(id)
+    for (const end of [...this.waits]) end()
+  }
+  /** Retries waiting their turn: each entry ends its wait early. */
+  private waits = new Set<() => void>()
+  /** Waits out a retry's delay. False = the app closed first. */
+  private pause(ms: number): Promise<boolean> {
+    return new Promise((res) => {
+      const end = (ranOut: boolean): void => { clearTimeout(t); this.waits.delete(closed); res(ranOut) }
+      const closed = (): void => end(false)
+      const t = setTimeout(() => end(true), ms)
+      this.waits.add(closed)
+    })
   }
 
   /** The 60 s tick (and boot): arm `once` routines that came into range, run ones missed by under an hour, reject older ones. */
@@ -571,7 +583,7 @@ export class Triggers {
       this.running.add(r.id) // a once routine's tick must not read the started-but-unfinished run as dead and close it
       const wait = this.retryMs * RETRY_STEPS[attempt]!
       setResume(ctx, r.id, r.agentId, this.now() + wait) // kept on disk: if the app closes during the wait, the tick runs it after the restart
-      await new Promise((res) => setTimeout(res, wait))
+      if (!(await this.pause(wait))) return void this.running.delete(r.id) // closing: the database may be gone, so touch nothing; what was kept above is the retry
       setResume(ctx, r.id, r.agentId, undefined)
       const again = ctx.scheduler.get(r.id) as Stored | undefined
       if (again && again.state === 'active' && !ctx.settings.get().halted) {

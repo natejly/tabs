@@ -25,8 +25,8 @@ export const outputTools: ToolDef[] = [
   {
     name: 'output_read',
     readOnly: true,
-    description: 'Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset (characters, 8000 per read) or query to find lines containing some text.',
-    properties: { id: S('The output id from the cut-off message'), offset: { type: 'number', description: 'Start position in characters (default 0)' }, limit: { type: 'number', description: 'Characters to read (default 8000, at most the spill size)' }, query: S('Plain text (not a regex): return matching lines with line numbers instead') },
+    description: 'Read more of a long tool result that was cut short, by offset or by query.',
+    properties: { id: S('The id in the cut-off message'), offset: { type: 'number', description: 'Start position in characters (default 0)' }, limit: { type: 'number', description: 'Characters to read (default 8000, at most the spill size)' }, query: S('Plain text (not a regex): the lines that contain it, numbered') },
     required: ['id'],
     summary: (i) => `Read output ${i.id}`,
     async run(i, c) {
