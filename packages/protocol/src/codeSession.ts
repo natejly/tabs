@@ -137,6 +137,8 @@ export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachK
 export type CodeMediaKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'file'
 /** A file the agent sent, kept in the session's media folder. `id` is a server-made name (`<16 hex>.<ext>`), never a path. */
 export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; mime: string; size: number; /** A page's visible words, capped: what find in thread matches. */ text?: string; /** The agent's own HTML page (html_render): shown live in a sandbox. Stored and served as plain text, so a client that ignores this shows a file. */ page?: true }
+/** An html_render page with its pictures inside, in bytes: the most the server keeps and the desktop's sandbox runs (main/canvas.ts). */
+export const CODE_PAGE_BYTES = 10 * 1024 * 1024
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
 export const CODE_ATTACH_LIMITS = { fileBytes: 50 * 1024 * 1024, textBytes: 256 * 1024, pdfBytes: 10 * 1024 * 1024, perMessage: 100, messageBytes: 20 * 1024 * 1024, messageFileBytes: 200 * 1024 * 1024, perSession: 300, sessionBytes: 512 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
