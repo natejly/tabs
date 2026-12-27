@@ -95,6 +95,8 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
+    /// Routines a "Run now" tap is following. Here, not in the card: the run outlives the page it was started from.
+    var runningRoutines: Set<String> = []
     var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
@@ -1229,7 +1231,8 @@ final class AppState {
     func show(_ message: String) {
         let message = Visibility.errorText(message)
         toast = message
-        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
+        let seconds = max(3, Double(message.count) / 20) // long enough to read
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); if toast == message { toast = nil } }
     }
 
     // MARK: lookups

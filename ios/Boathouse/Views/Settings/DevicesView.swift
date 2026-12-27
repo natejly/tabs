@@ -9,10 +9,13 @@ struct DevicesView: View {
     @State private var revoking: Device?
     @State private var renaming: Device?
     @State private var newName = ""
+    /// Shown in the list: a second alert is lost while the Rename alert closes, and a toast sits behind this sheet.
+    @State private var renameError: String?
     @State private var error: String?
 
     var body: some View {
         Form {
+            if let renameError { Text(renameError).font(.footnote).foregroundStyle(Theme.bad) }
             Section {
                 ForEach(devices) { d in
                     HStack {
@@ -24,7 +27,7 @@ struct DevicesView: View {
                     }
                     .swipeActions {
                         if d.revocable && d.id != myId && d.kind != "home" { Button("Revoke", role: .destructive) { revoking = d } }
-                        if state.isOwner { Button("Rename") { newName = d.label; renaming = d } }
+                        if state.isOwner && state.canWrite { Button("Rename") { newName = d.label; renaming = d } }
                     }
                 }
             } header: { Text("Devices") } footer: { Text((state.isOwner ? "Swipe a device to rename or revoke it." : "Swipe a device to revoke it.") + " The home computer cannot be revoked from here.") }
@@ -57,7 +60,10 @@ struct DevicesView: View {
 
     private func rename(_ d: Device) async {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if await state.attempt({ try await state.api?.renameDevice(d.id, name: name.isEmpty ? nil : String(name.prefix(60))) }) { await load() }
+        guard let api = state.api else { return }
+        renameError = nil
+        do { try await api.renameDevice(d.id, name: name.isEmpty ? nil : String(name.prefix(60))) } catch { renameError = "Not renamed. \(OwnerOnly.text(error, doing: "rename it"))"; return }
+        await load()
     }
 
     private func revoke(_ d: Device) async {

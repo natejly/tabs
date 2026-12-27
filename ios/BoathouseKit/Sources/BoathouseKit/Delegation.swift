@@ -276,9 +276,11 @@ public struct MissionCreate: Codable, Equatable, Sendable {
 public enum OwnerOnly {
     /// Run on the server. `--phone` matters: the server refuses to pair a phone with a code not minted for one.
     public static let command = "pnpm pair --owner --phone"
+    /// How `limited` starts. `Visibility.errorText` lets a text that starts like this through whole: it is ours, and longer than a server error may be.
+    static let opening = "This phone has limited access"
     /// Under a control this phone's token can never use.
     public static func limited(_ what: String) -> String {
-        "This phone has limited access, so it can't \(what). Run `\(command)` on the server, then pair this phone again with that code to get full control."
+        "\(opening), so it can't \(what). Run `\(command)` on the server, then pair this phone again with that code to get full control."
     }
     /// Only the server's plain "owner only" refusals. Any other 403 says what to do in its own words (a switch to turn on, everything is stopped), so it is not replaced.
     public static func message(_ e: Error, doing what: String = "do that") -> String? {

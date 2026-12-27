@@ -217,9 +217,12 @@ public enum RoutineText {
         return "in \(Int(diff / 86400)) d"
     }
 
+    /// The outcome of the last run. Nil while a newer run is going: the server moves `lastRunAt` at the start and `lastResult` at the end, so in between the two belong to different runs.
+    private static func result(_ r: Routine) -> RoutineResult? { r.lastResult.flatMap { $0.at >= (r.lastRunAt ?? 0) ? $0 : nil } }
+
     /// Why the last run failed, in the server's words.
     public static func failure(_ r: Routine) -> String? {
-        guard let l = r.lastResult, l.outcome == "error", let t = l.text, !t.isEmpty else { return nil }
+        guard let l = result(r), l.outcome == "error", let t = l.text, !t.isEmpty else { return nil }
         return t
     }
 
@@ -227,8 +230,19 @@ public enum RoutineText {
         guard let last = r.lastRunAt else { return "Never run" }
         let diff = (now - last) / 1000
         let ago = diff < 60 ? "< 1 min ago" : diff < 3600 ? "\(Int(diff / 60)) min ago" : diff < 86400 ? "\(Int(diff / 3600)) hr ago" : "\(Int(diff / 86400)) d ago"
-        if let outcome = r.lastResult?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
+        if let outcome = result(r)?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
         return ago
+    }
+
+    /// The run a "Run now" tap started: the one the log did not have before. By id, not by time: the phone's clock may be off from the server's.
+    public static func started(_ runs: [RoutineRun], known: Set<String>) -> RoutineRun? { runs.first { !known.contains($0.id) } }
+
+    /// How a run ended: "Done", "Failed: No plan".
+    public static func finished(_ run: RoutineRun) -> String {
+        let what: String
+        switch run.status { case "ok": what = "Done"; case "queued": what = "Queued"; case "skipped": what = "Skipped"; default: what = "Failed" }
+        guard let s = run.summary, !s.isEmpty else { return what }
+        return "\(what): \(s)"
     }
 }
 

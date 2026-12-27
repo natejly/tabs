@@ -44,6 +44,11 @@ final class DelegationTests: XCTestCase {
         XCTAssertNil(OwnerOnly.message(APIError.server(status: 500, message: "x")))
         XCTAssertTrue(OwnerOnly.command.contains("--phone")) // the server refuses to pair a phone with a code minted without it
         XCTAssertTrue(OwnerOnly.limited("rename it").contains(OwnerOnly.command))
+        // every toast goes through errorText, which hides long texts: ours must come out whole
+        for what in ["do that", "change this setting", "start a fresh conversation"] {
+            XCTAssertEqual(Visibility.errorText(OwnerOnly.limited(what)), OwnerOnly.limited(what))
+        }
+        XCTAssertEqual(Visibility.errorText(String(repeating: "x", count: 161)), "Something went wrong.")
         // a refusal that says what to do is shown as it is, not as "pair again"
         for said in ["Turn on \"Let a paired phone review code\" in Claude Code settings to read diffs and files here", "Everything is halted"] {
             XCTAssertEqual(OwnerOnly.text(APIError.server(status: 403, message: said)), said)

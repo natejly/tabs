@@ -726,6 +726,13 @@ extension TaskItem {
 }
 
 public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var at: Double; public var outcome: String; public var text: String? }
+/// One entry of GET /api/routines/:id/runs. `status`: running, ok, queued, failed or skipped.
+public struct RoutineRun: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var startedAt: Double
+    public var status: String
+    public var summary: String?
+}
 public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var agentId: String

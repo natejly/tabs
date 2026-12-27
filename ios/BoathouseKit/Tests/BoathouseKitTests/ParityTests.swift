@@ -49,6 +49,22 @@ final class ParityTests: XCTestCase {
         XCTAssertNil(RoutineText.failure(p))
     }
 
+    /// A run that has started but not ended: yesterday's error is not this run's.
+    func testAnOldResultIsNotShownForANewerRun() throws {
+        let now = 1_798_281_780_000.0
+        let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","state":"active","lastRunAt":1798281750000,"lastResult":{"at":1798195380000,"outcome":"error","text":"No plan"}}"#)
+        XCTAssertEqual(RoutineText.lastText(r, now: now), "< 1 min ago")
+        XCTAssertNil(RoutineText.failure(r))
+    }
+
+    func testRunNowFollowsTheRunItStarted() throws {
+        let runs = try dec([RoutineRun].self, #"[{"id":"new","startedAt":9,"endedAt":10,"status":"failed","summary":"No plan"},{"id":"old","startedAt":1,"status":"ok"}]"#)
+        XCTAssertEqual(RoutineText.started(runs, known: ["old"])?.id, "new")
+        XCTAssertNil(RoutineText.started(runs, known: ["old", "new"]))
+        XCTAssertEqual(RoutineText.finished(runs[0]), "Failed: No plan")
+        XCTAssertEqual(RoutineText.finished(runs[1]), "Done")
+    }
+
     // MARK: lists and pages
 
     func testPhoneScreenPagesAreDesktopOrPhoneOnly() {

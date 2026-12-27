@@ -114,7 +114,9 @@ struct RoutineCard: View {
     /// Reload after the toggle: the row draws the routine it was given.
     var changed: () async -> Void = {}
     @State private var expanded = false
-    @State private var running = false
+    /// How the last "Run now" went. In the card: a toast would sit behind the sheet this card is often in.
+    @State private var note: String? = nil
+    private var running: Bool { state.runningRoutines.contains(routine.id) }
     var body: some View {
         let now = Date().timeIntervalSince1970 * 1000
         let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
@@ -144,20 +146,44 @@ struct RoutineCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
+            if running || note != nil { Text(running ? "Running…" : note ?? "").font(.caption).foregroundStyle(Theme.text2) }
             Button { run() } label: { Label("Run now", systemImage: "play").tapTarget() }
-                .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite)
+                .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite || state.halted)
                 .accessibilityLabel("Run \(routine.name) now")
         }
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
     }
 
     private func run() {
-        running = true
+        guard let api = state.api, !running else { return }
+        let id = routine.id
+        note = nil
+        state.runningRoutines.insert(id)
         Task {
-            if await state.attempt({ try await state.api?.runRoutine(routine.id) }) { state.show("\(routine.name) started.") }
-            await changed()
-            running = false
+            note = await follow(api, id)
+            state.runningRoutines.remove(id)
         }
+    }
+
+    /// Starts the routine and watches its run log, like desktop `runNow.ts`: the server answers before it knows whether the run may start.
+    private func follow(_ api: BoathouseAPI, _ id: String) async -> String {
+        let before = try? await api.routineRuns(id)
+        do { try await api.runRoutine(id) } catch { return OwnerOnly.text(error) }
+        await changed()
+        guard let before else { return "Asked to run." }
+        let known = Set(before.map { $0.id }), asked = Date()
+        while Date().timeIntervalSince(asked) < 600 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let runs = try? await api.routineRuns(id) else { continue } // out of reach says nothing about the run
+            guard let run = RoutineText.started(runs, known: known) else {
+                if Date().timeIntervalSince(asked) > 10 { return "Did not start. Check that the Bot is not paused or over its limit." }
+                continue
+            }
+            if run.status == "running" { continue }
+            await changed()
+            return RoutineText.finished(run)
+        }
+        return "Still running."
     }
 
     private func toggle() {
