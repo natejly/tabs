@@ -102,7 +102,7 @@ function restoreFromBackup(dataRoot: string, cause?: unknown): void {
 export interface OpenRules {
   /** A folder without a database is a mistake (a wrong folder, a disk that is not mounted), never a first run. */
   required?: boolean
-  /** A damaged database ends the start with every file as it was. */
+  /** A damaged database ends the start with every file as it was. The copy from before a new version changes the data counts too: it is checked in full (`refuseDamaged` leaves out whether indexes match their tables), and what is wrong with it is wrong with the database. */
   stopOnDamage?: boolean
 }
 const putBack = (dataRoot: string): string => {
@@ -144,7 +144,7 @@ export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; 
   else if (!missing && rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false
   try {
-    return openDbOnce(dataRoot, extra, { id: build, copy: !lost }, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
+    return openDbOnce(dataRoot, extra, { id: build, copy: !lost, stopOnDamage: rules.stopOnDamage }, (e) => { if (isDamaged(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
   } catch (e) {
     if (rules.stopOnDamage && isDamaged(e)) throw damagedError(dataRoot, e)
     if (!restored) throw e
@@ -152,18 +152,18 @@ export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; 
   return openDbOnce(dataRoot, extra, { id: build, copy: false })
 }
 
-function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, build: { id?: string; copy?: boolean } = {}, onFail?: (e: unknown) => void): DB {
+function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, build: { id?: string; copy?: boolean; stopOnDamage?: boolean } = {}, onFail?: (e: unknown) => void): DB {
   const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
   const hadData = !!file && hasBytes(file)
   const db = new Database(file ?? dataRoot)
   try {
     db.pragma('journal_mode = WAL')
     db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
-    if (file && hadData && build.id && build.copy) copyForBuild(db, dataRoot, build.id)
+    if (file && hadData && build.id && build.copy) copyForBuild(db, dataRoot, build.id, build.stopOnDamage)
     db.exec(SCHEMA)
     for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
     for (const s of extra.schema) db.exec(s)
-    migrate(db, hadData ? file : undefined)
+    migrate(db, hadData ? file : undefined, MIGRATIONS, build.stopOnDamage)
     if (build.id) addBuild(db, build.id)
   } catch (e) {
     // onFail first: closing a database that is still in its place deletes its -wal, which belongs with the damaged file it moves aside.
@@ -195,8 +195,8 @@ CREATE INDEX IF NOT EXISTS approval_resume_state ON approval_resume(state);`)
   db.exec(`UPDATE agents SET data = json_set(data, '$.name', 'Tabby') WHERE json_extract(data, '$.isMain') = 1 AND json_extract(data, '$.name') = 'Boathouse'`)
 }]
 
-/** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */
-export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
+/** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first; `check`: a snapshot with damage in it ends the start. */
+export function migrate(db: DB, file?: string, migrations = MIGRATIONS, check = false): void {
   const cur = db.pragma('user_version', { simple: true }) as number
   if (cur > migrations.length) throw new Error(`database schema v${cur} is newer than this app supports (v${migrations.length}); update the app`)
   if (cur === migrations.length) return
@@ -209,7 +209,7 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
   try {
     if (root) {
       showProgress(root, { step: 1, of })
-      backupDb(db, root, `pre-v${migrations.length}`)
+      backupDb(db, root, `pre-v${migrations.length}`, check)
     }
     for (let v = cur; v < migrations.length; v++) {
       if (root) showProgress(root, { step: v - cur + 1, of })
@@ -241,9 +241,9 @@ function addBuild(db: DB, id: string): void {
 
 /**
  * The first start of a build this database has not seen: keeps a copy from before that build changes anything, because plugin migrations rewrite data without one. One try per build, also when an older
- * build ran in between. Never a reason not to start: when there is no room, or the copy fails, the log says so and the start goes on. None here when a schema step is due: `migrate` makes its own.
+ * build ran in between. Never a reason not to start, except damage with `stopOnDamage`: when there is no room, or the copy fails, the log says so and the start goes on. None here when a schema step is due: `migrate` makes its own.
  */
-function copyForBuild(db: DB, dataRoot: string, id: string): void {
+function copyForBuild(db: DB, dataRoot: string, id: string, stopOnDamage = false): void {
   try {
     if (db.pragma('user_version', { simple: true }) !== MIGRATIONS.length) return
     const ran = builds(db), dir = path.join(dataRoot, 'backups')
@@ -259,7 +259,10 @@ function copyForBuild(db: DB, dataRoot: string, id: string): void {
       log.info('backup', `[backup] first start of Tabs ${id}: the database as it was before is backups/${path.basename(made)}`)
       pruneBackups(dir, 3, preBuild)
     }
-  } catch (e) { log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) }) } finally { showProgress(dataRoot) }
+  } catch (e) {
+    if (stopOnDamage && isDamaged(e)) throw e // openDb says it
+    log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) })
+  } finally { showProgress(dataRoot) }
   addBuild(db, id) // now, not once it has started: a build that cannot start is tried again and again, and must not fill the three places
 }
 
@@ -281,7 +284,7 @@ export function backupDb(db: DB, dataRoot: string, tag: string, check = false): 
   try {
     db.prepare('VACUUM INTO ?').run(part) // fails on most damage, but copies an index as it is
     const damage = check && checkDb(part)
-    if (damage) throw new Error(damage)
+    if (damage) throw Object.assign(new Error(damage), { code: 'SQLITE_CORRUPT' })
     fs.renameSync(part, out)
   } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out

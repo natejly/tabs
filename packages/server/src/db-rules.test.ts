@@ -6,10 +6,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import { serverDir } from './datalock.helper.js'
-import { backupDb, kvGet, kvSet, openDb, type OpenRules } from './db.js'
+import { backupDb, kvGet, kvSet, MIGRATIONS, openDb, type OpenRules } from './db.js'
 
 const none = { colls: [], schema: [] }
-const start = (d: string, rules: OpenRules) => openDb(d, none, undefined, rules)
+const start = (d: string, rules: OpenRules, build?: string) => openDb(d, none, build, rules)
 const made: string[] = []
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
 function folder({ copy = false } = {}): string {
@@ -78,6 +78,44 @@ test('stop: damage in a page nothing reads at the start is found too, before any
   assert.throws(() => start(d, { stopOnDamage: true }), plain(/its database is damaged/))
   assert.deepEqual(files(d), was)
   openDb(d).close() // without the setting it opens, as before
+})
+
+/** One wrong letter in a key of an index (the only place `marker` is without its value). Every page still reads fine, so only a full check sees it. */
+function damageIndex(f: string): void {
+  const b = fs.readFileSync(f)
+  let hits = 0
+  for (let i = -1; (i = b.indexOf('marker', i + 1)) >= 0; ) if (b.toString('latin1', i + 6, i + 11) !== 'VALUE') { b[i + 5] = 's'.charCodeAt(0); hits++ }
+  assert.ok(hits > 0, 'the premise')
+  fs.writeFileSync(f, b)
+}
+
+for (const [what, schema] of [['the first start of a new build', MIGRATIONS.length], ['a schema step', MIGRATIONS.length - 1]] as const) {
+  test(`stop: the copy before ${what} is checked in full, and damage only that check sees ends the start before anything changes`, () => {
+    const d = folder(), f = path.join(d, 'server.db'), backups = () => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSync(path.join(d, 'backups')) : [])
+    let db = start(d, {}, 'A')
+    kvSet(db, 'marker', 'VALUE')
+    db.pragma(`user_version = ${schema}`)
+    db.close()
+    const stop = { required: true, stopOnDamage: true }
+    damageIndex(f)
+    if (schema === MIGRATIONS.length) start(d, stop, 'A').close() // the build that wrote it goes on: nothing is about to change its data
+    const was = files(d)
+    for (let i = 1; i <= 2; i++) {
+      assert.throws(() => start(d, stop, 'B'), plain(/its database is damaged \(.*index/, /BOATHOUSE_DB_CORRUPT=stop/), `start ${i}`)
+      assert.deepEqual(files(d), was, `start ${i}`)
+    }
+    db = start(d, {}, 'B') // without the setting it starts, as before
+    assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length)
+    db.close()
+    assert.equal(backups().length, schema === MIGRATIONS.length ? 0 : 1)
+  })
+}
+
+test('stop: a copy that fails for another reason is no reason to stop', () => {
+  const d = folder()
+  start(d, {}, 'A').close()
+  fs.writeFileSync(path.join(d, 'backups'), 'not a folder')
+  start(d, { required: true, stopOnDamage: true }, 'B').close()
 })
 
 test('stop: a server that was killed leaves a -wal; it starts, and nothing in the -wal is lost', () => {

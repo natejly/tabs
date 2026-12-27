@@ -19,7 +19,7 @@ export interface Config {
   exec?: 'strict'
   /** BOATHOUSE_REQUIRE_DATA=1: a data folder without a server.db stops the start, instead of getting a new, empty one. */
   requireData?: boolean
-  /** BOATHOUSE_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. It is read through before it is opened for writing. */
+  /** BOATHOUSE_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. It is read through before it is opened for writing, and checked in full before a new version changes it. */
   dbCorrupt?: 'stop'
   /** BOATHOUSE_DRAIN_MS: how long a stop waits for running turns. What arrives meanwhile is kept for the next start. */
   drainMs?: number
