@@ -13,7 +13,7 @@ import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clearFailures, flag, onlyReads, unflag } from './failures.js'
-import { doneEvents, heldPayload, holdOf, holds, keepEvent, setGateState, setResume } from './hold.js'
+import { doneEvents, heldPayload, holdOf, holds, keepEvent, setGateState, setResume, tellOver } from './hold.js'
 import { putRun } from './runs.js'
 import { execFile } from 'node:child_process'
 import os from 'node:os'
@@ -64,7 +64,7 @@ export interface Notifier {
   push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string; evenQuiet?: boolean }): Promise<PushResult>
 }
 
-export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; group?: string; gateState?: string; /** See `Held.until`. */ until?: number }
+export interface Payload { label: string; text: string; /** The held events this run covers (hold.ts). */ refs?: string[]; group?: string; gateState?: string; /** See `Held.until`. */ until?: number; /** `Triggers.skips` when this came in. */ skips?: number }
 
 // ---- payload / secrets / public view ----
 
@@ -188,10 +188,14 @@ export class Triggers {
   retryMs = RETRY_MS // tests shorten it
   notifier: Notifier = ntfyNotifier
 
-  /** A run that came due while the app was closed and is too old to catch up. */
+  /** A run that came due while the app was closed and is too old to catch up. Post it after starting what is not too old: the end of a run that was already on its way does not clear it. */
   missed(r: Stored, why = 'it was due while the app was closed'): void {
+    this.skips.set(r.id, this.skipsOf(r.id) + 1)
     flag(this.ctx, this.notifier, r, 'missed', why, 'It was too late to catch up, so it was skipped.')
   }
+  /** How many skips each routine's owner was told of since the app started: no run is on its way over a restart. */
+  private skips = new Map<string, number>()
+  private skipsOf = (id: string): number => this.skips.get(id) ?? 0
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
   private timers = new Map<string, NodeJS.Timeout>()
@@ -249,6 +253,7 @@ export class Triggers {
       const held = heldPayload(this.ctx, r.id, PAYLOAD_MAX, now)
       if (!held && h.events.length) { // everything it waited for is over: the card that promised a run becomes one that says so, and its "Run now" still has the events
         unflag(this.ctx, r.id, 'plan')
+        tellOver(this.ctx, r.id, now)
         this.missed(r, 'its event had passed before it could run again')
         continue
       }
@@ -344,6 +349,7 @@ export class Triggers {
     if (this.blocked(r, agent, payload)) return false
     if (payload && !r.reminder && !payload.refs) payload = { ...payload, refs: [keepEvent(ctx, r.id, r.agentId, payload)] }
     else if (payload?.group && payload.refs) keepEvent(ctx, r.id, r.agentId, { ref: payload.refs[0], label: payload.label, text: payload.text, group: payload.group })
+    if (payload) payload = { skips: this.skipsOf(r.id), ...payload }
     if (this.running.has(r.id)) {
       const q = this.pending.get(r.id) ?? []
       if (!payload && q.includes(null)) return Promise.resolve() // one waiting payload-less fire is enough (cron slots that pile up during a run)
@@ -480,11 +486,11 @@ export class Triggers {
   /** The run is over: start the next queued event, if any. */
   private release(id: string): void {
     this.running.delete(id)
-    const q = this.pending.get(id)
-    if (q?.length) {
-      const next = q.shift()
-      queueMicrotask(() => void this.admit(id, next ?? undefined))
-    }
+    // Off the queue only as it starts: until then `eventState` has to find it there.
+    if (this.pending.get(id)?.length) queueMicrotask(() => {
+      const q = this.pending.get(id)
+      if (q?.length && !this.running.has(id)) void this.admit(id, q.shift() ?? undefined)
+    })
   }
 
   private async execute(r: Stored, agent: Agent, payload?: Payload, attempt = 0): Promise<void> {
@@ -500,6 +506,7 @@ export class Triggers {
       return
     }
     this.running.add(r.id)
+    const skips = payload?.skips ?? this.skipsOf(r.id)
     if (holdOf(ctx, r.id)?.resumeAt != null) setResume(ctx, r.id, r.agentId, undefined) // this run is the catch-up
     recent.push(t)
     const runId = uid()
@@ -626,7 +633,7 @@ export class Triggers {
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.', o)
     else if (stopped && !report && payload?.refs && holdOf(ctx, cur.id)?.events.length) flag(ctx, this.notifier, cur, 'stopped', 'it was stopped', 'The event it was handling is kept.', o)
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
-    if (!failed && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id, this.now())
+    if (!failed && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id, this.now(), skips !== this.skipsOf(r.id))
     if (notice && !(failed && needsModel)) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 

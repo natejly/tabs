@@ -5,7 +5,7 @@ import { uid } from '../../util.js'
  * What a routine still owes the owner: the events of runs that have not succeeded yet, the time a plan-limit skip runs again,
  * and the gate script's state. Kept apart from the routine row, which every run rewrites.
  */
-export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number }
+export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The owner was told that it was skipped. */ told?: boolean }
 export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; gateState?: string }
 
 export const HELD_MAX = 20
@@ -43,6 +43,14 @@ export const setGateState = (ctx: Ctx, routineId: string, agentId: string, state
 
 /** Too late for this event to start anything by itself. */
 export const isOver = (e: Held, now: number): boolean => e.until !== undefined && e.until <= now
+
+/** Mark the held events that are over as told. True = there was one the owner has not heard about. */
+export function tellOver(ctx: Ctx, routineId: string, now: number): boolean {
+  const h = holdOf(ctx, routineId)
+  if (!h?.events.some((e) => isOver(e, now) && !e.told)) return false
+  edit(ctx, routineId, h.agentId, (x) => ({ ...x, events: x.events.map((e) => (isOver(e, now) ? { ...e, told: true } : e)) }))
+  return true
+}
 
 /** Every held event as one, so a "Run now" or a catch-up is a single run. The newest text wins when it does not all fit. With `now`, events that are over are left out (they stay held for the owner). */
 export function heldPayload(ctx: Ctx, routineId: string, max: number, now?: number): { label: string; text: string; refs: string[] } | undefined {

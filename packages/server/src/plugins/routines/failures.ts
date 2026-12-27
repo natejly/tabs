@@ -1,7 +1,7 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { doneEvents, holdOf, isOver, setResume } from './hold.js'
+import { doneEvents, holdOf, isOver, setResume, tellOver } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. */
@@ -61,7 +61,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
     const many = ids.length > 1
     const acted = ids.some((x) => members[x]!.acted)
     const title = many ? `${ids.length} routines did not run: ${reason}` : o.title ?? `${r.name} did not run: ${reason}`
-    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times in a row)` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
+    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times${why === 'missed' ? '' : ' in a row'})` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
     ctx.inbox.publish({
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true, ...(o.fix ? { fix: o.fix } : {}),
       actions: buttons(ctx, ids, acted, o),
@@ -70,12 +70,21 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
-/** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled; one that is over by now goes with its card. */
-export function clearFailures(ctx: Ctx, routineId: string, now = Date.now()): void {
+/**
+ * The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled, or one that waits for its own run; one that is
+ * over by now goes with its card. `skipped`: a skip was told after this run was on its way, so that card and its event wait for a later run.
+ */
+export function clearFailures(ctx: Ctx, routineId: string, now = Date.now(), skipped = false): void {
   const held = holdOf(ctx, routineId)?.events ?? []
-  if (held.some((e) => !isOver(e, now))) return
-  doneEvents(ctx, routineId, held.map((e) => e.ref))
-  for (const w of WHYS) unflag(ctx, routineId, w)
+  if (held.some((e) => !isOver(e, now) || ctx.triggers.eventState(routineId, e.ref) === 'running')) return
+  // The plan card promised a run of its own to an event that is over by now: say that it was skipped before that card goes.
+  const plan = ctx.inbox.get(id(ALL, 'plan')) && membersOf(ctx, 'plan')[routineId]
+  if (plan && !plan.acted && tellOver(ctx, routineId, now)) {
+    ctx.triggers.missed(ctx.scheduler.get(routineId) as Stored, 'an event had passed before it could run again')
+    skipped = true
+  }
+  if (!skipped) doneEvents(ctx, routineId, held.map((e) => e.ref))
+  for (const w of WHYS) if (!skipped || w !== 'missed') unflag(ctx, routineId, w)
 }
 
 /** Is this routine's own card for `why` on screen? */

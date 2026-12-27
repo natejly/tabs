@@ -127,8 +127,9 @@ async function check(ctx: Ctx, p: Place, now: number, read: Read, signal?: Abort
   // What just stopped answering is tried again at the next tick; what stays broken must not keep the rest at that pace.
   if (Object.values(down).some((at) => now - at < 2 * READ_MS)) next = Math.min(next, now + TICK_MS)
   places(ctx).put({ ...p, readAt: now, down, nextAt: next, told })
+  // After the start above, so that run's good end leaves this card: it did not cover these.
   const r = late.length ? ctx.scheduler.get(p.id) : undefined
-  if (r?.state === 'active') ctx.triggers.missed(r, 'Tabs was closed or could not read the calendar when it was due')
+  if (r?.state === 'active') ctx.triggers.missed(r, 'Tabs was closed or could not read the calendar when an event was due')
 }
 
 /** It only waits for its accounts to be signed in again: its place stays, so what passes meanwhile is told then. */

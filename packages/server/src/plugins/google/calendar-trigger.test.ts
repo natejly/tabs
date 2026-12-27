@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
+import type { StreamHandlers, TurnRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, holdFirstCall, makeCtx, text, waitFor } from '../../testutil.js'
+import { PlanStop } from '../chatgpt/pay.js'
 import { heldPayload, holdOf } from '../routines/hold.js'
 import { closeStaleRuns, listRuns } from '../routines/runs.js'
 import { pub, type Stored, Triggers } from '../routines/triggers.js'
@@ -47,7 +49,15 @@ const ev = (id: string, start: number, o: Partial<GEv> = {}): Partial<GEv> => ({
 class Plan extends FakeClaude {
   until = 0
   limitedUntil = () => this.until
+  /** What each run meets before the model answers, first run first. */
+  meets: ((() => unknown) | undefined)[] = []
+  override async stream(req: TurnRequest, h: StreamHandlers) {
+    await this.meets.shift()?.()
+    return super.stream(req, h)
+  }
 }
+/** Something a run waits on until the test lets it go on. */
+const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r }); return { open, shut: () => shut } }
 const setup = (n = 12) => {
   const claude = new Plan(Array.from({ length: n }, () => [text('q')]))
   const m = makeCtx(claude)
@@ -240,6 +250,8 @@ test('closed while it was due: late but not begun still runs; begun is reported 
     const sent = JSON.stringify(t.claude.calls[0]!.messages)
     assert.match(sent, /title[^,]*soon/)
     assert.doesNotMatch(sent, /title[^,]*over/)
+    await waitFor(() => !t.ctx.triggers.busy(r.id))
+    assert.ok(missedCard(t.ctx, r.id)) // that run was not for "over"
     await t.poll(55); await t.poll(60)
     assert.equal(runs(t.ctx, r.id), 1)
     t.set(ev('gone', T0 + 120 * MIN))
@@ -248,8 +260,9 @@ test('closed while it was due: late but not begun still runs; begun is reported 
     assert.equal(runs(t.ctx, r.id), 1)
     const card = t.ctx.inbox.get(`routine-fail:${r.id}:missed`)!
     assert.match(card.title, /Prep did not run: Tabs was closed or could not read the calendar/)
+    assert.match(card.summary, /\(2 times\)/) // "over" and "gone"
     await t.poll(135)
-    assert.doesNotMatch(t.ctx.inbox.get(`routine-fail:${r.id}:missed`)!.summary, /times in a row/) // told once
+    assert.equal(missedCard(t.ctx, r.id)!.summary, card.summary) // each told once
   } finally { t.cleanup() }
 })
 
@@ -398,7 +411,7 @@ test('a calendar that can never be read: no false "did not run" for the others, 
     lost = []
     await t.poll(DAY + 2 * HOUR + 10)
     assert.match(missedCard(t.ctx, r.id)!.title, /could not read the calendar/)
-    assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /times in a row/)
+    assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /\d times/)
   } finally { t.cleanup() }
 })
 
@@ -531,4 +544,129 @@ test('the plan comes back after the meeting began: the card stops promising a ru
     await waitFor(() => !missedCard(t.ctx, r.id))
     assert.doesNotMatch(JSON.stringify(t.claude.calls[0]!.messages), /title[^,]*short/)
   } finally { t.cleanup() }
+})
+
+/** "alpha" runs from minute 5 to 20, for example because it waits for an approval. "beta" came due at minute 10, waits behind it, and has begun by the time it runs. */
+async function overlap(beta: () => unknown) {
+  const t = setup(), alpha = gate()
+  const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
+  t.claude.meets = [alpha.shut, beta]
+  const r = t.routine('0')
+  t.set(ev('alpha', T0 + 5 * MIN), ev('beta', T0 + 10 * MIN))
+  at(5); await t.poll(0); await t.poll(5)
+  at(10); await t.poll(10)
+  assert.equal(holdOf(t.ctx, r.id)!.events.length, 2)
+  at(20); alpha.open()
+  await waitFor(() => runs(t.ctx, r.id) === 2)
+  return { ...t, at, r, ended: (status: string) => waitFor(() => listRuns(t.ctx, r.id)[0]?.status === status && !t.ctx.triggers.busy(r.id)) }
+}
+const prompts = (t: { claude: FakeClaude }) => t.claude.calls.map((c) => /title[^,]*?(\w+)\\*"/.exec(JSON.stringify(c.messages))?.[1])
+
+test('a meeting that waited behind a long run is kept until its own run ends well: that run fails, and "Run now" has it', async () => {
+  const t = await overlap(() => { throw new Error('bad request') })
+  try {
+    await t.ended('failed')
+    const card = t.ctx.inbox.get(`routine-fail:${t.r.id}:failed`)!
+    assert.deepEqual(card.actions!.map((a) => a.id), ['run', 'dismiss'])
+    await t.ctx.inbox.act(card.id, 'run', { owner: true })
+    await idle(t.ctx, t.r.id, 3)
+    assert.deepEqual(prompts(t), ['alpha', 'beta'])
+    assert.equal(t.ctx.inbox.get(card.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('a meeting that waited behind a long run is kept until its own run ends well: the app closes during that run, and a card says so', async () => {
+  const beta = gate(), t = await overlap(beta.shut)
+  try {
+    t.ctx.triggers = new Triggers(t.ctx)
+    closeStaleRuns(t.ctx)
+    assert.ok(t.ctx.inbox.get(`routine-fail:${t.r.id}:cut`))
+    assert.match(heldPayload(t.ctx, t.r.id, 1000)!.text, /beta/)
+  } finally { beta.open(); await t.ended('ok'); t.cleanup() }
+})
+
+test('a meeting that waited behind a long run is kept until its own run ends well: the plan runs out in that run, and the reset does not start one without it', async () => {
+  const t = await overlap(() => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', T0 + 100 * MIN) })
+  try {
+    await t.ended('skipped')
+    t.at(102); t.ctx.triggers.tickOnce()
+    assert.equal(runs(t.ctx, t.r.id), 2)
+    assert.match(missedCard(t.ctx, t.r.id)!.title, /its event had passed/)
+    await t.ctx.inbox.act(missedCard(t.ctx, t.r.id)!.id, 'run', { owner: true })
+    await idle(t.ctx, t.r.id, 3)
+    assert.deepEqual(prompts(t), ['alpha', 'beta'])
+    assert.equal(missedCard(t.ctx, t.r.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('a meeting that waited behind a long run runs once, and nothing is left of it', async () => {
+  const t = await overlap(() => {})
+  try {
+    await idle(t.ctx, t.r.id, 2)
+    assert.deepEqual(prompts(t), ['alpha', 'beta'])
+    assert.equal(holdOf(t.ctx, t.r.id), undefined)
+    assert.equal(t.ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).length, 0)
+  } finally { t.cleanup() }
+})
+
+test('asleep through one meeting, awake for the next: the card for the skipped one outlives the run for the other, also when that one had to wait', async () => {
+  for (const waits of [false, true]) {
+    const t = setup(), first = gate()
+    try {
+      const r = t.routine('15')
+      if (waits) t.claude.meets = [first.shut]
+      t.set(ev('first', T0 + 20 * MIN), ev('slept', T0 + 60 * MIN), ev('next', T0 + 100 * MIN), ev('last', T0 + 140 * MIN))
+      await t.poll(0); await t.poll(5)
+      if (!waits) await idle(t.ctx, r.id, 1)
+      await t.poll(90) // the lid opens ten minutes before "next"
+      assert.match(missedCard(t.ctx, r.id)!.title, /Tabs was closed or could not read the calendar/)
+      first.open()
+      await idle(t.ctx, r.id, 2)
+      assert.deepEqual(prompts(t), ['first', 'next'])
+      assert.ok(missedCard(t.ctx, r.id), waits ? 'after waiting' : 'at once')
+      assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /\d times/)
+      if (waits) t.ctx.triggers = new Triggers(t.ctx) // the same after a restart
+      await t.poll(120); await t.poll(125)
+      await idle(t.ctx, r.id, 3)
+      await waitFor(() => !missedCard(t.ctx, r.id)) // a run that started after the card clears it, as for every routine
+    } finally { t.cleanup() }
+  }
+})
+
+test('the plan comes back between two meetings: the routine runs for the one ahead, and a card says once that the other was skipped', async () => {
+  for (const how of ['at the reset', 'out again first', 'before the reset'] as const) {
+    const t = setup()
+    try {
+      const plan = () => t.ctx.inbox.get('routine-fail:all:plan')
+      const at = (m: number) => { t.ctx.triggers.now = () => T0 + m * MIN }
+      const good = (n: number) => waitFor(() => listRuns(t.ctx, r.id).filter((x) => x.status === 'ok').length === n)
+      const r = t.routine('60')
+      t.claude.until = T0 + 70 * MIN
+      t.set(ev('short', T0 + 65 * MIN), ev('ahead', T0 + 100 * MIN), ev('later', T0 + 200 * MIN), ev('last', T0 + 230 * MIN))
+      at(5); await t.poll(0); await t.poll(5)
+      if (how !== 'before the reset') await t.poll(40)
+      assert.match(plan()!.summary, /runs again by itself/)
+      t.claude.until = 0
+      if (how === 'out again first') {
+        t.claude.meets = [() => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', T0 + 85 * MIN) }]
+        at(80); t.ctx.triggers.tickOnce()
+        await waitFor(() => listRuns(t.ctx, r.id)[0]?.status === 'skipped')
+        assert.ok(plan())
+      }
+      at(90)
+      if (how === 'before the reset') await t.poll(90) // the owner picked another model, so the next event starts before the wait is over
+      else t.ctx.triggers.tickOnce()
+      await good(1)
+      assert.deepEqual(prompts(t), ['ahead'], how)
+      assert.equal(plan(), undefined)
+      assert.match(missedCard(t.ctx, r.id)!.title, /Prep did not run: an event had passed/, how)
+      assert.doesNotMatch(missedCard(t.ctx, r.id)!.summary, /\d times/)
+      assert.match(heldPayload(t.ctx, r.id, 1000)!.text, /short/) // "Run now" has it, and nothing else
+      assert.equal(holdOf(t.ctx, r.id)!.events.length, 1)
+      at(140); await t.poll(135); await t.poll(140)
+      await good(2)
+      assert.equal(missedCard(t.ctx, r.id), undefined)
+      assert.equal(holdOf(t.ctx, r.id), undefined)
+    } finally { t.cleanup() }
+  }
 })
