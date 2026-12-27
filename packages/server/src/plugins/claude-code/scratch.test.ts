@@ -222,6 +222,11 @@ t('another data folder was used before this one: the folder names the repository
   }
   fs.rmSync(gf, { recursive: true })
   names(other)
+  const set = process.env.TABS_DATA_ROOT
+  delete process.env.TABS_DATA_ROOT
+  try { await x.ctx.plugins.get('claude-code')!.migrate!(x.ctx) } finally { if (set !== undefined) process.env.TABS_DATA_ROOT = set }
+  assert.equal(fs.readFileSync(gf, 'utf8'), `gitdir: ${gitDirOf(x.ctx, id)}\n`, 'every start does it, before a session can run')
+  names(other)
   fs.rmSync(gitDirOf(x.ctx, id), { recursive: true })
   claimScratch(x.ctx, own)
   assert.match(fs.readFileSync(gf, 'utf8'), /Tabs Restore/, 'no repository here to name')
