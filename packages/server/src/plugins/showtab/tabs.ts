@@ -20,6 +20,9 @@ export function askTabs(ctx: Ctx, agentId: string, sessionId: string, ms = 2500)
   })
 }
 
+/** Origin and path of a web address: a query or fragment can hold a token (as sessionPages in browsermcp.ts). */
+const bare = (v: unknown): unknown => { try { const u = new URL(v as string); return /^https?:$/.test(u.protocol) ? u.origin + u.pathname : v } catch { return v } }
+
 /** The app's answer. Cleaned here: the list goes to the model. */
 export function answerTabs(ctx: Ctx, requestId: string, raw: unknown): boolean {
   const done = pending.get(ctx)?.get(requestId)
@@ -27,7 +30,8 @@ export function answerTabs(ctx: Ctx, requestId: string, raw: unknown): boolean {
   const tabs = (Array.isArray(raw) ? raw : []).slice(0, 40).flatMap((t): TabInfo[] => {
     if (!t || typeof t !== 'object') return []
     const r = t as Record<string, unknown>
-    return [{ id: clip(r.id, 200), title: clip(r.title, 120), kind: clip(r.kind, 30), ...(r.url ? { url: clip(r.url, 300) } : {}), ...(r.focused === true ? { focused: true } : {}), ...(r.beside === true ? { beside: true } : {}) }]
+    const id = r.kind === 'browser' && typeof r.id === 'string' ? r.id.replace(/[?#].*/s, '') : r.id // a browser tab's id ends in its address
+    return [{ id: clip(id, 200), title: clip(r.title, 120), kind: clip(r.kind, 30), ...(r.url ? { url: clip(bare(r.url), 300) } : {}), ...(r.focused === true ? { focused: true } : {}), ...(r.beside === true ? { beside: true } : {}) }]
   })
   done(tabs)
   return true
