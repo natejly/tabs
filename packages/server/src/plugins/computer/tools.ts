@@ -6,7 +6,7 @@ import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/type
 import { controlFor } from './control.js'
 import { ComputerOff } from './off.js'
 import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
-import { LINE_PROPS, readRaw } from '../../tools/range.js'
+import { CUT_FILE, LINE_PROPS, readRaw, refuseCutCopy } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -124,6 +124,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
+      refuseCutCopy('box_write_file', content)
       await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
     },
@@ -141,7 +142,7 @@ export const boxTools: ToolDef[] = [
       const path = str(i.path, 'path')
       const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
       const text = await box.readFile(c.t.agent.id, path, { signal: c.signal })
-      if (/\n\[truncated: only the first \d+ MB of this file is shown\]$/.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
+      if (CUT_FILE.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
       requireUtf8('box_edit_file', text)
       const r = replaceText('box_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
       await box.writeFile(c.t.agent.id, path, r.text, { signal: c.signal })

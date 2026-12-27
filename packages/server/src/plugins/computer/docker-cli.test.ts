@@ -131,6 +131,19 @@ test('box_write_file: input that stops half way does not replace the file', asyn
   assert.deepEqual(fs.readdirSync(dir), ['f.txt'])
 })
 
+test('a file read and written back with the reader\'s cut notice still on it is refused (a script never looks at the text)', async () => {
+  const s = setup()
+  try {
+    const file = path.join(home, 'data.json'), before = wide(150_000)
+    fs.writeFileSync(file, before)
+    const read = String(await s.run('box_read_file', { path: 'data.json' }))
+    await assert.rejects(s.run('box_write_file', { path: 'data.json', content: read.replace('0 caf', '0 tea') }), /cut copy.*box_edit_file/s)
+    assert.equal(fs.readFileSync(file, 'utf8'), before)
+    await s.run('box_write_file', { path: 'notes.md', content: 'The reader says "[cut: the file has 9 lines; read a part with from and to]" at the top.\n' })
+    assert.ok(fs.existsSync(path.join(home, 'notes.md')), 'text that only mentions a notice is fine')
+  } finally { s.cleanup(); for (const f of fs.readdirSync(home)) fs.rmSync(path.join(home, f)) }
+})
+
 test('deliver: a folder with a listing over 100,000 characters is delivered whole', async () => {
   const s = setup()
   try {

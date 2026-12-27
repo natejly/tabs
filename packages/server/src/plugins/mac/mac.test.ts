@@ -6,6 +6,7 @@ import { LEGACY_PLUGINS } from '../builtin.js'
 import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
+import { readRaw } from '../../tools/range.js'
 import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
 import { shExec, zshExec } from './exec.js'
 import { hostTools } from './tools.js'
@@ -204,6 +205,16 @@ test('mac: host_write_file reports the undo id, registers the inverse, and host_
   assert.match(big, /\(no undo: file too large\)$/)
   assert.equal(w.undo!({ path: '/x.big' }, big, {} as never), undefined)
   assert.equal(w.undo!({ path: '/x' }, 'Wrote 2 characters to /x', {} as never), undefined)
+  d.cleanup()
+})
+
+test('mac: host_write_file refuses text that still carries the reader\'s cut notice (a script wrote back what it read)', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const c = { ctx: d.ctx, t: { agent: d.ctx.agents.ensureMain() }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const read = readRaw('host_read_file', 'a line\n'.repeat(20_000), {})
+  await assert.rejects(tool('host_write_file').run({ path: '/x', content: read.replace('a line', 'one'), deviceId: 'm1' }, c), /cut copy.*host_edit_file/s)
+  assert.ok(!d.frames.some((f) => f.type === 'upload' || f.type === 'upload_chunk'), 'nothing was sent to the computer')
   d.cleanup()
 })
 

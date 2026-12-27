@@ -41,6 +41,14 @@ export function readRange(text: string, i: Record<string, unknown>): { body: str
   return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `lines ${a}-${Math.max(a - 1, b)} of ${ls.length}${heading ? `, section "${String(i.heading)}"` : ''}` }
 }
 
+/** A whole-file write of text that still carries a raw reader's cut notice: a script read a long file, changed the text without looking and is about to replace the file with the part it got. */
+export function refuseCutCopy(tool: string, content: string): void {
+  if (CUT_HEAD.test(content) || CUT_FILE.test(content)) throw new Error(`${tool} failed because the text is a cut copy of a file (the reader's notice is still on it), and writing it would lose the rest. Change the file in place with ${tool.replace('write', 'edit')}, or use the shell.`)
+}
+const CUT_HEAD = /^\[cut: the file has \d+ lines; read a part with from and to\]\n/
+/** The last line of a read that stopped at the size limit (Sandbox.readFile). */
+export const CUT_FILE = /\n\[truncated: only the first \d+ MB of this file is shown\]$/
+
 /** from/to only (no heading), for the raw readers box_read_file and host_read_file. */
 export const LINE_PROPS = { from: RANGE_PROPS.from, to: RANGE_PROPS.to }
 
