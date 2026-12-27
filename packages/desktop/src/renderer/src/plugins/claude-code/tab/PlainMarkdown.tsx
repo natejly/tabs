@@ -8,7 +8,7 @@ import { parseFileLink } from '../../../../../shared/fileLink'
 import { FileLinkCtx } from '../../../components/fileLinkEnv'
 import { PR_LINK, PrLink } from '../../pulls/PrLink'
 import { RowSession } from './ToolThumbs'
-import { Blockquote, CodeBlock, MdTable, TemplateCard, headingComponent, textOf } from '../../../components/Markdown'
+import { Blockquote, CodeBlock, MdTable, TemplateCard, headingComponent, selectInlineCode, textOf } from '../../../components/Markdown'
 import { insightToAlert, splitTemplates, templatePrompt } from '../../../lib/mdActions'
 import { emit } from '../../../lib/bus'
 import { t as tl } from '../../../../../shared/i18n'
@@ -48,7 +48,7 @@ export const PlainMarkdown = React.memo(function PlainMarkdown({ text, onCommit 
   } : plain
   const sid = useContext(RowSession)
   // not the link context here: it changes on every frame of a stream, and only the links themselves (Anchor) may re-render for that
-  return <div className="md">{splitTemplates(insightToAlert(text)).map((p, i) => typeof p !== 'string'
+  return <div className="md" onDoubleClick={selectInlineCode}>{splitTemplates(insightToAlert(text)).map((p, i) => typeof p !== 'string'
     ? <TemplateCard key={i} t={p} onUse={sid ? () => emit('code-insert', { sessionId: sid, text: templatePrompt(p) }) : undefined} />
     : <ReactMarkdown key={i} remarkPlugins={[remarkGfm]} components={parts as never} skipHtml urlTransform={(u) => (PR_LINK.test(u) || (onCommit && shaOfUrl(u)) || /^https?:\/\//i.test(u) || parseFileLink(u, '/') ? u : '')}>{p}</ReactMarkdown>)}</div>
 })

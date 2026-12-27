@@ -173,6 +173,12 @@ export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: s
   )
 }
 
+/** Double-click on inline code takes the whole piece (`pnpm test:scoped`), not the word the browser picks. Code blocks, and code that is a link, keep their own. */
+export const selectInlineCode = (e: { target: EventTarget }): void => {
+  const code = (e.target as Element).closest?.('code')
+  if (code && !code.closest('pre, a, button')) window.getSelection()?.selectAllChildren(code)
+}
+
 /** Scroll to the heading a `#slug` link names, inside the same reply. */
 export const jumpTo = (from: Element, slug: string) => {
   let id = slug
@@ -362,7 +368,7 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
   }), [names, hasAt])
   const remark = useMemo<Plug[]>(() => (withMath ? [remarkGfm, math.remark] : [remarkGfm]), [withMath, math])
   return (
-    <div className={`md${streaming ? ' streaming' : ''}${streaming && caret ? ' caret' : ''}`} onCopy={onCopy}>
+    <div className={`md${streaming ? ' streaming' : ''}${streaming && caret ? ' caret' : ''}`} onCopy={onCopy} onDoubleClick={selectInlineCode}>
       <EmbedCtx.Provider value={embeds ?? null}>
         {parts.map((b, i) => typeof b !== 'string' ? <TemplateCard key={i} t={b} onUse={saveTo ? () => useTemplate(b) : undefined} /> : (
           <MdBlock key={i} source={b} startLine={blockStartLine(srcs, i)} streaming={streaming && i === parts.length - 1} saveTo={saveTo} embedsOn={!!embeds}
