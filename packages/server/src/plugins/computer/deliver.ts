@@ -8,6 +8,8 @@ import { BOX_FILES } from '../files/paths.js'
 import type { DeliveredData } from '../files/widgets.js'
 
 export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
+/** Characters of listing to keep: 2,000 files with long paths pass the 100,000 kept of ordinary output, and a cut listing loses files without a word. */
+const LISTING_CHARS = 10_000_000
 
 /** Box paths delivered during a turn, so the end-of-turn scan does not offer them again. */
 const done = new WeakMap<TurnState, Set<string>>()
@@ -90,7 +92,9 @@ export const deliverTool: ToolDef = {
     const zip = i.zip === true
 
     const sb = ctx.slots.get('sandbox', { agent: t.agent })
-    const listing = await sb.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal })
+    const listing = await sb.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal, maxOutput: LISTING_CHARS })
+    if (listing.cut) throw new Error(`Too many files (over ${MAX_FOLDER_FILES}); deliver a smaller folder`)
+    if (listing.exitCode !== 0) throw new Error(`Those files could not be listed (exit code ${listing.exitCode ?? 'unknown'}), so nothing was delivered. Try again, or deliver fewer paths`)
     const { files, folders } = readExpanded(listing.output, requested)
     if (!files.length) throw new Error('Nothing to deliver: those folders have no files')
     if (!zip && folders && files.length > LOOSE_FOLDER_FILES) throw new Error(`That is ${files.length} files. Pass zip=true to deliver them as one zip`)

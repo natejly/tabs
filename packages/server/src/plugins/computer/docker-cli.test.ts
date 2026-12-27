@@ -7,7 +7,11 @@ import { after, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
-import { createDockerBox } from './docker.js'
+import { diskFiles } from '../files/disk.js'
+import { helperCall, MAX_NODES, parseSnapshot, SNAPSHOT_ARGS } from './a11y.js'
+import { deliverTool, MAX_FOLDER_FILES } from './deliver.js'
+import { createDockerDisplay } from './docker-display.js'
+import { boxName, createDockerBox, dockerCli } from './docker.js'
 import { boxTools } from './tools.js'
 
 /**
@@ -125,6 +129,58 @@ test('box_write_file: input that stops half way does not replace the file', asyn
   assert.equal((await write(all)).code, 0)
   assert.ok(fs.readFileSync(target).equals(all))
   assert.deepEqual(fs.readdirSync(dir), ['f.txt'])
+})
+
+test('deliver: a folder with a listing over 100,000 characters is delivered whole', async () => {
+  const s = setup()
+  try {
+    const dir = `/home/box/${'p'.repeat(90)}\u65e5\u672c`
+    const names = Array.from({ length: 1500 }, (_, n) => `${dir}/${n}.txt`)
+    fs.writeFileSync(canned, names.map((p) => `F${p}\0`).join(''))
+    const seen: string[] = []
+    s.box.copyOut = async (_a, p) => (seen.push(p), Buffer.from('x'))
+    const r = await deliverTool.run({ paths: [dir], zip: true, name: 'all' }, s.c)
+    assert.match(String(r), /^Delivered to the owner: all\.zip/)
+    assert.deepEqual(seen, names)
+  } finally { s.cleanup() }
+})
+
+test('deliver: a listing that did not finish, or is too long to keep, delivers nothing', async () => {
+  const s = setup()
+  const run = (r: { output: string; exitCode: number | null; cut?: true }) => {
+    s.box.exec = async () => r
+    s.box.copyOut = async () => Buffer.from('x')
+    return deliverTool.run({ paths: ['/home/box/a', '/home/box/b'], zip: true }, s.c)
+  }
+  try {
+    await assert.rejects(run({ output: 'F/home/box/a/1.txt\0\n[timed out after 30s]', exitCode: 124 }), /could not be listed/)
+    await assert.rejects(run({ output: 'F/home/box/a/1.txt\0', exitCode: null }), /could not be listed/)
+    await assert.rejects(run({ output: `F/home/box/a/1.txt\0`, exitCode: 0, cut: true }), new RegExp(`over ${MAX_FOLDER_FILES}`))
+    assert.equal(diskFiles(s.ctx).list(s.main.id).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('screenshot and zoom: a picture over 100,000 base64 characters arrives whole', async () => {
+  const s = setup()
+  try {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(180_000, 7), Buffer.from([0xff, 0xd9])]).toString('base64')
+    const d = createDockerDisplay({ box: { ...s.box, exec: async () => ({ output: '', exitCode: 0 }) }, run: dockerCli, name: boxName })
+    fs.writeFileSync(canned, `${jpeg}\nfeed\n`)
+    assert.deepEqual(await d.screenshot(s.main.id, { pixels: true }), { jpegBase64: jpeg, width: 1280, height: 800, pixels: 'feed' })
+    fs.writeFileSync(canned, jpeg)
+    assert.equal((await d.zoom!(s.main.id, { x: 0, y: 0, width: 640, height: 400 })).jpegBase64, jpeg)
+  } finally { s.cleanup() }
+})
+
+test('accessibility: a full tree of long names is over 100,000 characters and is still read', async () => {
+  const s = setup()
+  try {
+    const nodes = Array.from({ length: MAX_NODES }, (_, n) => ({ id: `0/0.${n}`, role: 'push button', name: `${n} ${'caf\u00e9 '.repeat(35)}`, value: '', states: ['focusable'], rect: [1, 1, 10, 10], actions: ['click'] }))
+    fs.writeFileSync(canned, JSON.stringify({ v: 1, windows: [{ id: '0/0', app: 'Files', title: 'Files', active: true, a11y: true, rect: [0, 0, 100, 100], nodes }], truncated: false }))
+    const r = await helperCall(s.box, s.main.id, 'bot', SNAPSHOT_ARGS)
+    assert.equal(r.kind, 'ok')
+    assert.equal(parseSnapshot((r as { output: string }).output, 'bot')!.windows[0]!.nodes.length, MAX_NODES)
+  } finally { s.cleanup() }
 })
 
 test('box_shell output is still capped at 100,000 characters, and says so', async () => {
