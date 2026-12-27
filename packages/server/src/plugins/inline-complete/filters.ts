@@ -75,8 +75,9 @@ export function runFilters(ctx: Ctx, o: { prefix: string; suffix: string; path?:
   if (secretNearCaret(o.prefix)) return { drop: 'secret-text', ...same }
   const scrub = (x: string): string => ctx.vault?.scrubAll?.(x) ?? x
   const tail = o.prefix.slice(-TAIL)
-  const prefix = scrub(redactSecrets(o.prefix))
-  const suffix = scrub(redactSecrets(o.suffix))
+  // Vault first: the pattern pass can cut a saved value in two, and the vault then no longer finds the rest.
+  const prefix = redactSecrets(scrub(o.prefix))
+  const suffix = redactSecrets(scrub(o.suffix))
   if (scrub(tail) !== tail || !prefix.endsWith(tail)) return { drop: 'vault', ...same }
   return { prefix, suffix }
 }

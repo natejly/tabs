@@ -212,7 +212,7 @@ test('a failed copy goes once it is older than the oldest good one', async () =>
 })
 
 test('the packaged app gets every worker file (one that is missing there means no daily copy)', () => {
-  const src = import.meta.dirname, script = fs.readFileSync(path.join(src, '../../../scripts/package.mjs'), 'utf8')
+  const src = import.meta.dirname, script = fs.readFileSync(path.join(src, '../../../scripts/stage-server.mjs'), 'utf8')
   const workers = (fs.readdirSync(src, { recursive: true }) as string[]).filter((n) => n.endsWith('.worker.ts')).map((n) => n.split(path.sep).join('/'))
   assert.ok(workers.includes('dbcheck.worker.ts'))
   for (const n of workers) assert.ok(script.includes(`'${path.posix.basename(n, '.ts')}': 'packages/server/src/${n}'`), n)
