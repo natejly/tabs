@@ -65,8 +65,9 @@ const loc = (page: Page, c: Ctl): Locator => {
 const read = async (l: Locator, kind: Ctl['kind']) => (kind === 'select' ? l.evaluate((e) => (e instanceof HTMLSelectElement ? e.value : (e.textContent ?? '').trim())) : (await l.getAttribute('aria-checked')) ?? String(await l.isChecked()))
 
 for (const name of PAGES.filter((n) => n !== 'Advanced')) { // the one free choice there (document search) asks first
-  test(`${name}: every switch and choice is still set after a reload`, async ({ page }) => {
+  test(`${name}: every switch and choice is still set after a reload`, async ({ page, env }) => {
     test.setTimeout(240_000)
+    const coding = await get<object>(env, '/api/claude-code/config') // put back below: later specs in this worker read the defaults
     await page.route('**/openvsx/**', (r) => r.fulfill({ json: { items: [], total: 0 } })) // no network here
     const refused: string[] = []
     page.on('response', (r) => { if (r.status() >= 400) refused.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${r.request().postData() ?? ''}`) })
@@ -120,6 +121,8 @@ for (const name of PAGES.filter((n) => n !== 'Advanced')) { // the one free choi
       if (after !== c.now) lost.push(`${c.id} (${c.kind}): set ${c.now}, reads ${after} after reload`)
     }
     console.log(`${name}: ${changed.length} of ${found.length} controls changed and re-read`)
+    const back = await fetch(`${env.url}/api/claude-code/config`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(coding) })
+    expect(back.status, 'coding settings put back').toBe(200)
     expect({ lost, refused }).toEqual({ lost: [], refused: [] })
   })
 }
