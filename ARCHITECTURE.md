@@ -13,6 +13,7 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 | `packages/daemon` | `@boathouse/daemon` | Local-exec daemon: runs shell, file, browser and iMessage requests from the server on a linked computer (macOS or Linux), behind a per-surface permission check and its own audit log. Also the `tabs` command (`src/tabs/`, `docs/cli.md`). |
 | `packages/desktop` | `@boathouse/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
 | `packages/cloud` | | Tabs Cloud: a Cloudflare Worker and D1 schema that keep sealed session and backup data on the owner's own account (`docs/cloud-sync.md`). |
+| `packages/backup-watch` | | A Cloudflare Worker that checks, from outside a hosted server, that its off-site backups are fresh and complete (`packages/backup-watch/README.md`). Nothing in the app uses it yet. |
 | `packages/siwc` | `@siwc/local` | ChatGPT sign-in (OAuth) and Responses client used by the `chatgpt` plugin. Typecheck only. |
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |

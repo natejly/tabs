@@ -6,9 +6,12 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { startCheckpoints } from './checkpoint.js'
+import { endSession } from './endsession.js'
+import { endTargets, runEnd } from './endtool.js'
 import { done, Gate, init, installFake, newRec, say, setup, toolUse } from './fakesdk.js'
-import { sendHeldNow, startSession, steer, stop, timing } from './runner.js'
-import { codeBus, sessions, type Rec } from './store.js'
+import { discard } from './finish.js'
+import { liveRec, ownerSend, resume, sealingRec, sendHeldNow, startSession, steer, stop, timing } from './runner.js'
+import { codeBus, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
 const hasEnd = (cwd: string, sid: string): boolean => g(cwd, 'for-each-ref', `refs/boathouse/checkpoints/${sid}/1-end`).trim().length > 0
@@ -84,6 +87,71 @@ for (const origin of ['user', 'agent'] as const) test(`a stop during the end-of-
     assert.equal(x.get().state, 'stopped', 'not overwritten to idle')
   }, gate, origin)
 })
+
+// A Bot-started session is closed at its turn's end, so it is not live any more while its checkpoint is saved. End and Discard must not take it for one that is over.
+const inSeal = (fn: (x: Parameters<Parameters<typeof slowRig>[1]>[0]) => Promise<void>) => {
+  const gate = new Gate()
+  const woken = [init(), toolUse('t2', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }] // the turn of a message that wakes it
+  return slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: new Gate().promise }], woken], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
+    gate.open()
+    await waitFor(() => !x.get().live, 5000)
+    assert.equal(x.get().state, 'running', 'its checkpoint is being saved')
+    await fn(x)
+  }, gate, 'agent')
+}
+const botEnd = async (x: { ctx: Parameters<typeof startSession>[0] }, session: string): Promise<string> => {
+  const bot = x.ctx.agents.ensureMain(), found = await endTargets(x.ctx, bot.id, { session })
+  return 'ask' in found ? found.ask : runEnd(x.ctx, bot, found, false)
+}
+const lateIdle = () => new Promise((r) => setTimeout(r, 1500))
+
+for (const who of ['owner', 'bot'] as const) test(`End by the ${who} reaches a Bot-started session while its turn's checkpoint is saved`, () => inSeal(async (x) => {
+  // Its result was in before the End, so nothing was cut.
+  if (who === 'owner') assert.deepEqual(await endSession(x.ctx, x.id, { by: 'owner' }), { was: 'finished' })
+  else {
+    assert.match(await botEnd(x, x.id), /^Ended "[^"]*" \(its turn was already over, nothing was cut\)\./)
+    assert.equal(x.ctx.audit.list({ kinds: ['claude_code_session_ended'] })[0]?.data.was, 'finished')
+  }
+  assert.equal(x.get().state, 'stopped')
+  await lateIdle()
+  assert.equal(x.get().state, 'stopped', 'not overwritten to idle')
+  if (who === 'bot') assert.match(x.get().notice?.text ?? '', /^Ended by /)
+}))
+
+for (const who of ['owner', 'bot'] as const) test(`End by the ${who} stops a woken session whose stored copy the old turn's late idle has overwritten`, () => inSeal(async (x) => {
+  if (who === 'owner') await ownerSend(x.ctx, x.id, 'one more thing', false)
+  else await resume(x.ctx, x.id, 'one more thing', true, undefined, { from: 'bot', botId: x.ctx.agents.ensureMain().id }) // words of the owner would put the Bot's End behind a card
+  assert.ok(sealingRec(x.ctx, x.id) && liveRec(x.ctx, x.id), 'woken while the old turn is still being saved')
+  await waitFor(() => x.get().state === 'idle' && !x.get().live, 5000)
+  assert.equal(liveRec(x.ctx, x.id)?.state, 'running', 'the stored copy says it is over while the new turn runs')
+  if (who === 'owner') assert.deepEqual(await endSession(x.ctx, x.id, { by: 'owner' }), { was: 'running' })
+  else assert.match(await botEnd(x, x.id), /^Ended "[^"]*" \(was mid-turn, the turn was cut\)\./)
+  assert.equal(liveRec(x.ctx, x.id), undefined, 'its process is closed')
+  await lateIdle()
+  assert.deepEqual([x.get().state, x.get().live, !!liveRec(x.ctx, x.id)], ['stopped', false, false], 'and it stays stopped')
+}))
+
+test('"end all idle" leaves a session that has just finished to close and report by itself, and calls it mid-turn only once a message has woken it', () => inSeal(async (x) => {
+  assert.equal(await botEnd(x, 'all idle'), 'None of your sessions is idle.')
+  await ownerSend(x.ctx, x.id, 'one more thing', false)
+  assert.ok(sealingRec(x.ctx, x.id) && liveRec(x.ctx, x.id), 'woken while the old turn is still being saved')
+  assert.match(await botEnd(x, 'all idle'), /^None of your sessions is idle\. Skipped: .* is in the middle of a turn\.$/)
+}))
+
+for (const woken of [false, true]) test(`Discard of a Bot-started session while its turn's checkpoint is saved holds${woken ? ', also after a message has woken it' : ': the late idle does not bring it back'}`, () => inSeal(async (x) => {
+  const repo = path.resolve(x.wt, '../../..')
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] }) // a base this repo has, so the cleanup can check that nothing is lost
+  if (woken) {
+    await ownerSend(x.ctx, x.id, 'one more thing', false)
+    assert.ok(sealingRec(x.ctx, x.id) && liveRec(x.ctx, x.id), 'two records: the old turn being saved and the new one')
+  }
+  const out = await discard(x.ctx, x.id)
+  assert.deepEqual([out.state, out.phase, out.live, !!out.discardedAt], ['stopped', 'done', false, true])
+  await lateIdle()
+  assert.deepEqual([x.get().state, x.get().phase, !!x.get().discardedAt], ['stopped', 'done', true])
+  assert.equal(fs.existsSync(x.wt), false, 'nothing was at risk in it, so its worktree is gone')
+}))
 
 test('a now steer during the seal is not labelled idle: the session stays running', async () => {
   const gate = new Gate()
