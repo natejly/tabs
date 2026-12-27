@@ -51,7 +51,7 @@ const IDS: Record<string, Record<string, number>> = {
   'http.ts': { 'activity': 1 },
   'loop.ts': { 'computer': 1, 'mac': 1 },
   'main.ts': { 'local': 1 },
-  'plugins/registry.ts': { 'computer': 1, 'mcp': 3 },
+  'plugins/registry.ts': { 'mcp': 3 },
   'plugins/scope.ts': { 'agents': 1, 'vault': 1 },
   'providers/keys.ts': { 'local': 2 },
   'providers/router.ts': { 'local': 1 },

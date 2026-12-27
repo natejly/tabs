@@ -238,9 +238,9 @@ export const taskTools: ToolDef[] = [
   {
     name: 'ask_bot',
     description:
-      'Ask another Bot a question and wait for its answer. It runs privately with its own persona, memory and tools (it cannot see this chat, so include what it needs) and its answer comes back as this result. It cannot ask further Bots. Use message_bot instead to hand something off without waiting.',
+      'Ask another Bot a question and wait for its answer. It runs privately with its own persona, memory and tools, cannot see this chat (include what it needs) and cannot ask further Bots.',
     properties: {
-      bot: S('Id or exact name of the Bot to ask'),
+      bot: S('Its id or exact name'),
       question: S('The complete question or small job, with any context it needs'),
     },
     required: ['bot', 'question'],
@@ -256,16 +256,16 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
       stop: { type: 'boolean', description: 'Stop instead of follow-up (no description/prompt needed)' },
-      agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
-      worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
-      background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
-      model: S('Optional model id from the enabled models; omit to use the default for this job'),
-      tools: { type: 'array', items: { type: 'string' }, description: 'Tool names the subagent may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error. task cannot be granted.' },
+      agent: S('Id or exact name of another Bot to do the job (with its persona and plugins)'),
+      worker: S('Id of a worker from an earlier task, to continue its work (it keeps what it did and read)'),
+      background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false: wait for it (only a quick job you need before you can reply)' },
+      model: S('Id of an enabled model; omit for this job\'s default'),
+      tools: { type: 'array', items: { type: 'string' }, description: 'Tools the worker may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error; task cannot be granted.' },
     },
     required: [],
     surface: 'subagent',
