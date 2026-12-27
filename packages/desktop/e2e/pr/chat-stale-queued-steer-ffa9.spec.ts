@@ -107,7 +107,7 @@ test.describe('stale queued steer', () => {
       await expect(card('ffa9old')).toHaveAttribute('data-state', 'driving')
       await tell('botweb:open', { key: 'ffa9new', agentId: id, url: `${env.url}/new` })
       await expect(card('ffa9new')).toHaveAttribute('data-state', 'driving')
-      await expect(card('ffa9old')).not.toHaveAttribute('data-state', 'driving')
+      await expect(card('ffa9old')).toHaveCount(0) // Idle: no card at all
       await expect(page.locator('[data-testid="page-card"][data-state="driving"]')).toHaveCount(1)
     } finally {
       writeFileSync(env.fakeScript, before)
