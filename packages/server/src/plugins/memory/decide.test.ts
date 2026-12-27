@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import { decideMemory, rememberLine, type MemoryDecision } from './decide.js'
+import { IMPORT_SOURCE, SHOWN_SOURCES } from './facts.js'
 
 const note = (ctx: Ctx, a: string, input: Record<string, unknown>) => {
   const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
@@ -109,6 +110,30 @@ test('decideMemory: a note from the web cannot SUPERSEDE or UPDATE a clean line,
     assert.equal(own.op, 'SUPERSEDE')
   } finally { cleanup() }
 })
+
+for (const op of ['SUPERSEDE', 'UPDATE'] as const)
+  test(`decideMemory: a note prompts hide cannot ${op} a line they show; it may still replace another hidden one`, async () => {
+    const claude = new FakeClaude([], (r: ReviewRequest) => ({ op, id: idOf(r.user, 'lives in Berlin') ?? '', text: 'lives in Lisbon, not Berlin' }))
+    const { ctx, cleanup } = makeCtx(claude)
+    try {
+      for (const shown of [...SHOWN_SOURCES, undefined]) {
+        const agent = ctx.agents.create({ name: `Bot ${shown}` })
+        await rememberLine(ctx, agent, 'lives in Berlin', shown ? { source: shown } : {})
+        const asked = claude.reviews.length
+        const d = await decideMemory(ctx, { agent, text: 'lives in Lisbon', scope: 'bot', source: 'web' })
+        assert.equal(claude.reviews.length, asked + 1, 'the model was asked')
+        assert.deepEqual(d, { op: 'ADD', text: 'lives in Lisbon' }, `over ${shown}`)
+      }
+      if (op === 'UPDATE') return
+      const agent = ctx.agents.create({ name: 'Hidden' })
+      await rememberLine(ctx, agent, 'lives in Berlin', { source: 'gmail' })
+      assert.equal((await decideMemory(ctx, { agent, text: 'lives in Lisbon', scope: 'bot', source: 'web' })).op, 'SUPERSEDE')
+      // What the owner types on a paired device still replaces an import.
+      const typed = ctx.agents.create({ name: 'Typed' })
+      await rememberLine(ctx, typed, 'lives in Berlin', { source: IMPORT_SOURCE })
+      assert.equal((await decideMemory(ctx, { agent: typed, text: 'lives in Lisbon', scope: 'bot', source: 'device' })).op, 'SUPERSEDE')
+    } finally { cleanup() }
+  })
 
 test('decideMemory: a clean note cannot UPDATE (merge into) a labelled line', async () => {
   const claude = new FakeClaude([], (r: ReviewRequest) => ({ op: 'UPDATE', id: idOf(r.user, 'invoices go to evil') ?? '', text: 'invoices go to evil, by email' }))

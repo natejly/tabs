@@ -31,7 +31,7 @@ const backupApi = {
   run: () => req<{ ok: boolean; lastRuns: BackupState['lastRuns'] }>('POST', `${base}/run`, {}),
   verify: () => req<{ ok: boolean; checked: number; errors: { path: string; error: string }[]; snapshot: string; target: BackupTarget; message: string }>('POST', `${base}/verify`, {}),
   snapshots: (target: BackupTarget) => req<BackupSnapshot[]>('GET', `${base}/snapshots?target=${target}`),
-  restore: (b: { target: BackupTarget; snapshot: string; repo: string; dest: string; passphrase?: string }) => req<{ dest: string; files: number }>('POST', `${base}/restore`, b),
+  restore: (b: { target: BackupTarget; snapshot: string; repo: string; dest: string; passphrase?: string }) => req<{ dest: string; files: number; /** What will not open in the restored folder; unset on an older server. */ warnings?: string[] }>('POST', `${base}/restore`, b),
 }
 
 const INTERVALS = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [168, 'Weekly']] as const
@@ -44,13 +44,13 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   const [pick, setPick] = useState<string | null>(null)
   const [dest, setDest] = useState('')
   const [pp, setPp] = useState('')
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; warnings?: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { backupApi.snapshots(target).then(setSnaps).catch(() => setSnaps([])) }, [target, refreshKey])
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.`, warnings: r.warnings }); setPick(null) }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (
@@ -77,7 +77,8 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
           )}
         </li>
       ))}</ul>
-      {msg && <span className={`badge ${msg.ok ? 'ok' : 'bad'} pre-wrap`} role="status">{msg.text}</span>}
+      {msg && <Banner kind={msg.ok ? 'info' : 'error'}>{msg.text}</Banner>}
+      {msg?.warnings?.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
     </div>
   )
 }
@@ -162,7 +163,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
       {(st.config.enabled || Object.keys(st.lastRuns).length > 0) && <div className="stack">
         <strong>{t('Last run')}</strong>
         {targetsOf(server).map(([t, l]) => { const r = st.lastRuns[t]; return (
-          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>
+          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status !== 'ok' ? 'bad' : r.message ? 'warn' : 'ok'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>
         ) })}
       </div>}
       {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}

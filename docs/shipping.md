@@ -4,7 +4,7 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 
 ## What exists
 
-- `scripts/package.mjs` (`pnpm package`): bundles server and daemon with esbuild into `.stage/`, installs the Electron-ABI `better-sqlite3`, `node-pty` and the Claude SDK binary into `.stage/server/node_modules`, builds the desktop app and native helpers, then runs `electron-builder --mac --arm64 --publish never`. With neither `CSC_LINK` nor `CSC_NAME` set it signs with the local "Grain Local Signing" identity when present, else ad-hoc (`CSC_IDENTITY_AUTO_DISCOVERY=false`) with a warning. After the build it checks that the bundled `claude` binary is executable, reads the Electron fuses, and, when signing, runs `codesign --verify --strict` on every Mach-O under `Resources` and `codesign --verify --deep --strict` on the app.
+- `scripts/package.mjs` (`pnpm package`): bundles server and daemon with esbuild into `.stage/` (`scripts/stage-server.mjs`, shared with the server release below), installs the Electron-ABI `better-sqlite3`, `node-pty` and the Claude SDK binary into `.stage/server/node_modules`, builds the desktop app and native helpers, then runs `electron-builder --mac --arm64 --publish never`. With neither `CSC_LINK` nor `CSC_NAME` set it signs with the local "Grain Local Signing" identity when present, else ad-hoc (`CSC_IDENTITY_AUTO_DISCOVERY=false`) with a warning. After the build it checks that the bundled `claude` binary is executable, reads the Electron fuses, and, when signing, runs `codesign --verify --strict` on every Mach-O under `Resources` and `codesign --verify --deep --strict` on the app.
 - `packages/desktop/electron-builder.config.mjs`: `hardenedRuntime`, `build/entitlements.mac.plist` for the app and helpers, an explicit `binaries` list (native modules, the Claude binary, everything in `.stage/bin` including the `boathouse-wake` and `boathouse-stt` helper apps), targets `dmg`, `zip` and `dir` for arm64, and `notarize` on when either credential set below is present.
 - `packages/desktop/build/afterPack.mjs`: flips Electron fuses before signing (RunAsNode, NODE_OPTIONS and `--inspect` off; asar integrity and only-load-from-asar on).
 - `packages/desktop/build/entitlements.mac.plist`: `allow-jit`, `audio-input`, `device.camera`, `automation.apple-events`, and `personal-information.location` (paired with the `NSLocation*` usage strings in the Info.plist). No library-validation exception, so every bundled binary must be signed with the app's identity. `packages/desktop/build/entitlements.computeruse.plist` (apple-events only) is applied to the Computer Use helper and its binaries via `build/sign.mjs`.
@@ -17,6 +17,39 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 `pnpm install-local` (Node 22) packages `origin/build` (or `--ref <rev>`) in a sibling worktree, smoke-tests it on temp data, copies it to `~/.local/opt/Tabs` (the previous copy stays as `Tabs.prev`), and writes `~/.local/share/applications/tabs.desktop` with icons and the `boathouse://` handler.
 
 Ubuntu 23.10 and later block Chromium's sandbox for programs outside the system folders. The installer never starts the app with `--no-sandbox`; it writes an AppArmor profile to `~/.local/opt/Tabs/tabs.apparmor` and prints the two `sudo` commands that load it as `/etc/apparmor.d/tabs-local`. That is a one-time step: the profile names the path, so reinstalls keep working. The smoke test alone may run with the sandbox off, on temp data.
+
+## Server release (Linux x64)
+
+`pnpm server-release` builds the server without the app, for an Ubuntu 24.04 server that has nothing of ours installed. It is not `pnpm package`: no Electron, no desktop build.
+
+**The key, once (owner).** Make it on a hardware key: `ssh-keygen -t ed25519-sk -C tabs-release -f tabs-release-key`. Without one, use `-t ed25519` with a passphrase, on a computer that runs no Bots or coding sessions. Keep it off GitHub and off the server. Write down the fingerprint (`ssh-keygen -lf tabs-release-key.pub`): the server's setup shows it for comparison. The server gets only `tabs-release-key.pub`.
+
+**Each release,** on Ubuntu 24.04 x64, from a clean checkout of the commit to ship (it refuses uncommitted changes, because the signed manifest names the commit):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm server-release --key <path>/tabs-release-key
+```
+
+It writes `release/tabs-server-<version>/`, the folder to copy to the server:
+
+- `tabs-server-<version>-linux-x64.tar.gz`: `server/`, `daemon/`, `tabs/`, `host/<command>.mjs` (`pair`, and one for each file in `packages/server/src/plugins/hosted/commands/`), the files they read, `packaging/hosted/` as `hosted/` when the repo has it, and `node/`.
+- `manifest.json`: version, `buildTime`, commit, Node version, the archive's SHA-256, and `data`: the newest database schema this build can read, and the `dataVersion` of each plugin that declares one (a plugin not listed counts as 1). The archive holds the same file without the hash.
+- `manifest.json.sig`: made with `ssh-keygen -Y sign`, namespace `tabs-release`.
+
+Every build has its own version, the app's version plus the UTC build time (`0.1.0+20260102030405`), because a server keeps each release in a folder named after it. `buildTime` says which of two is newer.
+
+Before it signs, it checks Node's hash, checks the npm packages against `pnpm-lock.yaml`, refuses a module that needs a newer system than Ubuntu 24.04, and starts the unpacked archive once on an empty data folder, in a temporary folder outside the checkout, so that your `.env` and installed packages play no part. If signing fails (a hardware key not touched in time), the build is kept: `pnpm server-release sign <folder> --key <key>`. It signs only a folder whose archive is the one in its manifest.
+
+To check one: `pnpm server-release check <folder> --key tabs-release-key.pub`. On a computer without the repo, in that folder:
+
+```sh
+echo "tabs-release namespaces=\"tabs-release\" $(cut -d' ' -f1,2 tabs-release-key.pub)" > signers
+ssh-keygen -Y verify -f signers -I tabs-release -n tabs-release -s manifest.json.sig < manifest.json
+sha256sum tabs-server-*.tar.gz # the hash in manifest.json
+```
+
+A new Node: change the version and hash in `scripts/server-release.mjs` together with `.nvmrc`. `scripts/server-release.test.mjs` builds a real release on Linux x64 and starts its server, daemon and pairing command, which takes about a minute. CI runs on macOS, where that test is skipped. Minting a code needs a network namespace, which Ubuntu 24.04 does not give an ordinary terminal by default; that part is then reported as skipped.
 
 ## Apple setup (one time, owner)
 
@@ -66,7 +99,7 @@ Each release must therefore carry: `Tabs-<v>-arm64.dmg`, `Tabs-<v>-arm64-mac.zip
 0. Top up the translations: `node scripts/i18n.mjs release-check` must pass (every shipped locale in `packages/desktop/src/shared/locales/` has every key of `packages/desktop/i18n/en.json`, with every plural form the language needs). Between releases a missing key shows English, so PRs need not translate; this step fills the gaps (see docs/i18n.md).
 1. Branch `release/<version>` off `build`. Bump `version` in `packages/desktop/package.json` (`0.2.0`, or `0.2.0-beta.1` for a beta). Merge into `build`, then `build` into `main` as usual.
 2. Run the full suite once: `pnpm test:full`, plus `pnpm smoke`.
-3. Run the **Release** workflow (`.github/workflows/release.yml`, workflow_dispatch, input `channel`). It first checks that every secret exists (names only are printed), then that the version matches the channel, writes the API key, runs `pnpm package` with the signing secrets, verifies, then creates a draft release (`--prerelease` for beta) only when none exists for the tag, and uploads the dmg, zip, blockmaps and that channel's feed file (`latest-mac.yml` or `beta-mac.yml`) with `gh release upload`. A re-run against a release that is already published fails instead of replacing its assets; `--clobber` is used only for a draft. `scripts/package.mjs` stays on `--publish never`.
+3. Run the **Release** workflow (`.github/workflows/release.yml`, workflow_dispatch, input `channel`). It first checks that every secret exists (names only are printed), then that no dependency has a known security hole (`pnpm audit:deps`) and that the version matches the channel, writes the API key, runs `pnpm package` with the signing secrets, verifies, then creates a draft release (`--prerelease` for beta) only when none exists for the tag, and uploads the dmg, zip, blockmaps and that channel's feed file (`latest-mac.yml` or `beta-mac.yml`) with `gh release upload`. A re-run against a release that is already published fails instead of replacing its assets; `--clobber` is used only for a draft. `scripts/package.mjs` stays on `--publish never`.
 4. Download the dmg from the draft and run the verification commands below on a clean Mac. Install over the previous build and confirm the app launches, the server comes up, and an update from the previous release is offered.
 5. Publish the draft. A published stable release is what existing stable installs see; a published prerelease is only seen by beta installs.
 6. A build for anyone other than the owner ships without the Claude plan backend (`plugins/claude-plan`) unless Anthropic has approved it in writing.
@@ -91,7 +124,11 @@ xcrun stapler validate "$app"
 - Drafts: delete the draft; nothing reached users.
 - Published stable release with a bad build: mark it as a draft or delete it. `releases/latest` then points at the previous release, so no new installs update to it. Installs that already updated do not downgrade on their own: ship a new, higher version (for example `0.2.1`) built from the last good commit. Do not reuse a version number; electron-updater compares versions and the zip checksums in the yml.
 - Bad beta: delete the prerelease; beta installs fall back to the newest remaining release.
-- Database: the server snapshots `server.db` into `<dataRoot>/backups` before a schema migration (see `ARCHITECTURE.md`), and refuses to open a database newer than itself, so a rolled-back app does not silently corrupt a migrated database. Restore from the backup to go back.
+- Database: putting an older app back does not take back what the newer one did to the data. An app refuses a database with a newer schema than its own; without a schema change it opens the data as the newer build left it.
+  - The first start of a new build copies `server.db` into `<dataRoot>/backups` before anything changes it: `server-pre-v<N>-<time>.db` when the schema changes, else `server-pre-build-<old>-to-<new>-<time>.db` (`unknown` when the last build saved no name). The newest three of each are kept, beside the seven daily ones. Exception: with less than 2 GB left over after the copy there is no `server-pre-build-` one, and the log says so (`not enough free disk space to copy the database` in `<dataRoot>/logs/server.log`).
+  - To go back to that copy, stop Tabs and its server. In the data folder in use, move `server.db`, `server.db-wal`, `server.db-shm` and every copy in `backups` that is newer than the one you want to a place outside it, make an empty file in place of the first (`touch server.db`), and start the older app. It restores the newest copy left. Anything after that copy is lost. Leave a newer copy there and that one is restored instead: a daily copy is often made right after an update.
+  - The empty file matters when the data is in `~/.grokbot-clone` and `~/.boathouse` holds a database too: without any `server.db` in the first folder, the app opens the second and your data looks gone.
+  - An app from before December 27, 2026 does not restore; it starts empty. For one of those, put the copy itself in place as `server.db`.
 
 ## Computer Use helper
 

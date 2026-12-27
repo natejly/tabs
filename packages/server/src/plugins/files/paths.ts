@@ -145,14 +145,55 @@ export function mkHeld(root: string, abs: string): void {
 }
 
 /**
- * Read a regular file the Bot's box could have swapped: never follows a link at the end or in a folder above it, never blocks on a fifo,
- * and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those, and for a path that is in no files folder.
- * `root`: the folder no link may be below, when it is not the files folder `abs` spells.
+ * Open a regular file the Bot's box could have swapped: never follows a link at the end or in a folder above it, never blocks on a fifo,
+ * and refuses anything that is not a regular file. The caller closes `fd`. Undefined when it is refused or missing, and for a path that is in no files folder.
+ * `root`: the folder no link may be below, when it is not the files folder `abs` spells. A file of the server's own needs it.
  */
-export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+export function openFileSafe(abs: string, root?: string): { fd: number; size: number } | undefined {
   let fd: number | undefined
   try {
     fd = openRegular(placed(abs, root), fs.constants.O_RDONLY, { hardLinks: true })
-    return fs.fstatSync(fd).size > max ? undefined : fs.readFileSync(fd)
-  } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
+    return { fd, size: fs.fstatSync(fd).size }
+  } catch { /* refused below */ }
+  if (fd !== undefined) fs.closeSync(fd)
+  return undefined
+}
+
+/** The bytes of such a file (see `openFileSafe`). Undefined when it is refused, unreadable or over `max` bytes: that is not an empty file, so never store or serve it as one. */
+export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+  const f = openFileSafe(abs, root)
+  if (!f) return undefined
+  try { return f.size > max ? undefined : fs.readFileSync(f.fd) } catch { return undefined } finally { fs.closeSync(f.fd) }
+}
+
+const CHUNK = 1_048_576
+/** Whether such a file holds the same bytes as `ours` (a file of the server's own), at any size, a chunk at a time. */
+export function sameBytes(abs: string, ours: string, root?: string): boolean {
+  const a = openFileSafe(abs, root), b = a && openFileSafe(ours, path.dirname(ours))
+  try {
+    if (!a || !b || a.size !== b.size) return false
+    const x = Buffer.allocUnsafe(Math.min(CHUNK, a.size)), y = Buffer.allocUnsafe(x.length)
+    for (let left = a.size; left > 0;) {
+      const n = fs.readSync(a.fd, x, 0, Math.min(x.length, left), null)
+      if (!n) return false // cut short meanwhile
+      for (let got = 0, k; got < n; got += k) if (!(k = fs.readSync(b.fd, y, got, n - got, null))) return false
+      if (x.compare(y, 0, n, 0, n)) return false
+      left -= n
+    }
+    return true
+  } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
+}
+/** Copy such a file of any size to `dest`, in the same files folder, which must not exist yet, a chunk at a time. Throws when it cannot be read. */
+export function copyFileSafe(abs: string, dest: string, root: string): void {
+  const f = openFileSafe(abs, root)
+  if (!f) throw new Error('That file could not be read')
+  try {
+    held(dest, root, (to) => {
+      const out = fs.openSync(to, 'wx')
+      try {
+        const b = Buffer.allocUnsafe(CHUNK)
+        for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) fs.writeFileSync(out, b.subarray(0, n)) // on a descriptor this appends, and never writes short
+      } catch (e) { fs.rmSync(to, { force: true }); throw e } finally { fs.closeSync(out) }
+    })
+  } finally { fs.closeSync(f.fd) }
 }

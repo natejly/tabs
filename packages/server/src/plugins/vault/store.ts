@@ -1,3 +1,4 @@
+import { canHide } from '@boathouse/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'
@@ -40,12 +41,15 @@ export const byName = (ctx: Ctx, name: string) => secrets(ctx).list().find((s) =
 export const fieldList = (s: Pick<VaultSecret, 'kind' | 'fields' | 'source'>): string[] => s.fields ?? (s.kind === 'card' && s.source === 'local' ? ['number'] : ['value'])
 export const hintOf = (v: string): string => (v.length >= 12 ? `••••${v.slice(-4)}` : '')
 
-/** Field values of a local secret. Every opened value is handed to the log redactor. */
+/** The values hidden everywhere (logs, transcripts, memory). Not a login's username or website: those are the owner's email and public addresses, and hiding them would blank them out of every chat. The call that fills one still scrubs it (VaultHooks.scrub). */
+export const hiddenOf = (kind: SecretKind, f: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(f).filter(([k, v]) => (kind !== 'login' || k === 'password') && canHide(v)))
+
+/** Field values of a local secret. Every opened secret value is handed to the log redactor. */
 export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
   if (s.source === 'op') throw new Error('A 1Password entry is read when it is used')
   const plain = openV(ctx, s.sealed)
   const out: Record<string, string> = s.fields ? JSON.parse(plain) : { [fieldList(s)[0]!]: plain }
-  for (const v of Object.values(out)) rememberSecret(v)
+  for (const v of Object.values(hiddenOf(s.kind, out))) rememberSecret(v)
   return out
 }
 /** Like fieldsOf, and reads a 1Password entry with `op read`. */
@@ -67,10 +71,41 @@ export const textOf = async (ctx: Ctx, s: VaultSecret): Promise<string> => show(
 /** Sync form for local secrets. */
 export const valueOf = (ctx: Ctx, s: VaultSecret): string => show(s, fieldsOf(ctx, s))
 
-function hintFor(kind: SecretKind, f: Record<string, string>): string {
+/** Enough of a username to know the account, never all of it: "s•••k@example.com". `n` letters from its start; all of it once there are no more to add. */
+function mask(f: Record<string, string>, n = 1): string {
+  const u = f.username!, at = u.lastIndexOf('@'), who = [...(at > 0 ? u.slice(0, at) : u)], domain = at > 0 ? u.slice(at, at + 64) : ''
+  if (n > 1 && n >= who.length) return `${who.join('')}${domain}`
+  const end = `${who.length > 4 ? who.at(-1) : ''}${domain}`
+  return `${who.slice(0, n).join('')}•••${f.password && end.includes(f.password) ? '' : end}`
+}
+const MASK_MAX = 40
+/**
+ * Every secret's hint as the owner sees it, by id. Logins whose usernames would read the same show more of the start until they do not ("al•••@x", "an•••@x").
+ * Worked out when it is shown, because adding or deleting a login changes the others'. A username with the password in it is never shown longer.
+ */
+export function hintsOf(ctx: Ctx, all = secrets(ctx).list()): Map<string, string> {
+  const out = new Map(all.map((s) => [s.id, s.hint]))
+  const same = new Map<string, { id: string; f: Record<string, string>; user: string }[]>()
+  for (const s of all) {
+    if (s.kind !== 'login' || !s.fields?.includes('username')) continue
+    try {
+      const f = fieldsOf(ctx, s), k = mask(f).toLowerCase()
+      same.set(k, [...(same.get(k) ?? []), { id: s.id, f, user: f.username!.toLowerCase() }])
+    } catch { /* unreadable: the saved hint stays */ }
+  }
+  for (const l of same.values()) for (const a of l) {
+    const others = l.filter((b) => b.user !== a.user)
+    const most = a.f.password && a.user.includes(a.f.password.toLowerCase()) ? 1 : MASK_MAX
+    let n = 1
+    while (n < most && others.some((b) => mask(b.f, n).toLowerCase() === mask(a.f, n).toLowerCase())) n++
+    out.set(a.id, mask(a.f, n))
+  }
+  return out
+}
+export function hintFor(kind: SecretKind, f: Record<string, string>): string {
   if (kind === 'card') return f.number && f.number.replace(/\D/g, '').length >= 4 ? `••••${f.number.replace(/\D/g, '').slice(-4)}` : ''
   if (kind === 'login') {
-    if (f.username) return `${[...f.username][0]}•••`
+    if (f.username) return mask(f)
     try { return new URL(f.url ?? '').hostname } catch { return '' }
   }
   return ''
@@ -90,9 +125,10 @@ const list = (v: unknown, what: string, max = 100): string[] => {
   return [...new Set(v.map((x: string) => x.trim().toLowerCase()).filter(Boolean))]
 }
 
+export const isSite = (s: string): boolean => /^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+$/.test(s) && s.length <= 200
 /** A hostname or `*.example.com`; anything else would silently never match. */
 const site = (s: string): string => {
-  if (!/^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+$/.test(s) || s === '*') throw new HttpError(400, `sites must be hostnames like api.example.com or *.example.com, not "${s}"`)
+  if (!isSite(s)) throw new HttpError(400, `sites must be hostnames like api.example.com or *.example.com, not "${s}"`)
   return s
 }
 

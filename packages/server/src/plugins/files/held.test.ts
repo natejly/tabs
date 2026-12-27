@@ -5,11 +5,12 @@ import { test, type TestContext } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { exchanging, linkInstead, plantPairs, rightAfter } from '../../testexchange.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { putBlob } from '../../uploads/blobs.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { dropIfEmptyJob } from '../python/tools.js'
 import { attachments, materialize, unmaterialize, type Attachment } from './attach.js'
-import { atomicWrite, diskFiles } from './disk.js'
-import { filesDir, held, readFileSafe } from './paths.js'
+import { atomicWrite, diskFiles, FileStore } from './disk.js'
+import { copyFileSafe, filesDir, held, indexFile, openFileSafe, readFileSafe, sameBytes } from './paths.js'
 import { taintReadable } from './readable.js'
 import { createFile, files, versions } from './tools.js'
 
@@ -116,6 +117,33 @@ test('one trash folder that cannot be swept does not keep the others from it', {
   fs.chmodSync(path.join(dir, '.trash'), 0o500)
   try { assert.equal(store.sweepTrash(OLD), 1) } finally { fs.chmodSync(path.join(dir, '.trash'), 0o700) }
   assert.deepEqual([store.trash({ id: a, shared: false }).length, store.trash({ id: b, shared: false }).length], [1, 0])
+})
+
+test('a copy, and what makes room for an upload, stay in the folder that was checked', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), ref = { id: a, shared: false }, blobId = putBlob(ctx.cfg.dataRoot, Buffer.from('%PDF-1.4 made up'))
+  for (const [how, watched] of [['upload', '.trash'], ['upload', '.history'], ['stored in place', '.trash'], ['copy', 'to']] as const) for (const fn of ['lstatSync', 'realpathSync'] as const) for (let look = 1, more = true; more; look++) {
+    store.delByAgent(a); fs.rmSync(dir, { recursive: true }); fs.mkdirSync(dir); store.reconcile(ref); fs.mkdirSync(path.join(dir, 'to')); fs.mkdirSync(path.join(other, 'n.md'), { recursive: true }); fs.writeFileSync(path.join(other, 'n.md/1'), NOTE)
+    const f = createFile(ctx, a, 'n.md', 'text', 'owner'), before = listing(other), now = fs.statSync(path.join(dir, 'n.md'))
+    const happened = rightAfter(t, fn, path.join(dir, watched), () => { if (fs.existsSync(path.join(dir, watched))) linkInstead(path.join(dir, watched), other) }, look)
+    try { if (how === 'copy') store.copy(f.id, 'to/m.md'); else store.put({ ...files(ctx).get(f.id)!, kind: 'pdf', blobId, text: '', version: 2 }, how === 'upload' ? undefined : now) } catch { /* refused */ }
+    more = happened()
+    assert.ok(more || look > 1 || fn !== 'lstatSync', `${how}, ${watched}: never looked at`)
+    assert.deepEqual(listing(other), before, `${how}, ${watched}, ${fn} ${look}`); assert.equal(fs.readFileSync(path.join(other, 'n.md/1'), 'utf8'), NOTE); fs.rmSync(path.join(other, 'n.md'), { recursive: true })
+  }
+  // and when nothing is exchanged
+  store.delByAgent(a); fs.rmSync(dir, { recursive: true }); fs.mkdirSync(dir); store.reconcile(ref); const f = createFile(ctx, a, 'n.md', 'text', 'owner')
+  assert.equal(fs.readFileSync(path.join(dir, store.copy(f.id, 'to/m.md').path!), 'utf8'), 'text')
+  store.put({ ...files(ctx).get(f.id)!, kind: 'pdf', blobId, text: '', version: 2 }); const [was] = store.trash(ref); assert.deepEqual([was?.path, fs.readFileSync(path.join(dir, '.trash', was!.tid, 'data'), 'utf8'), fs.existsSync(path.join(dir, '.trash', was!.tid, 'history/1'))], ['n.md', 'text', true])
+  assert.throws(() => copyFileSafe(path.join(dir, 'to/m.md'), path.join(other, 'm.md'), dir), /outside the files folder/)
+})
+
+test('the server\'s own files are read too: the index, and a stored original', (t) => {
+  const { ctx, a, dir } = setup(t), ref = { id: a, shared: false }, bytes = Buffer.from('%PDF-1.4 made up'), id = putBlob(ctx.cfg.dataRoot, bytes), blob = path.join(ctx.cfg.dataRoot, 'blobs', id), idx = indexFile(ctx.cfg.dataRoot, ref)
+  const f = createFile(ctx, a, 'n.md', 'text', 'owner'); files(ctx).put({ ...files(ctx).get(f.id)!, source: 'web' })
+  const again = new FileStore(ctx); assert.equal(again.get(f.id)?.source, 'web'); assert.deepEqual(fs.readdirSync(path.dirname(idx)).filter((n) => n.includes('.bad-')), [])
+  assert.equal(openFileSafe(idx), undefined, 'not without its folder')
+  fs.writeFileSync(path.join(dir, 'same.pdf'), bytes); assert.ok(fs.existsSync(blob)); assert.equal(sameBytes(path.join(dir, 'same.pdf'), blob, dir), true)
+  fs.writeFileSync(path.join(dir, 'same.pdf'), '%PDF-1.4 made uq'); assert.equal(sameBytes(path.join(dir, 'same.pdf'), blob, dir), false)
 })
 
 test('old versions are removed from, and history moves in, the folder that was checked', linux, (t) => {
