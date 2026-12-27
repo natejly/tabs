@@ -2936,7 +2936,6 @@
  "Run without sandbox on this Mac": "Kör utan sandlåda på den här Macen",
  "Run work on": "Kör arbetet på",
  "Running": "Körs",
- "Running agents": "Körande agenter",
  "Running in a terminal": "Körs i en terminal",
  "Running now": "Körs just nu",
  "Running…": "Körs…",
@@ -4400,7 +4399,6 @@
   "one": "{n} som ser ut som en hemlighet utelämnas",
   "other": "{n} som ser ut som hemligheter utelämnas"
  },
- "{n} {v1} running": "{n} {v1} körs",
  "{n}h": "{n} h",
  "{n}h ago": "{n} h sedan",
  "{n}m": "{n} min",

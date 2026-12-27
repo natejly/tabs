@@ -2942,7 +2942,6 @@
  "Run without sandbox on this Mac": "Uruchom bez piaskownicy na tym Macu",
  "Run work on": "Uruchamiaj pracę na",
  "Running": "W toku",
- "Running agents": "Uruchomieni agenci",
  "Running in a terminal": "Działa w terminalu",
  "Running now": "Działa teraz",
  "Running…": "W toku…",
@@ -4438,7 +4437,6 @@
   "many": "Pominięto {n} elementów wyglądających jak sekrety",
   "other": "Pominięto {n} elementu wyglądającego jak sekret"
  },
- "{n} {v1} running": "{n} {v1} w toku",
  "{n}h": "{n} godz.",
  "{n}h ago": "{n} godz. temu",
  "{n}m": "{n} min",

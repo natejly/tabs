@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, open, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, open, readdir, rm, stat, statfs } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES } from '@boathouse/protocol'
 
@@ -24,7 +24,11 @@ export type ChunkOutcome =
   | { kind: 'error'; message: string }
 
 export interface ChunkIn { transferId: string; path: string; offset: number; total: number; bytes: Buffer; sha256?: string }
-export interface TransfersOpts { ttlMs?: number; now?: () => number }
+export interface TransfersOpts { ttlMs?: number; now?: () => number; /** Free bytes where `dir` is; a test fakes a full disk. */ free?: (dir: string) => Promise<number> }
+/** A big file (it may be any size) leaves this much of the disk free. */
+const KEEP_FREE = 500 * 1024 * 1024
+const NO_ROOM = 'There is not enough free disk space on that computer, so the file was not saved'
+const freeAt = (dir: string): Promise<number> => statfs(dir).then((s) => s.bavail * s.bsize, () => Infinity)
 
 const sha256File = (file: string) => new Promise<string>((res, rej) => {
   const h = createHash('sha256')
@@ -34,7 +38,7 @@ const heldBytes = (file: string) => stat(file).then((s) => (s.isFile() ? s.size 
 
 export function createTransfers(o: TransfersOpts = {}) {
   const ttl = o.ttlMs ?? TRANSFER_TTL_MS
-  const now = o.now ?? Date.now
+  const now = o.now ?? Date.now, free = o.free ?? freeAt
   const active = new Map<string, { partial: string; touched: number }>()
   const locks = new Map<string, Promise<unknown>>()
   /** One chunk at a time per transfer: a redelivered or late chunk must not interleave with the next. */
@@ -84,7 +88,6 @@ export function createTransfers(o: TransfersOpts = {}) {
         const fail = async (message: string): Promise<ChunkOutcome> => { await drop(c.transferId, partial); return { kind: 'error', message } }
         const { offset, total, bytes } = c
         if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(total) || offset < 0 || total < 0) return { kind: 'error', message: 'Bad chunk offset' }
-        if (total > MAX_FILE_BYTES) return fail('File exceeds the 100 MiB limit')
         if (bytes.length > TRANSFER_CHUNK_BYTES) return { kind: 'error', message: 'Chunk is larger than 1 MiB' }
         if (offset + bytes.length > total) return fail('Chunk runs past the size the upload declared')
         let held = await heldBytes(partial)
@@ -92,6 +95,7 @@ export function createTransfers(o: TransfersOpts = {}) {
           if (held === 0 && offset > 0) return { kind: 'ack', nextOffset: 0 } // nothing here to continue: start over
           if (held === 0) { await mkdir(dirname(c.path), { recursive: true }); await sweepSiblings(c.path) }
         }
+        if (!active.has(c.transferId) && await free(dirname(c.path)) < total - held + (total > MAX_FILE_BYTES ? KEEP_FREE : 0)) return fail(NO_ROOM)
         active.set(c.transferId, { partial, touched: now() })
         if (offset > held) return { kind: 'ack', nextOffset: held } // a gap: tell the sender where to resume
         if (held > total) return fail('Received more data than the upload declared')
@@ -104,7 +108,12 @@ export function createTransfers(o: TransfersOpts = {}) {
             try { await rd.read(mine, 0, overlap, offset) } finally { await rd.close() }
             if (!mine.equals(bytes.subarray(0, overlap))) { await fh.close(); return fail('A resent chunk differs from what was already received') }
           }
-          if (bytes.length > overlap) { await fh.write(bytes, overlap, bytes.length - overlap); held = offset + bytes.length }
+          for (let at = Math.max(0, overlap); at < bytes.length;) at += (await fh.write(bytes, at)).bytesWritten // a disk that fills up can write short before it fails
+          held = Math.max(held, offset + bytes.length)
+        } catch (e) {
+          if (!['ENOSPC', 'EDQUOT'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
+          await fh.close().catch(() => {})
+          return fail(NO_ROOM)
         } finally { await fh.close().catch(() => {}) }
         if (held < total) return { kind: 'ack', nextOffset: held }
         // the whole file is here: verify, then move into place

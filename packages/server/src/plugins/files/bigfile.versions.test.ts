@@ -98,7 +98,7 @@ test('an empty copy a failed command left in the folder never stands in for the 
   for (const when of ['before the folder is read', 'after']) {
     const f = files(ctx).get(row.id)!
     assert.equal(diskFiles(ctx).freshBytes(row.id), undefined, when)
-    for (const got of [fileBytes(ctx, f)!, libraryBytes(ctx, f), fs.readFileSync(stage(c, f)), await bytesAt(app, row.id)]) assert.ok(got.equals(hello()), when)
+    for (const got of [fileBytes(ctx, f)!, libraryBytes(ctx, f), fs.readFileSync(await stage(c, f)), await bytesAt(app, row.id)]) assert.ok(got.equals(hello()), when)
     diskFiles(ctx).reconcile(ref)
   }
   assert.equal(fs.statSync(abs).size, 0, 'the copy in the folder is only read')

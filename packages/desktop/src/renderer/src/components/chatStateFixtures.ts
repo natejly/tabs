@@ -1,5 +1,6 @@
 import type { Agent, Entry, EntryBody, PlanItem } from '@boathouse/protocol'
 import { FIXTURE_BOT } from '../lib/artColors'
+import type { WorkItem } from '../lib/backgroundWork'
 
 /** Static fixtures for the `#chat-states` gallery. Typed against the real protocol, so a changed entry shape fails typecheck here. */
 export const BOT_ID = 'fx-bot'
@@ -93,3 +94,10 @@ export const delivered = {
   digest: entry({ kind: 'digest', items: [{ entryId: '', source: 'Routine', why: 'Daily', preview: 'Three new emails from Dana about Thursday.' }, { entryId: '', source: 'Heartbeat', why: 'Check-in', preview: 'The backup finished without errors.' }] }),
   suggestion: entry({ kind: 'suggestion', suggestionId: 'sg-1', suggestionKind: 'routine', title: 'Run a backup every night?', reason: 'You asked for a backup three times this week.', status: 'open', payload: { kind: 'routine', name: 'Nightly backup', cron: '0 2 * * *', prompt: 'Back up the database.' } } as unknown as EntryBody),
 }
+
+export const background: WorkItem[] = [
+  { id: 'a1', kind: 'agent', label: 'Fix login', startedAt: NOW - 90_000, note: 'Sonnet 4.5', opens: true },
+  { id: 'a2', kind: 'agent', label: 'Check the other callers', startedAt: NOW - 60_000, opens: true },
+  { id: 'c1', kind: 'command', label: 'pnpm dev', startedAt: NOW - 45_000 },
+  { id: 'm1', kind: 'monitor', label: 'Errors in the server log', startedAt: NOW - 30_000 },
+]

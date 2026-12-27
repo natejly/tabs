@@ -6,7 +6,8 @@ import { promisify } from 'node:util'
 import type { Hono } from 'hono'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { readBlob } from '../../uploads/blobs.js'
+import { blobSize, readBlob } from '../../uploads/blobs.js'
+import { EXTRACT_READ_MAX } from '../../uploads/limits.js'
 import { kitSource, renderBin, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
 import { offlinePage, renderHtml } from '../genui/htmlpreview.js'
 import { HttpError } from '../../util.js'
@@ -181,19 +182,21 @@ export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(
 /** The cache key of a file's thumbnail. HTML and table files have their own prefix: pictures cached before their drawing changed are never served. */
 export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.(html?|csv|tsv)$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
 
+/** An original to draw from; one too big to hold gets no thumbnail (the client shows the type icon). */
+const drawable = (ctx: Ctx, blobId: string): Buffer | undefined => ((blobSize(ctx.cfg.dataRoot, blobId) ?? 0) <= EXTRACT_READ_MAX ? readBlob(ctx.cfg.dataRoot, blobId) : undefined)
 type Item = { key: string; src: () => Src | undefined }
 /** The thing to render for a file, canvas or doc id; undefined when it is gone or cannot be drawn. */
 export function thumbItem(ctx: Ctx, type: string, id: string): Item | undefined {
   if (type === 'file') {
     const f = files(ctx).get(id)
     if (!f) return
-    return { key: fileThumbKey(f), src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
+    return { key: fileThumbKey(f), src: () => { const b = f.blobId ? drawable(ctx, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
   }
   if (type === 'attachment') {
     const a = attachments(ctx).get(id)
     if (!a?.blobId) return
     const blobId = a.blobId
-    return { key: `att-${a.id}-${blobId.slice(0, 8)}`, src: () => { const b = readBlob(ctx.cfg.dataRoot, blobId); return b ? { name: a.name, bytes: b } : undefined } }
+    return { key: `att-${a.id}-${blobId.slice(0, 8)}`, src: () => { const b = drawable(ctx, blobId); return b ? { name: a.name, bytes: b } : undefined } }
   }
   if (type === 'canvas') {
     const c = canvases(ctx).get(id) as Canvas | undefined

@@ -4,7 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { CODE_PAGE_BYTES, type CodeMediaKind, type CodeMediaRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { freeBytes } from '../../uploads/blobs.js'
 import { cleanName } from '../../uploads/detect.js'
+import { readAt, saveOpen } from '../../uploads/filestream.js'
+import { HttpError } from '../../util.js'
 import { embedImages, plain } from '../canvas/htmlrender.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { announceMedia } from './codenotify.js'
@@ -25,14 +28,19 @@ export const SEND_PREFIX = 'mcp__boathouse__'
 export const SEND_NAME = `${SEND_PREFIX}${SEND_TOOL}`
 
 const MB = 1024 * 1024
-/** Default cap per file by kind (Settings -> Coding -> `mediaMaxMb` replaces them all when set). Test seam. */
-export const LIMITS = { image: 20 * MB, video: 200 * MB, audio: 50 * MB, pdf: 50 * MB, text: 5 * MB, file: 25 * MB, perCall: 10, perSession: 100, sessionBytes: 500 * MB, caption: 2000 }
+/**
+ * The most of each kind the chat shows; a bigger one is sent as a plain download, of any size (Settings -> Coding -> `mediaMaxMb`, when set, is the most of every kind instead, and what is over it is refused).
+ * `whole`: up to this a file is read and vetted at once, a bigger one by its first bytes and then a piece at a time. `sessionBytes`: what one session may always send; more while it is under a tenth of the free disk. Test seam.
+ */
+export const LIMITS = { image: 20 * MB, video: 200 * MB, audio: 50 * MB, pdf: 50 * MB, text: 5 * MB, file: Infinity, whole: 64 * MB, perCall: 10, perSession: 1000, sessionBytes: 500 * MB, caption: 2000 }
 const ownerMax = (ctx: Ctx): number | undefined => {
   const v = Number(ctx.settings.pluginSetting('claude-code', 'mediaMaxMb'))
   return Number.isFinite(v) && v > 0 ? Math.min(v, 2000) * MB : undefined
 }
 const limitFor = (ctx: Ctx, kind: CodeMediaKind): number => ownerMax(ctx) ?? LIMITS[kind]
 const pageLimit = (ctx: Ctx): number => Math.min(ownerMax(ctx) ?? CODE_PAGE_BYTES, CODE_PAGE_BYTES)
+const spent = 'This session has already sent as much as it may'
+const mayKeep = (ctx: Ctx, had: { n: number; bytes: number }, more: number): boolean => had.n < LIMITS.perSession && had.bytes + more <= Math.max(LIMITS.sessionBytes, freeBytes(ctx.cfg.dataRoot) / 10)
 /** Off in Settings -> Coding: the tool refuses and says so. */
 export const sendEnabled = (ctx: Ctx): boolean => ctx.settings.pluginSetting('claude-code', 'sendMedia') !== false
 
@@ -139,46 +147,63 @@ const usage = (ctx: Ctx, sid: string): { n: number; bytes: number } => {
   return { n, bytes }
 }
 
-/** Read the (already resolved) file once, capped; never more than the kind's limit is read. */
-function readCapped(ctx: Ctx, rp: string): Buffer {
+const tooLarge = (size: number, most: number, why = 'the most allowed'): Refused => new Refused(`Too large (${(size / MB).toFixed(1)} MB; ${why} is ${Math.round(most / MB)} MB)`)
+/** The (already resolved) file, opened: never a link put there since. Close `fd`. */
+function openShare(rp: string): { fd: number; size: number } {
   const fd = fs.openSync(rp, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
   try {
     const st = fs.fstatSync(fd), at = fs.lstatSync(rp)
     if (!st.isFile() || at.isSymbolicLink() || at.ino !== st.ino || at.dev !== st.dev) throw new Refused('The file changed while it was read')
-    const most = Math.max(...Object.values({ image: limitFor(ctx, 'image'), video: limitFor(ctx, 'video'), audio: limitFor(ctx, 'audio'), pdf: limitFor(ctx, 'pdf'), text: limitFor(ctx, 'text'), file: limitFor(ctx, 'file') }))
-    if (st.size > most) throw new Refused(`Too large (${(st.size / MB).toFixed(1)} MB; the most allowed is ${Math.round(most / MB)} MB)`)
-    const b = Buffer.alloc(st.size)
+    return { fd, size: st.size }
+  } catch (e) { fs.closeSync(fd); throw e }
+}
+/** Read it once, whole; never more than `most` is read. */
+function readCapped(rp: string, most: number): Buffer {
+  const { fd, size } = openShare(rp)
+  try {
+    if (size > most) throw tooLarge(size, most)
+    const b = Buffer.alloc(size)
     let n = 0
     while (n < b.length) { const r = fs.readSync(fd, b, n, b.length - n, n); if (!r) break; n += r }
     return b.subarray(0, n)
   } finally { fs.closeSync(fd) }
 }
 
+const KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
+/** Copy the file into the session's media folder `d` under a server-made name, and say what it is. What the chat does not show (too big for its kind, or too big to vet whole) is a plain download, which nothing ever renders. */
+async function copyIn(ctx: Ctx, rp: string, d: string, had: { n: number; bytes: number }): Promise<Pick<CodeMediaRef, 'id' | 'kind' | 'mime' | 'size'>> {
+  const f = openShare(rp)
+  try {
+    const most = ownerMax(ctx), whole = f.size <= LIMITS.whole
+    if (most !== undefined && f.size > most) throw tooLarge(f.size, most, "the owner's limit in Settings")
+    let c = classify(await readAt(f.fd, 0, whole ? f.size : 65_536), path.extname(rp).slice(1).toLowerCase())
+    const text = !whole && (c.kind === 'text' || c.kind === 'file' || c.ext === 'svg') // may be text: only its start was looked at
+    if (text || f.size > limitFor(ctx, c.kind)) c = { ext: 'bin', kind: 'file', mime: EXT_MIME.bin! }
+    if (!mayKeep(ctx, had, f.size)) throw new Refused(spent)
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
+    let tail = ''
+    const see = (b: Buffer): void => { const s = tail + b.toString('latin1'); if (KEY.test(s)) throw new Refused('Refused: this holds private key material'); tail = s.slice(-64) }
+    const size = await saveOpen(f, path.join(d, id), { mode: 0o600, replace: false, ...(text ? { see } : {}) })
+    return { id, kind: c.kind, mime: c.mime, size }
+  } finally { fs.closeSync(f.fd) }
+}
+
 export interface Share { ok: CodeMediaRef[]; failed: { path: string; reason: string }[] }
 /** Check, classify and copy each file. One bad path never stops the others. */
-export function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknown): Share {
+export async function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknown): Promise<Share> {
   const out: Share = { ok: [], failed: [] }
   const list = Array.isArray(files) ? files : typeof files === 'string' ? [files] : []
   if (!list.length) throw new Refused('"files" must be a list of file paths')
   if (list.length > LIMITS.perCall) throw new Refused(`At most ${LIMITS.perCall} files per call`)
   const roots = rootsOf(rec)
-  let { n, bytes } = usage(ctx, rec.id)
   const d = dir(ctx, rec.id)
   for (const raw of list) {
     const label = typeof raw === 'string' ? raw.slice(0, 200) : '?'
     try {
       const rp = resolveShare(raw, roots, ctx.cfg.dataRoot)
-      const hint = path.extname(rp).slice(1).toLowerCase()
-      const b = readCapped(ctx, rp)
-      const c = classify(b, hint)
-      if (b.length > limitFor(ctx, c.kind)) throw new Refused(`Too large for ${c.kind === 'file' ? 'a file' : `a ${c.kind}`} (${(b.length / MB).toFixed(1)} MB; the limit is ${Math.round(limitFor(ctx, c.kind) / MB)} MB)`)
-      if (n >= LIMITS.perSession || bytes + b.length > LIMITS.sessionBytes) throw new Refused('This session has already sent as much as it may')
-      fs.mkdirSync(d, { recursive: true, mode: 0o700 })
-      const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
-      fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
-      n++; bytes += b.length
-      out.ok.push({ id, name: cleanName(path.basename(rp)).slice(0, 120), kind: c.kind, mime: c.mime, size: b.length })
-    } catch (e) { out.failed.push({ path: label, reason: e instanceof Refused ? e.message : e instanceof Error && (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'No such file' : 'Could not be read' }) }
+      out.ok.push({ ...(await copyIn(ctx, rp, d, usage(ctx, rec.id))), name: cleanName(path.basename(rp)).slice(0, 120) })
+    } catch (e) { out.failed.push({ path: label, reason: e instanceof Refused || e instanceof HttpError ? e.message : e instanceof Error && (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'No such file' : 'Could not be read' }) }
   }
   return out
 }
@@ -205,7 +230,7 @@ export function embedPictures(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd' | 'remote'>,
     if (seen.size + why.size >= PAGE_FILES) throw new Refused(`At most ${PAGE_FILES} files in a page`)
     const rp = resolveShare(raw, roots, ctx.cfg.dataRoot)
     if (fs.statSync(rp).size > room) throw new Refused(full) // before it is read
-    const bytes = readCapped(ctx, rp), c = classify(bytes, path.extname(rp).slice(1).toLowerCase())
+    const bytes = readCapped(rp, room), c = classify(bytes, path.extname(rp).slice(1).toLowerCase())
     if (c.kind !== 'image') throw new Refused('Not a picture')
     return { mime: c.mime, bytes }
   }
@@ -226,10 +251,9 @@ export function embedPictures(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd' | 'remote'>,
 /** Keep an HTML page the agent wrote (html_render). Stored as `.txt`: the server never serves it as HTML, only the desktop's sandbox runs it. */
 export function storePage(ctx: Ctx, rec: Pick<Rec, 'id'>, title: unknown, html: string): CodeMediaRef {
   const b = Buffer.from(html, 'utf8')
-  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(html)) throw new Refused('Refused: this holds private key material')
-  const { n, bytes } = usage(ctx, rec.id)
+  if (KEY.test(html)) throw new Refused('Refused: this holds private key material')
   if (b.length > pageLimit(ctx)) throw new Refused('The page is too large')
-  if (n >= LIMITS.perSession || bytes + b.length > LIMITS.sessionBytes) throw new Refused('This session has already sent as much as it may')
+  if (!mayKeep(ctx, usage(ctx, rec.id), b.length)) throw new Refused(spent)
   const d = dir(ctx, rec.id)
   fs.mkdirSync(d, { recursive: true, mode: 0o700 })
   const id = `${crypto.randomBytes(8).toString('hex')}.txt`
@@ -244,10 +268,9 @@ export function keepImage(ctx: Ctx, rec: Pick<Rec, 'id'>, src: { bytes?: Buffer;
   if (!sendEnabled(ctx)) return undefined
   try {
     const rp = src.bytes ? undefined : resolveShare(src.file, src.roots.filter((r) => fs.existsSync(r)), ctx.cfg.dataRoot)
-    const b = src.bytes ?? readCapped(ctx, rp!)
+    const b = src.bytes ?? readCapped(rp!, limitFor(ctx, 'image'))
     const c = classify(b, '')
-    const had = usage(ctx, rec.id)
-    if (c.kind !== 'image' || b.length > limitFor(ctx, 'image') || had.n >= LIMITS.perSession || had.bytes + b.length > LIMITS.sessionBytes) return undefined
+    if (c.kind !== 'image' || b.length > limitFor(ctx, 'image') || !mayKeep(ctx, usage(ctx, rec.id), b.length)) return undefined
     const d = dir(ctx, rec.id)
     fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
@@ -301,11 +324,11 @@ export function callPage(ctx: Ctx, sid: string, args: { html: string; title?: un
 }
 
 /** The call as the host receives it. Not an approval: sending the owner a file reads nothing new (the model could print it), so the engine's permission flow lets it through (prompts.ask) and the checks above are the decision. */
-export function callMedia(ctx: Ctx, sid: string, args: Record<string, unknown>): McpResult {
+export async function callMedia(ctx: Ctx, sid: string, args: Record<string, unknown>): Promise<McpResult> {
   const rec = sender(ctx, sid)
   if ('content' in rec) return rec
   try {
-    const s = shareFiles(ctx, rec, args.files)
+    const s = await shareFiles(ctx, rec, args.files)
     if (s.ok.length) post(ctx, rec, s.ok, args.caption)
     const lines = [...(s.ok.length ? [`Sent ${summarize(s.ok)} to the owner.`] : []), ...s.failed.map((f) => `Not sent: ${f.path}: ${f.reason}`)]
     return s.ok.length ? { content: [{ type: 'text', text: lines.join('\n') }] } : errResult(lines.join('\n'))

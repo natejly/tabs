@@ -33,6 +33,7 @@ import { pathToFileURL } from 'node:url'
 import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
 import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
+import { fetchToFile } from './saveStream'
 import { isWidgetUrl, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { showPermissionHelper } from './permHelper'
@@ -288,6 +289,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       return r.canceled ? undefined : r.filePath
     },
     write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    fetch: async (file, from) => { await fetchToFile(file, serverUrl(), serverToken(), from) },
     exists: existsSync,
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),

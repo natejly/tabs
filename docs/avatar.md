@@ -1,6 +1,6 @@
 # Animated avatar
 
-The Bot's own character (the Pebble, drawn in 3D by `Ava`) shows up in the left sidebar and in the chat's status row. It reacts to the pointer (see Interaction) but makes no API calls and no network requests. The desktop plugin lives in `packages/desktop/src/renderer/src/plugins/avatar/`.
+The Bot's own character (the Pebble, drawn in 3D by `Ava`) shows up in the left sidebar and, while the Bot works, in its chat. It reacts to the pointer (see Interaction) but makes no API calls and no network requests. The desktop plugin lives in `packages/desktop/src/renderer/src/plugins/avatar/`.
 
 ## Sidebar
 
@@ -17,9 +17,9 @@ Busy beats error. The outcome is the newest entry that is not noise (`OUTCOME_NO
 
 Moods that need a lively face (listening, speaking, celebrating, surprised, sad, sleeping) no longer drive anything; they remain in the `#rowers` dev gallery.
 
-## Status row mini
+## In the chat
 
-While a Bot works, a ~24 px copy sits left of the status text (the `chat-status` slot, rendered by the chat's status and typing rows; crew rows keep their sender avatar). It shows `working` or `thinking`, is `aria-hidden` (the status line is the live region).
+While a Bot works, core draws its character at the foot of the transcript (`components/Presence.tsx`, or `StreamDots` while the reply streams in), not this plugin. Work still running after the turn is the "Waiting on ..." row above the message box (`plugins/workers`), which has no character. The `chat-status` slot that held a small copy beside the old status line is retired.
 
 ## Interaction
 

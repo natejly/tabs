@@ -14,11 +14,11 @@ const ctx = { home, dataRoot: join(home, '.boathouse') }
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 const TID = 'transfer-0001-aaaa'
 
-function rig(o: { level?: DaemonSettings['localToolPermission']; journal?: boolean; ttlMs?: number } = {}) {
+function rig(o: { level?: DaemonSettings['localToolPermission']; journal?: boolean; ttlMs?: number; free?: () => Promise<number> } = {}) {
   const root = realpathSync(mkdtempSync(join(home, 'case-')))
   const frames: ResponseFrame[] = []
   const settings: DaemonSettings = { localToolPermission: o.level ?? 'always', localRoot: root }
-  const transfers = createTransfers({ ttlMs: o.ttlMs })
+  const transfers = createTransfers({ ttlMs: o.ttlMs, free: o.free })
   const mk = () => createExecutor({ journal: o.journal ? createJournal(join(root, '.j')) : null, getSettings: () => settings, send: (f) => frames.push(f), deny: ctx, undoRoot: join(root, '.undo'), transfers })
   let n = 0
   const chunk = (target: string, body: Buffer, offset: number, len: number, extra: Partial<Extract<RequestFrame, { type: 'upload_chunk' }>> = {}): RequestFrame => ({
@@ -42,6 +42,22 @@ test('in-order chunks append, the last one verifies and renames into place with 
   assert.equal(r.last().type, 'file')
   assert.deepEqual(readFileSync(target), body)
   assert.deepEqual(readdirSync(join(r.root, 'sub')), ['out.bin'])
+})
+
+test('a file may be any size the disk has room for; without room it is refused before a byte is written', async () => {
+  const MB = 1024 * 1024
+  let room = 10_000 * MB
+  const r = rig({ free: async () => room })
+  const body = randomBytes(1000), first = (name: string, total: number, id: string) => r.ex.handle(r.chunk(join(r.root, name), body, 0, 1000, { total, transferId: id, sha256: undefined }))
+  await first('big.bin', 5000 * MB, 'transfer-big-0001')
+  assert.equal((r.last() as { nextOffset: number }).nextOffset, 1000)
+  room = 5400 * MB // it fits, but would leave under 500 MB
+  await first('tight.bin', 5000 * MB, 'transfer-big-0002')
+  assert.match((r.last() as { message: string }).message, /not enough free disk space/)
+  room = 1 * MB
+  await first('small.bin', 2 * MB, 'transfer-big-0003')
+  assert.match((r.last() as { message: string }).message, /not enough free disk space/)
+  assert.deepEqual(readdirSync(r.root).filter((n) => /tight|small/.test(n)), [])
 })
 
 test('a duplicate chunk (lost ack) is re-acked without changing the file; a resent last chunk gets the same result', async () => {
