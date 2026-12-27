@@ -4,7 +4,7 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 
 ## What exists
 
-- `scripts/package.mjs` (`pnpm package`): bundles server and daemon with esbuild into `.stage/`, installs the Electron-ABI `better-sqlite3`, `node-pty` and the Claude SDK binary into `.stage/server/node_modules`, builds the desktop app and native helpers, then runs `electron-builder --mac --arm64 --publish never`. With neither `CSC_LINK` nor `CSC_NAME` set it signs with the local "Grain Local Signing" identity when present, else ad-hoc (`CSC_IDENTITY_AUTO_DISCOVERY=false`) with a warning. After the build it checks that the bundled `claude` binary is executable, reads the Electron fuses, and, when signing, runs `codesign --verify --strict` on every Mach-O under `Resources` and `codesign --verify --deep --strict` on the app.
+- `scripts/package.mjs` (`pnpm package`): bundles server and daemon with esbuild into `.stage/` (`scripts/stage-server.mjs`, shared with the server release below), installs the Electron-ABI `better-sqlite3`, `node-pty` and the Claude SDK binary into `.stage/server/node_modules`, builds the desktop app and native helpers, then runs `electron-builder --mac --arm64 --publish never`. With neither `CSC_LINK` nor `CSC_NAME` set it signs with the local "Grain Local Signing" identity when present, else ad-hoc (`CSC_IDENTITY_AUTO_DISCOVERY=false`) with a warning. After the build it checks that the bundled `claude` binary is executable, reads the Electron fuses, and, when signing, runs `codesign --verify --strict` on every Mach-O under `Resources` and `codesign --verify --deep --strict` on the app.
 - `packages/desktop/electron-builder.config.mjs`: `hardenedRuntime`, `build/entitlements.mac.plist` for the app and helpers, an explicit `binaries` list (native modules, the Claude binary, everything in `.stage/bin` including the `boathouse-wake` and `boathouse-stt` helper apps), targets `dmg`, `zip` and `dir` for arm64, and `notarize` on when either credential set below is present.
 - `packages/desktop/build/afterPack.mjs`: flips Electron fuses before signing (RunAsNode, NODE_OPTIONS and `--inspect` off; asar integrity and only-load-from-asar on).
 - `packages/desktop/build/entitlements.mac.plist`: `allow-jit`, `audio-input`, `device.camera`, `automation.apple-events`, and `personal-information.location` (paired with the `NSLocation*` usage strings in the Info.plist). No library-validation exception, so every bundled binary must be signed with the app's identity. `packages/desktop/build/entitlements.computeruse.plist` (apple-events only) is applied to the Computer Use helper and its binaries via `build/sign.mjs`.
@@ -17,6 +17,39 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 `pnpm install-local` (Node 22) packages `origin/build` (or `--ref <rev>`) in a sibling worktree, smoke-tests it on temp data, copies it to `~/.local/opt/Tabs` (the previous copy stays as `Tabs.prev`), and writes `~/.local/share/applications/tabs.desktop` with icons and the `boathouse://` handler.
 
 Ubuntu 23.10 and later block Chromium's sandbox for programs outside the system folders. The installer never starts the app with `--no-sandbox`; it writes an AppArmor profile to `~/.local/opt/Tabs/tabs.apparmor` and prints the two `sudo` commands that load it as `/etc/apparmor.d/tabs-local`. That is a one-time step: the profile names the path, so reinstalls keep working. The smoke test alone may run with the sandbox off, on temp data.
+
+## Server release (Linux x64)
+
+`pnpm server-release` builds the server without the app, for an Ubuntu 24.04 server that has nothing of ours installed. It is not `pnpm package`: no Electron, no desktop build.
+
+**The key, once (owner).** Make it on a hardware key: `ssh-keygen -t ed25519-sk -C tabs-release -f tabs-release-key`. Without one, use `-t ed25519` with a passphrase, on a computer that runs no Bots or coding sessions. Keep it off GitHub and off the server. Write down the fingerprint (`ssh-keygen -lf tabs-release-key.pub`): the server's setup shows it for comparison. The server gets only `tabs-release-key.pub`.
+
+**Each release,** on Ubuntu 24.04 x64, from a clean checkout of the commit to ship (it refuses uncommitted changes, because the signed manifest names the commit):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm server-release --key <path>/tabs-release-key
+```
+
+It writes `release/tabs-server-<version>/`, the folder to copy to the server:
+
+- `tabs-server-<version>-linux-x64.tar.gz`: `server/`, `daemon/`, `tabs/`, `host/<command>.mjs` (`pair`, and one for each file in `packages/server/src/plugins/hosted/commands/`), the files they read, `packaging/hosted/` as `hosted/` when the repo has it, and `node/`.
+- `manifest.json`: version, `buildTime`, commit, Node version, the archive's SHA-256, and `data`: the newest database schema this build can read, and the `dataVersion` of each plugin that declares one (a plugin not listed counts as 1). The archive holds the same file without the hash.
+- `manifest.json.sig`: made with `ssh-keygen -Y sign`, namespace `tabs-release`.
+
+Every build has its own version, the app's version plus the UTC build time (`0.1.0+20260102030405`), because a server keeps each release in a folder named after it. `buildTime` says which of two is newer.
+
+Before it signs, it checks Node's hash, checks the npm packages against `pnpm-lock.yaml`, refuses a module that needs a newer system than Ubuntu 24.04, and starts the unpacked archive once on an empty data folder, in a temporary folder outside the checkout, so that your `.env` and installed packages play no part. If signing fails (a hardware key not touched in time), the build is kept: `pnpm server-release sign <folder> --key <key>`. It signs only a folder whose archive is the one in its manifest.
+
+To check one: `pnpm server-release check <folder> --key tabs-release-key.pub`. On a computer without the repo, in that folder:
+
+```sh
+echo "tabs-release namespaces=\"tabs-release\" $(cut -d' ' -f1,2 tabs-release-key.pub)" > signers
+ssh-keygen -Y verify -f signers -I tabs-release -n tabs-release -s manifest.json.sig < manifest.json
+sha256sum tabs-server-*.tar.gz # the hash in manifest.json
+```
+
+A new Node: change the version and hash in `scripts/server-release.mjs` together with `.nvmrc`. `scripts/server-release.test.mjs` builds a real release on Linux x64 and starts its server, daemon and pairing command, which takes about a minute. CI runs on macOS, where that test is skipped. Minting a code needs a network namespace, which Ubuntu 24.04 does not give an ordinary terminal by default; that part is then reported as skipped.
 
 ## Apple setup (one time, owner)
 
