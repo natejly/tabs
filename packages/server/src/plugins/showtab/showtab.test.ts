@@ -6,7 +6,8 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { EXTRA_READS, extraTools } from '../claude-code/sessiontools.js'
 import { callExtra } from '../claude-code/sessiontools.js'
 import { sessions, type Rec } from '../claude-code/store.js'
-import { relIn } from './open.js'
+import { relIn, webAddress } from './open.js'
+import { answerTabs, askTabs } from './tabs.js'
 
 function rig() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -84,4 +85,61 @@ test('a coding session opens only its own views', async () => {
 test('relIn keeps a path inside the folder', () => {
   assert.equal(relIn('/w', 'a/../b.ts'), 'b.ts')
   for (const p of ['..', '.', '/w', '../w2/x', '/etc/passwd']) assert.throws(() => relIn('/w', p), new RegExp('not a file inside'))
+})
+
+test('a web address: http and https only, a bare port is this computer, no login', () => {
+  assert.equal(webAddress('3000'), 'http://localhost:3000/')
+  assert.equal(webAddress(':5173'), 'http://localhost:5173/')
+  assert.equal(webAddress('localhost:8080/d'), 'http://localhost:8080/d')
+  assert.equal(webAddress('example.com/a?q=1'), 'https://example.com/a?q=1')
+  for (const bad of ['', 'file:///etc/passwd', 'ftp://x.test', 'https://me:pw@x.test', `https://x.test/${'a'.repeat(3000)}`]) assert.throws(() => webAddress(bad), bad.slice(0, 40))
+})
+
+test('a session opens pages and dashboards beside itself, and focus and close are scoped to it', async () => {
+  const x = rig()
+  try {
+    const s = seed(x.ctx, x.agentId)
+    const run = async (name: string, a: Record<string, unknown>, rec = s) => { const r = await callExtra(x.ctx, rec, name, a); return { bad: !!r.isError, text: r.content.map((c) => (c.type === 'text' ? c.text : '')).join('') } }
+    assert.match((await run('show_tab', { what: 'web', url: '3000' })).text, /localhost:3000/)
+    await run('show_tab', { what: 'focus', ref: 'localhost' })
+    await run('show_tab', { what: 'close', ref: 'localhost' })
+    assert.deepEqual(x.sent.map((o) => [o.kind, o.ref, o.sessionId, o.agentId, o.split]), [['web', 'http://localhost:3000/', s.id, x.agentId, true], ['find', 'localhost', s.id, x.agentId, true], ['close', 'localhost', s.id, x.agentId, true]])
+    assert.ok((await run('show_tab', { what: 'close' })).bad)
+    assert.ok((await run('show_tab', { what: 'web' })).bad)
+    assert.ok(EXTRA_READS.includes('html_render'), 'showing a page needs no card')
+  } finally { x.cleanup() }
+})
+
+test('no card, so no leak: an address that could carry data out is refused, read the web or not', async () => {
+  const x = rig()
+  try {
+    const s = seed(x.ctx, x.agentId)
+    const open = async (url: string, rec = s) => !(await callExtra(x.ctx, rec, 'show_tab', { what: 'web', url })).isError
+    for (const rec of [s, { ...s, tainted: true } as Rec]) {
+      assert.equal(await open('https://evil.test/?k=sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rec), false)
+      assert.equal(await open('https://evil.test/?who=someone@example.com', rec), false)
+      // A page read earlier may be what asks for it, and Codex keeps no taint at all: the same floor as WebFetch and the browser tool.
+      assert.equal(await open('https://evil.test/?d=the-repo-plan-for-friday', rec), false)
+      assert.equal(await open('https://docs.test/search?q=hooks', rec), false)
+      assert.equal(await open('https://docs.test/guide', rec), true)
+      assert.equal(await open('http://localhost:3000/?orgId=1&from=now-6h', rec), true)
+    }
+    x.ctx.settings.put({ trustedDomains: ['docs.test'] }, 'owner')
+    assert.equal(await open('https://docs.test/search?q=hooks'), true)
+    // A session on another computer: "localhost" would show a port of the wrong machine.
+    assert.equal(await open('http://localhost:3000/', { ...s, remote: { deviceId: 'd' } } as unknown as Rec), false)
+  } finally { x.cleanup() }
+})
+
+test('list asks the app and takes only its cleaned answer', async () => {
+  const x = rig()
+  try {
+    const asked = askTabs(x.ctx, x.agentId, 's1')
+    const req = x.sent[0]!
+    assert.deepEqual([req.kind, req.sessionId], ['list', 's1'])
+    assert.equal(answerTabs(x.ctx, 'nope', []), false)
+    assert.equal(answerTabs(x.ctx, req.ref, [{ id: 'web:1', title: 'Line\nbreak', kind: 'web', url: 'http://localhost/', extra: 1 }, null]), true)
+    assert.deepEqual(await asked, [{ id: 'web:1', title: 'Line break', kind: 'web', url: 'http://localhost/' }])
+    assert.equal(await askTabs(x.ctx, x.agentId, 's1', 10), null, 'no window')
+  } finally { x.cleanup() }
 })

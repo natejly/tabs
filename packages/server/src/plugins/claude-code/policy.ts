@@ -754,12 +754,15 @@ export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!
  */
 export const taintedAllows = (i: PolicyInput): boolean => { const c = classify(i); return c.r === 'allow' && !c.ts && !(i.toolName === 'Bash' && RAW_NET.test(s(i.toolInput.command))) }
 
+/** A token, a known secret shape or PII (email, phone, card, SSN) in an address. */
+export const urlCarriesSecret = (u: string): boolean => TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii)
+
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
  * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: only a token, secret or PII in the query).
  */
 export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
-  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
+  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return urlCarriesSecret(u) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
   if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) }
   return false
 }
