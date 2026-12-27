@@ -2,7 +2,8 @@ import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
 // The coding tab's checklist through a whole piece of work, in a STUBBED session whose event log grows by stage (localStorage `__stage`, so it survives a reload):
-// 0 three tasks created, 1 the first started, 2 a command passed, the first done and the second started, 3 the turn failed, 4 a retry finished the second.
+// 0 three tasks created, 1 the first started, 2 a command passed, the first done and the second started, 3 the turn failed, 4 a retry finished the second,
+// 5 the first was deleted, the conversation cleared, and two tasks of the next one made (their numbers start again).
 async function boot(page: any, env: any) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
@@ -22,6 +23,9 @@ async function boot(page: any, env: any) {
       [use('b1', 'Bash', { command: 'pnpm test' }), res('b1', 'all tests passed'), use('u2', 'TaskUpdate', { taskId: '1', status: 'completed' }), res('u2', 'Updated task #1 status'), use('u3', 'TaskUpdate', { taskId: '2', status: 'in_progress' }), res('u3', 'Updated task #2 status')],
       [{ kind: 'result', failed: true }, { kind: 'status', state: 'failed' }],
       [{ kind: 'note', text: 'Owner: continue', from: 'owner' }, { kind: 'status', state: 'running' }, use('u4', 'TaskUpdate', { taskId: '2', status: 'completed' }), res('u4', 'Updated task #2 status'), use('u5', 'TaskUpdate', { taskId: '3', status: 'in_progress' }), res('u5', 'Updated task #3 status')],
+      [use('u6', 'TaskUpdate', { taskId: '1', status: 'deleted' }), res('u6', 'Updated task #1 deleted'), { kind: 'note', text: 'Context cleared. The next message starts a fresh conversation in this same session.' },
+        use('n1', 'TaskCreate', { subject: 'Read the next issue', activeForm: 'Reading the next issue' }), res('n1', 'Task #1 created successfully: Read the next issue'),
+        use('n2', 'TaskCreate', { subject: 'Answer it' }), res('n2', 'Task #2 created successfully: Answer it'), use('u7', 'TaskUpdate', { taskId: '1', status: 'in_progress' }), res('u7', 'Updated task #1 status')],
     ]
     const events = () => steps.slice(0, stage() + 1).flat().map((e: any, i: number) => ({ seq: i + 1, at: now - (200 - i) * 1000, ...e }))
     const failed = () => stage() === 3
@@ -59,7 +63,7 @@ async function open(page: any, env: any) {
 const stage = (page: any, n: number) => page.evaluate((n: number) => localStorage.setItem('__stage', String(n)), n)
 const NOISE = { type: 'allow-console-error', description: 'status of 404' }
 
-test('checklist: follows the task calls as they arrive, keeps its progress through a failed turn, a reopen and a retry', async ({ page, env }, info) => {
+test('checklist: follows the task calls as they arrive, keeps its progress through a failed turn, a reopen and a retry, and starts again after a clear', async ({ page, env }, info) => {
   test.skip(!info.project.name.startsWith('large'), 'large only: at 900px the chat covers the New tab\'s Start coding button under a stubbed running session, so the helper cannot open the tab (as in sensible-defaults-terminal-allow-b3e4.spec.ts)')
   test.setTimeout(180_000); info.annotations.push(NOISE)
   await boot(page, env)
@@ -96,4 +100,9 @@ test('checklist: follows the task calls as they arrive, keeps its progress throu
   await expect(todos).toContainText('2 of 3', { timeout: 15_000 })
   await expect(todos).toContainText('Running the tests')
   await expect(todos).not.toContainText('Not finished')
+
+  // a cleared conversation numbers its tasks from 1 again: a new list, whole from its first task
+  await stage(page, 5)
+  await expect(todos).toContainText('0 of 2', { timeout: 20_000 })
+  await expect(todos).toContainText('Reading the next issue')
 })

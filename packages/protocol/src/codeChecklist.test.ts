@@ -45,6 +45,31 @@ test('ids: from the results, also out of order; a task made after a delete does 
   assert.deepEqual(view(ev(...two, use('n', 'TaskCreate', { subject: 'New' }), res('n', 'Task #1 created'))), ['New:pending'])
 })
 
+test('numbers that start again under a list with a gap at its low numbers are a new list from its first task on', () => {
+  const make = (id: string, subject: string, n: number) => [use(id, 'TaskCreate', { subject }), res(id, `Task #${n} created`)]
+  const go = (id: string, taskId: string) => use(id, 'TaskUpdate', { taskId, status: 'in_progress' })
+  // #1 was deleted, then the conversation was cleared (same log)
+  const gap = [...two, use('d', 'TaskUpdate', { taskId: '1', status: 'deleted' }), res('d', 'Updated task #1 deleted')]
+  const again = [...gap, ...make('n1', 'New one', 1), ...make('n2', 'New two', 2), go('g', '1')]
+  assert.deepEqual(view(ev(...again)), ['New one:in_progress', 'New two:pending'])
+  assert.deepEqual(view(ev(...again).slice(0, gap.length + 2)), ['New one:pending'], 'the old list goes with the first new task, not when a number collides')
+  // only #3 is left of a log an older version cut
+  assert.deepEqual(view(ev(...make('o', 'Old three', 3), ...make('n1', 'New one', 1), ...make('n2', 'New two', 2), ...make('n3', 'New three', 3), go('g', '2'))), ['New one:pending', 'New two:in_progress', 'New three:pending'])
+  // made side by side, the results in any order, and numbered in any order (one of them above every old number)
+  const side = (a: number, b: number, c: number) => ev(...gap, ...['x', 'y', 'z'].map((id) => use(id, 'TaskCreate', { subject: id })), res('z', `Task #${c} created`), res('x', `Task #${a} created`), res('y', `Task #${b} created`), go('g', '1'), ...make('w', 'w', 4))
+  assert.deepEqual(view(side(1, 2, 3)), ['x:in_progress', 'y:pending', 'z:pending', 'w:pending'])
+  assert.deepEqual(view(side(3, 1, 2)), ['x:pending', 'y:in_progress', 'z:pending', 'w:pending'])
+  assert.deepEqual(view(side(2, 3, 1)), ['x:pending', 'y:pending', 'z:in_progress', 'w:pending'])
+})
+
+test('one conversation that only counts up keeps its whole list: deletes, gaps and side-by-side tasks with late results are no restart', () => {
+  assert.deepEqual(view(ev(
+    ...two, use('d', 'TaskUpdate', { taskId: '1', status: 'deleted' }), res('d', 'ok'),
+    use('c', 'TaskCreate', { subject: 'Four' }), use('e', 'TaskCreate', { subject: 'Three' }), res('e', 'Task #3 created'), res('c', 'Task #4 created'),
+    use('f', 'TaskCreate', { subject: 'Nine' }), res('f', 'Task #9 created'), use('g', 'TaskCreate', { subject: 'Ten' }),
+  )), ['Two:pending', 'Four:pending', 'Three:pending', 'Nine:pending', 'Ten:pending'])
+})
+
 test('a list longer than 50 tasks still shows the open one at its end', () => {
   const e = ev(...Array.from({ length: 60 }, (_, i) => [use(`c${i}`, 'TaskCreate', { subject: `T${i + 1}` }), res(`c${i}`, `Task #${i + 1} created`), ...(i < 59 ? [use(`u${i}`, 'TaskUpdate', { taskId: String(i + 1), status: 'completed' })] : [])]).flat())
   assert.deepEqual(codeTodoSummary(codeChecklist(e)), { done: 59, total: 60 })

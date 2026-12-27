@@ -20,3 +20,12 @@ test('hand-off: open items come from the task list too, and a stopped session ke
   assert.deepEqual(openTodos(ev(use('w', 'TodoWrite', { todos: [{ content: 'an old list', status: 'pending' }] }), ...tasks, use('u3', 'TaskUpdate', { taskId: '2', status: 'completed' }))), [], 'a finished task list does not bring an older list back')
   assert.deepEqual(openTodos(ev(use('p', 'update_plan', { plan: [{ step: 'by another name', status: 'in_progress' }] }))), ['- [~] by another name'])
 })
+
+test('hand-off: a list the tab does not show is not open work: one that came back as an error, or a subagent\'s, under any name', () => {
+  const list = { todos: [{ content: 'an item', status: 'pending' }] }
+  for (const name of ['TodoWrite', 'todowrite', 'update_plan']) {
+    assert.deepEqual(openTodos(ev(use('w', name, list), res('w', 'denied', true))), [], `${name}: failed`)
+    assert.deepEqual(openTodos(ev({ ...use('w', name, list), agent: 'tester' }, res('w', 'ok'))), [], `${name}: a subagent's`)
+    assert.deepEqual(openTodos(ev(use('w', name, list), res('w', 'ok'), { ...use('s', name, { todos: [{ content: 'sub item', status: 'pending' }] }), agent: 'tester' }, use('x', name, { todos: [] }), res('x', 'denied', true))), ['- [ ] an item'], `${name}: the session's last good list`)
+  }
+})

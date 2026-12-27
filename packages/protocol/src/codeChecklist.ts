@@ -39,9 +39,12 @@ export function codeChecklistCalls(events: readonly CodeEvent[]): Call[] {
   return out.reverse()
 }
 
-/** The task list. A create's id is in its result ("Task #3 created"); until that arrives it is the next number. An update names its task by `taskId`; status `deleted` removes it. */
+/**
+ * The task list. A create's id is in its result ("Task #3 created"); until that arrives it is the next number. An update names its task by `taskId`; status `deleted` removes it.
+ * One conversation only counts up, so a create that gets a number no higher than one it was already told of belongs to a new conversation (the session was cleared, or rewound to its start): a new list.
+ */
 function taskTodos(calls: Call[], events: readonly CodeEvent[]): CodeTodo[] {
-  const creates = new Set(calls.flatMap((c) => (c.name === 'TaskCreate' ? [c.id] : [])))
+  const mine = new Set<CodeEvent>(calls), creates = new Set(calls.flatMap((c) => (c.name === 'TaskCreate' ? [c.id] : [])))
   const ids = new Map<string, string>()
   for (const e of events) {
     if (e.kind !== 'tool_result' || !creates.has(e.toolUseId)) continue
@@ -49,15 +52,25 @@ function taskTodos(calls: Call[], events: readonly CodeEvent[]): CodeTodo[] {
     if (m) ids.set(e.toolUseId, m[1]!)
   }
   const items = new Map<string, CodeTodo>()
-  let n = 0
-  for (const c of calls) {
-    const x = obj(c.input), activeForm = str(x.activeForm)
-    if (c.name === 'TaskCreate') {
+  let n = 0 // the highest number on or off the list
+  let told = 0 // the highest number a result has given so far
+  let batch = new Set<string>() // tasks made since that result: calls side by side get their numbers in any order, so these are the same list
+  for (const e of events) {
+    if (e.kind === 'tool_result' && ids.has(e.toolUseId)) { told = Math.max(told, Number(ids.get(e.toolUseId))); batch = new Set() }
+    if (e.kind !== 'tool_use' || !mine.has(e)) continue
+    const x = obj(e.input), activeForm = str(x.activeForm)
+    if (e.name === 'TaskCreate') {
       const content = str(x.subject) ?? str(x.description)
       if (!content) continue
-      const id = ids.get(c.id) ?? String(n + 1)
-      if (ids.has(c.id) && items.has(id)) { items.clear(); n = 0 } // the numbers started again (the conversation was cleared): a new list
+      const given = ids.get(e.id)
+      if (given && Number(given) <= told) {
+        for (const k of [...items.keys()]) if (!batch.has(k)) items.delete(k)
+        n = Math.max(0, ...[...batch].map(Number))
+        told = 0
+      }
+      const id = given ?? String(n + 1)
       n = Math.max(n, Number(id))
+      batch.add(id)
       items.set(id, { content, status: 'pending', ...(activeForm ? { activeForm } : {}) })
       continue
     }

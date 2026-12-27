@@ -1310,12 +1310,14 @@ export class Loop {
         const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
         const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
-        // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
+        // Plugin `notes` (owner-started turns only; `wakeNotes` on a turn a background result started) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
             try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length), owner: !m.from && !m.wrapAs && !m.scripted }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
-          : Promise.resolve([])
+          : Promise.resolve((source === 'task' ? ctx.plugins.activeFor(t.agent) : []).map((p) => {
+            try { return p.wakeNotes?.(ctx, t.agent, { text: m.text, t }) } catch (e) { log.error('plugin', `[plugin ${p.id}] wakeNotes failed: ${errMsg(e)}`); return undefined }
+          }))
         hint = m.text
         const where = source === 'user' && !m.from && !m.wrapAs && !m.scripted ? whereOverride(m.text) : undefined // owner-authored text only
         if (source === 'user' && !m.from && !m.wrapAs && !m.scripted) ctx.approvals.noteWhere(t.mSessionId, where)

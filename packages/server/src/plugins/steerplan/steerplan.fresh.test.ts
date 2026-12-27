@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
+import { clearCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import type { TurnRequest } from '../../claude.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
@@ -31,6 +32,8 @@ const setup = (script: ConstructorParameters<typeof FakeClaude>[0]) => {
   return { ...m, claude, main, sid, entries, cards, statuses }
 }
 const send = (s: ReturnType<typeof setup>, id: string, msg: string) => s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: id, text: msg, initiator: 'user' })
+/** Starts a background job of this chat. */
+const job = (s: ReturnType<typeof setup>, kind: 'shell' | 'subagent' = 'shell') => s.ctx.tasks.start(s.main.id, kind, 'Build the site', undefined, { sessionId: s.sid(), homeAgentId: s.main.id }).task.id
 
 test('live: each todo_write shows on the one card at once, while the turn is still running', async () => {
   const seen: string[] = []
@@ -163,12 +166,11 @@ test('failure, retry, end of turn and a later turn: progress is kept and no step
 
 test('a job that ends or stalls with the plan open reminds the Bot on its wake message and changes no step', async () => {
   const wakes: TurnRequest[] = []
-  const s = setup([[toolUse('p', 'todo_write', { todos: steps() })], [text('Waiting on the build?')], (req) => { wakes.push(req); return [text('noted')] }, (req) => { wakes.push(req); return [text('noted')] }])
+  const s = setup([[toolUse('p', 'todo_write', { todos: steps() })], [text('Waiting on the build?')], ...Array.from({ length: 4 }, () => (req: TurnRequest) => { wakes.push(req); return [text('noted')] })])
   try {
     await send(s, 'u', 'go')
     await s.ctx.loop.idle(s.main.id)
-    const { task } = s.ctx.tasks.start(s.main.id, 'shell', 'Build the site', undefined, { sessionId: s.sid(), homeAgentId: s.main.id })
-    s.ctx.tasks.finish(task.id, 'done', 'exit 0', true)
+    s.ctx.tasks.finish(job(s), 'done', 'exit 0', true)
     await waitFor(() => wakes.length === 1)
     await s.ctx.loop.idle(s.main.id)
     assert.match(tail(wakes[0]!), /open-plan/)
@@ -176,12 +178,117 @@ test('a job that ends or stalls with the plan open reminds the Bot on its wake m
     assert.equal(s.statuses(), 'in_progress,pending,pending', 'a job that succeeded completes nothing')
     // A worker that stalls under a running step: the Bot is told, and the step stays in progress.
     const sub = s.ctx.tasks.start(s.main.id, 'subagent', 'Find and solve', undefined, { sessionId: s.sid(), homeAgentId: s.main.id })
-    const line = steerplan.taskEvent!(s.ctx, { event: 'stalled', task: sub.task })
-    assert.match(String(line), /open-plan/)
-    assert.ok(String(line).length < 850)
+    await s.ctx.tasks.tick(Date.now() + 3600_000)
+    await waitFor(() => wakes.length === 2)
+    await s.ctx.loop.idle(s.main.id)
+    assert.ok(s.ctx.tasks.list(s.main.id).find((t) => t.id === sub.task.id)?.stalledAt)
+    const line = /<open-plan>.*<\/open-plan>/.exec(tail(wakes[1]!))?.[0] ?? ''
+    assert.match(line, /this finishes no step by itself.*s1 \[in_progress\] Find the problem set/)
+    assert.ok(line.length < 850)
     assert.equal(s.statuses(), 'in_progress,pending,pending')
+    // A coding session wakes the Bot through its own message, not as a job: the same reminder.
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'code', text: 'The coding session "Fix it" finished.', initiator: 'task', hidden: true, plain: true })
+    await s.ctx.loop.idle(s.main.id)
+    assert.match(tail(wakes[2]!), /open-plan/)
     // The owner stopped the plan: a job that ends later does not tell the Bot to go on with it.
     s.ctx.tx.update(s.cards().at(-1)!.entryId, { stopped: true } as never)
-    assert.equal(steerplan.taskEvent!(s.ctx, { event: 'stalled', task: sub.task }), undefined)
+    s.ctx.tasks.finish(job(s), 'done', 'exit 0', true)
+    await waitFor(() => wakes.length === 4)
+    await s.ctx.loop.idle(s.main.id)
+    assert.doesNotMatch(tail(wakes[3]!), /open-plan/)
+  } finally { s.cleanup() }
+})
+
+test('a job that ends while the Bot is working: its wake message, read after that turn, carries the plan as it is then, or none once it is finished', async () => {
+  for (const kind of ['shell', 'subagent'] as const) {
+    for (const [left, wants] of [[steps('completed', 'completed', 'completed'), undefined], [steps('completed', 'completed', 'in_progress'), /s3 \[in_progress\] Save the file/]] as const) {
+      let wake: TurnRequest | undefined
+      let id = ''
+      const s: ReturnType<typeof setup> = setup([
+        [toolUse('p1', 'todo_write', { todos: steps() })],
+        () => { id = job(s, kind); return workCall() },
+        () => { s.ctx.tasks.finish(id, 'done', 'exit 0', true); return workCall() }, // mid-turn: the wake waits behind this turn
+        [toolUse('p2', 'todo_write', { todos: left })],
+        [text('That is it, want anything else?')],
+        (req) => { wake = req; return [text('noted')] },
+      ])
+      try {
+        await send(s, 'u', 'go')
+        await waitFor(() => !!wake)
+        await s.ctx.loop.idle(s.main.id)
+        assert.match(tail(wake!), /Build the site/, 'the wake turn of the job')
+        assert.doesNotMatch(tail(wake!), /s1 \[in_progress\]|s2 \[pending\]|s2 \[in_progress\]/, `${kind}: no list from when the job ended`)
+        if (wants) assert.match(tail(wake!), wants)
+        else assert.doesNotMatch(tail(wake!), /open-plan|\[pending\]|\[in_progress\]/, `${kind}: the plan is finished`)
+        assert.equal(tail(wake!).split('<open-plan>').length - 1, wants ? 1 : 0)
+        assert.equal(s.statuses(), left.map((t) => t.status).join(','))
+        assert.equal(s.cards().length, 1)
+      } finally { s.cleanup() }
+    }
+  }
+})
+
+test('stall: a plan the owner stopped is not asked about, until the Bot writes it again or the owner has it carried on', async () => {
+  const s = setup([])
+  try {
+    const run = (since: number) => { let k = 0; for (let r = 0; r < 60; r++) if (staleCheck(s.ctx, s.main.id, s.sid(), r, since)) k++; return k }
+    const card = s.ctx.tx.add(s.main.id, s.sid(), { kind: 'plan', todos: steps() } as never)
+    assert.equal(run(1), 3)
+    steerplan.onInterrupt!(s.ctx, { agentId: s.main.id, sessionId: s.sid() })
+    assert.equal(s.statuses(), 'pending,pending,pending')
+    assert.equal(run(2), 0, 'the owner went on to something else')
+    // Retry or a replan carries the plan on (its checkpoint is live again) before the Bot has written it
+    saveCheckpoint(s.ctx.db, s.main.id, { sessionId: s.sid(), source: 'user', todos: steps().map((t) => ({ ...t, dependsOn: [] })) as never, effects: [] })
+    assert.equal(run(3), 3)
+    clearCheckpoint(s.ctx.db, s.main.id)
+    s.ctx.tx.update(card.entryId, { todos: steps('completed', 'in_progress'), stopped: false } as never) // what todo_write does
+    assert.equal(run(4), 3)
+  } finally { s.cleanup() }
+})
+
+test('stall: after Stop, a long turn about something else gets no plan-check', async () => {
+  const reqs: TurnRequest[] = []
+  const s: ReturnType<typeof setup> = setup([
+    [toolUse('p1', 'todo_write', { todos: steps() })],
+    () => { s.ctx.loop.interrupt(s.main.id); return workCall() },
+    ...Array.from({ length: STALE_ROUNDS * 4 }, () => (req: TurnRequest) => { reqs.push(req); return workCall() }),
+    (req: TurnRequest) => { reqs.push(req); return [text('Here is what you asked for. Anything else?')] },
+  ])
+  try {
+    await send(s, 'u', 'go')
+    await s.ctx.loop.idle(s.main.id)
+    assert.equal(s.cards().at(-1)!.body.stopped, true)
+    await send(s, 'u2', 'look something else up')
+    await s.ctx.loop.idle(s.main.id)
+    assert.equal(reqs.length, STALE_ROUNDS * 4 + 1)
+    assert.deepEqual(reqs.flatMap((r, i) => (/<plan-check>/.test(tail(r)) ? [i] : [])), [])
+    assert.equal(s.statuses(), 'pending,pending,pending')
+  } finally { s.cleanup() }
+})
+
+test('stall: a request answered beside the main turn neither resets its count nor is asked about its plan', async () => {
+  const main: TurnRequest[] = [], side: TurnRequest[] = []
+  let ends = 0
+  const rounds = STALE_ROUNDS * 2
+  const s: ReturnType<typeof setup> = setup(Array.from({ length: 80 }, () => (req: TurnRequest) => {
+    if (JSON.stringify(req.messages).includes('<parallel>')) { side.push(req); return side.length <= rounds ? workCall() : [text(`aside ${++ends}`)] }
+    main.push(req)
+    if (main.length === 1) return [toolUse('p1', 'todo_write', { todos: steps() })]
+    if (main.length === 2) void s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'side', text: 'what time is it', initiator: 'user', parallel: true })
+    return main.length <= rounds + 2 ? workCall() : [text('Still going, shall I carry on?')]
+  }))
+  try {
+    await send(s, 'u', 'go')
+    await waitFor(() => ends === 1)
+    await s.ctx.loop.idle(s.main.id)
+    const asked = (r: TurnRequest[]) => r.flatMap((x, i) => (/tool rounds without changing your plan/.test(tail(x)) ? [i] : []))
+    assert.ok(side.length > STALE_ROUNDS && main.length > STALE_ROUNDS + 2, 'both ran long enough to be asked')
+    assert.deepEqual(asked(main), [STALE_ROUNDS + 1])
+    assert.deepEqual(asked(side), [], 'it was told not to do that work')
+    // Each turn drops only its own count when it ends.
+    const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.sid(), mSessionId: s.sid() }
+    for (let r = 0; r < STALE_ROUNDS; r++) assert.equal(staleCheck(s.ctx, s.main.id, s.sid(), r, 7), undefined)
+    await steerplan.turnEnd!(s.ctx, { ...t, mSessionId: `${s.sid()}~p1` }, {} as never, {} as never)
+    assert.match(String(staleCheck(s.ctx, s.main.id, s.sid(), STALE_ROUNDS, 7)), /plan-check/)
   } finally { s.cleanup() }
 })

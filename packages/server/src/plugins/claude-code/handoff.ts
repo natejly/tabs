@@ -55,9 +55,10 @@ export const eventsUntil = (evs: CodeEvent[], endAtMs: number): CodeEvent[] => e
 export function openTodos(evs: CodeEvent[]): string[] {
   const row = (text: string, status: string): string[] => (status === 'completed' ? [] : [`- [${status === 'in_progress' ? '~' : ' '}] ${one(text, 200)}`])
   if (codeChecklistCalls(evs).length) return codeChecklist(evs).flatMap((t) => row(t.content, t.status)).slice(0, 30)
-  for (let i = evs.length - 1; i >= 0; i--) {
+  const failed = new Set(evs.flatMap((e) => (e.kind === 'tool_result' && e.isError ? [e.toolUseId] : [])))
+  for (let i = evs.length - 1; i >= 0; i--) { // a list under another name, by the same rules: not a subagent's, not a call that failed
     const e = evs[i]!
-    if (e.kind !== 'tool_use' || !/^(todowrite|update_plan)$/i.test(e.name)) continue
+    if (e.kind !== 'tool_use' || e.agent || failed.has(e.id) || !/^(todowrite|update_plan)$/i.test(e.name)) continue
     const i2 = obj(e.input)
     const list = Array.isArray(i2.todos) ? i2.todos : Array.isArray(i2.plan) ? i2.plan : []
     return list.flatMap((t) => { const o = obj(t); const text = str(o.content) ?? str(o.step) ?? str(o.text) ?? str(o.activeForm); return text ? row(text, String(o.status ?? 'pending')) : [] }).slice(0, 30)
