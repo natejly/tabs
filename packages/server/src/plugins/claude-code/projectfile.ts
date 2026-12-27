@@ -131,19 +131,27 @@ function killTree(p: ReturnType<typeof spawn>, sig: NodeJS.Signals): void {
 // detached children no longer get the server's own Ctrl-C
 process.on('exit', () => { for (const pid of running) { try { process.kill(-pid, 'SIGTERM') } catch { /* gone */ } } })
 
+const STOP_AGAIN_MS = 1000
+
 export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, string>, timeoutMs = ACTION_TIMEOUT_MS, hooks: RunHooks = {}): Promise<ActionResult> {
   return new Promise((resolve) => {
     let out = ''
     let timedOut = false
     let seen = false
-    const done = (r: ActionResult) => { clearTimeout(t); resolve(r) }
+    let again: ReturnType<typeof setTimeout> | undefined
+    const done = (r: ActionResult) => { clearTimeout(t); clearTimeout(again); resolve(r) }
     let p: ReturnType<typeof spawn>
     try { p = spawn(loginShell(), ['-c', a.command], { cwd, env: { ...ownerEnv(true), ...vars }, stdio: ['ignore', 'pipe', 'pipe'], detached: GROUPS }) } catch (e) { return resolve({ ok: false, code: null, output: errMsg(e) }) }
     const pid = p.pid
     if (pid) running.add(pid)
     const kill = (sig: NodeJS.Signals) => killTree(p, sig)
     let t = setTimeout(() => { timedOut = true; kill('SIGKILL') }, timeoutMs)
-    hooks.onSpawn?.(() => kill('SIGTERM'))
+    hooks.onSpawn?.(() => {
+      kill('SIGTERM')
+      // A child the shell was starting at that very moment can miss the signal, and lives on without its shell: ask once more, only when the shell is gone and something still holds its output.
+      clearTimeout(again)
+      again = setTimeout(() => { if (p.exitCode !== null || p.signalCode !== null) kill('SIGTERM') }, STOP_AGAIN_MS)
+    })
     const serve = (u: string) => { seen = true; clearTimeout(t); t = setTimeout(() => {}, 0); hooks.onPreview?.(u) }
     const add = (d: Buffer) => {
       out = (out + d.toString()).slice(-OUT_CAP)

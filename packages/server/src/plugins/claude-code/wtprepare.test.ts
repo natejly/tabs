@@ -76,6 +76,20 @@ test('a named preview page is reported without waiting for printed output', asyn
   assert.ok(Date.now() - at < 3000, 'the child of the shell was stopped too')
 })
 
+test('Stop reaches a child that missed the first signal, once its shell is gone', { skip: process.platform === 'win32' }, async () => {
+  let stop = () => {}, ready = () => {}
+  const up = new Promise<void>((r) => { ready = r })
+  // the child lets the first signal pass, as one that was not there yet would, and ends by itself after about 6 s
+  const child = `trap 'trap - TERM' TERM; echo http://localhost:4111/; for i in 1 2 3 4 5 6; do sleep 1; done`
+  const done = runCommand({ id: 'd', name: 'D', command: `sh -c "${child}" & wait`, autoOpenPreview: true }, process.cwd(), {}, 8000, { onSpawn: (f) => { stop = f }, onPreview: () => ready() })
+  await up
+  const at = Date.now()
+  stop()
+  const r = await done
+  assert.ok(Date.now() - at < 4000, 'ended by the second signal')
+  assert.equal(r.timedOut, undefined)
+})
+
 test("the owner's own actions replace the file's and need no approval; the file's still do", () => {
   const f = fixture({ remote: false })
   try {
