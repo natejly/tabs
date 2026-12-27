@@ -13,7 +13,7 @@ import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { autoPaused, clearFailures, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, onlyReads, shares, standsFor, syncPausedCards, unflag, type Why } from './failures.js'
+import { autoPaused, carded, clearFailures, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, onlyReads, shares, standsFor, syncPausedCards, unflag, type Why } from './failures.js'
 import { changeEvent, doneEvents, HELD_MAX, type Held, heldPayload, heldPayloads, type Hold, holdOf, holds, isOver, keepEvent, promised, putOnCard, setGateState, setResume } from './hold.js'
 import { listRuns, putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -310,19 +310,35 @@ export class Triggers {
    * With nobody to ask, `then` follows at once.
    */
   private look(r: Stored, refs: string[], now: number, then: () => void): void {
-    const { ctx } = this
     if (this.looking.has(r.id)) return
-    const m = r.trigger.kind === 'plugin' ? ctx.plugins.get(r.trigger.pluginId) : undefined
-    const ask = (holdOf(ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref) && e.label === m?.id).map((e) => e.ref)
-    if (!m?.eventsNow || !ask.length) return then()
+    const ask = this.askable(r, refs)
+    if (!ask.length) return then()
     this.looking.add(r.id)
-    void (async () => {
-      try {
-        const is = await m.eventsNow!(ctx, { routineId: r.id, refs: ask, now })
-        for (const ref of ask) if (is[ref] !== undefined) this.change(r, ref, is[ref])
-      } catch (e) { log.warn('routines', `[routines] ${errMsg(e)}`) } finally { this.looking.delete(r.id) } // cannot tell: it runs as it was
-      then()
-    })().catch(() => {}) // the app closed meanwhile: it is still held
+    void this.ask(r, ask, now).then(() => { this.looking.delete(r.id); then() }).catch(() => {}) // the app closed meanwhile: it is still held
+  }
+  /** Those of `refs` that are held and whose plugin can say what they are by now. */
+  private askable(r: Stored, refs: string[]): string[] {
+    const m = r.trigger.kind === 'plugin' ? this.ctx.plugins.get(r.trigger.pluginId) : undefined
+    return m?.eventsNow ? (holdOf(this.ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref) && e.label === m.id).map((e) => e.ref) : []
+  }
+  private async ask(r: Stored, refs: string[], now: number): Promise<void> {
+    try {
+      const is = await this.ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)!.eventsNow!(this.ctx, { routineId: r.id, refs, now })
+      for (const ref of refs) if (is[ref] !== undefined) this.change(r, ref, is[ref])
+    } catch (e) { log.warn('routines', `[routines] ${errMsg(e)}`) } // cannot tell: it runs as it was
+  }
+  /** A retry is a late start as well: what is left of its events to run for, `null` for nothing. What had begun meanwhile goes on a card. What the owner asked for runs as it is. */
+  private async left(r: Stored, payload?: Payload): Promise<Payload | undefined | null> {
+    if (!payload?.refs?.length || payload.group || payload.asked) return payload
+    const now = this.now(), mine = (): Held[] => holdOf(this.ctx, r.id)?.events.filter((e) => payload.refs!.includes(e.ref)) ?? []
+    const was = mine(), ask = this.askable(r, payload.refs)
+    if (ask.length) await this.ask(r, ask, now)
+    const is = mine(), over = is.filter((e) => isOver(e, now)).map((e) => e.ref)
+    if (!over.length && is.length === was.length && is.every((e, i) => e.text === was[i]!.text)) return payload
+    if (over.length) this.missed(r, `${over.length > 1 ? `${over.length} events` : payload.refs.length > 1 ? 'an event' : 'its event'} had passed before it could run again`, over)
+    const [first, ...more] = heldPayloads(this.ctx, r.id, PAYLOAD_MAX, (e) => payload.refs!.includes(e.ref) && !over.includes(e.ref))
+    if (more.length) this.pending.set(r.id, [...more, ...(this.pending.get(r.id) ?? [])]) // longer than it was: the rest right after it
+    return first ? { ...payload, ...first } : null
   }
   private change(r: Stored, ref: string, is: { payload: unknown; until?: number } | null): void {
     if (!is) {
@@ -344,11 +360,18 @@ export class Triggers {
     const more = holdOf(this.ctx, id)?.events.some((e) => !this.handled(id, e.ref))
     if (this.running.has(id) && !more) return // a second press starts nothing
     const last = listRuns(this.ctx, id)[0]?.id
-    if (this.admit(id, undefined, { manual: true }) !== false && this.running.has(id)) return
+    if (this.enter(id) !== false && this.running.has(id)) return
     if (this.ctx.settings.get().halted) return 'Stop all was on'
     const skip = listRuns(this.ctx, id)[0]
     if (skip && skip.id !== last) return skip.summary?.replace('Skipped: ', '')
     return this.running.has(id) ? 'too much was already waiting behind its run' : 'it cannot run'
+  }
+
+  /** `admit` for what the owner asked for, which also runs while the routine is paused: its cards follow once the run is over. */
+  private enter(id: string, payload?: Payload): Promise<void> | false {
+    const run = this.admit(id, payload, { manual: true })
+    void Promise.resolve(run).then(() => this.syncPaused(id)).catch(() => {})
+    return run
   }
 
   /** Is this event queued behind a run? */
@@ -372,7 +395,7 @@ export class Triggers {
   }
 
   // ---- plugin events ----
-  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started or queued) and how many dropped it. */
+  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started, queued, or kept until the plan resets) and how many dropped it. With `dedupe` the caller offers again what was dropped. */
   fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[], /** The caller tracks this event with `eventState` and keeps it itself when it is refused. */ kept?: { ref: string; group: string }): { started: number; dropped: number; routineIds: string[] } {
     const m = this.ctx.plugins.get(pluginId)
     const n = { started: 0, dropped: 0, routineIds: [] as string[] }
@@ -383,7 +406,9 @@ export class Triggers {
       if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId)) || needsOf(this.ctx, r)) continue
       const seen = this.delivered.get(r.id) ?? new Set<string>()
       if (dedupe?.length && dedupe.every((d) => seen.has(d))) continue // A5: this routine already got this mail; only the routines that dropped it retry
-      if (this.admit(r.id, { label: pluginId, text: asText(payload), ...(kept ? { refs: [kept.ref], group: kept.group } : {}) })) {
+      if (dedupe && !kept && this.full(r.id)) { n.dropped++; continue }
+      const text = asText(payload)
+      if (this.admit(r.id, { label: pluginId, text, ...(kept ? { refs: [kept.ref], group: kept.group } : {}) }) || (!kept && this.waiting(r.id).some((e) => e.label === pluginId && e.text === text))) {
         n.started++
         n.routineIds.push(r.id)
         for (const d of dedupe ?? []) seen.add(d)
@@ -392,6 +417,13 @@ export class Triggers {
     }
     return n
   }
+  /** What is kept until the plan resets. */
+  private waiting(id: string): Held[] {
+    const h = holdOf(this.ctx, id)
+    return h?.resumeAt != null ? h.events.filter(promised) : []
+  }
+  /** No room for one more that waits: it would push out one that still has to run. */
+  private full = (id: string): boolean => this.waiting(id).length >= HELD_MAX
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
     return {
@@ -402,8 +434,7 @@ export class Triggers {
       start: (routineId: string, payload: unknown, until?: number, ref = uid()): boolean => {
         const r = this.ctx.scheduler.get(routineId) as Stored | undefined
         if (r?.trigger.kind !== 'plugin' || r.trigger.pluginId !== pluginId || needsOf(this.ctx, r)) return false
-        const h = holdOf(this.ctx, r.id)
-        if (h?.resumeAt != null && h.events.filter(promised).length >= HELD_MAX) return false // no room: it would push out one that still has to run
+        if (this.full(r.id)) return false
         return !!this.admit(r.id, { label: pluginId, text: asText(payload), ref, ...(until === undefined ? {} : { until }) }) || !!holdOf(this.ctx, r.id)?.events.some((e) => e.ref === ref)
       },
       /** An event that came and went without a run. It is kept, so the card that says so has it behind "Run now". `why` completes "<name> did not run: ". */
@@ -524,10 +555,16 @@ export class Triggers {
     const planUntil = r.reminder ? 0 : wakeLimitedUntil(ctx, agent.id)
     if (planUntil) { // the plan ran out: wait for its reset (the next cron run, or the next event after it) rather than fail and count toward a pause
       ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (plan limit)' } })
-      setResume(ctx, r.id, r.agentId, planUntil + PLAN_WAIT_PAD_MS, !payload || !!holdOf(ctx, r.id)?.bare)
-      // An event with its own keeper (a watch) is delivered again by it; anything else is kept here.
-      const kept = payload && !refs && !payload.group ? [keepEvent(ctx, r.id, r.agentId, payload)] : refs
-      flag(ctx, this.notifier, r, 'plan', 'the Claude plan is out', planWaitText(planUntil, r.state === 'active'), { href: 'settings:models', refs: kept })
+      // The reset runs nothing that is over by then, so a press must not promise it: it stays on the card it has.
+      const over = payload?.asked ? (holdOf(ctx, r.id)?.events ?? []).filter((e) => refs?.includes(e.ref) && isOver(e, this.now())) : []
+      const lost = over.filter((e) => !e.why || !carded(ctx, r.id, e.why)).map((e) => e.ref) // the press took that card away, and it waited in the queue since
+      if (lost.length) this.missed(r, `${lost.length > 1 ? `${lost.length} events` : 'its event'} had passed before it could run`, lost)
+      if (!over.length || over.length < refs!.length) {
+        setResume(ctx, r.id, r.agentId, planUntil + PLAN_WAIT_PAD_MS, !payload || !!holdOf(ctx, r.id)?.bare)
+        // An event with its own keeper (a watch) is delivered again by it; anything else is kept here.
+        const kept = payload && !refs && !payload.group ? [keepEvent(ctx, r.id, r.agentId, payload)] : refs?.filter((x) => !over.some((e) => e.ref === x))
+        flag(ctx, this.notifier, r, 'plan', 'the Claude plan is out', planWaitText(planUntil, r.state === 'active'), { href: 'settings:models', refs: kept })
+      }
       this.logSkip(r, 'Skipped: Claude plan limit')
       return drop('plan_limit')
     }
@@ -648,7 +685,7 @@ export class Triggers {
     if (!r) { // paused, or Stop all: an event waits for that to end, a missed time slot does not
       const q = had.filter((p) => p), i = q.findIndex((p) => p?.asked)
       this.pending.set(id, q)
-      if (i >= 0 && !full && this.ready(id, true)) void this.admit(id, q.splice(i, 1)[0]!, { manual: true })
+      if (i >= 0 && !full && this.ready(id, true)) this.enter(id, q.splice(i, 1)[0]!)
       return
     }
     if (full) return
@@ -753,11 +790,15 @@ export class Triggers {
       putOnCard(ctx, r.id, payload?.refs)
       setResume(ctx, r.id, r.agentId, at, !payload?.refs || !!was?.bare) // kept on disk: if the app closes during the wait, the tick runs it after the restart
       if (!(await this.pause(wait))) return void this.running.delete(r.id) // closing: the database may be gone, so touch nothing; what was kept above is the retry
+      let on: Payload | undefined | null = payload
+      const row = this.ready(r.id)
+      if (row) try { on = await this.left(row, payload) } catch { return void this.running.delete(r.id) } // closing as well
       if (holdOf(ctx, r.id)?.resumeAt === at) setResume(ctx, r.id, r.agentId, was?.resumeAt, was?.bare) // what else waits for the plan still does, also what came to wait for it since
-      const again = ctx.scheduler.get(r.id) as Stored | undefined
-      if (again && again.state === 'active' && !ctx.settings.get().halted) {
+      if (on === null) { endPromise(ctx, r.id); return this.release(r.id) }
+      const again = this.ready(r.id)
+      if (again) {
         this.running.delete(r.id)
-        if (!this.blocked(again, agent, payload)) return this.execute(again, agent, payload, attempt + 1)
+        if (!this.blocked(again, agent, on)) return this.execute(again, agent, on, attempt + 1)
         return this.release(r.id)
       }
       this.release(r.id)

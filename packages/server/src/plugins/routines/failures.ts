@@ -164,7 +164,7 @@ export function endPromise(ctx: Ctx, routineId: string): void {
 }
 
 /** Is a card about this routine on screen, its own or a shared one that names it? With `why`: that card. */
-export const carded = (ctx: Ctx, routineId: string, why?: Why): boolean => (why ? [why] : WHYS).some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]))
+export const carded = (ctx: Ctx, routineId: string, why?: Why): boolean => (why ? [why] : WHYS).some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && shares(ctx, routineId, w)))
 
 /** Is this routine's own card for `why` on screen? */
 export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))

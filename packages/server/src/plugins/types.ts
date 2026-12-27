@@ -292,7 +292,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    */
   triggerInfo?(ctx: Ctx, t: { event: string; key?: string }, o: { agentId: string; by?: 'bot' }): { words?: string; problem?: string }
   /**
-   * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` had to wait (for the Claude plan, behind a long run) and are about to run: what each `ref` is by now.
+   * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` had to wait (for the Claude plan, behind a long run, for a retry) and are about to run: what each `ref` is by now.
    * `null` = it no longer counts (cancelled, or it comes again by itself at its new time); a `ref` left out runs as it was. `until` as in `start`.
    */
   eventsNow?(ctx: Ctx, o: { routineId: string; refs: string[]; now: number }): Promise<Record<string, { payload: unknown; until?: number } | null>>

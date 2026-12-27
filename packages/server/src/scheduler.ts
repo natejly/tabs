@@ -9,7 +9,7 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { errMsg, HttpError, uid } from './util.js'
 
-type RoutineInput = { createdBySession?: string; code?: Routine['code']; gate?: string; name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean; /** See Stored.internal. */ internal?: boolean }
+type RoutineInput = { createdBySession?: string; code?: Routine['code']; gate?: string; name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; /** A copy keeps who set the first one's trigger. What its plugin has against it then shows on the routine (`needs`) and does not refuse the copy. */ triggerBy?: 'owner' | 'bot'; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean; /** See Stored.internal. */ internal?: boolean }
 
 const CATCH_UP_MS = 12 * 3_600_000
 
@@ -93,11 +93,11 @@ export class Scheduler {
   create(agentId: string, i: RoutineInput, by?: Actor): Routine {
     const timezone = i.timezone || this.ctx.settings.timezone()
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
-    checkTrigger(this.ctx, trigger, timezone, { agentId, ...(by ? {} : { by: 'bot' as const }) })
+    checkTrigger(this.ctx, trigger, timezone, i.triggerBy ? undefined : { agentId, ...(by ? {} : { by: 'bot' as const }) })
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
       trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.code ? { code: i.code } : {}), ...(i.createdBySession ? { createdBySession: i.createdBySession } : {}), ...(i.gate ? { gate: i.gate } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(), promptBy: by ? 'owner' : 'bot', // `by` is only passed by the owner's HTTP routes
-      ...(trigger.kind === 'plugin' && !by ? { triggerBy: 'bot' as const } : {}),
+      ...(trigger.kind === 'plugin' && (i.triggerBy ?? (by ? 'owner' : 'bot')) === 'bot' ? { triggerBy: 'bot' as const } : {}),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)

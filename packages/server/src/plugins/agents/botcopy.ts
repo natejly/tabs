@@ -105,7 +105,7 @@ function duplicate(ctx: Ctx, a: Agent, o: { name: string; routines: string[]; he
     k.plugins.agentCopied(a, k.agents.get(id)!)
     for (const r of picked) {
       const n = k.scheduler.create(id, {
-        name: r.name, prompt: r.prompt, trigger: r.trigger, timezone: r.timezone, until: r.until, silent: true, ...(r.isolated ? { isolated: true } : {}),
+        name: r.name, prompt: r.prompt, trigger: r.trigger, triggerBy: r.triggerBy ?? 'owner', timezone: r.timezone, until: r.until, silent: true, ...(r.isolated ? { isolated: true } : {}),
         ...(r.reminder ? { reminder: r.reminder, reminderUntrusted: r.reminderUntrusted } : {}), ...(r.code ? { code: ownSession(r.code) } : {}), ...(r.gate ? { gate: r.gate } : {}),
       }, r.promptBy === 'owner' ? by : undefined) // who wrote the words is copied with them
       if (r.state !== 'active') k.scheduler.put({ ...k.scheduler.get(n.id)!, state: 'paused' })

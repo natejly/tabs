@@ -865,7 +865,7 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       await t.go(0); await t.go(5)
       await t.still()
       assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
-      assert.match(titlesOf(t.ctx, t.r.id)[0]!, /Prep did not run: it failed/)
+      assert.match(titlesOf(t.ctx, t.r.id)[0]!, /Prep did not run: its project is gone/)
       await t.press('failed') // and when "Run now" fails as well
       await waitFor(() => runs(t.ctx, t.r.id) === 2)
       await t.still()
@@ -886,7 +886,7 @@ test('every meeting ends as one of: it ran, it waits for its run, or a card is u
       await waitFor(() => runs(t.ctx, t.r.id) === 1)
       await t.still()
       assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
-      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: it failed'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: its project is gone'])
     } finally { t.cleanup() }
   })
 })
@@ -1472,4 +1472,117 @@ test('cancelled while it waited for the plan, and another meeting starts just at
     assert.equal(holdOf(t.ctx, t.r.id), undefined)
     assert.deepEqual(titlesOf(t.ctx, t.r.id), [])
   } finally { t.cleanup() }
+})
+
+test('"Run now" for a meeting that has begun, pressed while the plan is out: no promise that nothing keeps, the card stays until a press runs it', async () => {
+  const t = timeline('15')
+  try {
+    await t.go(0)
+    t.set(ev('alpha', T0 + 60 * MIN))
+    await t.go(100) // the app was closed when it was due
+    assert.ok(missedCard(t.ctx, t.r.id))
+    t.claude.until = Date.now() + 3 * 3_600_000
+    await assert.rejects(t.press('missed'), /Claude plan limit/)
+    assert.equal(t.ctx.inbox.get('routine-fail:all:plan'), undefined)
+    assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+    assert.equal(holdOf(t.ctx, t.r.id)!.resumeAt, undefined)
+    t.claude.until = 0
+    await t.tick(300)
+    assert.equal(runs(t.ctx, t.r.id), 0)
+    assert.match(missedCard(t.ctx, t.r.id)!.title, /Tabs was closed/) // the same card, not a second story
+    await t.press('missed')
+    await idle(t.ctx, t.r.id, 1)
+    assert.deepEqual(t.ends('alpha'), { alpha: 'ran' })
+    assert.equal(missedCard(t.ctx, t.r.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('"Run now" for one meeting that has begun and one that waits for the plan: only the second is promised a run', async () => {
+  const t = timeline('15')
+  try {
+    await t.go(0)
+    t.set(ev('alpha', T0 + 60 * MIN), ev('beta', T0 + 600 * MIN))
+    await t.go(100)
+    t.claude.until = Date.now() + 3 * 3_600_000
+    await t.go(585)
+    assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'waits' })
+    await assert.rejects(t.press('missed'), /Claude plan limit/)
+    assert.deepEqual(t.ends('alpha', 'beta'), { alpha: 'card', beta: 'waits' })
+    t.claude.until = 0
+    t.at(590); t.ctx.triggers.tickOnce(T0 + 1000 * MIN); await waitFor(() => !!missedCard(t.ctx, t.r.id)); await t.still()
+    assert.equal(t.ends('alpha').alpha, 'card')
+  } finally { t.cleanup() }
+})
+
+test('"Run now" that waited behind a run while the plan ran out: a meeting that has begun gets its card back', async () => {
+  const t = timeline('15'), long = gate()
+  try {
+    await t.go(0)
+    t.set(ev('alpha', T0 + 60 * MIN), ev('beta', T0 + 200 * MIN))
+    await t.go(100)
+    t.claude.meets = [long.shut]
+    await t.go(185) // beta runs for a while
+    await waitFor(() => t.ctx.triggers.busy(t.r.id))
+    await t.press('missed') // queued, so its card goes
+    assert.equal(missedCard(t.ctx, t.r.id), undefined)
+    t.claude.until = Date.now() + 3 * 3_600_000
+    long.open()
+    await waitFor(() => !!missedCard(t.ctx, t.r.id))
+    assert.deepEqual(t.ends('alpha'), { alpha: 'card' })
+    assert.equal(holdOf(t.ctx, t.r.id)!.resumeAt, undefined)
+  } finally { t.cleanup() }
+})
+
+test('a retry after a network failure is a late start too: not for a meeting that began, was cancelled or was put off during the wait', async (tt) => {
+  const blip = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
+  /** The run for "alpha" at minute 45 meets a blip; `during` is what happens before the retry. */
+  const retried = async (during: (t: ReturnType<typeof timeline>) => void) => {
+    const t = timeline('15')
+    t.ctx.triggers.retryMs = 60
+    const told: string[] = []
+    t.ctx.loop.runIsolated = (async (o: { text: string }) => { told.push([...o.text.matchAll(/"title":"(\w+)"/g)].map((x) => x[1]).join('+')); if (told.length === 1) blip(); return '' }) as never
+    await t.go(0)
+    t.set(ev('alpha', T0 + 60 * MIN))
+    await t.go(45)
+    await waitFor(() => listRuns(t.ctx, t.r.id)[0]?.status === 'failed')
+    during(t)
+    await waitFor(() => !t.ctx.triggers.busy(t.r.id))
+    return { ...t, told }
+  }
+  await tt.test('nothing changed: it is retried', async () => {
+    const t = await retried((x) => x.at(46))
+    try { assert.deepEqual(t.told, ['alpha', 'alpha']); assert.equal(holdOf(t.ctx, t.r.id), undefined); assert.deepEqual(titlesOf(t.ctx, t.r.id), []) } finally { t.cleanup() }
+  })
+  await tt.test('it began: a card has it', async () => {
+    const t = await retried((x) => x.at(66))
+    try {
+      assert.deepEqual(t.told, ['alpha'])
+      assert.deepEqual(titlesOf(t.ctx, t.r.id), ['Prep did not run: its event had passed before it could run again'])
+      await t.press('missed') // the owner may still want it
+      await waitFor(() => t.told.length === 2 && !t.ctx.triggers.busy(t.r.id))
+      assert.deepEqual([holdOf(t.ctx, t.r.id), titlesOf(t.ctx, t.r.id)], [undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('it was cancelled: nothing is left of it', async () => {
+    const t = await retried((x) => { x.at(46); x.set() })
+    try {
+      assert.deepEqual(t.told, ['alpha'])
+      assert.deepEqual([holdOf(t.ctx, t.r.id), titlesOf(t.ctx, t.r.id)], [undefined, []])
+      assert.equal(listRuns(t.ctx, t.r.id)[0]!.summary, 'Skipped: its event was cancelled or moved')
+    } finally { t.cleanup() }
+  })
+  await tt.test('it was put off: it runs once, at its new time', async () => {
+    const t = await retried((x) => { x.at(46); x.set(ev('alpha', T0 + 200 * MIN)) })
+    try {
+      assert.deepEqual(t.told, ['alpha'])
+      await t.go(47); await t.go(185)
+      await waitFor(() => t.told.length === 2 && !t.ctx.triggers.busy(t.r.id))
+      await t.go(190)
+      assert.deepEqual(t.told, ['alpha', 'alpha'])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the calendar cannot be read just then: it is retried as it was', async () => {
+    const t = await retried((x) => { x.at(46); down = () => true })
+    try { assert.deepEqual(t.told, ['alpha', 'alpha']) } finally { t.cleanup() }
+  })
 })

@@ -12,7 +12,7 @@ import { setRefresh } from '../canvas/live.js'
 import { prefs, prefsOf } from '../google/accounts.js'
 import { outcomeTools } from '../routines/outcomes.js'
 import type { PluginManifest } from '../types.js'
-import type { Stored } from '../routines/triggers.js'
+import { pub, type Stored } from '../routines/triggers.js'
 import { readBotFile } from './botfile.js'
 import { isMuted, setMuted } from './exchange.js'
 import { createWatch } from '../watches/engine.js'
@@ -207,6 +207,21 @@ test("duplicate: a coding routine starts a session of its own; one that a coding
   const got = Object.fromEntries(ctx.scheduler.list(b.id).map((r) => [r.name, r.code]))
   assert.deepEqual(got, { Kept: code('continue'), Fresh: code('fresh'), Each: code('new'), 'Session each run': code('new') }) // the first run fills the session in
   assert.equal(ctx.scheduler.get(kept.id)!.code!.sessionId, 'sess-of-A')
+}))
+
+test('duplicate: a routine on an app event is copied with who set it, so a repository only the first Bot was let near stays closed to the copy', run(async ({ ctx, call }) => {
+  const a = ctx.agents.create({ name: 'Triage', plugins: ['core', 'watches'] })
+  createWatch(ctx, { agentId: a.id, by: 'owner', name: 'Repo', kind: 'github', config: { repo: 'o/n' } } as never)
+  const trigger = { kind: 'plugin' as const, pluginId: 'watches', event: 'github.issue', key: '@o/n' }
+  const own = ctx.scheduler.create(a.id, { name: 'By the Bot', prompt: 'p', trigger })
+  const mine = ctx.scheduler.create(a.id, { name: 'By the owner', prompt: 'p', trigger }, { principal: 'owner' })
+  const later = ctx.scheduler.create(a.id, { name: 'Changed by the Bot', prompt: 'p', cron: '0 9 * * *' }, { principal: 'owner' })
+  ctx.scheduler.update(later.id, { trigger })
+  const r = await call<Agent>('POST', `/api/botfile/${a.id}/duplicate`, { name: 'Copy', routines: [own, mine, later].map((x) => x.id), heartbeat: false })
+  assert.equal(r.status, 201)
+  const needs = Object.fromEntries(ctx.scheduler.list(r.body.id).map((x) => [x.name, pub(ctx, x).needs]))
+  assert.equal(needs['By the owner'], undefined)
+  for (const n of ['By the Bot', 'Changed by the Bot']) assert.match(needs[n]!, /has not let this Bot read o\/n/)
 }))
 
 test('duplicate: a plugin that cannot carry its limit over undoes the whole copy', run(async ({ ctx, call, bots }) => {

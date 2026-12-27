@@ -341,8 +341,7 @@ test('"Run now" on that card, then Stop, or while Tabs is stopped: a card still 
     const says = () => { assert.deepEqual([items(ctx).map((i) => i.title), row(ctx, r.id).state], [['Brief is still paused'], 'paused']); assert.match(items(ctx)[0]!.summary, OFF) }
     says()
     ctx.settings.setHalted(true)
-    await runNow(ctx, r.id)
-    await waitFor(() => items(ctx).length > 0)
+    await assert.rejects(runNow(ctx, r.id), /Brief did not start: Stop all was on/) // refused, so the card never goes
     says()
     ctx.settings.setHalted(false)
     assert.equal(pushes.length, n, 'the owner is at the app')

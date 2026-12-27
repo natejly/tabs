@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { accounts, net, remember, sealRefresh } from './plugins/google/client.js'
 import { TICK_MS } from './plugins/google/calendar-trigger.js'
-import { cursors, gmailJob, pollGmail, POLL_MS } from './plugins/google/gmail-trigger.js'
+import { cursors, gmailJob, MAX_PER_POLL, pollGmail, POLL_MS } from './plugins/google/gmail-trigger.js'
 import { startJobs } from './plugins/jobs.js'
+import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 
 const real = net.fetch
@@ -71,4 +72,52 @@ test('an aborted signal stops before polling the next account (no fetch, no curs
     assert.equal(urls.length, 0)
     assert.equal(cursors(t.ctx).get('main'), undefined)
   } finally { t.cleanup() }
+})
+
+test('mail that comes while the Claude plan is out: after the reset every mail is told once, in as few runs as it fits in', async () => {
+  const MIN = 60_000, T0 = Math.floor(Date.now() / MIN) * MIN
+  for (const [count, most] of [[12, 2], [HELD_MAX + MAX_PER_POLL - 1, 4]] as const) { // the second: more than can wait, so Gmail is asked for the rest again
+    let until = 0
+    const m = makeCtx(Object.assign(new FakeClaude([]), { limitedUntil: () => until })), { ctx } = m
+    try {
+      const mail: string[] = []
+      net.fetch = async (input) => {
+        const u = new URL(String(input)), json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+        const added = (id: string) => ({ messagesAdded: [{ message: { id, labelIds: ['INBOX'] } }] })
+        if (u.pathname.endsWith('/profile')) return json({ historyId: '0' })
+        if (u.pathname.endsWith('/history')) return json({ historyId: String(mail.length), history: mail.slice(Number(u.searchParams.get('startHistoryId'))).map(added) })
+        const id = u.pathname.split('/').at(-1)!
+        return json({ id, threadId: id, labelIds: ['INBOX'], snippet: `The text of ${id}. `.repeat(20), payload: { headers: [{ name: 'From', value: `Sam <${id}@example.com>` }, { name: 'Subject', value: `Subject ${id}` }] } })
+      }
+      const main = ctx.agents.ensureMain().id
+      ctx.agents.update(main, { plugins: ['core', 'google'] })
+      accounts(ctx).put({ id: 'main', email: 'me@example.com', refresh: sealRefresh(ctx, 'r'), connectedAt: 1, color: 'blue' })
+      remember(ctx, 'main', 'tok', 3600)
+      ctx.triggers.notifier = { push: async () => 'sent' }
+      const told: string[][] = []
+      ctx.loop.runIsolated = (async (o: { text: string }) => { told.push([...o.text.matchAll(/"subject":"Subject (\w+)"/g)].map((x) => x[1]!)); return '' }) as never
+      const r = ctx.scheduler.create(main, { name: 'Mail', prompt: 'answer it', trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail' } })
+      const minute = async (k: number) => {
+        ctx.triggers.now = () => T0 + k * MIN
+        ctx.triggers.tickOnce()
+        await gmailJob.run(ctx, new AbortController().signal)
+        await waitFor(() => !ctx.triggers.busy(r.id))
+      }
+      await minute(0)
+      until = Date.now() + 24 * 60 * MIN
+      let k = 1
+      for (let i = 1; i <= count; i++) {
+        mail.push(`m${i}`)
+        await minute(k++); await minute(k++) // nothing new in the second
+      }
+      assert.deepEqual(told, [])
+      assert.equal(holdOf(ctx, r.id)!.events.length, Math.min(count, HELD_MAX)) // each kept once, and none pushed out
+      until = 0
+      for (let i = 0; i < 10; i++) await minute(24 * 60 + 5 + i)
+      assert.deepEqual(told.flat().sort(), [...mail].sort())
+      assert.ok(told.length <= most, `${told.length} runs`)
+      assert.equal(holdOf(ctx, r.id), undefined)
+      assert.equal(ctx.inbox.get('routine-fail:all:plan'), undefined)
+    } finally { m.cleanup() }
+  }
 })
