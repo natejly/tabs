@@ -1,7 +1,7 @@
-import type { Effort } from '@boathouse/protocol'
-import type { Agent } from '@boathouse/protocol'
+import type { Effort } from '@tabs/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { AgentPatch } from '../api'
-import { chatStep, chatStepPatch, CODE_PERMISSIONS, CODE_WORKFLOW_WHY, permissionOf, PERMISSION_STEPS, skipPatch, type CodeMode, type Autonomy, type PermissionStep } from '@boathouse/protocol'
+import { chatStep, chatStepPatch, CODE_PERMISSIONS, CODE_WORKFLOW_WHY, permissionOf, PERMISSION_STEPS, skipPatch, type CodeMode, type Autonomy, type PermissionStep } from '@tabs/protocol'
 import type { MenuEntry } from '../ui/Menu'
 
 /** What the composer's mode chip shows: one of the three permission levels, or Skip permissions. Plan first is separate and combines with any of them. */

@@ -2,29 +2,41 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { MAX_FILE_BYTES, type BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
-import { readBlob } from '../../uploads/blobs.js'
+import { blobPath } from '../../uploads/blobs.js'
+import { opener, readAt, saveOpen } from '../../uploads/filestream.js'
 import { S, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { secretDest } from '../claude-code/secretpaths.js'
-import { diskFiles } from './disk.js'
-import { baseName, readFileSafe } from './paths.js'
-import { bytes, canTouch, files, find, scopeIds, taint } from './tools.js'
+import { diskFiles, READ_MAX } from './disk.js'
+import { baseName, openFileSafe } from './paths.js'
+import { canTouch, files, find, scopeIds, taint } from './tools.js'
 
-/** One call copies at most this many files and bytes (the daemon's own per-file limit; the Library has no other one). */
+/** One call copies at most this many files, of any size. */
 export const MAX_EXPORT_FILES = 20
-export const MAX_EXPORT_BYTES = MAX_FILE_BYTES
 
-/** The stored bytes of the current version: the blob (or the file on disk when it was rewritten since), else the disk file, else the text. Only ever reads through the Library's own store, never a path from the model. */
-export function libraryBytes(ctx: Ctx, f: BotFile): Buffer {
+/** The current version, opened: the blob (or the file on disk when it was rewritten since), else the disk file, else the text. Only ever reads through the Library's own store, never a path from the model. Close `fd`. */
+export function openLibrary(ctx: Ctx, f: BotFile): { fd: number; size: number } | Buffer {
   const d = diskFiles(ctx)
   if (f.blobId) {
-    const b = d.freshBytes(f.id) ?? readBlob(ctx.cfg.dataRoot, f.blobId)
-    if (!b) throw new Error(`"${f.path ?? f.name}" has no stored original to copy`)
-    return b
+    const fresh = d.freshFile(f.id), blob = blobPath(ctx.cfg.dataRoot, f.blobId)
+    const o = (fresh ? openFileSafe(fresh) : undefined) ?? (blob ? opener(blob)() : undefined)
+    if (!o) throw new Error(`"${f.path ?? f.name}" has no stored original to copy`)
+    return o
   }
-  const at = d.locate(f.id)?.file
-  return (at ? readFileSafe(at, MAX_EXPORT_BYTES + 1) : undefined) ?? Buffer.from(f.text, 'utf8')
+  const at = d.locate(f.id)?.file, o = at ? openFileSafe(at) : undefined
+  if (!o && !f.text && f.size) throw new Error(`"${f.path ?? f.name}" could not be read from its folder`) // its row has no text to fall back on: an empty copy would pass for the file
+  return o ?? Buffer.from(f.text, 'utf8')
+}
+
+/** The same as bytes, for a caller that needs them all at once. */
+export function libraryBytes(ctx: Ctx, f: BotFile, max = READ_MAX): Buffer {
+  const o = openLibrary(ctx, f)
+  if (Buffer.isBuffer(o)) return o
+  try {
+    if (o.size > max) throw new Error(`"${f.path ?? f.name}" is ${kb(o.size)}, over the ${kb(max)} that can be used here`)
+    return fs.readFileSync(o.fd)
+  } finally { fs.closeSync(o.fd) }
 }
 
 /** A file the Bot may use, by id, by path (@crew/... for a shared one), or by its name alone when that is unambiguous. */
@@ -113,8 +125,6 @@ export const libraryExport: ToolDef = {
     if (refs.length > MAX_EXPORT_FILES) throw new Error(`At most ${MAX_EXPORT_FILES} files per call`)
     const rows: BotFile[] = []
     for (const r of refs) { const f = resolveLibraryFile(c, r); if (!rows.some((x) => x.id === f.id)) rows.push(f) }
-    const total = rows.reduce((n, f) => n + bytes(f), 0)
-    if (total > MAX_EXPORT_BYTES) throw new Error(`Those files are ${kb(total)}; one call copies at most ${kb(MAX_EXPORT_BYTES)}. Export fewer files.`)
     for (const f of rows) taint(c, f.source) // a file from outside content is still outside content once it is on disk
     const machineId = typeof i.deviceId === 'string' ? i.deviceId : undefined
     const machine = machineId ? c.ctx.bridge.machines.get(machineId)?.label ?? machineId : 'the Tabs server'
@@ -124,13 +134,15 @@ export const libraryExport: ToolDef = {
     const out: { id: string; name: string; to: string; size: number }[] = []
     if (!machineId) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     for (const f of rows) {
-      const buf = libraryBytes(c.ctx, f)
-      if (buf.length > MAX_EXPORT_BYTES) throw new Error(`"${f.path ?? f.name}" is ${kb(buf.length)}, over the ${kb(MAX_EXPORT_BYTES)} limit`)
       const name = i.overwrite === true ? safeName(f) : unique(safeName(f), used)
       const to = machineId ? path.posix.join(dir, name) : path.join(dir, name)
-      if (machineId) await c.ctx.bridge.uploadFile(machineId, to, buf, c.authorizedBy, { signal: c.signal })
-      else fs.writeFileSync(to, buf, { mode: 0o600, flag: i.overwrite === true ? 'w' : 'wx' })
-      out.push({ id: f.id, name: f.path ?? f.name, to, size: buf.length })
+      const src = openLibrary(c.ctx, f)
+      try {
+        if (machineId) await c.ctx.bridge.uploadFile(machineId, to, Buffer.isBuffer(src) ? src : { size: src.size, read: (at, n) => readAt(src.fd, at, n) }, c.authorizedBy, { signal: c.signal })
+        else if (Buffer.isBuffer(src)) fs.writeFileSync(to, src, { mode: 0o600, flag: i.overwrite === true ? 'w' : 'wx' })
+        else await saveOpen(src, to, { mode: 0o600, replace: i.overwrite === true })
+      } finally { if (!(Buffer.isBuffer(src))) fs.closeSync(src.fd) }
+      out.push({ id: f.id, name: f.path ?? f.name, to, size: Buffer.isBuffer(src) ? src.length : src.size })
     }
     c.ctx.audit.log('library_export', c.t.agent.id, { machine, machineId, dir, files: out.map((o) => ({ id: o.id, name: o.name, bytes: o.size })), bytes: out.reduce((n, o) => n + o.size, 0), authorizedBy: c.authorizedBy })
     return [`Copied ${out.length} Library file${out.length === 1 ? '' : 's'} to ${dir} on ${machine} (copies: changing them does not change the Library).`, ...out.map((o) => `${o.to} (${kb(o.size)}, from "${o.name}")`), machineId ? `Run commands on those paths with host_shell on "${machine}"; quote them.` : 'Run commands on those paths; quote them.'].join('\n')

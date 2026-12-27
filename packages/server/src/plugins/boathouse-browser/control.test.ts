@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { OWNER_HOLD_MS } from '@boathouse/protocol'
+import { OWNER_HOLD_MS } from '@tabs/protocol'
 import { blocks, claim, claimedTabs, controlFor, epochOf, handBack, heldTabs, holds, ownerInput, release, softHeld, take, tabKey } from './control.js'
 
 const cleanups: (() => unknown)[] = []

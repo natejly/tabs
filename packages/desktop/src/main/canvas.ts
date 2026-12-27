@@ -1,5 +1,6 @@
 // Pure helpers for the canvas: scheme (no electron import: tests load this directly).
-import { jsonForScript } from '@boathouse/protocol/scriptjson'
+import { CODE_PAGE_BYTES } from '@tabs/protocol'
+import { jsonForScript } from '@tabs/protocol/scriptjson'
 import { createHash } from 'node:crypto'
 import { PAGE_STUB } from '../shared/canvasFrame'
 export const CANVAS_CSP =
@@ -39,11 +40,11 @@ export const SNIPPET_CSP =
 // The hash is in the host, so each block is its own site and so its own process: one that loops forever does not stall the others.
 const SNIPPET_RE = /^canvas:\/\/s-([a-f0-9]{32})\/1$/
 export const parseSnippetUrl = (url: string): string | null => SNIPPET_RE.exec(url)?.[1] ?? null
-export const MAX_SNIPPET = 2_000_000
+export const MAX_SNIPPET = CODE_PAGE_BYTES // a coding session's page with its pictures inside
 const MAX_SNIPPETS = 100
-export const MAX_SNIPPET_TOTAL = 20_000_000 // all kept previews together (the newest stay): 100 x 2 MB must not sit in main
+export const MAX_SNIPPET_TOTAL = 4 * MAX_SNIPPET // all kept previews together (the newest stay): 100 big ones must not sit in main
 const snippets = new Map<string, string>()
-/** Keeps a preview's html (newest 100) and returns its address, or null when it is not text or is over 2 MB. The address is the hash of the html, so the same block keeps one address and its frame does not reload. */
+/** Keeps a preview's html (newest 100) and returns its address, or null when it is not text or is too big. The address is the hash of the html, so the same block keeps one address and its frame does not reload. */
 export function registerSnippet(html: unknown): string | null {
   if (typeof html !== 'string' || html.length > MAX_SNIPPET) return null
   const id = createHash('sha256').update(html).digest('hex').slice(0, 32)

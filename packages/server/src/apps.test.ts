@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow, Entry } from '@boathouse/protocol'
+import type { AppRow, Entry } from '@tabs/protocol'
 import type { Block } from './claude.js'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
@@ -270,6 +270,13 @@ test('needsConnect: a hidden plugin that has tools (voice) is still named when i
   const notes = ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['h1', 'h2'] })
   assert.equal(notes.length, 1)
   assert.match(notes[0]!, /h1 \(h1\)/)
+  cleanup()
+})
+
+test('needsConnect: a feature without tools (backups) is not named as missing them; a connection that has listed none yet is', () => {
+  const nc = { tools: [], outbound: [], status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
+  const { ctx, cleanup } = mk([], acct([], { id: 'f1', name: 'f1', ...nc, connection: undefined }), acct([], { id: 'm1', name: 'm1', ...nc }))
+  assert.deepEqual(ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['f1', 'm1'] }), ['m1 (m1): Do it'])
   cleanup()
 })
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DesktopUpdateStatus } from '@boathouse/protocol'
+import type { DesktopUpdateStatus } from '@tabs/protocol'
 import { channelFrom, channelOptions, checkDue, dialogFor, onWrongTrack, reduce, UPDATE_CHECK_MS } from '../main/updaterLogic'
 
 test('periodic check: due at launch, every 6 h, and a wake from sleep inside the window does not recheck', () => {

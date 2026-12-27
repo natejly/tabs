@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
 import { open, seal } from '../../secrets.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError } from '../../util.js'
-import { parseSecretRef } from '@boathouse/protocol'
+import { parseSecretRef } from '@tabs/protocol'
 import { derefSecret } from '../secrets/providers.js'
 import { liveToken, needsOwner, type McpOAuth } from '../mcp/oauth.js'
 import { gatewayOn, gatewayWire } from './gateway.js'
@@ -145,7 +146,7 @@ export const REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/
 /** Test seam. The login shell's environment is read once a minute: `-l` so a variable set in the shell profile is seen as it would be in a terminal. */
 export const envSource = {
   login: (): Promise<Record<string, string>> => new Promise((ok) => {
-    if (process.platform === 'win32') return ok({})
+    if (process.platform === 'win32' || offline()) return ok({}) // a sealed server never runs the owner's shell
     execFile(process.env.SHELL || '/bin/sh', ['-lc', 'env -0'], { timeout: 4000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, TERM: 'dumb' } }, (e, out) => ok(e ? {} : Object.fromEntries(String(out).split('\0').flatMap((l) => { const i = l.indexOf('='); return i > 0 ? [[l.slice(0, i), l.slice(i + 1)] as [string, string]] : [] }))))
   }),
 }

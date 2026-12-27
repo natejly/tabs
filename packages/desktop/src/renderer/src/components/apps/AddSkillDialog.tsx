@@ -1,4 +1,4 @@
-import type { SkillCandidate } from '@boathouse/protocol'
+import type { SkillCandidate } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal, Segmented, Spinner, Button, Checkbox } from '../../ui'

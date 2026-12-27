@@ -1,4 +1,4 @@
-import { hasHiddenTag, normalizeTags, parseHiddenTags, type Agent, type Entry, type ThreadInfo } from '@boathouse/protocol'
+import { hasHiddenTag, normalizeTags, parseHiddenTags, type Agent, type Entry, type ThreadInfo } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { clearCheckpoint, clearLedger } from '../../checkpoint.js'

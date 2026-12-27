@@ -1,4 +1,4 @@
-import type { CodeForge, CodeResult } from '@boathouse/protocol'
+import type { CodeForge, CodeResult } from '@tabs/protocol'
 import { req } from '../../../api'
 
 /** `/commit` and `/pr` for an engine whose worker cannot touch .git (Codex): the same owner-only server routes the old Git buttons used (routes.git.ts), so the same checks apply. The press is the approval, so no card. Each returns one status line, or throws the server's reason. */

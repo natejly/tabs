@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { execFile as nodeExecFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -87,7 +87,7 @@ export const bundledBin = (): string | undefined => { const r = (process as { re
 // The data folder's own engine (Linux install), set by whoever has the ctx before a lookup.
 let installed: string | undefined
 const useEngine = (ctx: Ctx): void => { installed = engineDir(modelDir(ctx)) }
-/** Order: env override (BOATHOUSE_WHISPER_CLI / BOATHOUSE_WHISPER_SERVER), the bundled binary, PATH and Homebrew, then the one Tabs installed. */
+/** Order: env override (TABS_WHISPER_CLI / TABS_WHISPER_SERVER), the bundled binary, PATH and Homebrew, then the one Tabs installed. */
 const find = (names: string[], env?: string): string | null => {
   const dirs = [...(bundledBin() ? [bundledBin()!] : []), ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS, ...(installed ? [installed] : [])]
   const over = env ? process.env[env] : undefined
@@ -97,11 +97,11 @@ const find = (names: string[], env?: string): string | null => {
 }
 // Looked up per call: cheap, and an install shows up at once.
 const pick = (k: Tool, names: string[], env?: string): string | null => (forced && k in forced ? forced[k]! : find(names, env))
-export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'], 'BOATHOUSE_WHISPER_CLI')
+export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'], 'TABS_WHISPER_CLI')
 export const findBrew = (): string | null => pick('brew', ['brew'])
 export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
 // Not via pick(): under setTools a missing 'server' means none, so tests never reach the machine's real whisper-server.
-export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'BOATHOUSE_WHISPER_SERVER'))
+export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'TABS_WHISPER_SERVER'))
 
 // ponytail: one warm model at a time; a model switch stops the old server. The fast path is greedy `-nt` only, so no tdrz turns.
 let warm: { model: string; cpu: boolean; srv: LlamaServer } | undefined
@@ -128,14 +128,16 @@ export function armIdle(setting: keyof typeof IDLE_UNLOAD_MS): void {
   else if (ms > 0 && warm) { idle = setTimeout(stopWarm, ms); idle.unref?.() }
 }
 /** Whether this run should keep the GPU off: the owner chose CPU, or Auto already saw the GPU fail. */
-const cpuOnly = (device: string): boolean => device === 'cpu' || (device === 'auto' && gpuFailed)
+export const cpuOnly = (device: string): boolean => device === 'cpu' || (device === 'auto' && gpuFailed)
 export const resetGpuFallback = (): void => { gpuFailed = false }
+/** Auto saw the GPU fail: keep it off for the rest of this run. */
+export const noteGpuFailure = (): void => { gpuFailed = true }
 
-const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
+export const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
 const ownFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
 const LINKS = 'voice.whisperLinks' // { modelId: absolute path } of files the owner linked with "Use existing"
 const links = (ctx: Ctx): Record<string, string> => { try { const j = JSON.parse(kvGet(ctx.db, LINKS) ?? '{}') as Record<string, unknown>; return Object.fromEntries(Object.entries(j).filter(([id, v]) => typeof v === 'string' && MODELS.some((m) => m.id === id))) as Record<string, string> } catch { return {} } }
-const modelFile = (ctx: Ctx, id: string) => links(ctx)[id] ?? ownFile(ctx, id)
+export const modelFile = (ctx: Ctx, id: string): string => links(ctx)[id] ?? ownFile(ctx, id)
 
 /** A whisper.cpp model starts with the ggml magic ("lmgg" little-endian). Anything else is not handed to whisper. */
 export function isGgmlFile(file: string): boolean {
@@ -232,16 +234,21 @@ const serial = <T>(f: () => Promise<T>): Promise<T> => { const r = chain.then(f,
 
 const TS = /^\[(\d+):(\d+):(\d+)[.,](\d+) --> (\d+):(\d+):(\d+)[.,](\d+)\]\s*(.*)$/
 const ms = (h: string, m: string, s: string, f: string) => ((+h * 60 + +m) * 60 + +s) * 1000 + Number(f.padEnd(3, '0').slice(0, 3))
+/** One whisper-cli stdout line, `[hh:mm:ss.mmm --> hh:mm:ss.mmm]   text`; undefined for any other line. */
+export const segmentOf = (line: string): { t0: number; t1: number; text: string } | undefined => {
+  const m = TS.exec(line.trim())
+  return m ? { t0: ms(m[1]!, m[2]!, m[3]!, m[4]!), t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text: m[9]! } : undefined
+}
 /** whisper-cli `-tdrz` stdout (`[hh:mm:ss.mmm --> hh:mm:ss.mmm]   text`, `[SPEAKER_TURN]` ends a speaker's turn) to turns. */
 export function parseTdrz(stdout: string): { t0: number; t1: number; text: string }[] {
   const out: { t0: number; t1: number; text: string }[] = []
   let cur: { t0: number; t1: number; text: string } | undefined
   const flush = () => { if (cur?.text) out.push(cur); cur = undefined }
   for (const line of stdout.split('\n')) {
-    const m = TS.exec(line.trim())
-    if (!m) continue
-    const turn = /\[SPEAKER_TURN\]/.test(m[9]!), text = m[9]!.replace(/\[SPEAKER_TURN\]/g, ' ').replace(/\s+/g, ' ').trim()
-    cur = cur ? { ...cur, t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text: `${cur.text} ${text}`.trim() } : { t0: ms(m[1]!, m[2]!, m[3]!, m[4]!), t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text }
+    const s = segmentOf(line)
+    if (!s) continue
+    const turn = /\[SPEAKER_TURN\]/.test(s.text), text = s.text.replace(/\[SPEAKER_TURN\]/g, ' ').replace(/\s+/g, ' ').trim()
+    cur = cur ? { ...cur, t1: s.t1, text: `${cur.text} ${text}`.trim() } : { t0: s.t0, t1: s.t1, text }
     if (turn) flush()
   }
   flush()

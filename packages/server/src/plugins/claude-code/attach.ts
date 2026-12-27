@@ -1,12 +1,12 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { imageSize } from '../../image.js'
 import { HttpError } from '../../util.js'
 import { cleanName } from '../../uploads/detect.js'
-import { assertRoom, readBlob } from '../../uploads/blobs.js'
+import { assertRoom, blobSize, readBlob } from '../../uploads/blobs.js'
 import { attachments as chatAttachments } from '../files/attach.js'
 import { indexedFiles } from './searchindex.js'
 import { secretReason } from './worktreefiles.js'
@@ -171,6 +171,7 @@ export function adopt(ctx: Ctx, stage: string, sid: string, items: readonly Load
 }
 export const dropAll = (ctx: Ctx, sid: string): void => { fs.rmSync(dirOf(ctx, sid), { recursive: true, force: true }); dropHandOuts(sid) }
 
+const tooMuch = (): HttpError => new HttpError(413, `One message takes at most ${L.messageFileBytes / 1024 / 1024} MB of files.`)
 /**
  * Attachment ids a message names, resolved. An id is either a file attached to THIS session (by the owner or a phone) or one of the calling Bot's own chat uploads, which is copied in
  * (and checked again as it is). Never a path. A chat upload that came from the web (`source`) is untrusted page content and is not passed on.
@@ -185,13 +186,14 @@ export async function resolve(ctx: Ctx, sid: string, ids: readonly string[], bot
     if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { const m = listMeta(ctx, sid).find((x) => x.id === id); count(m?.size ?? 0, m?.kind); continue }
     const a = botId ? chatAttachments(ctx).get(id) : undefined
     if (!a || a.agentId !== botId || a.source) throw new HttpError(404, `No attachment ${id.slice(0, 40)} to send: use an id the owner attached to this session, or one of your own chat uploads.`)
+    if ((a.blobId ? blobSize(ctx.cfg.dataRoot, a.blobId) ?? 0 : 0) > L.messageFileBytes) throw tooMuch() // a chat upload may be any size: before it is read
     let b = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
     if (!b) throw new HttpError(404, 'That upload is gone.')
     const kind = (() => { try { return sniff(b).kind } catch { return undefined } })()
     if (kind === 'image') b = await fitImage(b) // chat pictures only had to fit the chat's 5 MB: shrink to what a message takes, as an upload would
     pre.set(id, b); count(b.length, kind)
   }
-  if (total > L.messageFileBytes) throw new HttpError(413, `One message takes at most ${L.messageFileBytes / 1024 / 1024} MB of files.`)
+  if (total > L.messageFileBytes) throw tooMuch()
   if (inline > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)
   for (const id of new Set(ids)) {
     if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { out.push(load(ctx, sid, id)); continue }

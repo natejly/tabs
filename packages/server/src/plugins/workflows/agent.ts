@@ -1,4 +1,4 @@
-import { isElevatedMode, STEP_MODE_LABEL, type StepMode, type StepReturnType, type WorkflowRun } from '@boathouse/protocol'
+import { isElevatedMode, STEP_MODE_LABEL, type StepMode, type StepReturnType, type WorkflowRun } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -31,8 +31,8 @@ function createThread(ctx: Ctx, agentId: string, title: string): string {
   return id
 }
 const threadExists = (ctx: Ctx, id: string | undefined): boolean => !!id && !!threadStore(ctx).get(id)
-/** A worker or coding session started from this thread is still running: its result wakes the thread, so the turn that ended before it did not end without a call. */
-const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && t.sessionId && baseSession(t.sessionId) === sid)
+/** A worker or coding session started from this thread is still running: its result wakes the thread, so the turn that ended before it did not end without a call. One being stopped sends no result. */
+const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && !t.stoppingAt && t.sessionId && baseSession(t.sessionId) === sid)
 
 /** `{ count: 'number' }` or `['count:number']`, checked as the missions' typed returns are. */
 export function returnsOf(raw: AgentSpec['returns']): { name: string; type: StepReturnType }[] {

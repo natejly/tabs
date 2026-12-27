@@ -4,15 +4,18 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import type * as NetT from 'node:net'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
+import { migrateWith } from '../integrations/index.js'
+import { loadCatalog } from '../integrations/schema.js'
+import { fakeMcpServer } from '../integrations/testkit.js'
 import { fromFolder, validate } from '../packages/validate.js'
 import type { PluginManifest } from '../types.js'
 import { installPrefixes, profile, sandboxAvailable, sandboxHost } from './sandbox.js'
-import { closeAll, limits, session, servers } from './servers.js'
+import { closeAll, limits, netGuard, session, servers } from './servers.js'
 import { scratchDir, stdioLimits, stdioStatus } from './stdio.js'
 
 const here = import.meta.dirname
@@ -100,7 +103,7 @@ test('creation paths: a device token, the generic connect route, a package, a Bo
   walk(src)
   const outside = writers.filter((f) => !f.startsWith(`plugins${path.sep}mcp${path.sep}`))
   const P = (...p: string[]) => path.join('plugins', ...p)
-  assert.deepEqual(outside, [P('code-mcp', 'index.ts'), P('packages', 'hooks.ts'), P('packages', 'store.ts'), P('recommended', 'index.ts')]) // hooks.ts only reads a record to call its mcp_tool hook (#905)
+  assert.deepEqual(outside, [P('code-mcp', 'index.ts'), P('integrations', 'index.ts'), P('packages', 'hooks.ts'), P('packages', 'store.ts'), P('recommended', 'index.ts')]) // hooks.ts only reads a record to call its mcp_tool hook (#905)
   // code-mcp (P27) only calls connectClient with a URL; recommended only lists the store. Neither writes it or builds a stdio transport, so the reasons are checked, not trusted.
   const read = (...p: string[]) => fs.readFileSync(path.join(src, ...p), 'utf8')
   const codeMcp = read('plugins', 'code-mcp', 'index.ts')
@@ -111,6 +114,24 @@ test('creation paths: a device token, the generic connect route, a package, a Bo
   assert.doesNotMatch(recommended, /stdioTransport|stdio\.js/)
   assert.doesNotMatch(recommended, /servers\(ctx\)\.(?!list\(\))|store(<[^>]*>)?\('mcp_servers'\)/)
   assert.match(recommended, /servers\(ctx\)\.list\(\)/)
+  // integrations (the catalog, INT-3a 9e9d02c39) does write records: it tags one that exists, stores its account label, and connects the entry's own https URL. It never sets what makes a record a local command, the catalog cannot carry one, and a request cannot add one.
+  const integrations = read('plugins', 'integrations', 'index.ts')
+  assert.doesNotMatch(integrations, /stdioTransport|stdio\.js|store(<[^>]*>)?\('mcp_servers'\)/)
+  assert.doesNotMatch(integrations, /\b(stdio|transport|command)['"]?\s*:/)
+  const kit = await fakeMcpServer({ tools: [{ name: 'search', description: 'find things' }] })
+  cleanups.push(kit.close)
+  const card = { id: 'kit1', name: 'Kit', description: 'A kit service', category: 'dev', icon: 'plug', homepage: 'https://example.com', status: 'unverified', server: { url: 'https://example.com/mcp' }, auth: { kind: 'none' } }
+  assert.equal(loadCatalog([card]).entries.length, 1)
+  for (const bad of [{ ...card, stdio: { command: 'npx' } }, { ...card, command: 'npx' }, { ...card, transport: 'stdio' }, { ...card, server: { ...card.server, command: 'npx' } }, { ...card, server: { url: 'stdio://npx' } }, { ...card, server: { url: 'file:///usr/bin/node' } }]) assert.equal(loadCatalog([bad]).entries.length, 0, JSON.stringify(bad))
+  netGuard.publicOnly = false // the kit listens on loopback
+  cleanups.push(() => { netGuard.publicOnly = true })
+  migrateWith(s.ctx, [{ ...loadCatalog([card]).entries[0]!, server: { url: kit.url } }])
+  const local = { transport: 'stdio', command: process.execPath, args: [FIX], env: { A: 'b' }, folders: [], unsandboxed: true, stdio: { command: process.execPath, args: [FIX], env: {}, folders: [], unsandboxed: true } }
+  assert.equal((await s.post('/api/apps/mcp:kit1/connect', { step: 'review', ...local }, D)).status, 403)
+  const review = (await (await s.post('/api/apps/mcp:kit1/connect', { step: 'review', ...local })).json()) as { hash: string }
+  assert.equal((await s.post('/api/apps/mcp:kit1/connect', { step: 'approve', hash: review.hash, ...local })).status, 200)
+  const made = servers(s.ctx).get('kit1')!
+  assert.deepEqual([made.url, made.transport, made.stdio, servers(s.ctx).list().length], [kit.url, undefined, undefined, 1])
   // a package manifest cannot declare a command, a transport, or a non-https URL
   const base = { format: 1, id: 'acme', name: 'Acme', version: '1.0.0', description: 'x', skills: [], mcp: [] as unknown[] }
   const pkg = (mcp: unknown) => validate(fromFolder({ 'boathouse-plugin.json': JSON.stringify({ ...base, mcp: [mcp] }) }))
@@ -150,7 +171,7 @@ test('without a sandbox a server only starts when the owner ticked the switch', 
 })
 
 test('local command: review lists tools before anything is stored, then env, scratch HOME, wrapping, Ask defaults', { skip: mac }, async () => {
-  const canary = { ANTHROPIC_API_KEY: 'sk-ant-api03-ENVCANARY0123456789abcdefghijk', OPENAI_API_KEY: 'sk-openai-ENVCANARY', FIREWORKS_API_KEY: 'fw-ENVCANARY', BOATHOUSE_OWNER_TOKEN: 'owner-ENVCANARY' }
+  const canary = { ANTHROPIC_API_KEY: 'sk-ant-api03-ENVCANARY0123456789abcdefghijk', OPENAI_API_KEY: 'sk-openai-ENVCANARY', FIREWORKS_API_KEY: 'fw-ENVCANARY', TABS_OWNER_TOKEN: 'owner-ENVCANARY' }
   const old = Object.fromEntries(Object.keys(canary).map((k) => [k, process.env[k]]))
   Object.assign(process.env, canary)
   cleanups.push(() => { for (const [k, v] of Object.entries(old)) v === undefined ? delete process.env[k] : (process.env[k] = v) })

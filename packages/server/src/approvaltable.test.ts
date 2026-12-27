@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { AUTONOMY_LEVELS, type Mode } from '@boathouse/protocol'
+import { AUTONOMY_LEVELS, type Mode } from '@tabs/protocol'
 import { autoVets, alwaysHuman } from './approvals.js'
 import { autoFloor } from './automode.js'
 import { irreversible } from './checkpoint.js'

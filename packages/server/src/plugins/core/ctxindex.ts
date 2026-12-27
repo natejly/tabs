@@ -1,10 +1,10 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
 import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { parseFrontmatter } from '../../skills.js'
@@ -159,7 +159,10 @@ export function coreIndex(ctx: Ctx, agent: Agent): IndexItem[] {
     if (!s || !ctx.plugins.skillOk(s)) return []
     let body = ''
     try { body = parseFrontmatter(fs.readFileSync(path.join(ctx.skills.dir(n), 'SKILL.md'), 'utf8')).body } catch { /* listed by description only */ }
-    return [{ kind: 'skill', id: s.name, title: s.name, text: body, updatedAt: s.installedAt, fallback: s.description }]
+    const files = () => s.files.filter((f) => f !== 'SKILL.md' && f.endsWith('.md')).flatMap((f) => {
+      try { return [{ name: f, text: fs.readFileSync(path.join(ctx.skills.dir(n), f), 'utf8') }] } catch { return [] }
+    })
+    return [{ kind: 'skill', id: s.name, title: s.name, text: body, updatedAt: s.installedAt, fallback: s.description, files }]
   })
   const chats = ctx.tx.sessions(agent.id, agent.currentSessionId).flatMap((c): IndexItem[] => {
     const first = c.messages.find((m) => m.role === 'owner')
@@ -180,6 +183,9 @@ const snippet = (text: string, words: string[]): string => {
   return oneLine(l, 160)
 }
 
+/** Where a search looks: an item's own text, or one of its files. */
+interface Place { it: IndexItem; text: string; file?: string }
+
 export const ctxTools: ToolDef[] = [
   {
     name: 'ctx_search',
@@ -194,11 +200,18 @@ export const ctxTools: ToolDef[] = [
       const q = str(i.q, 'q')
       const words = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
       const items = collect(c.ctx, c.t.agent).filter((it) => !i.kind || it.kind === i.kind)
-      const docs = new Map<Doc, IndexItem>(items.map((it) => [{ name: it.title, description: it.text.slice(0, 50_000) }, it]))
-      const hits = rank([...docs.keys()], q, 8).map((d) => docs.get(d)!)
+      const places = items.flatMap((it): Place[] => [{ it, text: it.text }, ...(it.files?.() ?? []).map((f) => ({ it, text: f.text, file: f.name }))])
+      const docs = new Map<Doc, Place>(places.map((p) => [{ name: p.file ?? p.it.title, description: p.text.slice(0, 50_000) }, p]))
+      // One line per item, for its best match: a skill with many files must not crowd the others out.
+      const best = new Map<IndexItem, Place>()
+      for (const d of rank([...docs.keys()], q, docs.size)) { const p = docs.get(d)!; if (!best.has(p.it)) best.set(p.it, p) }
+      const hits = [...best.values()].slice(0, 8)
       if (!hits.length) return 'No matches. Try other words, or conversation_search for chat history.'
-      for (const it of hits) if (it.untrusted) (c.turn.tainted = true, c.turn.sources.add(it.untrusted.source ?? 'conversation'))
-      return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` - ${snippet(it.text, words)}` : ''}`).join('\n')
+      for (const { it } of hits) if (it.untrusted) (c.turn.tainted = true, c.turn.sources.add(it.untrusted.source ?? 'conversation'))
+      return hits.map(({ it, text, file }) => {
+        const found = `${file ? `in ${file}: ` : ''}${snippet(text, words)}`
+        return `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${found ? ` - ${found}` : ''}`
+      }).join('\n')
     },
   },
   {

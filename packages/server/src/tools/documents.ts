@@ -1,10 +1,10 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { compileCanvas } from '../plugins/canvas/compile.js'
 import { canvases, SELF_REVIEW, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
-import { readRange, RANGE_PROPS } from './range.js'
+import { readRange, RANGE_PROPS, READ_LESS } from './range.js'
 import { changeField, unavailable } from '../plugins/files/change.js'
-import type { LibraryDocument } from '@boathouse/protocol'
+import type { LibraryDocument } from '@tabs/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -63,6 +63,7 @@ export const documentTools: ToolDef[] = [
   {
     name: 'document_read',
     readOnly: true,
+    noCut: READ_LESS,
     description: "Read a document from the owner's Library (its id is in the context index or the document card). Optional from/to (1-based inclusive lines) or heading read just that part.",
     properties: { id: S('Document id'), ...RANGE_PROPS },
     required: ['id'],

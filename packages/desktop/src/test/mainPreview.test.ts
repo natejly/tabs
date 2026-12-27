@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { ThreadInfo } from '@boathouse/protocol'
+import type { ThreadInfo } from '@tabs/protocol'
 import { mainPreview } from '../renderer/src/lib/threads'
 
 const th = (o: Partial<ThreadInfo>): ThreadInfo => ({ id: 's', title: '', createdAt: 1, lastActivityAt: 5, state: 'idle', approval: false, lastMessage: '', ...o }) as ThreadInfo

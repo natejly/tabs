@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CodeLinkedPr, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeSession } from '@tabs/protocol'
 import { effective, chordOf } from '../../../../../shared/keybindings'
 import { errText } from '../../../api'
 import { notifyError, useApp } from '../../../context'

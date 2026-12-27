@@ -1,4 +1,4 @@
-import { mateFor, type AgentStatus, type AvatarSpec } from '@boathouse/protocol'
+import { mateFor, type AgentStatus, type AvatarSpec } from '@tabs/protocol'
 import { useContext } from 'react'
 import { hoverMood, Pleased } from './pleased'
 import { Crewmate } from './Crewmate'

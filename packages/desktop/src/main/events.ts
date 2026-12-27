@@ -1,8 +1,8 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
 import { syncMenuChecks } from './menuChecks'
-import type { Agent, CodeNote, Entry, Task } from '@boathouse/protocol'
-import { redact } from '@boathouse/protocol/redact'
-import { mateFor, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
+import type { Agent, CodeNote, Entry, Task } from '@tabs/protocol'
+import { redact } from '@tabs/protocol/redact'
+import { mateFor, SSE_RESYNC, SSE_STALL_MS } from '@tabs/protocol'
 import { net, powerMonitor } from 'electron'
 import { trackStatus, trackTool } from './runs'
 import { trackBusyTask } from './keepAwakeLogic'
@@ -14,7 +14,7 @@ import { getHalted } from './local-settings'
 import { serverToken, serverUrl } from './server'
 import { emitState, lifecycle, state } from './state'
 
-const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
+const stallMs = Number(process.env.TABS_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
 
 /** Generic taps for plugins that watch the live feed. Listeners must be cheap and never throw. */
 export const taps = {

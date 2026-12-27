@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
+import { CODE_PAGE_BYTES } from '@tabs/protocol'
 import { GuestNet, LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
 import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 
@@ -91,6 +92,10 @@ test('a file page link out is confirmed with its whole address, and an unreadabl
   const u = 'https://evil.test/?d=' + 'x'.repeat(100)
   assert.equal(fileLinkPrompt(u)?.detail, u)
   assert.equal(fileLinkPrompt('https://evil.test/?' + 'x'.repeat(FILE_LINK_MAX)), null)
+})
+test('the biggest page a coding session may keep runs here, and several at once stay kept while they load', () => {
+  const urls = ['a', 'b', 'c'].map((c) => registerSnippet(c.repeat(CODE_PAGE_BYTES)))
+  for (const u of urls) assert.ok(u && snippetHtml(parseSnippetUrl(u)!), 'a page the server took always shows')
 })
 test('previews kept in main are capped in total bytes, newest kept', () => {
   const each = 'x'.repeat(MAX_SNIPPET - 100), n = Math.floor(MAX_SNIPPET_TOTAL / each.length) + 3

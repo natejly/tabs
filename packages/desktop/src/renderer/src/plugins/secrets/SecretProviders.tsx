@@ -1,4 +1,4 @@
-import { SECRET_PROVIDER_MODES, type SecretProviderMode, type SecretProviderView } from '@boathouse/protocol'
+import { SECRET_PROVIDER_MODES, type SecretProviderMode, type SecretProviderView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { notifyError } from '../../context'

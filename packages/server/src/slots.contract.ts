@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuthorizedBy, MemoryScope } from '@boathouse/protocol'
+import type { AuthorizedBy, MemoryScope } from '@tabs/protocol'
 import type { Browser, CredentialStore, LocalExec, MemoryStore, Notifier, RagDoc, Retrieval, SearchProvider, SecureApproval, Sandbox, Transcriber } from './slots.js'
 
 type Made<T> = () => T | Promise<T>
@@ -35,6 +35,11 @@ export function sandboxContract(name: string, make: Made<Sandbox>): void {
     await s.writeFile(AGENT, '/tmp/contract.txt', 'payload')
     assert.equal(await s.readFile(AGENT, '/tmp/contract.txt'), 'payload')
     assert.match(await s.list(AGENT, '/tmp'), /contract\.txt/)
+  })
+  test(`${name}: a 300 KB file with multi-byte text comes back whole`, async () => {
+    const s = await make(), text = 'caf\u00e9 \u65e5\u672c\u8a9e \u{1F9ED}\n'.repeat(14_000)
+    await s.writeFile(AGENT, '/tmp/contract-big.txt', text)
+    assert.ok((await s.readFile(AGENT, '/tmp/contract-big.txt')) === text)
   })
   test(`${name}: reset then state is absent`, async () => {
     const s = await make()

@@ -1,10 +1,11 @@
-import type { Agent, MemoryScope } from '@boathouse/protocol'
+import type { Agent, MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { SlotError } from '../../slots.js'
 import { errMsg } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { hiddenSource } from './facts.js'
 import { refuseSecret } from './secret.js'
 
 /** What to do with one new line, given the nearest memories. Capture reuses this. */
@@ -99,12 +100,14 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
     if (op !== 'UPDATE' && op !== 'SUPERSEDE' && op !== 'NOOP') return add(text)
     const id = typeof r.id === 'string' && near.some((n) => n.id === r.id) ? r.id : undefined
     if (!id) return add(text)
+    const old = near.find((n) => n.id === id)?.source
     // A note from untrusted content may sit beside a clean line, never replace or rewrite it.
-    if (op !== 'NOOP' && !clean(o.source) && clean(near.find((n) => n.id === id)?.source)) return add(text)
+    // One that prompts hide may not replace a labelled line they show either (an import, a device's): the Bot would be left with neither.
+    if (op !== 'NOOP' && !clean(o.source) && (clean(old) || (hiddenSource(o.source) && !hiddenSource(old)))) return add(text)
     // The reverse too: a merge into a labelled line would store its text with no label.
-    if (op === 'UPDATE' && !clean(near.find((n) => n.id === id)?.source)) return add(text)
+    if (op === 'UPDATE' && !clean(old)) return add(text)
     // A clean write is not a repeat of an untrusted line: store it.
-    if (op === 'NOOP' && clean(o.source) && !clean(near.find((n) => n.id === id)?.source)) return add(text)
+    if (op === 'NOOP' && clean(o.source) && !clean(old)) return add(text)
     if (op === 'NOOP') return { op, id, text }
     const merged = typeof r.text === 'string' ? r.text.trim() : ''
     return { op, id, text: op === 'UPDATE' && merged ? merged : text }

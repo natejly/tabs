@@ -10,7 +10,7 @@ import { openSessionTab, showChat } from '../stage'
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // 409: the tab's checkpoints list for a session in the checkout itself (not a task worktree)
 
-// A Codex session (real server, scripted fake codex: fakecodex.mjs connects to the session's MCP server from its thread config, as Codex does) drives Boathouse's browser: ONE card, then the page opens as a tab the owner can see.
+// A Codex session (real server, scripted fake codex: fakecodex.mjs connects to the session's MCP server from its thread config, as Codex does) drives Tabs' browser: ONE card, then the page opens as a tab the owner can see.
 // 127.0.0.1 fixture only (the e2e server allows loopback for the browser tool); the fake engine runs the same permission check and MCP calls the real one would.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-browser-codex'
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cx-bt-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }

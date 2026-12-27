@@ -1,19 +1,20 @@
-import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
+import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@tabs/protocol'
 import { SkillChips } from './SkillChips'
 import { skillBlurb, skillTitle } from '../lib/skillText'
 import { ComposerField, type FieldHandle } from './composer/ComposerField'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
-import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
+import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@tabs/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@tabs/protocol'
 import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { fileBlob } from '../lib/delivered'
 import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -26,7 +27,7 @@ import { useStage } from '../lib/stage'
 import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
-import { prepareImage } from '../lib/image'
+import { imageFile, prepareImage, splitForMessage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -129,9 +130,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       if (!f) return
       const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
       const was = !!card && cardInView(card)
-      // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
+      // Anything docked above the form (the plan, the chat rules, a banner) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there. The first one is the topmost.
       const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
-      const dh = dock ? Math.round(f.getBoundingClientRect().top - dock.getBoundingClientRect().top + parseFloat(getComputedStyle(dock).marginTop || '0')) : 0
+      const top = (el: Element) => el.getBoundingClientRect().top, line = w.querySelector('[data-gutter]') // a line in the free strip over the form (components/BackgroundWork): it comes and goes without moving the transcript, so its own height is not counted
+      const dh = dock ? Math.round(top(f) - top(dock) + parseFloat(getComputedStyle(dock).marginTop || '0') - (line ? top(line.nextElementSibling ?? f) - top(line) : 0)) : 0
       const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
       const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
       chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)
@@ -143,7 +145,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     ro.observe(chat)
     if (form) ro.observe(form)
     const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
-    const mo = new MutationObserver(() => { const d = w.querySelector('[data-chat-dock]'); if (d) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // the dock mounts and unmounts with the plan
+    const mo = new MutationObserver(() => { for (const d of w.querySelectorAll('[data-chat-dock]')) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // each mounts and unmounts on its own
     set()
     return () => { ro.disconnect(); mo.disconnect(); chat.style.removeProperty('--composer-h'); chat.style.removeProperty('--dock-h') }
   }, [isCrew])
@@ -213,9 +215,9 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode, settings) : []
   const parsed = parseCommand(text)
-  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const found = parsed ? findCommand(parsed.name, devMode, settings) : undefined
   const cmd = found
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
@@ -225,7 +227,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
   const argMatch = /^\/([\w-]+)\s+([\s\S]*)$/.exec(text)
-  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode) : undefined
+  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode, settings) : undefined
   const [, bumpArgs] = useState(0)
   useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
   const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
@@ -337,6 +339,13 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       patch({ error: errText(e) })
     })
   }
+  const heldImages = useRef(images)
+  heldImages.current = images
+  const addDoc = (f: File, kind: Doc['kind']) => {
+    const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind, progress: 0, file: f }
+    setDocs((cur) => [...cur, doc])
+    startUpload(doc)
+  }
   const addFiles = async (files: File[]) => {
     setAttachErr(null)
     const errors: string[] = []
@@ -346,17 +355,16 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       const v = checkUpload(f)
       if (!v.ok) { errors.push(`${displayName(f.name)}: ${v.error}`); continue }
       if (isImg) { imgs.push(f); continue }
-      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
-      setDocs((cur) => [...cur, doc])
-      startUpload(doc)
+      addDoc(f, v.kind)
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
     setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
     const done = await Promise.allSettled(imgs.map((f) => prepareImage(f, settings.resizeImages !== false))) // one bad image must not drop the others
     setPreparing((n) => n - imgs.length)
-    const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
-    if (added.length) setImages((cur) => [...cur, ...added])
+    const { inline, files: rest } = splitForMessage(heldImages.current, done.flatMap((d, i) => (d.status === 'fulfilled' ? [{ image: d.value, file: imgs[i]! }] : [])))
+    if (inline.length) { const added = inline.map((x) => x.image); heldImages.current = [...heldImages.current, ...added]; setImages((cur) => [...cur, ...added]) }
+    for (const x of rest) addDoc(imageFile(x.image, x.file), 'image') // more pictures than one request takes: stored and named to the Bot
     const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
     if (bad) setError(errText(bad.reason))
   }
@@ -366,9 +374,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const addTextRef = useRef(addToText)
   addTextRef.current = addToText
   const attachLibrary = async (id: string) => {
-    const f = await api.file(id)
-    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
-    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+    const f = await fileBlob(id)
+    await add.current([new File([f.blob], f.name, { type: 'application/octet-stream' })])
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary

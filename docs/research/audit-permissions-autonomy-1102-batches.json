@@ -117,7 +117,7 @@
     "priority": "P1",
     "policy_change": false,
     "findings": ["C4", "C8", "C9", "C16", "C17", "C20", "C21", "C22", "C23"],
-    "scope": "Delegated coding session hardening that keeps today's policy. C4: the Coding-config `permissions.skipPermissions` path in S/plugins/claude-code/prompts.ts (line ~209) and policy.ts (line ~365) must go through the same checks as the Bot's Skip (`skipAllows`): only on `rec.source === 'user'`, never past `never`/`alwaysHuman`/`skipFloor`, so sends, payments, force-push/reset and secret use still card and routine-started sessions never get it; keep the switch itself (deletion is decision E16). C8: in codex/run.ts and cursor/run.ts `pump`/`spawnOne`, if `sink.signal.aborted` finish(false,'Cancelled') and never spawn; an already-aborted signal must not start a queued follow-up. C9: add the data root / server.json to the SECRET path regex in claude-code/policy.ts so reading the owner token is a vault floor under Skip. C16: on boot kill leftover codex/cursor pids of tasks still `running` (ps identity check like runner.recoverSessions) and finish them failed 'server restarted'. C17: send SIGCONT when memory recovers above CODING_FREE_PCT and notify the Bot on pause/resume (S/plugins/coding/index.ts, codex/run.ts, cursor/run.ts). C20: `redactSecrets` in claude-code store.addEvent, runner.report and lastText. C21: childEnv also drops `*_SK`, `*_DSN`, `*_CREDENTIALS`, `KUBECONFIG`, URL values containing `user:pass@`, and `BOATHOUSE_*` except `BOATHOUSE_SESSION` (S/plugins/claude-code/term.ts). C22: write the hooks settings file 0600 and unlink the tmux log in finish. C23: claude_code_wait poll guard (do not return at once while a session is merely `waiting` unless the caller asked for it); prune worktrees/branches on Bot delete. Do not touch Codex/Cursor sandbox flags (E15), settingSources (E17), claude_code_start repo matching (E18, in progress on feat/fix-m-loop-host) or halt behaviour (E19).",
+    "scope": "Delegated coding session hardening that keeps today's policy. C4: the Coding-config `permissions.skipPermissions` path in S/plugins/claude-code/prompts.ts (line ~209) and policy.ts (line ~365) must go through the same checks as the Bot's Skip (`skipAllows`): only on `rec.source === 'user'`, never past `never`/`alwaysHuman`/`skipFloor`, so sends, payments, force-push/reset and secret use still card and routine-started sessions never get it; keep the switch itself (deletion is decision E16). C8: in codex/run.ts and cursor/run.ts `pump`/`spawnOne`, if `sink.signal.aborted` finish(false,'Cancelled') and never spawn; an already-aborted signal must not start a queued follow-up. C9: add the data root / server.json to the SECRET path regex in claude-code/policy.ts so reading the owner token is a vault floor under Skip. C16: on boot kill leftover codex/cursor pids of tasks still `running` (ps identity check like runner.recoverSessions) and finish them failed 'server restarted'. C17: send SIGCONT when memory recovers above CODING_FREE_PCT and notify the Bot on pause/resume (S/plugins/coding/index.ts, codex/run.ts, cursor/run.ts). C20: `redactSecrets` in claude-code store.addEvent, runner.report and lastText. C21: childEnv also drops `*_SK`, `*_DSN`, `*_CREDENTIALS`, `KUBECONFIG`, URL values containing `user:pass@`, and `TABS_*` except `TABS_SESSION` (S/plugins/claude-code/term.ts). C22: write the hooks settings file 0600 and unlink the tmux log in finish. C23: claude_code_wait poll guard (do not return at once while a session is merely `waiting` unless the caller asked for it); prune worktrees/branches on Bot delete. Do not touch Codex/Cursor sandbox flags (E15), settingSources (E17), claude_code_start repo matching (E18, in progress on feat/fix-m-loop-host) or halt behaviour (E19).",
     "files": [
       "packages/server/src/plugins/claude-code/prompts.ts",
       "packages/server/src/plugins/claude-code/policy.ts",
@@ -142,7 +142,7 @@
       "A Codex pid left over from a previous server process is killed at boot and its task finishes failed with 'server restarted'.",
       "A SIGSTOPped coding job receives SIGCONT once mem.level() recovers; the Bot gets a note on pause and resume.",
       "A stored Claude Code event containing `ghp_...` or `sk-ant-...` is redacted in store, in claude_code_logs/status output and in the hidden report to the Bot.",
-      "childEnv drops DATABASE_URL with embedded credentials, STRIPE_SK, KUBECONFIG and BOATHOUSE_DATA_ROOT; keeps PATH, HOME, SSH_AUTH_SOCK.",
+      "childEnv drops DATABASE_URL with embedded credentials, STRIPE_SK, KUBECONFIG and TABS_DATA_ROOT; keeps PATH, HOME, SSH_AUTH_SOCK.",
       "The hooks settings file is created 0600; the tmux log is removed when the session finishes.",
       "Existing claude-code, codex, cursor and coding suites (400 tests) still pass."
     ],
@@ -172,7 +172,7 @@
       "clients/browser-extension/sidepanel.js",
       "clients/browser-extension/panel-core.js",
       "clients/browser-extension/panel-core.test.mjs",
-      "ios/Boathouse/Views/Composer/ComposerView.swift"
+      "ios/Tabs/Views/Composer/ComposerView.swift"
     ],
     "acceptance": [
       "The Skip confirmation dialog names exactly the four floors and says routines still ask.",

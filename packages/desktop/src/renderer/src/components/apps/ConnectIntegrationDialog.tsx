@@ -1,4 +1,4 @@
-import type { IntegrationItem } from '@boathouse/protocol'
+import type { IntegrationItem } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

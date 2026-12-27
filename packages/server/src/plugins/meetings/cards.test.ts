@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MeetingCardData } from '@boathouse/protocol'
+import type { MeetingCardData } from '@tabs/protocol'
 import plugin from './index.js'
 import { meetingsCards } from './cards.js'
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { NativeEngine, NativeMessage, NativeSession, NativeTranscript } from '@boathouse/protocol'
+import type { NativeEngine, NativeMessage, NativeSession, NativeTranscript } from '@tabs/protocol'
 
 /**
  * The owner's own Claude Code and Codex sessions, read from the CLIs' documented transcript folders: `$CLAUDE_CONFIG_DIR|~/.claude/projects/<folder>/<id>.jsonl`

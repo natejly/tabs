@@ -1,8 +1,8 @@
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { LocalSettings, PermissionLevel } from '@boathouse/protocol'
+import type { LocalSettings, PermissionLevel } from '@tabs/protocol'
 
 export function dataRoot(): string {
   return resolveDataRoot()

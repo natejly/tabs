@@ -93,7 +93,7 @@ For every started `tool_call` the engine calls `afterTheFact.needsHuman(ctx, rec
 
 ## On another computer
 
-Cursor can run on a paired computer (the Computer picker in the coding start box, or a Bot's `code start` with a `machine`), through that computer's Boathouse daemon over the bridge. Tabs on this server still decides and gates; the CLI and its sign-in are that computer's.
+Cursor can run on a paired computer (the Computer picker in the coding start box, or a Bot's `code start` with a `machine`), through that computer's Tabs daemon over the bridge. Tabs on this server still decides and gates; the CLI and its sign-in are that computer's.
 
 - Needs `cursor-agent` on that computer (probed with `command -v`; the start is refused naming the computer if it is missing). Start-engines asks that computer (its own server when linked, else the daemon probe); models come from `cursor-agent models` run there, flags from its own `--help`.
 - Each turn is a `remote.spawn` of `cursor-agent` with `lookup: true` and no replay; the env is scrubbed (no PATH, no `CURSOR_*`, no KEY/TOKEN/SECRET) and uses that computer's HOME and TMPDIR. Authorization is `approval` for an owner start and `standing` for a Bot start (source `user`).

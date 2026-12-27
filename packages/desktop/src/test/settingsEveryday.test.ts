@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { searchRemoved, searchSettings } from '@boathouse/protocol'
+import { searchRemoved, searchSettings } from '@tabs/protocol'
 
 const src = (f: string): string => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
 

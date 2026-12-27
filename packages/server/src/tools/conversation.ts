@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { optNum, S, type ToolDef } from './types.js'
 
 /** Hard caps: history must not flood the context, however much matches. */

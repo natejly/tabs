@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { AcpProfileView, PermissionStep } from '@boathouse/protocol'
+import type { AcpProfileView, PermissionStep } from '@tabs/protocol'
 
 /**
  * Vendor profiles on the ACP engine (Antigravity, Pi, Kiro, Muse, fx). A profile only adds data and small pure rules: which sign-in methods and permission modes the vendor has,

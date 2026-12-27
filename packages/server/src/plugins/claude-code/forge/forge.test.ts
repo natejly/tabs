@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeForge, CodeShip } from '@boathouse/protocol'
+import type { CodeForge, CodeShip } from '@tabs/protocol'
 import { fixture } from '../gitfix.js'
 import { classify, type PolicyInput } from '../policy.js'
 import { claimedPr as factsClaim, gather } from '../facts.js'

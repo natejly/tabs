@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Canvas, CanvasVersion } from '@boathouse/protocol'
+import type { Canvas, CanvasVersion } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { applyOps, CANVAS_GUIDE, canvasTools, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { createFile } from './plugins/files/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
+import { putBlob } from './uploads/blobs.js'
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -260,5 +262,52 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   assert.match(r.html, /url\(data:image\/png;base64,/)
   assert.ok(r.html.includes('https://e.com/y.png'))
   assert.equal(plain(r.html).includes(png.toString('base64')), false)
+  const large = `data:image/png;base64,${'A'.repeat(9 * 1_048_576)}` // a picture of several MB: one regex match over it overflows the stack
+  assert.equal(plain(`<img src="${large}"><p>a</p><img src="${large}"><img src="data:image/gif;base64,AAAA">`), '<img src="data:image/png;base64,..."><p>a</p><img src="data:image/png;base64,..."><img src="data:image/gif;base64,AAAA">')
   await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))
+
+test('embedImages stops where the page would pass its limit, however often one picture is named', () => {
+  const r = embedImages('<img src="a.png"><img src="a.png"><img src="a.png">', () => ({ mime: 'image/png', bytes: Buffer.alloc(3000) }), 9000)
+  assert.deepEqual([r.embedded, r.missing], [2, ['a.png']])
+  assert.ok(r.html.length <= 9000)
+})
+
+test('html_render embeds one 12 MiB picture, and tells the Bot only the limit it has: the whole page', () => withCtx(async ({ ctx, a }) => {
+  const photo = Buffer.alloc(12 * 1_048_576, 7)
+  createFile(ctx, a, 'images/photo.png', '', 'owner', undefined, undefined, { kind: 'image', blobId: putBlob(ctx.cfg.dataRoot, photo), size: photo.length, mediaType: 'image/png' })
+  const out = await call(ctx, a, 'html_render', { title: 'P', html: '<img src="images/photo.png">' })
+  assert.match(out, /, 1 picture embedded\./)
+  assert.ok(ctx.store<Canvas>('canvases').get(/page (\S+) /.exec(out)![1]!)!.html.includes(photo.toString('base64')))
+  const sizes = canvasTools.find((t) => t.name === 'html_render')!.description.match(/\d+ Mi?B[^,;.)]*/g)
+  assert.deepEqual(sizes, [`${MAX_RENDER / 1_048_576} MiB page`])
+}))
+
+test('embedImages reads every way markup names a picture, and leaves what is not a name alone', () => {
+  const D = 'data:image/png;base64,cGlj'
+  const run = (html: string) => { const r = embedImages(html, (p) => (/^(a|b|it's|a \(1\))\.png$/.test(p) ? { mime: 'image/png', bytes: Buffer.from('pic') } : undefined)); return [r.html, r.embedded, r.missing] }
+  for (const [html, out, n] of [
+    ['<img src=a.png>', `<img src=${D}>`, 1],
+    ['<IMG alt="x > y" SRC=a.png width=9>', `<IMG alt="x > y" SRC=${D} width=9>`, 1],
+    [`<img src="it's.png">`, `<img src="${D}">`, 1],
+    ['<img srcset="a.png 1x,b.png 2x" src="a.png">', `<img srcset="${D} 1x,${D} 2x" src="${D}">`, 3],
+    ["<source srcset='a.png, b.png 640w'>", `<source srcset='${D}, ${D} 640w'>`, 2],
+    ['<svg><image x="1" href="a.png"/><image xlink:href=\'b.png\'/><feImage href="a.png"/></svg>', `<svg><image x="1" href="${D}"/><image xlink:href='${D}'/><feImage href="${D}"/></svg>`, 3],
+    ['<video poster="a.png"></video>', `<video poster="${D}"></video>`, 1],
+    ['<img style="background:url(a.png)" data-src="b.png">', `<img style="background:url(${D})" data-src="${D}">`, 2],
+    ['<style>p{background:url( "a (1).png" )}i{background:url( b.png )}</style>', `<style>p{background:url( "${D}" )}i{background:url(${D})}</style>`, 2],
+    ['<script>pic.src = "a.png"</script>', `<script>pic.src = "${D}"</script>`, 1],
+  ] as const) assert.deepEqual(run(html), [out, n, []], html)
+  for (const html of ['<a href="a.png">open</a>', '<image href="#a"/>', '<img alt="the src=a.png one">', `<img srcset="${D} 2x" src=https://e.com/a.png>`, '<img src="">', `<script>x.innerHTML = '<img src="' + name + '">'</script>`]) assert.deepEqual(run(html), [html, 0, []], html)
+  const gone = '<img src=1.png><img srcset="2.png 2x, 3.png"><image href="4.png"/><video poster=5.png></video>'
+  assert.deepEqual(run(gone), [gone, 0, ['1.png', '2.png', '3.png', '4.png', '5.png']], 'each one is listed')
+})
+
+test('embedImages takes a hostile page in one go: text that only starts to name a picture, over and over', () => {
+  for (const part of ['url(', 'url("', "url('", 'url( ', 'src="', 'src= ', '<img ', '<img "', `<img "'`, '<img a="', '<img src=a ', '<img srcset="1 ']) for (const [open, close] of [['', ''], ['<img ', '>']]) {
+    const html = open + part.repeat(Math.floor(200_000 / part.length)) + close, from = process.cpuUsage()
+    embedImages(html, () => undefined)
+    const { user, system } = process.cpuUsage(from)
+    assert.ok(user + system < 1_000_000, `${open}${part} took ${Math.round((user + system) / 1000)} ms`) // about 20 ms, unless the time grows with the square of the length
+  }
+})

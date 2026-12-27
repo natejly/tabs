@@ -6,8 +6,8 @@
 
 Put `@quarantine` at the end of the test title. Playwright needs nothing else; a node:test test also takes `{ skip: !process.env.QUARANTINE && "quarantined" }` as its second argument.
 
-- Server (node:test): `pnpm --filter @boathouse/server test` skips them (each carries `{ skip: !process.env.QUARANTINE && "quarantined" }`; Node 20 has no negative name filter); `pnpm --filter @boathouse/server test:quarantine` runs only them.
-- Desktop e2e (Playwright): the config applies `grepInvert: /@quarantine/` by default; `pnpm --filter @boathouse/desktop test:quarantine` (builds, then sets `QUARANTINE=1`) runs only them. Pass project/path args as usual, e.g. `-- --project=small-dark`.
+- Server (node:test): `pnpm --filter @tabs/server test` skips them (each carries `{ skip: !process.env.QUARANTINE && "quarantined" }`; Node 20 has no negative name filter); `pnpm --filter @tabs/server test:quarantine` runs only them.
+- Desktop e2e (Playwright): the config applies `grepInvert: /@quarantine/` by default; `pnpm --filter @tabs/desktop test:quarantine` (builds, then sets `QUARANTINE=1`) runs only them. Pass project/path args as usual, e.g. `-- --project=small-dark`.
 
 To fix one: delete the tag, run it 10 times in isolation, delete the row.
 
@@ -25,7 +25,7 @@ Measured 2026-11-09 on origin/build b82c97e2, re-checked after rebasing on 9bc22
 | packages/server/src/speed.test.ts | a single message starts the model call without waiting out the burst window | flaky: 1/2 full runs, 1/4 isolated ("model call at 543ms") | 2026-11-09 (owner notes: earlier) | timing threshold, load-sensitive |
 | packages/desktop/e2e/pr/fix-nokey-local-fallbacks-doc.spec.ts | Settings > General says quick checks run locally without a key... | always: 1/1 full, 3/3 isolated | 2026-11-09 | stale: "quick checks" status hint not found on the Voice page after the settings reorganisation |
 | packages/desktop/e2e/pr/fix-ux-polish-1108.spec.ts | A15.3: first-run wizard model step puts focus on a control | always: 1/1 full, 3/3 isolated | 2026-11-09 | wizard dialog has no "Skip setup" button on the model step (30 s click timeout) |
-| packages/desktop/e2e/pr/fix-left-1028.spec.ts | messages show no time but keep a tooltip, and Option+Up/Down works... | flaky: 1/1 full (20 s), 0/3 isolated | 2026-11-09 | fails only inside the long run; shared state or load |
+| packages/desktop/e2e/pr/fix-left-1028.spec.ts | messages show no time, and Option+Up/Down works... | flaky: 1/1 full (20 s), 0/3 isolated | 2026-11-09 | fails only inside the long run; shared state or load |
 | packages/desktop/e2e/pr/qa-1026-G2.spec.ts | #246/#284 Bots & Models settings page is visible without Dev mode... | flaky: 1/1 full, 0/3 isolated | 2026-11-09 | fails only inside the long run; shared state or load |
 | packages/desktop/e2e/pr/friction-2026-11-07-status-clock.spec.ts | item 3: server down says "Waiting for connection" and Stop does not pretend to work | always: 2/2 full, 4/4 isolated | 2026-11-09 | likely stale: `.typing-row .row-stop` never appears (Stop control moved or removed, cf. remove-stop-this-reply) |
 | packages/desktop/e2e/pr/friction-2026-11-07-status-clock.spec.ts | Dev mode: the wordless bean gets the same clock | flaky: 1/2 full (14 s), not isolated | 2026-11-09 | clock text timing under load |

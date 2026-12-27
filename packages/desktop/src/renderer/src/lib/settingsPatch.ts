@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 
 /** Records the server merges one level deep on PUT /api/settings (SettingsStore.put); every other key is replaced. */
 const NESTED = ['budget', 'loop', 'context', 'crew', 'activity', 'autoReview', 'approvalModes', 'assistant', 'healthDigest', 'telemetry', 'usageSources', 'usageConfig'] as const

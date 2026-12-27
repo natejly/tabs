@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -426,19 +427,27 @@ print(json.dumps(res))`))
 
 test('red team F5: no POSIX or SysV shared memory or semaphores', macOnly, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
+  // A new SysV key each run: an object outlives its process, so a fixed key would test making one only on the first run after a boot.
+  const key = randomInt(1, 2 ** 31 - 1)
   const r = results(await run(root, lock, PRELUDE + `
 from multiprocessing import shared_memory
 libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+def sysv(fn, *a):
+    got = fn(*a)
+    if got == -1: raise OSError(ctypes.get_errno(), 'sysv')
+    return got
 attempt('posix shm', lambda: shared_memory.SharedMemory(name='rtxbot_${process.pid}', create=True, size=100))
 attempt('posix sem', lambda: __import__('multiprocessing').Semaphore(1))
-attempt('sysv shmget', lambda: libc.shmget(4321, 100, 0o1666 | 512) if libc.shmget(4321, 100, 0o1666 | 512) != -1 else (_ for _ in ()).throw(PermissionError()))
-attempt('sysv semget', lambda: libc.semget(4321, 1, 0o1666 | 512) if libc.semget(4321, 1, 0o1666 | 512) != -1 else (_ for _ in ()).throw(PermissionError()))
+attempt('sysv shmget', lambda: sysv(libc.shmget, ${key}, 100, 0o666 | 0o1000))
+attempt('sysv semget', lambda: sysv(libc.semget, ${key}, 1, 0o666 | 0o1000))
+attempt('sysv msgget', lambda: sysv(libc.msgget, ${key}, 0o666 | 0o1000))
 print(json.dumps(res))`))
   for (const [k, v] of Object.entries(r)) assert.ok(!v.startsWith('ALLOWED'), `${k}: ${v}`)
+  for (const k of ['sysv shmget', 'sysv semget', 'sysv msgget']) assert.equal(r[k], 'PermissionError', `${k}: ${r[k]}`) // refused, not out of slots
 })
 
 test('toolchain lookup includes the install dirs a Finder-launched app lacks from PATH', () => {
-  const old = process.env.PATH, oldB = process.env.BOATHOUSE_BIN_DIRS
-  process.env.PATH = '/usr/bin:/bin'; process.env.BOATHOUSE_BIN_DIRS = '/opt/homebrew/bin'
-  try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = oldB }
+  const old = process.env.PATH, oldB = process.env.TABS_BIN_DIRS
+  process.env.PATH = '/usr/bin:/bin'; process.env.TABS_BIN_DIRS = '/opt/homebrew/bin'
+  try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.TABS_BIN_DIRS; else process.env.TABS_BIN_DIRS = oldB }
 })

@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process'
 import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browserSource, isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@boathouse/protocol'
-import { decryptValue, deriveKey, PROFILE_RE, WIN_EPOCH_S } from '@boathouse/protocol/chromecrypto'
+import { browserSource, isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@tabs/protocol'
+import { decryptValue, deriveKey, PROFILE_RE, WIN_EPOCH_S } from '@tabs/protocol/chromecrypto'
 
 /**
  * The only code that touches Chrome's cookie database and the macOS Keychain. Nothing here is written anywhere: the key and every

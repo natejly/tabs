@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@boathouse/protocol'
+import type { Thumb } from '@tabs/protocol'
 import { buildSnapshot } from '../../snapshot.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
@@ -9,9 +9,9 @@ import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { classifyControl, gestureOf, kindOf, type Facts } from './password.js'
+import { blindPress, classifyControl, gestureOf, kindOf, type Facts } from './password.js'
 import { rememberElements } from './pagemap.js'
-import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
+import { judgeEveryPress, MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -448,7 +448,7 @@ test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then move
   const i = args.indexOf('sh', args.indexOf('timeout'))
   assert.equal(args.at(-1), '/home/box/x.md')
   const script = args[i + 2]!
-  assert.match(script, /cat > "\$t" && mv -f "\$t" "\$1"/)
+  assert.match(script, /cat > "\$t" && \{ \[ \$\(wc -c < "\$t"\) -eq 3 \] \|\| .* && mv -f "\$t" "\$1"$/)
   // Run the same script locally against a temp dir: success replaces the file, a kill mid-write keeps the old one and removes the tmp.
   const dir = mkdtempSync(join(tmpdir(), 'bw-')), target = join(dir, 'f.txt')
   writeFileSync(target, 'old')
@@ -528,6 +528,55 @@ test('gestureOf: Enter tokens in key combos and sequences, newline in typed text
   assert.equal(gestureOf('type_element', 'a\r'), 'enter')
   assert.equal(gestureOf('type', 'hello world'), undefined)
   assert.equal(gestureOf('left_click', 'Return'), undefined)
+})
+
+test('gestureOf, every press: a typed space and a key held down press a focused button too', () => {
+  for (const t of [' ', 'hello world']) assert.equal(gestureOf('type', t, true), 'space', t) // each character is a key press
+  assert.equal(gestureOf('type', 'hello', true), undefined)
+  assert.equal(gestureOf('type', 'a b\n', true), 'enter')
+  for (const a of ['key_down', 'hold_key']) assert.deepEqual([gestureOf(a, 'Return', true), gestureOf(a, 'space', true), gestureOf(a, 'shift', true)], ['enter', 'space', undefined], a)
+  assert.deepEqual([gestureOf('key_up', 'space', true), gestureOf('left_click', 'Return', true)], [undefined, undefined])
+  for (const [a, t] of [['key_down', 'Return'], ['hold_key', 'space'], ['key', 'KP_Space'], ['key', 'ISO_Enter']] as const) assert.equal(gestureOf(a, t), undefined, `${a} ${t}`) // only when asked for
+})
+
+test('blindPress: another key before Space or Enter in one call, and keys given by number', () => {
+  for (const t of ['a\t ', '\tb c', 'a\tb\n']) assert.equal(blindPress('type', t), true, JSON.stringify(t))
+  for (const t of ['a b', 'a b\tc', '\t', 'a\n']) assert.equal(blindPress('type', t), false, JSON.stringify(t))
+  for (const t of ['Tab space', 'Tab+space', 'shift+Tab Return', 'ISO_Left_Tab KP_Enter', 'Escape+space', 'Down Down Return', 'Return Return', '36', 'U0020', '0x20']) assert.equal(blindPress('key', t), true, t)
+  for (const t of ['Tab', 'space Tab', 'Return', 'shift+space', 'Control_L+Return', 'ctrl+Tab', 'F5', '5', 'Up', 'u']) assert.equal(blindPress('key', t), false, t)
+  assert.equal(blindPress('left_click', '\t '), false)
+})
+
+test('prepare, every press judged: whatever presses the left button is a click, at the point where it happens', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  judgeEveryPress(s.turn)
+  const orig = { target: probes.targetKind, focus: probes.focusKind }
+  const seen: unknown[] = []
+  probes.targetKind = async (_c, _id, i) => { seen.push(i.coordinate); return JSON.stringify(i.coordinate) === '[12,34]' ? 'payment' : undefined }
+  probes.focusKind = async () => undefined
+  const prep = (i: Record<string, unknown>) => tool.prepare!(i, { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal })
+  try {
+    // The pointer is at [12, 34] (the fake box says so); the press is pinned there, so a pointer that moves meanwhile changes nothing.
+    for (const action of ['mouse_down', 'mouse_up']) {
+      assert.deepEqual(await prep({ action }), { action, coordinate: [12, 34], _every: true, _sensitive: 'payment' })
+      assert.deepEqual(await prep({ action, coordinate: [1, 2] }), { action, coordinate: [1, 2], _every: true })
+    }
+    seen.length = 0
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [12, 34], coordinate: [90, 90] }))._sensitive, 'payment')
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [90, 90], path: [[50, 50], [12, 34]] }))._sensitive, 'payment') // no end point: the path's last
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [90, 90], path: [[12, 34]], coordinate: [80, 80] }))._sensitive, undefined)
+    assert.deepEqual(seen, [[12, 34], [90, 90], [90, 90], [12, 34], [90, 90], [80, 80]])
+    rememberElements(s.agent.id, [{ n: 1, bbox: [2, 24, 20, 20], name: 'Pay now' }])
+    assert.deepEqual(await prep({ action: 'focus_element', element: 1 }), { action: 'focus_element', element: 1, coordinate: [12, 34], _every: true, _sensitive: 'payment' }) // a page element is focused by clicking it
+    assert.equal((await prep({ action: 'type', text: 'x\t ' }))._sensitive, 'send')
+    assert.equal((await prep({ action: 'type', text: 'two words' }))._sensitive, undefined)
+  } finally { probes.targetKind = orig.target; probes.focusKind = orig.focus; s.cleanup() }
+  const lost = setup({ ...f.sb, exec: async () => { throw new Error('no answer') } } as unknown as Sandbox)
+  judgeEveryPress(lost.turn)
+  try {
+    assert.equal((await tool.prepare!({ action: 'mouse_down' }, { ctx: lost.ctx, t: lost.c.t, turn: lost.turn, signal: lost.c.signal }))._sensitive, 'send')
+  } finally { lost.cleanup() }
 })
 
 test('loop: a send-like click under Skip with every mode always-allow still asks; an unflagged one runs', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { artifactHistory, dedupeArtifacts } from '../renderer/src/lib/artifactCards'
 
 const a = (seq: number, id: string, version: number, type = 'file') => ({ seq, entryId: `e${seq}`, createdAt: seq * 1000, body: { kind: 'artifact', type, id, title: id, version } }) as unknown as Entry

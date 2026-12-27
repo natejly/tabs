@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keyDriven, motionMs, reduceMotion } from './motion'
 import { isSettledCard } from './visibility'

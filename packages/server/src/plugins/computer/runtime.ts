@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { arch, homedir, release, totalmem } from 'node:os'
-import type { BoxRuntimeInfo } from '@boathouse/protocol'
+import type { BoxRuntimeInfo } from '@tabs/protocol'
 import { findCli, spawnCli, type CliResult } from './backend.js'
 
 export type Exec = (bin: string, args: string[], o?: { timeoutMs?: number; onLine?(line: string): void }) => Promise<CliResult>

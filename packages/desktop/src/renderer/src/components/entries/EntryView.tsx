@@ -2,7 +2,7 @@ import { PreviewCard } from '../PreviewCard'
 import { tMsg } from '../../lib/msgText'
 import { rich } from '../../lib/i18nRich'
 import { ProviderLogo } from '../ProviderLogo'
-import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@tabs/protocol'
 import { BackgroundModelFix } from '../BackgroundModelFix'
 import { type ReactNode, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
@@ -14,7 +14,7 @@ import { editQueued } from '../../lib/queuedEdit'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
-import { isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
+import { answeredAfter, isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
 import { pendingActions, pendingOf, usePending } from '../../lib/pendingSends'
 import { markSentNow, newestSeq, sentNowJustPressed, unmarkSentNow } from '../../lib/sentNow'
 import { ChatEntries, QuoteLine, useChatSelect, ReactionBar, ReactionPills } from './reactions'
@@ -244,11 +244,11 @@ function UserText({ text }: { text: string }) {
   )
 }
 
-/** What the server did with a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
+/** What the server did with a message sent while the Bot was working, until it is read. */
 function useSendInfo(entry: Entry, unsent?: boolean) {
   const mode = useSendMode(entry.entryId)
-  const answered = useChatSelect((entries) => { const i = entries.findIndex((e) => e.entryId === entry.entryId); return i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming) })
-  return { unsent, mode, answered } // what the server did (reply mode, entry flags), never a client guess
+  const answered = useChatSelect((entries) => answeredAfter(entries, entry.entryId))
+  return { unsent, mode, answered, read: entry.body.kind === 'user_message' && entry.body.read } // what the server did (reply mode, entry flags), never a client guess
 }
 
 /** Whether the bubble waits: held in the queue, routed into the running turn and not read yet, or sent while the Bot was busy and not stored yet. */

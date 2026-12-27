@@ -2,11 +2,11 @@ import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
-/** Listening-port discovery for the details panel's Servers section: `lsof` lists listeners, `ps -E` (macOS) or /proc/<pid>/environ (Linux) shows each one's launch environment, and a listener belongs to a session when that environment carries BOATHOUSE_CC_SESSION=<id> (set in the SDK query env, so everything the agent starts inherits it). */
+/** Listening-port discovery for the details panel's Servers section: `lsof` lists listeners, `ps -E` (macOS) or /proc/<pid>/environ (Linux) shows each one's launch environment, and a listener belongs to a session when that environment carries TABS_CC_SESSION=<id> (set in the SDK query env, so everything the agent starts inherits it). */
 export interface Listener { pid: number; command: string; port: number }
 export interface SessionPort { port: number; pid: number; process: string }
 
-export const MARKER = 'BOATHOUSE_CC_SESSION'
+export const MARKER = 'TABS_CC_SESSION'
 
 /** lsof prints non-printable bytes as \xHH (a space in "Tabs Helper" is \x20). */
 const unescape = (s: string): string => s.replace(/\\x([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
@@ -56,7 +56,7 @@ export function descends(pid: number, root: number, parent: Map<number, number>)
   return false
 }
 
-/** The app's own server is never a preview of the session's work (an agent that runs or probes Boathouse itself would otherwise offer the owner's own app). */
+/** The app's own server is never a preview of the session's work (an agent that runs or probes Tabs itself would otherwise offer the owner's own app). */
 export const notOwn = (ports: SessionPort[], own: number): SessionPort[] => ports.filter((p) => p.port !== own)
 
 /** The session's listeners, sorted by port. */

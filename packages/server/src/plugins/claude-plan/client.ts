@@ -1,11 +1,11 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Effort } from '@boathouse/protocol'
+import type { Effort } from '@tabs/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
@@ -18,7 +18,7 @@ import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
 import { errResult, park, startMcpHost, toMcp, type CallExtra, type CallParams, type McpHost, type McpResult } from './mcphost.js'
 
-// This file drives the owner's own `claude` CLI as a model. It must never run a Boathouse tool: a tool call from the CLI is only
+// This file drives the owner's own `claude` CLI as a model. It must never run a Tabs tool: a tool call from the CLI is only
 // parked until the agent loop (which owns the gate, taint, budget and audit) hands back a result for that exact tool_use id.
 
 export interface CliDeps {
@@ -47,6 +47,7 @@ const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
 const POOL_MS = 5 * 60_000
 const REVIEW_MS = 120_000
+const SWAP_LOG_MS = 60 * 60_000
 const RESULT_CAP = 8000
 /** The current turn's results and inputs are kept whole up to this (above the largest spill preset, 60k); SEED_CAP still bounds the whole write to stdin. */
 const TURN_CAP = 100_000
@@ -61,6 +62,9 @@ function checkArgs(args: string[]): void {
     if (/^--permission-mode=/.test(a) || (a === '--permission-mode' && args[i + 1] !== 'default')) throw new Error('only --permission-mode default is allowed')
   })
 }
+
+/** Whether two ids are the same model: a `[1m]` choice and a dated snapshot (`claude-haiku-4-5-20251001`) are the model they are named for. */
+export const sameModel = (a: string, b: string): boolean => { const plain = (x: string): string => x.replace(/^claude-cli:/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, ''); return plain(a) === plain(b) }
 
 /** The locked argv of a long-lived session. `extra` exists so a test can prove a forbidden flag is refused. */
 export function buildArgs(o: { mcpConfig: string; sysFile: string; model: string; effort?: Effort; extra?: string[] }): string[] {
@@ -101,6 +105,13 @@ export function searchText(lines: string): string {
   const rest = [...links].filter(([u]) => !text.includes(u)).slice(0, 10)
   return `${text.trim().slice(0, 8000)}${rest.length ? `\n\nMore links:\n${rest.map(([u, t]) => `${t}\n${u}`).join('\n')}` : ''}`
 }
+
+/** A failed CLI result that means the connection or the provider is down, after the CLI's own retries. The fields are from newer CLIs; older ones only say it in the text. */
+const DOWN_RE = /^API Error: (Repeated )?5\d\d\b|unable to connect to API|connection error|^Request timed out|\b(ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH)\b/i
+const cliFailed = (r: { api_error_status?: number | null; api_error?: string } | undefined, raw: string): ProviderError =>
+  new ProviderError('Claude plan', undefined, safeProviderText(raw) || 'the Claude CLI reported an error', { // a code keeps isTransient false: the CLI already retried
+    code: 'cli_error', outage: (r?.api_error_status ?? 0) >= 500 || r?.api_error === 'connection_failed' || r?.api_error === 'request_timeout' || DOWN_RE.test(raw),
+  })
 
 /** A copy of the environment: no API keys or other billing routes, so the CLI can only use the owner's login. process.env is never touched. */
 export function cliEnv(): Record<string, string | undefined> {
@@ -271,6 +282,20 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   const locks = new Map<string, Promise<unknown>>()
   /** Live review children, so Stop all can reach them (they have no Session). */
   const reviews = new Set<AbortController>()
+  /** When an answer on another model was last logged, per asked and answering model: a chat would log it at every step. */
+  const swaps = new Map<string, number>()
+  /** The CLI says which model ran, and swaps some itself (a retired one for its successor). When none of `ran` is the one asked for, log it: the chat still shows the model that was picked. */
+  function noteModel(asked: string, ran: unknown[]): void {
+    const ids = ran.filter((x): x is string => typeof x === 'string' && x !== '').map((x) => x.slice(0, 80))
+    if (!ids.length || ids.some((x) => sameModel(x, asked))) return
+    const k = `${asked}\0${ids.join()}`
+    if (Date.now() - (swaps.get(k) ?? 0) < SWAP_LOG_MS) return
+    swaps.set(k, Date.now())
+    log.warn('claude-plan', 'Claude Code answered on another model than the one asked for', { asked: asked.replace(/^claude-cli:/, ''), ran: ids.join(', ') })
+  }
+  /** The context window the CLI itself works with, per model, as its last answer said. One too old to know a model takes 200k, and past that it would summarise the chat on its own, before we compact. */
+  const windows = new Map<string, number>()
+  const windowOf = (model: string): number => Math.min(contextWindow(model), windows.get(model) ?? Infinity)
   /** A stop the owner must see that landed after its message was already returned (a rate limit right behind message_stop): the chat's next call gets it. */
   const sticky = new Map<string, Error>()
 
@@ -341,7 +366,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const name = typeof a?.tool_name === 'string' ? a.tool_name : ''
     const ok = name.startsWith(PREFIX) && s.tools.some((t) => nameOf(t) === name.slice(PREFIX.length))
     const input = a?.input && typeof a.input === 'object' ? a.input : {}
-    // Allow only means "this is one of Boathouse's tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
+    // Allow only means "this is one of Tabs' tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
     return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Tabs tools can be used here.' }) }] }
   }
 
@@ -394,6 +419,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     switch (e?.type) {
       case 'message_start': {
         if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Tabs')) // e.g. it answered an unknown tool itself
+        noteModel(s.reqModel, [e.message?.model])
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
         reportUsage(h, s.msg.usage)
@@ -491,12 +517,13 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'allowed' && i?.isUsingOverage !== true && planOut) planOut = 0; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i), 'plan_limit', noteOut(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
+        const w = Number(ev.modelUsage?.[s.reqModel.replace(/^claude-cli:/, '')]?.contextWindow)
+        if (w > 0) windows.set(s.reqModel, w)
         if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
-        const t = safeProviderText(raw)
-        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error', { code: 'cli_error' })) // a code keeps isTransient false: the CLI already retried
+        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : cliFailed(ev, raw))
       }
     } catch (e) { fail(s, e instanceof Error ? e : new Error(String(e))) }
   }
@@ -504,7 +531,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   // ---- spawn
 
   function work(system: string): { dir: string; sys: string; cwd: string } {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-cp-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-cp-'))
     fs.chmodSync(dir, 0o700)
     const sys = path.join(dir, 'sys.txt')
     const cwd = path.join(dir, 'cwd')
@@ -628,8 +655,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       if (mode === 'seed' && why === 'new') why = 'history'
     }
     // Compact: any call boundary is safe, since a seed carries the pending tool results and the loop never re-runs a tool. A session already seeded big must grow 25% before it compacts again.
-    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * contextWindow(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
-      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: contextWindow(model), messages: msgs.length })
+    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * windowOf(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
+      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: windowOf(model), messages: msgs.length })
       mode = 'seed'; why = 'compact'
     }
     if (mode === 'seed') {
@@ -736,10 +763,11 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       try { j = JSON.parse(out) } catch { /* handled below */ }
       if (j?.is_error || (code !== 0 && !j)) {
         if (/not logged in|\/login|authentication/i.test(String(j?.result ?? err))) { deps.onAuth(false); throw new ConfigError(SIGNED_OUT) }
-        throw new ProviderError('Claude plan', undefined, safeProviderText(String(j?.result ?? err.trim().split('\n').pop() ?? '')) || 'the Claude CLI reported an error', { code: 'cli_error' })
+        throw cliFailed(j, String(j?.result ?? err.trim().split('\n').pop() ?? ''))
       }
       if (!j) throw new ProviderError('Claude plan', undefined, 'the Claude CLI returned no result')
       deps.onAuth(true)
+      noteModel(req.model, Object.keys(j.modelUsage ?? {})) // a one-shot answer names no model, but its usage is filed under each one the CLI called: helpers too, so only a run without the asked one counts
       const u = j.usage ?? {}
       const t: Tokens = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, serverTools: 0 }
       req.onUsage?.(t)

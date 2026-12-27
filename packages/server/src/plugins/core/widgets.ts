@@ -1,4 +1,4 @@
-import type { WidgetActionResponse } from '@boathouse/protocol'
+import type { WidgetActionResponse } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Principal } from '../../auth.js'
@@ -234,17 +234,17 @@ export const askOwner: ToolDef = {
   name: 'ask_owner',
   readOnly: true, // it only posts a card for the owner
   awaitsOwner: (out) => out.startsWith(ASKED),
-  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only before money, permanent deletion or secrets, or when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. The answer arrives as their next message; end your turn after asking. Each question must make sense on its own, since the owner may see only the card; put your recommended option first.',
+  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices) or confirm (yes/no). Only before money, permanent deletion or secrets, or when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. Each question must make sense on its own (the owner may see only the card); put your recommended option first. End your turn after asking: the answer is their next message.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
-    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices' },
+    options: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: S('Button text') }, required: ['id', 'label'] } },
     multi: { type: 'boolean', description: 'Allow several picks' },
     other: { type: 'boolean', description: 'Free-text "Other" (default true)' },
-    confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card; label is the yes button' },
+    confirm: { type: 'object', properties: { label: S('Yes button, e.g. "Go ahead"') } },
     questions: {
       type: 'array',
-      description: '1-3 questions in one card (instead of options/confirm); 2-4 options each, recommended first, "(Recommended)"',
+      description: 'Instead of options/confirm: 1-3 questions, 2-4 options each, the first marked "(Recommended)"',
       items: { type: 'object', properties: { id: { type: 'string' }, header: S('Chip label, 1-2 words'), question: { type: 'string' }, options: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' } }, required: ['label'] } }, multi: { type: 'boolean' } }, required: ['question', 'options'] },
     },
   },

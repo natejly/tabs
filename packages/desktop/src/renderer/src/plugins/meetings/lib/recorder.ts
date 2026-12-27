@@ -1,5 +1,5 @@
 // The meeting recorder: one singleton store (useSyncExternalStore-compatible) that runs a meeting end to end.
-import type { Meeting, MeetingHint, MeetingNoteBullet, MeetingSegment, MeetingSpeaker, MeetingSuggestion } from '@boathouse/protocol'
+import type { Meeting, MeetingHint, MeetingNoteBullet, MeetingSegment, MeetingSpeaker, MeetingSuggestion } from '@tabs/protocol'
 import { api, errText } from '../../../api'
 import type { PanelItem } from '../../../lib/panel'
 import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources, type Pick, type Source } from './captureSlot'
@@ -49,6 +49,7 @@ export const setOverlayVisible = (on: boolean) => { overlayVisible = on }
 
 interface Run { meeting: Meeting; chunkers: ReturnType<typeof createChunker>[]; build(seq0: { me: number; them: number }): ReturnType<typeof createChunker>[]; tracks: ('me' | 'them')[]; pausing?: Promise<void>; seq: { me: number; them: number }; release: (() => unknown)[]; timers: ReturnType<typeof setInterval>[]; queue: ReturnType<typeof createUploadQueue<Chunk>> }
 let run: Run | null = null
+let cancelStart: (() => Promise<void>) | null = null // set while a start is in progress
 let exp = { notes: '', count: 0, at: 0 } // what the last expansion saw
 // Latest text wins: a slow save cannot overwrite a newer one, and a failed save stays pending.
 const notesSave = autosave(async (text) => {
@@ -58,6 +59,8 @@ const notesSave = autosave(async (text) => {
 }, 800)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** How long stop() waits for the last audio with the microphone still on. Under main's own wait for "Stop and close" (5 s, main/sck.ts). */
+const LAST_AUDIO_MS = 3000
 
 function mediaRec(stream: MediaStream): Rec {
   const mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
@@ -143,7 +146,8 @@ export const recorder = {
   /** The app shell tells the recorder how to open panes (it lives outside React). */
   attach(h: Host) { host = h; return () => { if (host === h) host = null } },
   openDialog(init: DialogInit) { set({ dialog: init }) },
-  closeDialog() { set({ dialog: null }) },
+  /** Cancel. A meeting that is still starting does not go on out of sight. */
+  closeDialog() { void cancelStart?.(); set({ dialog: null }) },
   setNotes(text: string) {
     set({ notes: text })
     notesSave.change(text)
@@ -158,17 +162,30 @@ export const recorder = {
     if (!o.consented) throw new Error('Read the recording reminder and choose "Got it" first')
     set({ phase: 'starting', error: null })
     const release: Run['release'] = []
-    const freeAll = () => Promise.allSettled(release.map((f) => f()))
+    // Before the microphone opens, not after: a window that closes meanwhile would hide a meeting that is about to record.
+    void window.desktop.meetings?.setRecording(true).catch(() => {})
+    const freeAll = () => Promise.allSettled(release.splice(0).map((f) => f()))
+    let closing: Promise<void> | null = null
+    const close = cancelStart = () => (closing ??= freeAll().then(() => { void window.desktop.meetings?.setRecording(false).catch(() => {}) }))
+    /** After every wait below: a stop that came during it ends the start here. */
+    const go = () => { if (closing) throw new Error('Stopped') }
+    let made: string | null = null // the meeting's id once the server has it
     try {
-      const setup = await api.meetingsSetup(clientPlatform())
+      const [setup, sp] = await Promise.all([api.meetingsSetup(clientPlatform()), api.meetingPrefs().catch(() => null)])
+      go()
       if (!setup.transcriber.ready) throw new Error(setup.transcriber.hint || 'Set up transcription on the Meetings page')
       const sck = await (window.desktop.meetings?.sck.available().catch(() => false) ?? false)
+      go()
       const provider = resolveProvider(setup, o.providerPick, { sck, deviceChosen: !!o.systemDeviceId }, clientPlatform())
       const mic = await micStream(o.micDeviceId, { withSystem: provider !== 'mic' })
       release.push(() => mic.getTracks().forEach((t) => t.stop()))
+      go()
       let them: Source | null = null
       if (provider !== 'mic') { them = await systemSources[provider](o.systemDeviceId, () => set({ lostAudio: true })); release.push(them.stop) }
+      go()
       const meeting = await api.meetingStart({ agentId: o.agentId, title: o.title?.trim() || undefined, calendarEventId: o.calendarEventId, attendees: o.attendees, system: provider })
+      made = meeting.id
+      go() // no more waits from here on
 
       const startedAt = Date.now()
       const queue = createUploadQueue<Chunk>({
@@ -192,7 +209,6 @@ export const recorder = {
       }))
       const chunkers = build({ me: 0, them: 0 })
       chunkers.forEach((c) => c.start())
-      const sp = await api.meetingPrefs().catch(() => null)
       fastSilenceMs = sp?.fastSilenceMs ?? 700
       const prefs = { liveExpand: !!sp?.liveExpand, liveAnswers: !!sp?.liveAnswers }
       set({ prefs })
@@ -203,13 +219,17 @@ export const recorder = {
         setInterval(() => { void live(meeting.id) }, LIVE_EVERY_MS),
       ]
       run = { meeting, chunkers, build, tracks: sources.map((x) => x.track), seq: { me: 0, them: 0 }, release, timers, queue }
-      void window.desktop.meetings?.setRecording(true).catch(() => {})
+      cancelStart = null
       set({ phase: 'recording', meeting, localStart: startedAt, notes: meeting.notes ?? '', segments: [], speakers: [], hints: [], expanded: meeting.expanded ?? '', expanding: false, paused: false, suggestions: [], liveNotes: [], liveBusy: false, hasThem: meeting.tracks.them !== 'none', lostAudio: false, dialog: null })
       host?.openBeside({ type: 'meeting', id: meeting.id, title: meeting.title }, meeting.agentId)
     } catch (e) {
-      await freeAll() // tracks never outlive a failed start
-      set({ phase: 'idle', error: errText(e) })
-      throw e
+      const stopped = closing
+      await close() // tracks never outlive a failed start
+      await freeAll() // and not a stopped one either: the microphone may have opened after the stop
+      if (made) await api.meetingEnd(made).catch(() => {}) // left open, it would refuse the next meeting
+      cancelStart = null
+      set({ phase: 'idle', error: stopped ? null : errText(e) })
+      if (!stopped) throw e
     }
   },
 
@@ -221,8 +241,9 @@ export const recorder = {
     r.chunkers = []
     r.pausing = Promise.allSettled(cs.map((c) => c.stop())).then(() => { cs.forEach((c, i) => { r.seq[r.tracks[i]!] = c.seq }) })
     await r.pausing
+    if (run !== r || state.phase !== 'recording') return // stopped meanwhile: stop() reports it once the microphone is released
     set({ paused: true })
-    void window.desktop.meetings?.setRecording(false).catch(() => {})
+    void window.desktop.meetings?.setRecording('paused').catch(() => {})
   },
   resume() {
     const r = run
@@ -234,22 +255,26 @@ export const recorder = {
     set({ paused: false })
   },
 
+  /** Also ends a start in progress: resolves once its microphone is off. */
   async stop(): Promise<void> {
+    if (cancelStart) return cancelStart()
     const r = run
     if (!r || state.phase !== 'recording') return
     set({ phase: 'processing' })
     r.timers.forEach(clearInterval)
+    let cut = false
+    const last = Promise.resolve(r.pausing) // a pause still flushing its last chunk
+      .then(() => Promise.allSettled(r.chunkers.map((c) => c.stop()))).then(() => { cut = true })
     try {
-      await r.pausing // a pause still flushing its last chunk
-      await Promise.allSettled(r.chunkers.map((c) => c.stop()))
+      await Promise.race([last, sleep(LAST_AUDIO_MS)]) // an encoder that hangs must not keep the microphone on
     } finally {
       await Promise.allSettled(r.release.map((f) => f())) // every track, one place
       void window.desktop.meetings?.setRecording(false).catch(() => {})
     }
     try {
-      await Promise.race([r.queue.flush(), sleep(15_000)])
+      await Promise.race([last.then(() => r.queue.flush()), sleep(15_000)])
       await flushNotes()
-      if (r.queue.lost) set({ lostAudio: true })
+      if (!cut || r.queue.lost) set({ lostAudio: true })
       await api.meetingEnd(r.meeting.id, state.notes)
       run = null
       await waitForNotes(r.meeting)

@@ -10,7 +10,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { FAKE as FAKE_CLAUDE, rig } from '../claude-plan/rig.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec, setup } from './fakesdk.js'
+import { done, fakeCodex, Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
 import { classify } from './policy.js'
 import { cancelLogin, deps as authDeps, loginState, profileStatus, startLogin, submitCode } from './profileauth.js'
@@ -213,7 +213,8 @@ t('the Bot names an account by words: "work", "my work claude" as the engine; un
   assert.equal(r3.profile, undefined)
   await assert.rejects(prep(x, { profile: 'the school one' }), /Not started: no Claude Code account is called "the school one" \(there are: Default, Work, Personal\)\. Ask the owner/)
   await assert.rejects(prep(x, { profile: 'work or personal' }), /fits more than one|Not started/)
-  await assert.rejects(prep(x, { engine: 'codex', profile: 'work' }), /Not started: no Codex account is called "work"/) // a Claude account is not a Codex account
+  const undo = fakeCodex()
+  try { await assert.rejects(prep(x, { engine: 'codex', profile: 'work' }), /Not started: no Codex account is called "work"/) } finally { undo() } // a Claude account is not a Codex account
   const sum = tool(x).summary!(r as never, { ctx: x.ctx } as never)
   assert.match(sum, /Start Claude Code on the Work account in/)
   assert.equal(JSON.stringify(r).includes('"profile":"work"'), false) // the raw words are replaced by the id
@@ -243,7 +244,7 @@ t('routes: the owner adds, lists, renames and removes (delete needs confirm); a 
 test('status and sign-in go through the CLI with the account folder (Claude): signed out, sign in, signed in; the Default is asked without a folder', bare(async (ctx) => {
   const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { url: 'https://claude.ai/oauth/authorize?x=1', delayMs: 300 }, turns: [[]] })
   try {
-    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE, CLAUDE_CONFIG_DIR: undefined }, async () => {
+    await withEnv({ TABS_CLAUDE_BIN: FAKE_CLAUDE, CLAUDE_CONFIG_DIR: undefined }, async () => {
       const w = createProfile(ctx, 'claude-code', 'Work')
       assert.equal((await profileStatus(ctx, w)).state, 'signed_out')
       assert.equal(r.of('status').at(-1)!.configDir, profileDir(ctx, w))
@@ -264,7 +265,7 @@ test('status and sign-in go through the CLI with the account folder (Claude): si
 test('a printed sign-in link on a foreign host is dropped; a pasted code goes to the CLI only while it asks; cancel stops it', bare(async (ctx) => {
   const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { url: 'https://evil.test/x', needsCode: true, code: 'ABC-1' }, turns: [[]] })
   try {
-    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
+    await withEnv({ TABS_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
       const w = createProfile(ctx, 'claude-code', 'Work')
       assert.equal(submitCode(w, 'x'), false)
       startLogin(ctx, w)
@@ -282,7 +283,7 @@ test('a printed sign-in link on a foreign host is dropped; a pasted code goes to
 test('Codex: status asks the app-server with CODEX_HOME set to the account folder, sign-in writes only there, the Default keeps its own home', bare(async (ctx, root) => {
   const home = path.join(root, 'codex-seam')
   fs.mkdirSync(home, { recursive: true })
-  await withEnv({ BOATHOUSE_CODEX_BIN: FAKECODEX, BOATHOUSE_CODEX_HOME: home, FAKE_CODEX_AUTH: 'chatgpt', FAKE_CODEX_LOGIN_MS: '200' }, async () => {
+  await withEnv({ TABS_CODEX_BIN: FAKECODEX, TABS_CODEX_HOME: home, FAKE_CODEX_AUTH: 'chatgpt', FAKE_CODEX_LOGIN_MS: '200' }, async () => {
     const w = createProfile(ctx, 'codex', 'Work')
     assert.equal((await profileStatus(ctx, w)).state, 'signed_out') // a fresh account folder is signed out whatever the Default is
     assert.equal((await profileStatus(ctx, listProfiles(ctx, 'codex')[0]!)).state, 'signed_in') // the Default: the seam's own home
@@ -301,7 +302,7 @@ test('Codex: status asks the app-server with CODEX_HOME set to the account folde
 test('sign-in: the first printed link on a Claude host is shown even after another https link; the account folder is checked before a sign-in uses it', bare(async (ctx) => {
   const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { pre: 'https://docs.example.org/help', url: 'https://claude.ai/oauth/authorize?z=1', hang: true }, turns: [[]] })
   try {
-    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
+    await withEnv({ TABS_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
       const w = createProfile(ctx, 'claude-code', 'Work')
       startLogin(ctx, w)
       await waitFor(() => !!loginState(w).url)
@@ -322,8 +323,8 @@ test('the Claude CLI for status and sign-in is the Settings path as an absolute 
   const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, turns: [[]] })
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, cliPath: FAKE_CLAUDE })
-    assert.equal(authDeps.claudeBin(ctx), process.env.BOATHOUSE_CLAUDE_BIN ?? (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : FAKE_CLAUDE))
-    await withEnv({ BOATHOUSE_CLAUDE_BIN: undefined, BOATHOUSE_FAKE_PROVIDER: undefined }, async () => {
+    assert.equal(authDeps.claudeBin(ctx), process.env.TABS_CLAUDE_BIN ?? (process.env.TABS_FAKE_PROVIDER === '1' ? undefined : FAKE_CLAUDE))
+    await withEnv({ TABS_CLAUDE_BIN: undefined, TABS_FAKE_PROVIDER: undefined }, async () => {
       assert.equal(authDeps.claudeBin(ctx), FAKE_CLAUDE)
       const w = createProfile(ctx, 'claude-code', 'Work')
       assert.equal((await profileStatus(ctx, w)).state, 'signed_out')
@@ -337,7 +338,7 @@ test('the Claude CLI for status and sign-in is the Settings path as an absolute 
 t('removing a Claude account stops a pending sign-in and signs that folder out first; Codex and the Default are not logged out', hold, async (x) => {
   const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { hang: true }, turns: [[]] })
   try {
-    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
+    await withEnv({ TABS_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
       const w = createProfile(x.ctx, 'claude-code', 'Work'), cx = createProfile(x.ctx, 'codex', 'Work')
       startLogin(x.ctx, w)
       assert.equal(loginState(w).phase, 'waiting')

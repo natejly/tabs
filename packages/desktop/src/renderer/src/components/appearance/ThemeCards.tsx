@@ -1,4 +1,4 @@
-import { FRAME, THEME_FAMILIES, modePatch, pickThemePatch, resolveTheme, themeById, themeFromCustom, themeMode, type CustomTheme, type Settings, type ThemeDef, type ThemeMode } from '@boathouse/protocol'
+import { FRAME, THEME_FAMILIES, modePatch, pickThemePatch, resolveTheme, themeById, themeFromCustom, themeMode, type CustomTheme, type Settings, type ThemeDef, type ThemeMode } from '@tabs/protocol'
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { t } from '../../../../shared/i18n'
 import { Button } from '../../ui'

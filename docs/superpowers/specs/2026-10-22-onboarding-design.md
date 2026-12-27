@@ -1,17 +1,17 @@
 # Onboarding (first-run flow)
 
-Status: design, 2026-10-22, revised after builder check. Builds on the About-you profile (already in `build`: `settings.loop.profile`, `PROFILE_MAX`, plugin `profile`), the apps/tool-policy spec (lives in the `swarm-apps` worktree; `build` does not have it yet), the Pebble avatar (`components/Pebble.tsx`, `lib/bean.ts`), and the providers/settings spec for Settings layout. Reference: Boathouse's landing, meet, computer-demo, jobs onboarding.
+Status: design, 2026-10-22, revised after builder check. Builds on the About-you profile (already in `build`: `settings.loop.profile`, `PROFILE_MAX`, plugin `profile`), the apps/tool-policy spec (lives in the `swarm-apps` worktree; `build` does not have it yet), the Pebble avatar (`components/Pebble.tsx`, `lib/bean.ts`), and the providers/settings spec for Settings layout. Reference: Tabs' landing, meet, computer-demo, jobs onboarding.
 
 Size: medium, about 1.5 to 2.5 engineer-days. Server about 100 lines (settings key, 2 routes, `Transcript.count`, new test file) plus about 40 for the Pebble/BeanRower color change and its test. Renderer about 600 to 800 lines (`Onboarding.tsx` with 5 steps, pure helper modules, `examplePrompts.ts`, CSS, `App.tsx` mount, Settings replay row). Main risk: step 4, because it rides on the Apps connect flow from `swarm-apps`.
 
 ## Why
 
-A new owner opens Boathouse and sees an empty chat with one default Bot and no idea what it can do. Boathouse walks the owner from a welcome to a first real task in about a minute, with the avatar reacting along the way. We do the same, in five short screens, and the last one runs real prompts so the first minute ends with the owner seeing the Bot do something.
+A new owner opens Tabs and sees an empty chat with one default Bot and no idea what it can do. Tabs walks the owner from a welcome to a first real task in about a minute, with the avatar reacting along the way. We do the same, in five short screens, and the last one runs real prompts so the first minute ends with the owner seeing the Bot do something.
 
 ## Goals
 
 - A first-run flow of **five steps** shown only when the install is new: no owner profile text, one Bot, no conversation yet, and `settings.onboarding.done` not set.
-- Step 1 **Welcome to Boathouse**: animated Pebble rowing, one line, **Get started**.
+- Step 1 **Welcome to Tabs**: animated Pebble rowing, one line, **Get started**.
 - Step 2 **About you**: name plus two optional basics, saved to the shared About-you profile.
 - Step 3 **Meet your first Bot**: name it, pick one of the 8 blade colors, write a one-line role that becomes its instructions.
 - Step 4 **Connect apps**: optional cards for whatever the Apps catalog offers (v1: Google). Skip-able as a whole.
@@ -70,7 +70,7 @@ One full-window overlay component `Onboarding.tsx` mounted by `App.tsx` when `sh
 
 | Step | Pebble state | Content | Primary | Writes |
 |---|---|---|---|---|
-| 1 Welcome | `PebbleShape` inside a small boat/oars scene, `motion` on, state `working` rowing loop | "Welcome to Boathouse. Your own Bots, on your own computer." | Get started | nothing |
+| 1 Welcome | `PebbleShape` inside a small boat/oars scene, `motion` on, state `working` rowing loop | "Welcome to Tabs. Your own Bots, on your own computer." | Get started | nothing |
 | 2 About you | `thinking` | Name (text). Optional: "Where are you based?", "What do you do?" (one line each). Helper: "Every Bot will know this. Change it anytime in Settings." | Next | `settings.loop.profile` |
 | 3 Meet your first Bot | `idle`, eyes open, body takes the chosen color live | Name (default: the Bot's current name), 8 color swatches, "What should it help with?" (one line, placeholder "Keep my inbox and calendar in order") | Next | `PATCH /api/agents/:id` |
 | 4 Connect apps | `waiting` | Up to three cards, each: icon, one-line benefit, **Connect** (or "Connected" check). Footer link "Skip for now" | Next | nothing directly |

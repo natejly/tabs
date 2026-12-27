@@ -1,4 +1,4 @@
-import { engineLabel, splitItem, type CodeRepo, type CodeSession, type RowLayout } from '@boathouse/protocol'
+import { engineLabel, splitItem, type CodeRepo, type CodeSession, type RowLayout } from '@tabs/protocol'
 import type { ReactNode } from 'react'
 import { Icon } from '../../../components/icons'
 import { ProviderLogo } from '../../../components/ProviderLogo'

@@ -1,5 +1,5 @@
-// Groups, folds and labels the work in a coding session: Boathouse's own implementation over its CodeEvent log. See THIRD_PARTY_NOTICES.md.
-import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
+// Groups, folds and labels the work in a coding session: Tabs' own implementation over its CodeEvent log. See THIRD_PARTY_NOTICES.md.
+import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@tabs/protocol'
 import { queuedLast } from '../../../lib/queueOrder'
 import { boundaries, buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'

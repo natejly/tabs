@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import type { OwnerSite, SearchEngineId } from '@boathouse/protocol'
+import type { OwnerSite, SearchEngineId } from '@tabs/protocol'
 import { useApp } from '../context'
 import { newestAsk } from '../lib/addrSuggest'
 import { keywordOf } from '../../../shared/webUrl'

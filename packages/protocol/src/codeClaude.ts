@@ -18,7 +18,7 @@ export interface CodeCaps {
   at: number
 }
 
-/** Claude Code's own permission modes Boathouse runs. bypassPermissions and auto are never passed: both approve calls without Boathouse's gate. */
+/** Claude Code's own permission modes Tabs runs. bypassPermissions and auto are never passed: both approve calls without Tabs' gate. */
 export const CODE_CC_MODES = ['default', 'acceptEdits', 'plan', 'dontAsk'] as const
 export type CodeCcMode = (typeof CODE_CC_MODES)[number]
 export const CODE_CC_MODE_LABELS: Record<CodeCcMode, string> = { default: 'Normal', acceptEdits: 'Auto-accept edits', plan: 'Plan mode', dontAsk: "Don't ask" }
@@ -105,7 +105,7 @@ export type CodeControlOp = CodeControl['op']
 export interface CodeControlRes { ok: true; applied: 'now' | 'typed' | 'next-start'; result?: unknown }
 
 /** A Claude Code background task or subagent run the session reported (task_* messages, Task hooks). */
-export interface CodeTask { id: string; description: string; status: string; kind?: string; /** The Agent/Bash call that started it (task_started carries it): how a background agent's card learns it really ended. */ toolUseId?: string; /** A workflow run's script name (task_type local_workflow): the tab shows it as one "Workflow" row with Stop entire workflow. */ workflow?: string; /** The task whose agent launched this one: how agents group under their workflow. */ parentId?: string; at: number }
+export interface CodeTask { id: string; description: string; status: string; kind?: string; /** The Agent/Bash call that started it (task_started carries it): how a background agent's card learns it really ended. */ toolUseId?: string; /** A workflow run's script name (task_type local_workflow): the tab shows it as one "Workflow" row with Stop entire workflow. */ workflow?: string; /** The task whose agent launched this one: how agents group under their workflow. */ parentId?: string; /** Started by the Monitor tool: the CLI reports it as an ordinary shell. */ monitor?: true; /** Its tool call waits for it, so nothing runs behind the conversation. Gone once it moves to the background. */ foreground?: true; /** The CLI's own housekeeping or a live-update watcher: not activity. */ ambient?: true; /** When this run began (`at` is the last word on it). */ startedAt?: number; at: number }
 
 /** An MCP server asks the owner for input (elicitation): a form, or a link to open (sign-in). */
 export interface CodeElicit { id: string; server: string; message: string; mode: 'form' | 'url'; url?: string; fields?: { name: string; label: string; type: 'string' | 'number' | 'boolean' | 'enum'; options?: string[]; required?: boolean; description?: string }[] }

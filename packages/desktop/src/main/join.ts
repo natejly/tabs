@@ -1,9 +1,9 @@
-import type { Backend, JoinBundle, JoinNode } from '@boathouse/protocol'
-import { isTailnetBindHost } from '@boathouse/protocol'
+import type { Backend, JoinBundle, JoinNode } from '@tabs/protocol'
+import { isTailnetBindHost } from '@tabs/protocol'
 // "Scan one QR to join every node": a link carrying a one-time pairing code for each server this computer knows. Pure (fetch and tokens injected) so it can be unit-tested.
-// The link format lives in @boathouse/protocol/joinlink (the daemon CLI reads it too).
-import { encodeJoin } from '@boathouse/protocol/joinlink'
-export { JOIN_MAX_NODES, encodeJoin, parseJoin } from '@boathouse/protocol/joinlink'
+// The link format lives in @tabs/protocol/joinlink (the daemon CLI reads it too).
+import { encodeJoin } from '@tabs/protocol/joinlink'
+export { JOIN_MAX_NODES, encodeJoin, parseJoin } from '@tabs/protocol/joinlink'
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 const hostOf = (url: string): string => { try { return new URL(url).hostname } catch { return '' } }

@@ -4,7 +4,7 @@ Provider `claude-cli`: the owner's own `claude` CLI, signed in on their plan, us
 
 ## Parked-call design
 
-`ClaudeClient.stream()` drives one long-lived `claude -p` per (agent, chat) with `--tools ""` and a loopback MCP server holding Boathouse's tools. When the model ends a message with `tool_use`, `stream()` returns it as an ordinary BetaMessage. The unchanged loop runs the tools through `runTool`, the gate and the audit. Meanwhile the CLI's MCP `tools/call` is parked in the MCP handler. The loop's next `stream()` carries `tool_result` blocks; they are matched to parked calls by tool_use id and the CLI carries on.
+`ClaudeClient.stream()` drives one long-lived `claude -p` per (agent, chat) with `--tools ""` and a loopback MCP server holding Tabs' tools. When the model ends a message with `tool_use`, `stream()` returns it as an ordinary BetaMessage. The unchanged loop runs the tools through `runTool`, the gate and the audit. Meanwhile the CLI's MCP `tools/call` is parked in the MCP handler. The loop's next `stream()` carries `tool_result` blocks; they are matched to parked calls by tool_use id and the CLI carries on.
 
 The MCP handler has no way to run a tool: `client.ts` imports nothing from the loop, approvals or toolpipeline, and a test greps for that. The only thing that releases a parked call is a result the loop produced for that exact id, so taint, budgets, Stop all, audit and the transcript need no changes.
 
@@ -15,7 +15,7 @@ Why not a turn engine that runs tools for the CLI: a second tool runner would ne
 | Condition | Result |
 | --- | --- |
 | Backend off, or source not user/task/triage | ConfigError, nothing spawned |
-| `init`: non-Boathouse tool, mode not `default`, `apiKeySource` not `none`, other MCP servers, skills or slash commands | process killed, ConfigError |
+| `init`: non-Tabs tool, mode not `default`, `apiKeySource` not `none`, other MCP servers, skills or slash commands | process killed, ConfigError |
 | `tool_use` without the `mcp__boathouse__` prefix | killed, ConfigError, never returned |
 | API key, auth token or OAuth token in the child env | ConfigError before spawn |
 | `authentication_failed` | killed, ConfigError, status `expired` |

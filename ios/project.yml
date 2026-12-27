@@ -1,4 +1,4 @@
-name: Boathouse
+name: Tabs
 options:
   bundleIdPrefix: com.natejly
   deploymentTarget:
@@ -7,11 +7,11 @@ options:
 settings:
   configs:
     Release:
-      BOATHOUSE_APS_ENVIRONMENT: production
+      TABS_APS_ENVIRONMENT: production
   base:
     SWIFT_VERSION: "5.0"
-    # Nate changes this (or install.sh passes BOATHOUSE_BUNDLE_ID=...): the bundle id must be unique per free Apple ID.
-    BOATHOUSE_BUNDLE_ID: com.natejly.boathouse
+    # Nate changes this (or install.sh passes TABS_BUNDLE_ID=...): the bundle id must be unique per free Apple ID.
+    TABS_BUNDLE_ID: com.natejly.boathouse
     PRODUCT_BUNDLE_IDENTIFIER: com.natejly.boathouse
     CODE_SIGN_STYLE: Automatic
     # Left empty on purpose. Set your Personal Team id here, in Xcode (Signing & Capabilities), or pass DEVELOPMENT_TEAM=<id> (install.sh does).
@@ -19,32 +19,32 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     # Empty = unsigned capabilities, so a free Apple ID still builds. A paid team passes the *.entitlements paths (App Group, Live Activities, Associated Domains).
-    BOATHOUSE_ENTITLEMENTS: ""
-    BOATHOUSE_LIVE_ACTIVITY_PUSH: ""
+    TABS_ENTITLEMENTS: ""
+    TABS_LIVE_ACTIVITY_PUSH: ""
     # The push entitlement's environment: Xcode-signed development builds use development; App Store and TestFlight builds (Release) need production.
-    BOATHOUSE_APS_ENVIRONMENT: development
-    BOATHOUSE_WIDGETS_ENTITLEMENTS: ""
-    BOATHOUSE_SHARE_ENTITLEMENTS: ""
+    TABS_APS_ENVIRONMENT: development
+    TABS_WIDGETS_ENTITLEMENTS: ""
+    TABS_SHARE_ENTITLEMENTS: ""
 packages:
-  BoathouseKit:
-    path: BoathouseKit
+  TabsKit:
+    path: TabsKit
 targets:
-  Boathouse:
+  Tabs:
     type: application
     platform: iOS
     sources:
-      - path: Boathouse
+      - path: Tabs
         excludes:
           - Resources/Info.plist
     dependencies:
-      - package: BoathouseKit
-      - target: BoathouseWidgets
-      - target: BoathouseShare
-      - target: BoathouseControls
+      - package: TabsKit
+      - target: TabsWidgets
+      - target: TabsShare
+      - target: TabsControls
     info:
-      path: Boathouse/Resources/Info.plist
+      path: Tabs/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Boathouse
+        CFBundleDisplayName: Tabs
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -52,16 +52,16 @@ targets:
           - CFBundleURLName: com.natejly.boathouse
             CFBundleURLSchemes: [boathouse]
         NSSupportsLiveActivities: true
-        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        TabsAppGroup: group.$(TABS_BUNDLE_ID)
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.natejly.boathouse.newbot
             UIApplicationShortcutItemTitle: New Bot
             UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
-        NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
-        NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
-        NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
-        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
-        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
+        NSCameraUsageDescription: Tabs uses the camera to scan the pairing QR code and to attach photos to a message.
+        NSFaceIDUsageDescription: Tabs uses Face ID to keep your chats private when you open the app.
+        NSPhotoLibraryUsageDescription: Tabs reads the photos you choose to attach to a message.
+        NSMicrophoneUsageDescription: Tabs uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
+        NSSpeechRecognitionUsageDescription: Tabs transcribes on this phone when the Mac cannot.
         # Hands-free Talk keeps listening and speaking with the screen locked (HandsFree and VoiceSession hold an AVAudioSession), so the audio mode stays.
         UIBackgroundModes: [audio]
         # ATS stays on except local networking and the tailnet's own names and numbers: the rule the app enforces itself (PairingInput.isAllowed) is
@@ -75,62 +75,62 @@ targets:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
         # YES only with a paid-team entitlements file that has aps-environment (see SETUP.md): Live Activities then ask Apple for a push token.
-        BoathouseLiveActivityPush: $(BOATHOUSE_LIVE_ACTIVITY_PUSH)
+        TabsLiveActivityPush: $(TABS_LIVE_ACTIVITY_PUSH)
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
-        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
-        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_ENTITLEMENTS)
-  BoathouseControls:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TABS_BUNDLE_ID)
+        CODE_SIGN_ENTITLEMENTS: $(TABS_ENTITLEMENTS)
+  TabsControls:
     type: app-extension
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - path: BoathouseControls
+      - path: TabsControls
         excludes: [Info.plist]
-      - path: Boathouse/App/TalkIntent.swift
+      - path: Tabs/App/TalkIntent.swift
     info:
-      path: BoathouseControls/Info.plist
+      path: TabsControls/Info.plist
       properties:
-        CFBundleDisplayName: Boathouse
+        CFBundleDisplayName: Tabs
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).controls
+        PRODUCT_BUNDLE_IDENTIFIER: $(TABS_BUNDLE_ID).controls
         SKIP_INSTALL: YES
-  BoathouseWidgets:
+  TabsWidgets:
     type: app-extension
     platform: iOS
-    sources: [BoathouseWidgets]
+    sources: [TabsWidgets]
     dependencies:
-      - package: BoathouseKit
+      - package: TabsKit
     info:
-      path: BoathouseWidgets/Info.plist
+      path: TabsWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Boathouse Widgets
-        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        CFBundleDisplayName: Tabs Widgets
+        TabsAppGroup: group.$(TABS_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).widgets
-        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_WIDGETS_ENTITLEMENTS)
-  BoathouseShare:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TABS_BUNDLE_ID).widgets
+        CODE_SIGN_ENTITLEMENTS: $(TABS_WIDGETS_ENTITLEMENTS)
+  TabsShare:
     type: app-extension
     platform: iOS
-    sources: [BoathouseShare]
+    sources: [TabsShare]
     dependencies:
-      - package: BoathouseKit
+      - package: TabsKit
     info:
-      path: BoathouseShare/Info.plist
+      path: TabsShare/Info.plist
       properties:
-        CFBundleDisplayName: Boathouse
-        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        CFBundleDisplayName: Tabs
+        TabsAppGroup: group.$(TABS_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -141,5 +141,5 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).share
-        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_SHARE_ENTITLEMENTS)
+        PRODUCT_BUNDLE_IDENTIFIER: $(TABS_BUNDLE_ID).share
+        CODE_SIGN_ENTITLEMENTS: $(TABS_SHARE_ENTITLEMENTS)

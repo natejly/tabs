@@ -1,8 +1,8 @@
 import crypto from 'node:crypto'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
-import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
+import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@tabs/protocol'
+import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@tabs/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
@@ -137,6 +137,8 @@ const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string
 /** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
 export const tailnetSeam = { callerAt }
 const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
+/** A tailnet computer asking for itself: a request with a forwarding header came through a proxy, so the socket does not say who asks. */
+const directTailnet = (c: Context): boolean => isTailnet(c) && !['forwarded', 'x-forwarded-for', 'x-real-ip', 'via'].some((h) => c.req.header(h) !== undefined)
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
 /** Why this machine id cannot be paired now, if so. */
@@ -218,10 +220,10 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     return c.json(out)
   })
   // Opt-in, off by default: the owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), and tailscaled here says whose machine it is.
-  app.get('/pair/tailnet', (c) => c.json({ on: isTailnet(c) && autoPairOn(ctx) }))
+  const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
+  app.get('/pair/tailnet', (c) => (directTailnet(c) ? c.json({ on: autoPairOn(ctx) }) : c.json(no, 403)))
   app.post('/pair/tailnet', async (c) => {
-    const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
-    if (!isTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
+    if (!directTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
     const ip = clientKey(c)
     if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).
@@ -285,7 +287,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = deviceIdOf(p)
     if (!id) return c.json({ kind: 'owner' })
     const d = rows(ctx).get(id)
-    // `online` (computers only; a phone's shape is unchanged): whether its daemon is connected now, so `boathouse-daemon join` can confirm the pairing from the server's side.
+    // `online` (computers only; a phone's shape is unchanged): whether its daemon is connected now, so `tabs-daemon join` can confirm the pairing from the server's side.
     return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
   })
   // Rotates the caller's token. Same pre-gate spot as /me: a device manages only itself.
@@ -322,7 +324,7 @@ function routes(app: Hono, ctx: Ctx): void {
         const row = rows(ctx).get(x)!
         rows(ctx).put({ ...row, revokedAt: Date.now() })
         ctx.bridge.revokeCredential(x)
-        if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`boathouse-daemon remove`) leaves no offline ghost in the list
+        if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`tabs-daemon remove`) leaves no offline ghost in the list
         closeSessions(ctx, x)
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true

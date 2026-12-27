@@ -15,7 +15,7 @@ import { noComputer, routeCode, targetOf } from './sandbox.js'
 // These run the REAL host runner (pinned Deno under seatbelt) on this Mac. The pinned Deno is downloaded once into a shared test data root.
 const mac = hostAvailable()
 const skip = mac ? false : 'needs macOS (seatbelt)'
-const ROOT = path.join(os.tmpdir(), 'boathouse-code-host-test')
+const ROOT = path.join(os.tmpdir(), 'tabs-code-host-test')
 
 /** A fresh data root that already holds the (already verified) Deno, so no test downloads twice. */
 function seeded(root: string): void {

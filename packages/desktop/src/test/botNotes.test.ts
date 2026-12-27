@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BotNotes, downloadNote, MAX_NOTES } from '../shared/botNotes'
+import { BLOCKED, BotNotes, downloadNote, MAX_NOTES } from '../shared/botNotes'
 
 test('BotNotes: per Bot, oldest first, drained once, bounded', () => {
   const n = new BotNotes()
@@ -19,6 +19,6 @@ test('a download note never carries more of the page than a plain file name', ()
     assert.ok(!/[\n<>]/.test(t), t)
     assert.ok(!t.includes('"x.pdf"'), 'quotes in the name cannot close the quoted name early')
   }
-  assert.match(downloadNote('blocked', 'big.zip', 'larger than 1 GiB'), /not saved \(larger than 1 GiB\)/)
+  assert.match(downloadNote('blocked', 'big.zip', BLOCKED.disk), /not saved \(not enough free disk space\)/)
   assert.match(downloadNote('declined', 'a.csv'), /owner declined/)
 })

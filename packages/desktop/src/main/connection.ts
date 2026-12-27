@@ -1,6 +1,6 @@
 // Check connection (staged report) and multi-route racing for one backend. No electron imports: the probes are injected.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { isTailnetBindHost, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@boathouse/protocol'
+import { isTailnetBindHost, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@tabs/protocol'
 import { probeUrl, type ProbeResult } from './probe'
 
 /** A faster route wins unless the preferred (earlier) one is within this many ms of it: a route a hair slower is not worth leaving. */

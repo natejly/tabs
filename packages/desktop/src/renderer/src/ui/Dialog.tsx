@@ -23,6 +23,8 @@ export type DialogProps = {
   onClose: () => void
   /** false: no Close button, no Escape, no scrim press (the caller must offer a way out). Default true. */
   dismissable?: boolean
+  /** Controls in the title row, before Close. */
+  actions?: ReactNode
   /** Button row, right aligned. */
   footer?: ReactNode
   /** `alertdialog` for a destructive confirm that needs an answer. */
@@ -44,7 +46,7 @@ export type DialogProps = {
  * @example
  * {open && <Dialog title="Delete this chat?" size="sm" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="danger" onClick={del}>Delete</Button></>}>This cannot be undone.</Dialog>}
  */
-export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
+export function Dialog({ title, label, size = 'md', onClose, dismissable = true, actions, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -60,6 +62,7 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
         {title && (
           <div className="ui-dialog-head">
             <h2 id={titleId}>{title}</h2>
+            {actions}
             {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close')} data-skip-initial onClick={onClose} />}
           </div>
         )}

@@ -32,21 +32,21 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 - Rows and cards light up only with `--hv-card` or `--hv-fill`, never another colour (G-18). No layout shift and no cursor change. Inputs get no hover border.
 - Icon-only buttons answer with their glyph (180ms, holds while hovered): it grows to 1.1; a gear turns, a plus spins, Send lifts, a chevron or arrow leans its way. Not on disabled, busy, stop or warning icons, and not on keyboard focus.
 - Anything that moves on hover or press sits in `@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)` under `html:not([data-motion-off]):not([data-lowfx])`. Keyboard focus shows the ring and highlight at once, with no movement.
-- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `BOATHOUSE_LOWFX=1` or `0` forces it.
+- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `TABS_LOWFX=1` or `0` forces it.
 
 ## Variables
 
 | Variable | Value | Use |
 | --- | --- | --- |
 | `--ease-out` (`--ease`) | `cubic-bezier(0.23, 1, 0.32, 1)` | The one UI curve. |
-| `--spring-snappy` / `--spring-bouncy` | `linear()`, 0.6% / 4.6% overshoot | Tile morphs and chevrons / the Bot character and rare first-time moments. |
+| `--spring-snappy` / `--spring-bouncy` | `linear()`, 0.6% / 4.6% overshoot | Rail Bots and chevrons / the Bot character and rare first-time moments. |
 | `--dur-hover` | 100ms | Hover leaving, and colour. |
 | `--dur-release` | 120ms | A held icon button coming back. |
 | `--dur-snap` / `--dur-pop` | 160ms | Scrims, popovers, menus, the command palette, tabs. |
 | `--dur-enter` | 200ms | A sent message, a card, a row, Settings. |
 | `--dur-close` | 120ms | A dialog's dim lifting. |
 | `--dur-reveal` | 240ms | Content reveals, the Library tile preview. |
-| `--dur-spring` | 280ms | View-transition morphs. |
+| `--dur-spring` | 280ms | Rail Bots and crews leaning, a greeting's Bot. |
 | `--dur-panel` / `--dur-exit` | `--panel-ms` (200ms) / 75% of it | Sidebar and Stage, in and out (Settings > Appearance > Panel animations). |
 
 ## What moves
@@ -71,7 +71,7 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 
 Deliberately still: keyboard list selection, menu and dialog content, chat history on open, streamed text (no per-word fade), New tab tiles (no stagger).
 
-Layout changes to tiles go through `withMotion` (`lib/motion.ts`), which calls the View Transitions API when the change came from the pointer. While a view transition runs, the elements taking part do not receive clicks, so keep it to tile moves.
+Split changes apply at once. Do not wrap them in `document.startViewTransition`: while a view transition runs, no element in the window receives a click.
 
 ## Libraries (checked 2026-12-25)
 
@@ -86,6 +86,6 @@ Layout changes to tiles go through `withMotion` (`lib/motion.ts`), which calls t
 | [Rive](https://rive.app/docs/runtimes/runtime-sizes) | MIT runtime | About 567 kB compressed. Only for a designed character. |
 | [Lottie](https://github.com/LottieFiles/dotlottie-web) | MIT | For designer-made clips; we have none. |
 | [NumberFlow](https://www.npmjs.com/package/@number-flow/react) | MIT | Rolling digits; our counters change too often to want it. |
-| [View Transitions](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API), `@starting-style`, `linear()` | platform | What we use. See [clicks during a view transition](https://www.bram.us/2025/01/29/view-transitions-page-interactivity/). |
+| [View Transitions](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API), `@starting-style`, `linear()` | platform | We use the last two. Not View Transitions: they [take every click while they run](https://www.bram.us/2025/01/29/view-transitions-page-interactivity/). |
 
 Guidance followed: Apple's [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) page (brief and precise; no added motion on frequent interactions; never make people wait for an animation; changes listed up to 2025-09-09). Keyboard actions do not animate.

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { homedir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { dataRootId, resolveDataRoot } from '@tabs/protocol/dataroot'
 
 // The headless daemon as a per-user background service, so it starts at login/boot and comes back after a crash:
 // a LaunchAgent on macOS, a systemd user unit on Linux. Generating the files is pure (tested); installing shells out to launchctl/systemctl.
@@ -20,7 +20,7 @@ export interface ServiceSpec { label: string; cmd: DaemonCommand; dataRoot: stri
 
 /** One service per data root: the default root is `com.boathouse.daemon`, another root (a test, a second profile) gets its own label. */
 export function serviceSpec(dataRoot: string, env: NodeJS.ProcessEnv = process.env, cmd = daemonCommand()): ServiceSpec {
-  const isDefault = resolve(dataRoot) === resolve(resolveDataRoot({ ...env, BOATHOUSE_DATA_ROOT: '', GROKBOT_DATA_ROOT: '' }))
+  const isDefault = resolve(dataRoot) === resolve(resolveDataRoot({ ...env, TABS_DATA_ROOT: '', BOATHOUSE_DATA_ROOT: '', GROKBOT_DATA_ROOT: '' }))
   return { label: isDefault ? 'com.boathouse.daemon' : `com.boathouse.daemon.${dataRootId(dataRoot)}`, cmd, dataRoot, logFile: join(dataRoot, 'logs', 'daemon-service.log'), explicitRoot: !isDefault }
 }
 
@@ -29,9 +29,10 @@ export const MARKER = 'Written by boathouse-daemon service install'
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** KeepAlive only on a crash: a clean exit (superseded by another daemon, `boathouse-daemon stop`) stays down instead of fighting the other one. */
+/** KeepAlive only on a crash: a clean exit (superseded by another daemon, `tabs-daemon stop`) stays down instead of fighting the other one. */
+// Both data-root names: the file outlives the build that wrote it, and a build from before the rename reads only the old one.
 export function launchdPlist(s: ServiceSpec): string {
-  const env: Record<string, string> = { ...(s.explicitRoot ? { BOATHOUSE_DATA_ROOT: s.dataRoot } : {}) }
+  const env: Record<string, string> = { ...(s.explicitRoot ? { TABS_DATA_ROOT: s.dataRoot, BOATHOUSE_DATA_ROOT: s.dataRoot } : {}) }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- ${MARKER} -->
@@ -62,14 +63,14 @@ const q = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$
 export function systemdUnit(s: ServiceSpec): string {
   return `# ${MARKER}
 [Unit]
-Description=Boathouse daemon (runs tools for your Boathouse servers)
+Description=Tabs daemon (runs tools for your Tabs servers)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 ExecStart=${[s.cmd.node, ...s.cmd.args].map(q).join(' ')}
 WorkingDirectory=${q(s.cmd.cwd)}
-${s.explicitRoot ? `Environment=${q(`BOATHOUSE_DATA_ROOT=${s.dataRoot}`)}\n` : ''}Restart=on-failure
+${s.explicitRoot ? `Environment=${q(`TABS_DATA_ROOT=${s.dataRoot}`)}\nEnvironment=${q(`BOATHOUSE_DATA_ROOT=${s.dataRoot}`)}\n` : ''}Restart=on-failure
 RestartSec=5
 StandardOutput=append:${s.logFile}
 StandardError=append:${s.logFile}
@@ -95,8 +96,8 @@ export interface ServiceResult { ok: boolean; file?: string; message: string }
 /** Writes the service file and (re)starts it. A daemon started by hand exits by itself once the service's daemon claims the data root. */
 export function installService(s: ServiceSpec, r: Run = run, platform = process.platform, home = homedir()): ServiceResult {
   const file = serviceFile(s, platform, home)
-  if (!file) return { ok: false, message: `No background service on ${platform}. Start the daemon by hand: boathouse-daemon start` }
-  if (handMade(file)) return { ok: false, file, message: `${file} already exists and was not written by boathouse-daemon, so it is left alone. If it runs the daemon, joined servers are picked up without it; restart that service to apply a change.` }
+  if (!file) return { ok: false, message: `No background service on ${platform}. Start the daemon by hand: tabs-daemon start` }
+  if (handMade(file)) return { ok: false, file, message: `${file} already exists and was not written by tabs-daemon, so it is left alone. If it runs the daemon, joined servers are picked up without it; restart that service to apply a change.` }
   mkdirSync(join(s.dataRoot, 'logs'), { recursive: true, mode: 0o700 })
   mkdirSync(join(file, '..'), { recursive: true })
   if (platform === 'darwin') {
@@ -120,7 +121,7 @@ export function installService(s: ServiceSpec, r: Run = run, platform = process.
 export function uninstallService(s: ServiceSpec, r: Run = run, platform = process.platform, home = homedir()): ServiceResult {
   const file = serviceFile(s, platform, home)
   if (!file || !existsSync(file)) return { ok: true, message: 'No background service is installed.' }
-  if (handMade(file)) return { ok: false, file, message: `${file} was not written by boathouse-daemon; remove it yourself if you mean to.` }
+  if (handMade(file)) return { ok: false, file, message: `${file} was not written by tabs-daemon; remove it yourself if you mean to.` }
   if (platform === 'darwin') tryRun(r, 'launchctl', ['bootout', `gui/${userInfo().uid}/${s.label}`])
   else { tryRun(r, 'systemctl', ['--user', 'disable', '--now', unitName(s)]); tryRun(r, 'systemctl', ['--user', 'daemon-reload']) }
   rmSync(file, { force: true })

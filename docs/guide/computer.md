@@ -8,6 +8,8 @@ A computer starts only when you say so: write something like "start the VM" or "
 
 1. Install Docker (or Apple containers).
 2. Turn computers on for the Bot (**Settings > Connections**, or the Bot's **Computer** tab in Bot settings) and start it. The image is built once, in the app or with `pnpm box:build`.
-3. Open **Computer** on the New tab, or type `/screen`, to watch. **Take over** gives you the mouse and keyboard and pauses the Bot.
+3. Open **Computer** on the New tab, or type `/screen`, to watch. While the computer is on, that button also shows a small picture of its screen; looking at it does not keep an idle computer on. **Take over** gives you the mouse and keyboard and pauses the Bot.
+
+To hand a Bot a whole task on its screen, turn on **Settings > Labs > Screen agent** and type `/screenagent` and the task in its chat. Every click and key still goes through the Bot's approvals.
 
 Clicking and typing on the Bot's screen is an action that can ask first. Files the Bot makes there are yours to see only once it delivers them, or when it saves them in its own files folder. A Bot can also keep a home folder on the server that outlives the app; its settings set its daily minutes and disk space, and how much it may do alone.

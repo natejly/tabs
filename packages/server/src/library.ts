@@ -1,5 +1,5 @@
 import { log } from './log.js';
-import { LIBRARY_CATEGORIES, libraryCategory, type LibraryCategory, type LibraryItem, type LibraryKind, type LibraryPage } from '@boathouse/protocol'
+import { LIBRARY_CATEGORIES, libraryCategory, type LibraryCategory, type LibraryItem, type LibraryKind, type LibraryPage } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from './ctx.js'
 import { errMsg } from './util.js'

@@ -1,4 +1,4 @@
-import type { OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
+import type { OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@tabs/protocol'
 import { localeTag } from '../../../../shared/i18n'
 
 /** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words. */

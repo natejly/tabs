@@ -7,7 +7,7 @@ const GRACE_MS = 60_000
 
 /**
  * A server running without the desktop app (a headless Mac) keeps itself awake while work runs: `caffeinate -i -w <pid>`.
- * With the desktop app hosting the server, desktop main holds an Electron powerSaveBlocker instead (BOATHOUSE_DESKTOP_HOST=1), so this stays out.
+ * With the desktop app hosting the server, desktop main holds an Electron powerSaveBlocker instead (TABS_DESKTOP_HOST=1), so this stays out.
  */
 const keepawake: PluginManifest = {
   id: 'keepawake',
@@ -23,7 +23,7 @@ const keepawake: PluginManifest = {
   hidden: true,
   suggestable: false,
   start(ctx) {
-    if (process.platform !== 'darwin' || process.env.BOATHOUSE_DESKTOP_HOST === '1') return () => {}
+    if (process.platform !== 'darwin' || process.env.TABS_DESKTOP_HOST === '1') return () => {}
     const busy = new BusySet()
     let child: ChildProcess | undefined
     let release: NodeJS.Timeout | undefined

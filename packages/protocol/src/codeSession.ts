@@ -46,7 +46,7 @@ export const wholeCommandShown = (w: { command?: string; detail?: string; detail
 /** What the server answers when the rule above fails. */
 export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
 
-/** Outside agents (row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Boathouse's loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
+/** Outside agents (row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Tabs' loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
 export const OUTSIDE_CLIENTS = ['claude', 'codex', 'cursor', 'other'] as const
 export type OutsideClient = (typeof OUTSIDE_CLIENTS)[number]
 export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'Another MCP client' }
@@ -137,6 +137,8 @@ export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachK
 export type CodeMediaKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'file'
 /** A file the agent sent, kept in the session's media folder. `id` is a server-made name (`<16 hex>.<ext>`), never a path. */
 export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; mime: string; size: number; /** A page's visible words, capped: what find in thread matches. */ text?: string; /** The agent's own HTML page (html_render): shown live in a sandbox. Stored and served as plain text, so a client that ignores this shows a file. */ page?: true }
+/** An html_render page with its pictures inside, in bytes: the most the server keeps and the desktop's sandbox runs (main/canvas.ts). */
+export const CODE_PAGE_BYTES = 10 * 1024 * 1024
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
 export const CODE_ATTACH_LIMITS = { fileBytes: 50 * 1024 * 1024, textBytes: 256 * 1024, pdfBytes: 10 * 1024 * 1024, perMessage: 100, messageBytes: 20 * 1024 * 1024, messageFileBytes: 200 * 1024 * 1024, perSession: 300, sessionBytes: 512 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
@@ -156,7 +158,7 @@ export interface CodeMentionPr { number: number; title: string }
 export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[]; models?: CodeMentionModel[]; projects?: CodeMentionProject[]; machines?: CodeMentionMachine[] }
 export interface CodePrsRes { prs: CodeMentionPr[] }
 
-/** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
+/** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Tabs re-sends it as context each message. */
 export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** `pending`: sent, the engine has not confirmed it yet. `active`: it is working toward it. `met` / `cleared`: the goal is over (only on `CodeSession.lastGoal`). Codex reports its own words. */ status?: 'pending' | 'active' | 'met' | 'cleared' | (string & {}); /** Engine-reported progress, native goals only. */ iterations?: number; reason?: string; /** When it was met or cleared. */ endedAt?: number }
 export interface CodeGoalReq { text: string | null }
 
@@ -169,7 +171,7 @@ export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent
   acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
   cursor: { images: true, pdf: false, goal: 'pinned', compact: false }, // the SDK takes `images` on a send; a PDF has no slot
 }
-/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's and Grok's CLIs have no approval hook, so Boathouse does its git too. */
+/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Tabs does its git; Cursor's and Grok's CLIs have no approval hook, so Tabs does its git too. */
 export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli' && engine !== 'grok'
 /** Why this engine cannot take these kinds, in plain words; undefined when it can. */
 export function attachRefusal(engine: CodeEngineId | undefined, kinds: readonly CodeAttachKind[]): string | undefined {

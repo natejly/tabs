@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import type { Approvals } from './approvals.js'
 import type { Ctx } from './ctx.js'
 import { runOwnerTool, taskGrantOk } from './toolpipeline.js'

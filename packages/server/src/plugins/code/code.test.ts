@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { useSandbox } from '../computer/sandbox.js'
+import { RANGE_PROPS, READ_LESS } from '../../tools/range.js'
+import { BUILTIN } from '../builtin.js'
 import type { PluginManifest } from '../types.js'
+import { writeVersion } from '../canvas/tools.js'
+import { createFile, files } from '../files/tools.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
 import codePlugin, { callable, stubOf, tsType } from './index.js'
@@ -43,7 +47,7 @@ class ScriptBox implements Sandbox {
   label = () => 'script-box'
   async exec(_a: string, command: string) { this.commands.push(command); return { output: `ran: ${command}\n`, exitCode: 0 } }
   writeFile = async (_a: string, p: string, c: string) => { this.files.set(p, c) }
-  readFile = async () => ''
+  readFile = async (_a: string, p: string) => this.files.get(p) ?? ''
   list = async () => ''
   copyOut = async () => Buffer.alloc(0)
   reset = async () => {}
@@ -457,7 +461,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 // ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
-  const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
+  const image = process.env.TABS_BOX_IMAGE ?? 'node:20-bookworm'
   const box = createDockerBox(image, { lazyStart: true })
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }
@@ -540,6 +544,95 @@ test('loop: TAINT - a screenshot taken inside code makes the next bridged click 
     s.ctx.approvals.resolve(pendingOf(s)[0]!.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
     assert.deepEqual(inputs, [])
+  } finally { s.cleanup() }
+})
+
+/** One call from the script, and what it resolved to. */
+const called = async (p: FakeProc, name: string, input: Record<string, unknown>): Promise<string> => {
+  const id = p.replies.length + 1
+  p.emit({ t: 'call', id, name, input })
+  await waitFor(() => p.replies.length === id)
+  return p.replies.at(-1)!.v!
+}
+
+for (const [kind, before] of [
+  ['short', Array.from({ length: 40_000 }, (_, n) => `${100_000 + n}`).join('\n')],
+  ['CSV', Array.from({ length: 12_000 }, (_, n) => `${n},name ${n},${(n * 7919) % 1000},note`).join('\n')],
+] as const)
+  test(`loop: a script that reads a long file of ${kind} lines in the parts the error names, and writes it back, loses nothing`, async () => {
+    let wrote = ''
+    const s = setup([[EXEC], [text('done')]], async (p) => {
+      const parts: string[] = [], total = before.split('\n').length
+      for (let from = 1; from <= total;) {
+        let r = await called(p, 'box_read_file', { path: '/home/box/data.csv', from, to: total })
+        const to = Number(/from \d+ to (\d+) fits/.exec(r)?.[1] ?? total)
+        if (to !== total) r = await called(p, 'box_read_file', { path: '/home/box/data.csv', from, to })
+        parts.push(r.slice(r.indexOf('\n') + 1)) // the header line goes, and any warning on it
+        from = to + 1
+      }
+      wrote = await called(p, 'box_write_file', { path: '/home/box/data.csv', content: `edited${parts.join('\n')}` })
+      p.emit({ t: 'done' }); p.exit(0)
+    })
+    try {
+      s.box.files.set('/home/box/data.csv', before)
+      await s.run1()
+      assert.equal(wrote, `Wrote ${before.length + 6} characters to /home/box/data.csv`)
+      assert.ok(s.box.files.get('/home/box/data.csv') === `edited${before}`, 'no line is missing and no marker is in it')
+    } finally { s.cleanup() }
+  })
+
+test('loop: a script gets a file, a canvas or a document whole, or an error that says how to read it; never a cut one', async () => {
+  const long = Array.from({ length: 40_000 }, (_, n) => `row ${n}`).join('\n')
+  const got: Record<string, string> = {}, ids: Record<string, string> = {}
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    for (const name of ['file_read', 'canvas_read', 'document_read', 'box_read_file']) {
+      const i = name === 'box_read_file' ? { path: '/home/box/long.txt' } : { id: ids[name] }
+      got[name] = await called(p, name, i)
+      got[`${name} part`] = await called(p, name, { ...i, from: 20_000, to: 20_001 })
+    }
+    got.edit = await called(p, 'file_edit', { id: ids.file_read, baseVersion: 1, ops: [{ op: 'str_replace', old: 'row 39999', new: 'the end' }] })
+    got.write = await called(p, 'box_write_file', { path: '/home/box/long.txt', content: got.box_read_file!.replace('row', 'line') })
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  try {
+    s.ctx.settings.put({ context: { contextIndex: true } }, 'owner')
+    ids.file_read = createFile(s.ctx, s.main.id, 'long.txt', long, 'agent').id
+    ids.canvas_read = writeVersion(s.ctx, { id: 'cv1', agentId: s.main.id, title: 'Long', html: long, format: 'tsx', version: 0, createdAt: 1, updatedAt: 1 }, 'agent').id
+    s.ctx.store<{ id: string }>('documents').put({ id: ids.document_read = 'd1', title: 'Long', format: 'markdown', content: long, createdAt: 1, updatedAt: 1 } as { id: string })
+    s.box.files.set('/home/box/long.txt', long)
+    await s.run1()
+    for (const name of ['file_read', 'canvas_read', 'document_read', 'box_read_file']) {
+      assert.match(got[name]!, new RegExp(`^ERROR: ${name}: ${name} failed because .*at most 100000 characters.*from and to`), name)
+      assert.doesNotMatch(got[name]!, /row \d|truncated/, 'no text a script could take for the file')
+      assert.match(got[`${name} part`]!, /lines 20000-20001 of 40000\)?\nrow 19999\nrow 20000$/, name)
+    }
+    assert.match(got.edit!, /^Edited file .*version 2/)
+    assert.ok(files(s.ctx).get(ids.file_read!)!.text === long.replace('row 39999', 'the end'), 'an edit in place still works at this size')
+    assert.match(got.write!, /^ERROR: box_write_file: .*box_edit_file/s, 'the error of the read is not the file')
+    assert.ok(s.box.files.get('/home/box/long.txt') === long)
+  } finally { s.cleanup() }
+})
+
+test('every tool that reads lines of a text gives it to a script whole or not at all', () => {
+  const readers = BUILTIN.flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).filter((d) => d.properties?.from === RANGE_PROPS.from)
+  assert.deepEqual(readers.map((d) => [d.name, d.noCut]).sort(), ['box_read_file', 'canvas_read', 'document_read', 'file_read', 'host_read_file'].map((n) => [n, READ_LESS]))
+})
+
+test('loop: any other result that is cut for a script says so on its first line, and that text is not written back as a file', async () => {
+  let out = '', wrote = ''
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    out = await called(p, 'box_shell', { command: 'cat /home/box/a.txt' })
+    wrote = await called(p, 'box_write_file', { path: '/home/box/a.txt', content: out.replace('x', 'y') })
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  try {
+    s.box.exec = async () => ({ output: 'x\n'.repeat(100_000), exitCode: 0 })
+    s.box.files.set('/home/box/a.txt', 'whole')
+    await s.run1()
+    assert.match(out, /^\[cut: .*\]\nx\nx\n/)
+    assert.match(out, /chars truncated/)
+    assert.match(wrote, /^ERROR: box_write_file: .*cut copy/)
+    assert.equal(s.box.files.get('/home/box/a.txt'), 'whole')
   } finally { s.cleanup() }
 })
 

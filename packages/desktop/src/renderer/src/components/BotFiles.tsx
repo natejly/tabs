@@ -1,11 +1,11 @@
-import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
+import type { Agent, BotFile, Crew, TrashItem } from '@tabs/protocol'
 import { backgroundClick } from '../lib/openClick'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { getTree, putTree, treeKey } from '../lib/treeCache'
-import { LIBRARY_ACCEPT, libraryUploadError } from '@boathouse/protocol'
+import { LIBRARY_ACCEPT, libraryUploadError } from '@tabs/protocol'
 import { displayName } from '../lib/uploads'
 import { showError } from '../lib/toast'
 import { hideEmptyRuns } from '../lib/library'
@@ -37,6 +37,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const seed = useRef(getTree(tkey)).current // stale-while-revalidate: a cached tree draws on the first frame, load() refreshes it
   const [files, setFiles] = useState<FileRow[] | null>(seed?.files ?? null)
   const [folders, setFolders] = useState<string[]>(seed?.folders ?? [])
+  const [leftOut, setLeftOut] = useState(0)
   const initOpen = useRef(initialOpen)
   const [open, setOpen] = useState<Set<string> | null>(() => (initialOpen ? new Set(initialOpen) : seed ? autoOpen(seed) : null)) // null until the first load decides (small trees start open)
   const [over, setOver] = useState<string | null>(null) // folder path being dragged over ('' = the top)
@@ -52,6 +53,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
       putTree(tkey, t)
       setFiles(t.files)
       setFolders(t.folders)
+      setLeftOut(t.leftOut ?? 0)
       setOpen((o) => o ?? autoOpen(t))
     }).catch((e) => { showError(errText(e)); setFiles((f) => f ?? []) })
     void api.trash(owner.id, ownerKind).then(setTrash).catch(() => setTrash([]))
@@ -70,7 +72,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const fail = (e: unknown) => showError(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
-      const why = libraryUploadError(f.name, f.size)
+      const why = libraryUploadError(f.name)
       if (why) { showError(`${displayName(f.name)}: ${why}`); continue }
       try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { showError(`${displayName(f.name)}: ${errText(e)}`) }
     }
@@ -197,6 +199,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
               <Button type="button" onClick={() => setNaming(null)} variant="ghost" size="sm">{t('Cancel')}</Button>
             </form>
           )}
+          {leftOut > 0 && <p className="hint">{t('{n} more files are in this folder but not listed. The list holds up to 5,000.', { n: leftOut })}</p>}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
             viewOnly ? <p className="hint">{t('No files yet. Drop one here.')}</p> : <EmptyState title={t('No files yet')} desc={t('Upload or drop a file here.')} />
           ) : (

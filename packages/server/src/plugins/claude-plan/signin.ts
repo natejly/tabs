@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import type { ClaudePlanSignin } from '@boathouse/protocol'
+import type { ClaudePlanSignin } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
 import { forgetModels } from '../../providers/keys.js'

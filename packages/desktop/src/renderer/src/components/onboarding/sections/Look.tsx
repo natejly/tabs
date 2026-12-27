@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, pickThemePatch, themeById, type Settings } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, pickThemePatch, themeById, type Settings } from '@tabs/protocol'
 import { useSyncExternalStore } from 'react'
 import { t } from '../../../../../shared/i18n'
 import { notifyError, useApp } from '../../../context'

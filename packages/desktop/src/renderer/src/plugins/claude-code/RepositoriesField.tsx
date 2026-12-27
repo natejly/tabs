@@ -1,4 +1,4 @@
-import type { CodeProjectRepos, CodeRepo } from '@boathouse/protocol'
+import type { CodeProjectRepos, CodeRepo } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Field } from '../../ui'

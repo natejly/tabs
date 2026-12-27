@@ -1,4 +1,4 @@
-import type { CodeGoal } from '@boathouse/protocol'
+import type { CodeGoal } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../ui'
 import { t, localeTag } from '../../../../../shared/i18n'

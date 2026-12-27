@@ -20,15 +20,19 @@ const MAX_MS = 10 * 60_000
  */
 export async function runRoutineNow(r: { id: string; name: string; agentId: string }, o: { open(href: string): void; onError(e: unknown): void }): Promise<void> {
   if (running.has(r.id)) return
-  const t0 = Date.now()
   set((s) => s.add(r.id))
   try {
+    const known = new Set((await api.routineRuns(r.id).catch(() => [])).map((x) => x.id))
+    const t0 = Date.now()
+    let waitFrom = t0
     await api.runRoutine(r.id)
     while (Date.now() - t0 < MAX_MS) {
       await new Promise((res) => setTimeout(res, POLL_MS))
-      const run = runSince(await api.routineRuns(r.id).catch(() => []), t0)
+      const log = await api.routineRuns(r.id).catch(() => [])
+      const run = runSince(log, t0, known)
       if (!run) {
-        if (Date.now() - t0 > START_WAIT_MS) { showToast(t('{name} did not start. Check that the Bot is not paused or over its limit.', { name: r.name })); return }
+        if (log.some((x) => x.status === 'running')) waitFrom = Date.now() // an earlier run is still going: the server queued this one behind it
+        if (Date.now() - waitFrom > START_WAIT_MS) { showToast(t('{name} did not start. Check that the Bot is not paused or over its limit.', { name: r.name })); return }
         continue
       }
       if (run.status === 'running') continue

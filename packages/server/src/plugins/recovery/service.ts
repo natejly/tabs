@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import { HttpError } from '../../util.js'
 import * as linux from './service.linux.js'
 
@@ -18,7 +18,7 @@ export const MARKER = 'Written by the Tabs server service install'
 
 /** KeepAlive only after a crash: a clean exit (quit from the service menu) stays down. */
 export function plist(s: ServiceSpec): string {
-  const env = { BOATHOUSE_DATA_ROOT: s.dataRoot, PORT: String(s.port), BOATHOUSE_STDERR_LOGFILE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' }
+  const env = { TABS_DATA_ROOT: s.dataRoot, BOATHOUSE_DATA_ROOT: s.dataRoot /* a build from before the rename reads only this */, PORT: String(s.port), TABS_STDERR_LOGFILE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- ${MARKER} -->
@@ -80,7 +80,7 @@ export function install(dataRoot: string, port: number): ServiceStatus {
   fs.writeFileSync(st.file!, plist(specOf(dataRoot, port)))
   const domain = `gui/${deps.uid}`
   try { deps.run('launchctl', ['bootout', `${domain}/${st.label}`]) } catch { /* not loaded yet */ }
-  // This server still holds the port: the service copy exits and launchd retries every 10 s, so it takes over once this one stops.
+  // This server still holds the data folder: the service copy exits and launchd retries every 10 s, so it takes over once this one stops.
   try { deps.run('launchctl', ['bootstrap', domain, st.file!]) } catch (e) { throw new HttpError(500, `launchctl bootstrap failed: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`) }
   return status(dataRoot)
 }

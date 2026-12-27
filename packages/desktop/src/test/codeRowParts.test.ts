@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEvent } from '@tabs/protocol'
 import { buildTimeline, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0

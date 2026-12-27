@@ -6,7 +6,7 @@ Parts of `packages/desktop/src/renderer/src/ui/` port behaviour and accessibilit
 [Astryx](https://github.com/meta/astryx) (`@astryxdesign/core`), taken at commit
 `484f7afb` (shallow clone, 2026-11-17). Each ported file names its source paths in a header comment.
 No StyleX, no Astryx package dependency: the logic is rewritten for React 18 and styled with
-Boathouse's own CSS and tokens.
+Tabs' own CSS and tokens.
 
 ```
 MIT License
@@ -69,10 +69,45 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 
 The interface translations for German, French, Japanese, Korean, Polish, Brazilian Portuguese, Russian, Swedish and Simplified Chinese in `packages/desktop/src/shared/locales/*.json` are seeded from T3 Code's web app catalogs (`apps/web/src/i18n/translations/`, commit 338f08bc9efa54238c9198f1d43aeb2794aa3940): 837 plain strings per language, used only where T3's English source text is identical to the Tabs text. The licence below applies to them.
 
+Copying a file (`packages/desktop/src/main/copyFile.ts`) puts the same clipboard formats on Linux as T3 Code's `copyFile.ts`; the code is written for Tabs.
+
 ```
 MIT License
 
 Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Freefall (Freefall contributors)
+
+The `screenagent` plugin (`packages/server/src/plugins/screenagent/`) follows [Freefall](https://github.com/walidboulanouar/freefall),
+read at commit `67d375713405aab12cea4bc5eadab121d822af71` (version 0.3.0, shallow clone, 2026-12-21). `grammar.ts` implements its
+line-command grammar (`src/freefall/commands.py`) again in TypeScript, `prompt.ts` adapts the planner prompt and per-turn context of
+`src/freefall/brain/prompt.py` (several sentences are taken as written), and `loop.ts` follows the turn rules of
+`src/freefall/brain/loop.py`. No Freefall code, binary or model is bundled or run; the voice, overlay, pointer-lane and safety-gate
+parts are not used. See `docs/screen-agent.md`.
+
+```
+MIT License
+
+Copyright (c) 2026 Freefall contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -179,7 +179,7 @@ The original spec put connectors, voice calls, Slack/Teams, iMessage, 1Password 
 |---|---|---|---|---|---|
 | 47 | Phone app | iPhone, iPad and Android from the stores (D:mobile) | iPhone app the owner builds with Xcode (`ios/SETUP.md`) | Partial | Store or TestFlight build; Android |
 | 48 | Use the phone's own data | Calendar, contacts, location, alarms; iPhone reminders, Home and Health (D:mobile, CL 2026-12-04) | iOS app imports none of those frameworks | Missing | All of it |
-| 49 | Siri, widgets, Live Activities, share sheet | Yes; Apple Watch (CL 2026-12-15) | One Siri shortcut (`ios/Boathouse/App/TalkIntent.swift:23`), widgets, share sheet; Live Activities need an Apple team key (`p/liveactivity`) | Partial | More shortcuts, Watch |
+| 49 | Siri, widgets, Live Activities, share sheet | Yes; Apple Watch (CL 2026-12-15) | One Siri shortcut (`ios/Tabs/App/TalkIntent.swift:23`), widgets, share sheet; Live Activities need an Apple team key (`p/liveactivity`) | Partial | More shortcuts, Watch |
 | 50 | Push alerts | Native; the phone is told about 3 min after the desktop (D:settings-and-notifications) | ntfy app, headline only, quiet hours (`p/notify`) | Partial | Native push; hold the phone alert while the desktop is in use |
 
 ### Permissions, data, meetings, platforms

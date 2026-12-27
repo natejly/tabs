@@ -2,7 +2,7 @@
 // The shim prints an OSC sequence into the terminal; the terminal view opens the tab (protocol/browsershim.ts). macOS and Windows have their own `open`, so a local terminal there is left alone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { BROWSER_SHIM_SH } from '@boathouse/protocol/browsershim'
+import { BROWSER_SHIM_SH } from '@tabs/protocol/browsershim'
 import type { Ctx } from '../../ctx.js'
 
 export const SHIM_MARKER_ENV = 'TABS_BROWSER_SHIM' // a remote daemon reads this, writes the shim on its own computer and sets BROWSER itself

@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# tabs-server <command>: look after this Tabs server. "tabs-server help" lists the commands.
+# A command that is not listed in this file is host/<command>.mjs in the running release, run with that release's own Node.
+# It runs as the server's account, except the few in ROOT_COMMANDS, which start and stop services and switch releases.
+# Those do their work on the data through plugins/hosted/account.ts: root never writes where the server account can plant a link.
+set -euo pipefail
+
+ROOT_COMMANDS=' boot update rollback import restore new-owner-token '
+LIB=/usr/local/lib/tabs
+ETC=/etc/tabs
+# The folder itself, not the link: a script that asks "am I the one being run?" compares its own real path. An update can also move the link while this runs.
+CURRENT=$(readlink -f /opt/tabs/current || true)
+AGAIN='Run setup again: sudo /opt/tabs/current/hosted/setup.sh'
+UNITS=/etc/systemd/system
+
+die() { echo "tabs-server: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || die "run this with sudo: sudo tabs-server $1"; }
+
+# The environment of an account, and nothing of the caller's. Only folders that root owns are on its PATH.
+clean_env() {
+  local account=$1 line
+  ACCOUNT_HOME=$(getent passwd "$account" | cut -d: -f6)
+  ENVIRONMENT=("HOME=$ACCOUNT_HOME" "USER=$account" "LOGNAME=$account" "SHELL=/bin/sh" "LANG=C.UTF-8" "TERM=${TERM:-dumb}" "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+  if [ "$account" = tabs-work ]; then
+    ENVIRONMENT+=("PATH=/usr/local/bin:/usr/bin:/bin" "TABS_DATA_ROOT=$ACCOUNT_HOME/.boathouse")
+    return
+  fi
+  while IFS= read -r line; do if [[ $line =~ ^[A-Z_]+= ]]; then ENVIRONMENT+=("$line"); fi; done <"$ETC/server.env"
+}
+
+# as <account> <command...>: no more rights than that account has, and no way to get them back. Only for programs that root owns:
+# it has none of the coding service's limits, and shares the terminal. What the coding account can replace goes through in_worker.
+as() {
+  local account=$1; shift
+  clean_env "$account"
+  cd "$ACCOUNT_HOME"
+  setpriv --reuid "$account" --regid "$account" --init-groups --no-new-privs --inh-caps=-all --bounding-set=-all env -i "${ENVIRONMENT[@]}" "$@"
+}
+
+# The part of a unit that decides what its processes may do, as systemd-run options. Used to run one command under the same limits.
+limits_of() {
+  sed -n '/^\[Service\]/,/^\[/p' "$UNITS/$1" | grep -E '^(NoNewPrivileges|CapabilityBoundingSet|ProtectSystem|ReadWritePaths|InaccessiblePaths|TemporaryFileSystem|PrivateTmp|PrivateDevices|ProtectProc|LockPersonality|RestrictSUIDSGID|MemoryMax|TasksMax|Environment)=' | sed 's/^/--property=/'
+}
+
+# in_worker <--pty | --pipe | --property=...> <command...>: anything the coding account can replace, inside the limits of its service.
+in_worker() {
+  local how=$1 limits unit=tabs-work-run-$$; shift
+  mapfile -t limits < <(limits_of tabs-worker.service)
+  [ ${#limits[@]} -gt 0 ] || die "$UNITS/tabs-worker.service has no limits; not starting"
+  # systemd ends what the command leaves behind. This ends the command itself when we are stopped first.
+  # shellcheck disable=SC2064 # its name now
+  trap "systemctl stop $unit.service >/dev/null 2>&1 || true" EXIT
+  # env finds the program inside the unit, on the coding account's PATH: systemd-run would look on root's. And "$" in the command is the command's own.
+  systemd-run --quiet --wait --collect --unit="$unit" --expand-environment=no "$how" --uid=tabs-work --gid=tabs-work --working-directory=/home/tabs-work "${limits[@]}" -- /usr/bin/env -- "$@"
+}
+
+release_command() {
+  local name=$1 script; shift
+  [[ $name =~ ^[a-z][a-z-]*$ ]] || die "not a command: $name"
+  script=$CURRENT/host/$name.mjs
+  [ -f "$script" ] || die "this release has no command \"$name\". See: tabs-server help"
+  need_root "$name"
+  if [[ $ROOT_COMMANDS == *" $name "* ]]; then
+    clean_env root
+    exec env -i "${ENVIRONMENT[@]}" "$CURRENT/node/bin/node" "$script" "$@"
+  fi
+  as tabs "$CURRENT/node/bin/node" "$script" "$@"
+}
+
+# Before every start of a service: what root runs or trusts must belong to root, and the data to the server alone.
+precheck() {
+  local bad
+  [ -d "$CURRENT" ] || die 'no release is installed'
+  [[ $CURRENT == /opt/tabs/releases/* ]] || die "/opt/tabs/current points outside /opt/tabs/releases"
+  bad=$(find "$ETC" "$LIB" /usr/local/sbin/tabs-server "$UNITS"/tabs-* /opt/tabs /opt/tabs/releases -maxdepth 0 ! -type l \( ! -user root -o -perm /022 \) -print -quit
+    find "$ETC" "$LIB" "$CURRENT" ! -type l \( ! -user root -o -perm /022 \) -print -quit)
+  [ -z "$bad" ] || die "someone other than root can change $(head -n 1 <<<"$bad"); not starting"
+  [ "$(stat -c '%U %a' /var/lib/tabs)" = 'tabs 700' ] || die '/var/lib/tabs must belong to tabs with mode 700; not starting'
+}
+
+# Starts an empty sandbox the way the server does for a Bot: as its account, inside its service's limits. Ubuntu refuses that without the AppArmor profile.
+check_sandbox() {
+  local limits
+  mapfile -t limits < <(limits_of tabs-server.service)
+  systemd-run --quiet --wait --pipe --collect --uid=tabs --gid=tabs "${limits[@]}" -- /usr/bin/bwrap \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+    --unshare-all --cap-drop ALL --die-with-parent /usr/bin/true
+}
+
+# The connection this command was typed on, from the shell that sshd started (sudo hides it from us): "<client> <port> <server> <port>".
+connection() {
+  local pid=$PPID line
+  while [ "${pid:-0}" -gt 1 ]; do
+    line=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | sed -n 's/^SSH_CONNECTION=//p')
+    [ -z "$line" ] || { echo "$line"; return; }
+    pid=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null)
+  done
+}
+
+keep_firewall() {
+  local client server list=devices4
+  read -r client _ server _ <<<"$(connection)"
+  [ -n "$server" ] || die 'type this in an SSH session that goes over Tailscale; this is not an SSH session'
+  # 100.64.0.0/10 and fd7a:115c:a1e0::/48 are Tailscale's.
+  [[ $server =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. || $server == fd7a:115c:a1e0:* ]] ||
+    die "this session came in at $server, the public side. Connect to the server's Tailscale address (100.x.y.z) and type it there"
+  nft list table inet tabs_guard >/dev/null 2>&1 || die "the new rules are not loaded: the 10 minutes ran out. $AGAIN"
+  # A session from before the rules stays open whoever it is from, so it proves nothing by itself.
+  [[ $client != *:* ]] || list=devices6
+  if ! [[ $client =~ ^[0-9a-f.:]+$ ]] || ! nft get element inet tabs_guard "$list" "{ $client }" >/dev/null 2>&1; then
+    die "$client, the computer you typed this on, is not on the list, so it could not connect again. Name all your devices, with this one: sudo tabs-server devices <address>... Then type this again"
+  fi
+  systemctl stop tabs-firewall-undo.timer
+  nft list table inet tabs_guard >/dev/null 2>&1 || die "the 10 minutes ran out just now. $AGAIN"
+  systemctl enable --quiet tabs-firewall@guard.service
+  echo 'Kept. Only your devices, over Tailscale, can reach this server now.'
+}
+
+# devices [all | <tailnet address>...]: who may open a connection. Without arguments, shows the list.
+devices() {
+  local file=$ETC/firewall/devices.nft new
+  if [ $# = 0 ]; then grep '^#' "$file" || echo 'Nobody is on the list.'; return; fi
+  new=$(mktemp -d)
+  # Without an answer from Tailscale, devices.py takes addresses as they are and says so.
+  { tailscale status --json 2>/dev/null || true; } | python3 -I "$LIB/devices.py" "$@" >"$new/devices.nft" || { rm -rf "$new"; exit 1; }
+  cp "$ETC/firewall/guard.nft" "$new/"
+  nft -c -I "$new" -f "$new/guard.nft" || { rm -rf "$new"; die 'the firewall refused that list; nothing was changed'; }
+  install -m 0644 -o root -g root "$new/devices.nft" "$file"
+  rm -rf "$new"
+  if systemctl is-active --quiet tabs-firewall@guard.service; then systemctl reload tabs-firewall@guard.service; fi
+  grep '^#' "$file"
+}
+
+# Restarts a service whose main process still maps a library that an update replaced.
+nightly() {
+  local unit pid
+  if [ -e /run/tabs/maintenance ] || [ -e /run/tabs/hold ]; then echo 'An update is under way; nothing restarted.'; return; fi
+  if [ -e /run/reboot-required ]; then echo 'The computer restarts tonight anyway.'; return; fi
+  for unit in tabs-server.service tabs-worker.service; do
+    pid=$(systemctl show -p MainPID --value "$unit")
+    [ "${pid:-0}" -gt 0 ] || continue
+    if grep -qE '/lib/.*\.so[^ ]* \(deleted\)$' "/proc/$pid/maps"; then echo "Restarting $unit: a library it uses was updated."; systemctl restart "$unit"; fi
+  done
+}
+
+usage() {
+  cat <<'TXT'
+sudo tabs-server <command>
+
+  doctor             check everything on this server, and say what is wrong
+  devices [...]      who may connect: "all", or Tailscale addresses of your devices
+  keep-firewall      keep the firewall rules setup just loaded (type it over Tailscale)
+  work <command>     run a command as the coding account, for example: work claude auth login
+  logs               follow the server's log
+TXT
+  local f names=
+  for f in "$CURRENT"/host/*.mjs; do [ -f "$f" ] && f=${f##*/} && names+=" ${f%.mjs}"; done
+  [ -z "$names" ] || printf '\nFrom the running release:%s\n' "$names"
+}
+
+command=${1:-help}
+[ $# = 0 ] || shift
+case $command in
+  help | -h | --help) usage ;;
+  doctor) need_root doctor; exec "$LIB/doctor.sh" "$@" ;;
+  precheck) need_root precheck; precheck ;;
+  boot) need_root boot; if [ -f "$CURRENT/host/boot.mjs" ]; then release_command boot; fi ;;
+  nightly) need_root nightly; nightly ;;
+  keep-firewall) need_root keep-firewall; keep_firewall ;;
+  devices) need_root devices; devices "$@" ;;
+  logs) need_root logs; exec journalctl -u tabs-server.service -n 200 -f ;;
+  # For setup.sh and doctor.sh.
+  as) need_root as; as "$@" ;;
+  check-sandbox) need_root check-sandbox; check_sandbox ;;
+  # Only its exit code: without --pipe it gets no terminal, and what it says goes to the journal.
+  check-work) need_root check-work; in_worker --property=RuntimeMaxSec=60 "$@" ;;
+  work)
+    need_root work
+    [ $# -gt 0 ] || die 'say what to run, for example: sudo tabs-server work claude auth login'
+    # In the terminal when there is one, so a sign-in can ask its questions.
+    if [ -t 0 ] && [ -t 1 ]; then how=--pty; else how=--pipe; fi
+    in_worker "$how" "$@"
+    ;;
+  *) release_command "$command" "$@" ;;
+esac

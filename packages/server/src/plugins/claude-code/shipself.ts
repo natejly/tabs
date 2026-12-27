@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { SCRATCH_WHY } from '@boathouse/protocol'
+import { SCRATCH_WHY } from '@tabs/protocol'
 import { redactSecrets } from '../../redact.js'
 import { errMsg } from '../../util.js'
 import type { CodeGitView } from './routes.git.js'
@@ -13,7 +13,7 @@ import { repoOf, sessions, type Rec } from './store.js'
 const MAX_FILE = 5 * 1024 * 1024
 /** Still working? A turn that started during the finish makes a commit catch half-written files. */
 const busyNow = (s: Rec): boolean => !!s.live && (s.state === 'running' || s.state === 'waiting' || s.state === 'queued')
-/** Boathouse's own commit and push never run repo hooks, whatever the repo opted into for the owner's buttons: a hook the worker wrote would run with the server's keys. */
+/** Tabs' own commit and push never run repo hooks, whatever the repo opted into for the owner's buttons: a hook the worker wrote would run with the server's keys. */
 const noHooks = (v: CodeGitView): CodeGitView => ({ ...v, hooks: false })
 const scrub = (ctx: Ctx, t: string): string => redactSecrets(ctx.vault?.scrubAll?.(t) ?? t)
 
@@ -68,7 +68,7 @@ function unsafe(ctx: Ctx, cwd: string, files: CodeGitView['changed']): string | 
 const cur = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessions(ctx).get(id)
 
 /**
- * `code finish` for an engine whose worker cannot commit or push (Codex): Boathouse does the git itself, with the owner buttons' own pinned paths
+ * `code finish` for an engine whose worker cannot commit or push (Codex): Tabs does the git itself, with the owner buttons' own pinned paths
  * (routes.git.ts doCommit / doPush / doPr), so every rule is the same: no secret-looking file is committed, no force, only the task branch, and the push needs the start card's
  * `authorised` or this call's approved card. Never merges. Each stop says plainly what was and was not done; nothing is skipped silently.
  */

@@ -1,4 +1,4 @@
-import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelDetails } from '../components/ModelDetails'
@@ -10,7 +10,7 @@ import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, us
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
-import type { BackendView } from '@boathouse/protocol'
+import type { BackendView } from '@tabs/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome, pairAndTell, pairBackAndTell } from '../plugins/devices/SettingsDevices'
 import { TailnetComputers } from '../plugins/devices/TailnetComputers'
@@ -40,6 +40,7 @@ export function ModelDefaults({ save }: { save: Save }) {
       <SettingRow setting="models.default" label={t('Main model')} desc={t('For every Bot without its own model.')}>
         {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} saysOff /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <PluginSettings place="models-default" />
       {own > 0 && <p className="hint">{own === 1 ? t('1 Bot uses its own model.') : `${own} Bots use their own model.`}</p>}
       <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Titles, safety checks and the status line. Automatic matches your provider.')}>
         {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}

@@ -1,5 +1,5 @@
-import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { PackageInfo, PackageOrigin } from '@boathouse/protocol'
+import { CORE_PLUGIN } from '@tabs/protocol'
+import type { PackageInfo, PackageOrigin } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { appRows } from '../../apps.js'

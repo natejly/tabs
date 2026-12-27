@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { OWNER_HOLD_MS } from '@boathouse/protocol'
+import { OWNER_HOLD_MS } from '@tabs/protocol'
 import { Control } from '../computer/control.js'
 
 /**

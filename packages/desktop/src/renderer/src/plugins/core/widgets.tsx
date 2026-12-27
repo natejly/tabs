@@ -1,4 +1,4 @@
-import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL } from '@tabs/protocol'
 import { useEffect, useRef, useState, type FC } from 'react'
 import { api } from '../../api'
 import { Icon } from '../../components/icons'

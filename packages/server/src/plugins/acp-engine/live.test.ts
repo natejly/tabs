@@ -10,10 +10,10 @@ import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../codex-cli/chan.js'
 import { acpQuery, deps, TEST_HOME } from './query.js'
 
-// Opt in: BOATHOUSE_LIVE_ACP=1. The real `opencode acp` through our engine in an isolated HOME/XDG (never ~/.config/opencode), in a temp git repo, signed out:
-// initialize + session/new answer without an account. No prompt is sent, so no model is called. Override the binary with BOATHOUSE_ACP_REAL.
-const live = process.env.BOATHOUSE_LIVE_ACP ? {} : { skip: 'set BOATHOUSE_LIVE_ACP=1' }
-const BIN = process.env.BOATHOUSE_ACP_REAL ?? ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find((p) => fs.existsSync(p))
+// Opt in: TABS_LIVE_ACP=1. The real `opencode acp` through our engine in an isolated HOME/XDG (never ~/.config/opencode), in a temp git repo, signed out:
+// initialize + session/new answer without an account. No prompt is sent, so no model is called. Override the binary with TABS_ACP_REAL.
+const live = process.env.TABS_LIVE_ACP ? {} : { skip: 'set TABS_LIVE_ACP=1' }
+const BIN = process.env.TABS_ACP_REAL ?? ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find((p) => fs.existsSync(p))
 
 test('real `opencode acp`: initialize and session/new through the ACP engine, no login, no model call', { ...live, ...(BIN ? {} : { skip: 'opencode is not installed' }) }, async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-live-'))

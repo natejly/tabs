@@ -1,5 +1,5 @@
 import { useEffect, useState, type FC } from 'react'
-import { DEFAULT_DICTATION, type DictationPrefs } from '@boathouse/protocol'
+import { DEFAULT_DICTATION, type DictationPrefs } from '@tabs/protocol'
 import { SettingRow } from '../../pages/settingRow'
 import { isMac } from '../../components/ShortcutList'
 import { ShortcutField } from '../../pages/ShortcutField'

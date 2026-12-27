@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { AttachmentRef, BotFile } from '@boathouse/protocol'
+import type { AttachmentRef, BotFile } from '@tabs/protocol'
 import { loadConfig } from '../../config.js'
 import { createCtx, type Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
@@ -10,7 +10,7 @@ import { FakeBox, FakeClaude, makeCtx, text } from '../../testutil.js'
 import { csv, docx, hello, pdf, png, xlsx, zip } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, content, expire, claim, type Attachment } from './attach.js'
 import { caps, diskFiles } from './disk.js'
-caps.files = 50 // these tests exercise the cap; the real one is 500
+caps.files = 50 // these tests exercise the cap; the real one is 5000
 
 const A = { authorization: 'Bearer tok' }
 const J = { ...A, 'content-type': 'application/json' }

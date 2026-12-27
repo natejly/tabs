@@ -1,5 +1,5 @@
 // After a Bot writes a page, draw it once off screen and tell the Bot what it logged, so a broken page is fixed before the owner opens it. Best effort: never fails a write.
-import type { Canvas } from '@boathouse/protocol'
+import type { Canvas } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { kitSource, tsxPage } from '../../uploads/sandboxRender.js'

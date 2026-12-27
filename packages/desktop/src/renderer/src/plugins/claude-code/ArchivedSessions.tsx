@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError } from '../../context'
 import { errText } from '../../api'

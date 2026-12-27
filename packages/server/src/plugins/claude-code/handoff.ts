@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, codeChecklist, codeChecklistCalls, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'
@@ -51,14 +51,17 @@ const busy = (x?: string): boolean => x === 'running' || x === 'waiting'
 /** The events up to the end of a checkpoint turn, cut by the checkpoint's own time (refs keep whole seconds, so up to the end of that second). Counting turns would drift once the log is trimmed or the session was continued. */
 export const eventsUntil = (evs: CodeEvent[], endAtMs: number): CodeEvent[] => evs.filter((e) => e.at < (Math.floor(endAtMs / 1000) + 1) * 1000)
 
-/** The last todo list the worker wrote that still has open items. */
+/** The open items of the worker's checklist: the one the tab shows, else the last list an engine wrote under another name. */
 export function openTodos(evs: CodeEvent[]): string[] {
-  for (let i = evs.length - 1; i >= 0; i--) {
+  const row = (text: string, status: string): string[] => (status === 'completed' ? [] : [`- [${status === 'in_progress' ? '~' : ' '}] ${one(text, 200)}`])
+  if (codeChecklistCalls(evs).length) return codeChecklist(evs).flatMap((t) => row(t.content, t.status)).slice(0, 30)
+  const failed = new Set(evs.flatMap((e) => (e.kind === 'tool_result' && e.isError ? [e.toolUseId] : [])))
+  for (let i = evs.length - 1; i >= 0; i--) { // a list under another name, by the same rules: not a subagent's, not a call that failed
     const e = evs[i]!
-    if (e.kind !== 'tool_use' || !/^(todowrite|update_plan)$/i.test(e.name)) continue
+    if (e.kind !== 'tool_use' || e.agent || failed.has(e.id) || !/^(todowrite|update_plan)$/i.test(e.name)) continue
     const i2 = obj(e.input)
     const list = Array.isArray(i2.todos) ? i2.todos : Array.isArray(i2.plan) ? i2.plan : []
-    return list.flatMap((t) => { const o = obj(t); const text = str(o.content) ?? str(o.step) ?? str(o.text) ?? str(o.activeForm); const st = String(o.status ?? 'pending'); return text && st !== 'completed' ? [`- [${st === 'in_progress' ? '~' : ' '}] ${one(text, 200)}`] : [] }).slice(0, 30)
+    return list.flatMap((t) => { const o = obj(t); const text = str(o.content) ?? str(o.step) ?? str(o.text) ?? str(o.activeForm); return text ? row(text, String(o.status ?? 'pending')) : [] }).slice(0, 30)
   }
   return []
 }

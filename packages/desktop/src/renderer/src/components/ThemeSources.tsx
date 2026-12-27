@@ -1,4 +1,4 @@
-import type { CustomTheme } from '@boathouse/protocol'
+import type { CustomTheme } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, type EnvThemeInfo, type OpenVsxHit } from '../api'
 import { Button, Select, askConfirm } from '../ui'

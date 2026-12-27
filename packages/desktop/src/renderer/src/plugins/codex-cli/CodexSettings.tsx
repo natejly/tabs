@@ -1,4 +1,4 @@
-import type { CodexStatus } from '@boathouse/protocol'
+import type { CodexStatus } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { PlanBars } from '../../components/PlanBars'
@@ -10,7 +10,7 @@ import { openAppNext } from '../../lib/tour'
 import { emit } from '../../lib/bus'
 import { t } from '../../../../shared/i18n'
 
-/** What Boathouse can see of the Codex CLI (installed, version, signed in). Sign-in and sessions live on its app page. */
+/** What Tabs can see of the Codex CLI (installed, version, signed in). Sign-in and sessions live on its app page. */
 export function CodexSettings() {
   const { navigate } = useApp()
   const [st, setSt] = useState<CodexStatus | null>(null)

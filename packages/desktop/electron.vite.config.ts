@@ -7,7 +7,7 @@ const here = (p: string) => resolve(fileURLToPath(new URL('.', import.meta.url))
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
-const deps = () => externalizeDepsPlugin({ exclude: ['@boathouse/protocol', 'electron-updater'] })
+const deps = () => externalizeDepsPlugin({ exclude: ['@tabs/protocol', 'electron-updater'] })
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },
@@ -23,6 +23,19 @@ export default defineConfig({
         transformIndexHtml: (html) =>
           html
             .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
+      },
+      {
+        // dev only: the dev server is for the app's own window, at this computer's usual names. Browsers say where a request comes from; tools that send no such header still work.
+        name: 'dev-own-origin',
+        apply: 'serve',
+        configureServer: (server) => {
+          server.middlewares.use((req, res, next) => {
+            const ownName = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host ?? '')
+            if (ownName && ['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'] as string | undefined)) return next()
+            res.statusCode = 403
+            res.end()
+          })
+        },
       },
     ],
     // font-src is 'self' (no data:), so fonts (KaTeX) are never inlined into the CSS

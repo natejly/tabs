@@ -1,4 +1,4 @@
-import type { KeyRule } from '@boathouse/protocol'
+import type { KeyRule } from '@tabs/protocol'
 import { DEFAULT_CHORDS, EXTRA_CHORDS, SCRIPT_COMMAND, chordOf, effective, whenOk } from '../../../shared/keybindings'
 import { isCodeCommand } from '../../../shared/codeChords'
 import { isTypingTarget } from './keynav'

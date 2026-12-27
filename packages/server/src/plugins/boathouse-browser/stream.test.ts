@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -10,6 +10,8 @@ import { setupCommand } from './setup.js'
 import { StreamExtras } from './stream.js'
 import type { Session } from './session.js'
 
+/** A file the route has written whole. */
+const tmp = (body: string): string => { const f = join(mkdtempSync(join(tmpdir(), 'p77-in-')), 'up.tmp'); writeFileSync(f, body); return f }
 function rig(evalValue?: unknown) {
   const calls: { method: string; params: Record<string, unknown> }[] = []
   const sent: unknown[] = []
@@ -44,18 +46,18 @@ test('select: a click on a select sends its options; pick only works after that,
 
 test('chooser: a single-file field takes one file; none without a chooser', async () => {
   const { x, sent } = rig()
-  await assert.rejects(x.stage('a.txt', Buffer.from('x'), true), /No file chooser/)
+  await assert.rejects(x.stage('a.txt', tmp('x'), true), /No file chooser/)
   x.event({ method: 'Page.fileChooserOpened', sessionId: 'S1', params: { backendNodeId: 7, mode: 'selectSingle' } })
   assert.deepEqual(sent[0], { t: 'chooser', open: true, multiple: false })
-  assert.equal(await x.stage('../evil name.txt', Buffer.from('hi'), false), 1)
-  await assert.rejects(x.stage('b.txt', Buffer.from('x'), true), /one file/)
+  assert.equal(await x.stage('../evil name.txt', tmp('hi'), false), 1)
+  await assert.rejects(x.stage('b.txt', tmp('x'), true), /one file/)
 })
 
 test('chooser: last file goes to the input and the name cannot climb out of the folder', async () => {
   const { x, calls } = rig()
   x.event({ method: 'Page.fileChooserOpened', sessionId: 'S1', params: { backendNodeId: 7, mode: 'selectMultiple' } })
-  await x.stage('../a.txt', Buffer.from('A'), false)
-  await x.stage('b.txt', Buffer.from('B'), true)
+  await x.stage('../a.txt', tmp('A'), false)
+  await x.stage('b.txt', tmp('B'), true)
   const set = calls.find((c) => c.method === 'DOM.setFileInputFiles')!
   const files = set.params.files as string[]
   assert.equal(files.length, 2)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ContextBlock, ContextKind } from '@boathouse/protocol'
+import type { ContextBlock, ContextKind } from '@tabs/protocol'
 import { contextReport } from './context.js'
 import { createApp } from './http.js'
 import { NUDGE_AT, branch, compress } from './plugins/ctxtree/tree.js'

@@ -1,5 +1,6 @@
 // Pure rules for window restore, crash reload and the quit prompt (no electron imports).
-import { themeById, THEMES } from '@boathouse/protocol'
+import { themeById, THEMES } from '@tabs/protocol'
+import { redact, redactDeep } from '@tabs/protocol/redact'
 import { t, tn } from '../shared/i18n'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type SavedWindow = Partial<Rect> & { maximized?: boolean; fullScreen?: boolean }
@@ -72,6 +73,35 @@ export function makeQuitGate(mode: () => 'hold' | 'double' = () => 'hold'): (now
 /** What the splash says while the server starts; `step` comes from the server's upgrade-progress file while a database upgrade runs. */
 export const splashText = (step: { step: number; of: number } | null): string => (step ? `Finishing update · step ${step.step} of ${step.of}` : 'Starting Tabs…')
 
-const lastLines = (log: string, n: number): string => log.trimEnd().split('\n').slice(-n).join('\n')
-/** Body of the "Tabs could not start" dialog: the error and the end of server.log. */
-export const startupFailureDetail = (message: string, log: string): string => (log.trim() ? `${message}\n\n${lastLines(log, 12)}` : message)
+const LOG_LINES = 12
+const lastLines = (log: string): string[] => log.trimEnd().split('\n').slice(-LOG_LINES)
+/** One line of server.log as the server's log.ts writes it, or null for plain output. */
+function serverLine(line: string): { ts?: unknown; msg?: unknown; fields?: { source?: unknown; fatal?: unknown } | null } | null {
+  try { const j = JSON.parse(line) as unknown; return j && typeof j === 'object' && !Array.isArray(j) ? j : null } catch { return null }
+}
+/** The last `max` characters of a log, whole lines only: a cut one would miss the start of a key, and the rest of it would not be recognized. */
+export const logTail = (log: string, max = 65_536): string => {
+  if (log.length <= max) return log
+  const cut = log.indexOf('\n', log.length - max - 1)
+  return cut < 0 ? '' : log.slice(cut + 1)
+}
+/** A log with its secrets hidden. A JSON line is also read as values: inside one, quotes are escaped and the text rules miss `\"token\":\"...\"`. */
+export const redactLog = (log: string): string => redact(log.split('\n').map((l) => { const j = serverLine(l); return j ? JSON.stringify(redactDeep(j)) : l }).join('\n'))
+/** ensureServer's error for a server that ends again and again: it does not know why, server.log does. */
+export const KEEPS_EXITING = 'Server keeps exiting during startup (see logs/server.log)'
+/** The message the server ended on, when the last lines of `log` hold one from after `since`: one from an earlier run says nothing about this start. */
+function endedOn(log: string, since: number): string | undefined {
+  const last = lastLines(log).map(serverLine).reverse().find((j) => j?.fields?.source === 'uncaughtException' || j?.fields?.fatal === true)
+  if (typeof last?.msg !== 'string' || !(Date.parse(String(last.ts)) >= since)) return undefined
+  const text = redact(last.msg).trim()
+  return (text.length > 1500 ? `${text.slice(0, 1500)}…` : text) || undefined
+}
+/** Body of the "Tabs could not start its server" dialog: the server's own reason, else the error and the words of the log's last lines (Copy details has the lines themselves). */
+export function startupFailureText(message: string, log: string, since: number): string {
+  const why = message === KEEPS_EXITING && endedOn(log, since)
+  if (why) return why
+  const words = redact(log.split('\n').map((l) => { const j = serverLine(l); return typeof j?.msg === 'string' ? j.msg : l }).join('\n'))
+  return startupFailureDetail(message, logTail(words, 4000) || words.slice(-4000))
+}
+/** The error and the end of server.log, as Copy details copies them. */
+export const startupFailureDetail = (message: string, log: string): string => (log.trim() ? `${message}\n\n${lastLines(log).join('\n')}` : message)

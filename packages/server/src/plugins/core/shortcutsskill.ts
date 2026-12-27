@@ -1,9 +1,9 @@
-import { CHEAT_SHEET, cheatText, keysText } from '@boathouse/protocol'
+import { CHEAT_SHEET, cheatText, keysText } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { grantOnce } from './guide.js'
 
 export const SHORTCUTS_SKILL = 'keyboard-shortcuts'
-const DESCRIPTION = 'The exact keyboard shortcuts of the Boathouse app, for the owner\'s platform. Load it when the owner asks what the shortcut for something is, how to do something from the keyboard, or to see the shortcuts.'
+const DESCRIPTION = 'The exact keyboard shortcuts of the Tabs app, for the owner\'s platform. Load it when the owner asks what the shortcut for something is, how to do something from the keyboard, or to see the shortcuts.'
 
 const both = (keys: string) => keys.split(' / ').map((k) => keysText(k, true)).join(' / ') + ` (Windows and Linux: ${keys.split(' / ').map((k) => keysText(k, false)).join(' / ')})`
 

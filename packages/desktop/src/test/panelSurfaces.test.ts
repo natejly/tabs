@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { canPr, panelSurfaces, surfaceRows, type SurfaceEnv } from '../renderer/src/plugins/claude-code/tab/surfaces'
 import { rememberScroll, scrollOf } from '../renderer/src/plugins/claude-code/tab/fileScroll'
 

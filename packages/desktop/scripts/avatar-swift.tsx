@@ -1,4 +1,4 @@
-// Generates ios/Boathouse/Views/Components/AvatarArt.swift: the desktop avatar parts as SVG fragments, so iOS draws exactly what desktop draws.
+// Generates ios/Tabs/Views/Components/AvatarArt.swift: the desktop avatar parts as SVG fragments, so iOS draws exactly what desktop draws.
 // `pnpm exec tsx --tsconfig tsconfig.web.json scripts/avatar-swift.tsx [out.swift]`. Tables live in avatar-tables.tsx.
 import { writeFileSync } from 'node:fs'
 import { hoodBack, monocleWhite, tables } from './avatar-tables'
@@ -20,5 +20,5 @@ ${t('badges')}
 ${t('backgrounds')}
 ${table('faces', tables.faces)}}
 `
-writeFileSync(process.argv[2] ?? '../../ios/Boathouse/Views/Components/AvatarArt.swift', out)
+writeFileSync(process.argv[2] ?? '../../ios/Tabs/Views/Components/AvatarArt.swift', out)
 console.log(out.length)

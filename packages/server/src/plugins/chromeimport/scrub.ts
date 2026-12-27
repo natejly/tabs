@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { HIDDEN } from '@boathouse/protocol'
+import { HIDDEN } from '@tabs/protocol'
 
 /** Per Bot: SHA-256 of each imported cookie value of 16+ chars, and the lengths seen. No plaintext is kept, so nothing here can leak a value. */
 const sets = new Map<string, { hashes: Set<string>; lens: Set<number> }>()

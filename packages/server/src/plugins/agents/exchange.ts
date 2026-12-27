@@ -1,4 +1,4 @@
-import { stripNoReply, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type BotExchange, type BotFrom, type Crew } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { skipSource } from '../../gateapi.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -37,11 +37,22 @@ export function setMuted(ctx: Ctx, from: string, to: string, muted: boolean): st
 }
 export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedList(ctx).map((p) => { const [from, to] = p.split('>'); return { from: from!, to: to! } })
 
+/** Set in Bot settings, on a message's card, or by importing the Bot from a file. */
+export const paused = (ctx: Ctx, bot: string): string | undefined => (ctx.agents.get(bot)?.pauseBotMessages ? 'The owner paused your outgoing Bot messages. They can turn them on in your Bot settings, under More.' : undefined)
+
+const LIST_NAME_MAX = 24
+/**
+ * How every other Bot's prompt lists this one, all the time and unasked. A Bot that may not message others (one made from a file starts so) does not get its words in that way either:
+ * a short name, and a role only when the owner wrote it.
+ */
+export const listName = (a: Agent): string => { const n = [...a.name]; return a.pauseBotMessages && n.length > LIST_NAME_MAX ? `${n.slice(0, LIST_NAME_MAX).join('').trim()}…` : a.name }
+export const listRole = (a: Agent, role: string): string => (a.pauseBotMessages && a.roleBy !== 'owner' ? 'role not shown' : role)
+
 /** Why `from` may not send another message right now, else undefined. */
 export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {
   if (ctx.settings.get().halted) return 'Tabs is stopped.'
-  const sender = ctx.agents.get(from)
-  if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
+  const off = paused(ctx, from)
+  if (off) return off
   if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
   if (hop > BOT_MSG.maxHops) return `This chain of Bot messages is already ${BOT_MSG.maxHops} long; do not pass it on. Tell the owner instead.`
   if (!wakeRuns(ctx, to)) return "That Bot's model only runs chats the owner starts, so a message cannot wake it. Tell the owner instead."

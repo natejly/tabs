@@ -1,4 +1,4 @@
-import { scrubSecrets, toolLabel, toolNoun, toolWhereText, type EntryBody } from '@boathouse/protocol'
+import { scrubSecrets, toolLabel, toolNoun, toolWhereText, type EntryBody } from '@tabs/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
@@ -68,7 +68,7 @@ function describeRaw(t: Tool): { label: string; preview: string; mono: boolean }
     case 'memory_zoom': return { label: tl('Open memory'), preview: str(i.range), mono: true }
     case 'memory_forget': return { label: tl('Forget summary'), preview: str(i.range), mono: true }
     case 'log_capability_gap': return { label: tl('Logged as improvement idea'), preview: str(i.title), mono: false }
-    case 'routine_create': return { label: tl('Create routine'), preview: `${str(i.name)} (${str(i.cron)})`, mono: false }
+    case 'routine_create': return { label: tl('Create routine'), preview: `${str(i.name)}${str(i.cron) ? ` (${str(i.cron)})` : ''}`, mono: false }
     case 'routine_update': return { label: tl('Update routine'), preview: str(i.name) || str(i.id), mono: false }
     case 'routine_delete': return { label: tl('Delete routine'), preview: str(i.id), mono: true }
     case 'routine_list': return { label: tl('List routines'), preview: '', mono: false }

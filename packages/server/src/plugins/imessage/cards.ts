@@ -1,4 +1,4 @@
-import type { CardModel, CardSpec } from '@boathouse/protocol'
+import type { CardModel, CardSpec } from '@tabs/protocol'
 import type { ThreadData, ThreadsData } from './widgets.js'
 
 // Server-built CardModels for the Messages widgets, mirroring the desktop messages.tsx. Input is the data after widgets.ts `parse`.

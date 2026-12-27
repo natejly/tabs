@@ -8,8 +8,8 @@ import { managedConflict, managedPaths, readManaged, readPlist } from './managed
 const tmp = (body: string): string => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'managed-')), 'x.plist'); fs.writeFileSync(f, body); return f }
 
 test('managedPaths: env override wins, empty turns it off, other platforms have none', () => {
-  assert.deepEqual(managedPaths({ BOATHOUSE_MANAGED_PLIST: '/tmp/a.plist' }, 'darwin', 'me'), ['/tmp/a.plist'])
-  assert.deepEqual(managedPaths({ BOATHOUSE_MANAGED_PLIST: '' }, 'darwin', 'me'), [])
+  assert.deepEqual(managedPaths({ TABS_MANAGED_PLIST: '/tmp/a.plist' }, 'darwin', 'me'), ['/tmp/a.plist'])
+  assert.deepEqual(managedPaths({ TABS_MANAGED_PLIST: '' }, 'darwin', 'me'), [])
   assert.deepEqual(managedPaths({}, 'linux', 'me'), [])
   assert.deepEqual(managedPaths({}, 'darwin', 'me'), ['/Library/Managed Preferences/me/com.natejly.boathouse.plist', '/Library/Managed Preferences/com.natejly.boathouse.plist'])
 })
@@ -41,8 +41,8 @@ test('SettingsStore: managed values override stored ones, put refuses to change 
   const { SettingsStore } = await import('./settings.js')
   const { FakeClaude, makeCtx } = await import('./testutil.js')
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  const prev = process.env.BOATHOUSE_MANAGED_PLIST
-  process.env.BOATHOUSE_MANAGED_PLIST = tmp('{"keepAwake":false,"contrast":120,"notASetting":1,"contrast2":{"x":1},"ManagedByOrganization":"Acme"}')
+  const prev = process.env.TABS_MANAGED_PLIST
+  process.env.TABS_MANAGED_PLIST = tmp('{"keepAwake":false,"contrast":120,"notASetting":1,"contrast2":{"x":1},"ManagedByOrganization":"Acme"}')
   try {
     const s = new SettingsStore(ctx.db)
     assert.equal(s.get().keepAwake, false)
@@ -52,7 +52,7 @@ test('SettingsStore: managed values override stored ones, put refuses to change 
     assert.doesNotThrow(() => s.put({ ...s.get(), confirmDelete: false }, 'owner')) // a whole-object PUT-back echoes the managed values
     assert.equal(s.get().confirmDelete, false)
   } finally {
-    if (prev === undefined) delete process.env.BOATHOUSE_MANAGED_PLIST; else process.env.BOATHOUSE_MANAGED_PLIST = prev
+    if (prev === undefined) delete process.env.TABS_MANAGED_PLIST; else process.env.TABS_MANAGED_PLIST = prev
     cleanup()
   }
 })

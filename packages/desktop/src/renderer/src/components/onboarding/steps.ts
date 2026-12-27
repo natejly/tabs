@@ -1,4 +1,4 @@
-import { ONBOARDING_STEPS, type OnboardingStep } from '@boathouse/protocol'
+import { ONBOARDING_STEPS, type OnboardingStep } from '@tabs/protocol'
 
 /** A saved place on the setup page: `welcome` is the top, `model` the Agents section, the rest a section's id. */
 export type Step = OnboardingStep

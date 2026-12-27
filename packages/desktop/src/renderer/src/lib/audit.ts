@@ -1,4 +1,4 @@
-import type { AuditEvent } from '@boathouse/protocol'
+import type { AuditEvent } from '@tabs/protocol'
 
 // H6: pure helpers for the Activity page.
 export type AuditCategory =

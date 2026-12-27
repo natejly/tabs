@@ -1,4 +1,4 @@
-import type { ModelCapsInfo, ModelOverride } from '@boathouse/protocol'
+import type { ModelCapsInfo, ModelOverride } from '@tabs/protocol'
 import { t } from '../../../shared/i18n'
 
 /** Where a value came from, in words (Dev mode tooltips and Model details). */

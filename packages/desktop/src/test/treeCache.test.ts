@@ -1,4 +1,4 @@
-import type { FileTree } from '@boathouse/protocol'
+import type { FileTree } from '@tabs/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { flushTreeCache, getTree, putTree, resetTreeCache, treeKey } from '../renderer/src/lib/treeCache'

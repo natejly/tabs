@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { parseCsv } from '../../lib/csv'
+import { parseCsv } from '@tabs/protocol/csv'
 import { Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 

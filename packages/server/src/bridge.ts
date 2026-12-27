@@ -3,14 +3,14 @@ import { setMachineLoad } from './machineload.js'
 import { Hono } from 'hono'
 import { clientKey } from './auth.js'
 import { streamSSE } from 'hono/streaming'
-import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
-import type { Agent, AuthorizedBy, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@boathouse/protocol'
+import { UC_HEARTBEAT_MS } from '@tabs/protocol'
+import type { Agent, AuthorizedBy, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@tabs/protocol'
 import { resolveCommands, type Resolved } from './bridgePermission.js'
 import { cloudOf, resolvePlacement, type PlaceOut, type RunMode } from './bridgePlacement.js'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
-import { readFileVia, uploadFileVia, type TransferOpts } from './bridge-transfer.js'
+import { readFileVia, uploadFileVia, type TransferOpts, type UploadSource } from './bridge-transfer.js'
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled within this window
@@ -462,8 +462,8 @@ export class Bridge {
   readFile(machineId: string | undefined, path: string, authorizedBy: AuthorizedBy, o: TransferOpts = {}): Promise<Buffer> {
     return readFileVia(this, machineId, path, authorizedBy, o)
   }
-  /** Write a whole file to a computer; resolves with the daemon's `file` result. */
-  uploadFile(machineId: string | undefined, path: string, content: Buffer, authorizedBy: AuthorizedBy, o: TransferOpts = {}): Promise<ResponseFrame> {
+  /** Write a whole file to a computer (of any size when it can take chunks); resolves with the daemon's `file` result. */
+  uploadFile(machineId: string | undefined, path: string, content: UploadSource, authorizedBy: AuthorizedBy, o: TransferOpts = {}): Promise<ResponseFrame> {
     return uploadFileVia(this, machineId, path, content, authorizedBy, o)
   }
 

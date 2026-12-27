@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, Entry } from '@boathouse/protocol'
-import type { BoxResponse } from '@boathouse/protocol'
+import type { BotFile, Entry } from '@tabs/protocol'
+import type { BoxResponse } from '@tabs/protocol'
 import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -19,7 +19,7 @@ import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
-process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
+process.env.TABS_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
   assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')
@@ -85,13 +85,13 @@ test('zipFiles makes a zip that unzip accepts, with safe names', { skip: !fs.exi
 })
 
 // ---- auto-detect filter ----
-test('keep/offer: ignores dotfiles, caches, node_modules, oversize and other roots; media always, others only on a hand-over message', () => {
+test('keep/offer: ignores dotfiles, caches, node_modules, empty files and other roots; media always, others only on a hand-over message', () => {
   const f = (p: string, size = 10) => ({ path: p, size })
   assert.ok(keep(f('/home/box/report.pdf')))
   assert.ok(keep(f('/tmp/outputs/chart.png')))
   for (const p of ['/home/box/.bashrc', '/home/box/.cache/x.png', '/home/box/proj/node_modules/a/b.md', '/home/box/x/__pycache__/a.csv', '/tmp/scratch.pdf', '/etc/x.pdf', '/home/box/.git/config'])
     assert.ok(!keep(f(p)), p)
-  assert.ok(!keep(f('/home/box/huge.zip', 100 * 1048576 + 1)))
+  assert.ok(keep(f('/home/box/huge.zip', 100 * 1048576 + 1))) // the box hands a big one over itself
   assert.ok(!keep(f('/home/box/empty.pdf', 0)))
   const found = [f('/home/box/report.pdf'), f('/home/box/chart.png'), f('/home/box/run.py'), f('/home/box/.hidden.pdf')]
   assert.deepEqual(offer(found, 'ok').map((x) => x.path), ['/home/box/report.pdf', '/home/box/chart.png'])
@@ -106,10 +106,15 @@ test('scanScript/parseScan: measured on the box clock, NUL-separated records', (
   assert.deepEqual(parseScan('12\t/home/box/a b.pdf\0 7\t/tmp/outputs/c.csv\0junk\0'), [{ size: 12, path: '/home/box/a b.pdf' }, { size: 7, path: '/tmp/outputs/c.csv' }])
 })
 test('readExpanded / uniqueNames', () => {
-  assert.deepEqual(readExpanded('F/home/box/a.md\0', ['/home/box/a.md']), { files: ['/home/box/a.md'], folders: false })
-  assert.equal(readExpanded('F/home/box/d/a.md\0F/home/box/d/b.md\0', ['/home/box/d']).folders, true)
-  assert.throws(() => readExpanded('M/home/box/x\0', []), /does not exist/)
-  assert.throws(() => readExpanded('L/home/box/x\0', []), /symlink/)
+  assert.deepEqual(readExpanded('\0F/home/box/a.md\0', ['/home/box/a.md']), { files: ['/home/box/a.md'], folders: false })
+  assert.equal(readExpanded('\0F/home/box/d/a.md\0F/home/box/d/b.md\0', ['/home/box/d']).folders, true)
+  assert.throws(() => readExpanded('\0M/home/box/x\0', []), /does not exist/)
+  assert.throws(() => readExpanded('\0L/home/box/x\0', []), /symlink/)
+  assert.throws(() => readExpanded('\0F/home/box/d/a.md\0X/home/box/d\0', []), /\/home\/box\/d cannot be read/)
+  // a login shell's words before the list and the rebuild notice after it are not records; anything else that is not one is a file lost, so it is refused
+  assert.deepEqual(readExpanded('Loading\n\0F/home/box/a.md\0\n[notice: this computer will be rebuilt]', ['/home/box/a.md']).files, ['/home/box/a.md'])
+  assert.throws(() => readExpanded('\0F/home/box/a.md\0hi\nF/home/box/b.md\0F/home/box/c.md\0', []), /could not be listed/)
+  assert.throws(() => readExpanded('the profile ended the shell\n', []), /could not be listed/)
   assert.deepEqual(uniqueNames(['a.pdf', 'a.pdf', 'b']), ['a.pdf', 'a (2).pdf', 'b'])
 })
 
@@ -119,7 +124,7 @@ class ScriptBox extends FakeBox {
   execs: string[] = []
   override async exec(_a: string, command: string) {
     this.execs.push(command)
-    const out = command.startsWith('for p in') ? [...this.files.keys()].filter((p) => command.includes(`'${p}'`) || [...command.matchAll(/'([^']+)'/g)].some((m) => p.startsWith(`${m[1]}/`))).map((p) => `F${p}\0`).join('') : ''
+    const out = command.includes('for p in') ? `\0${[...this.files.keys()].filter((p) => command.includes(`'${p}'`) || [...command.matchAll(/'([^']+)'/g)].some((m) => p.startsWith(`${m[1]}/`))).map((p) => `F${p}\0`).join('')}` : ''
     return { output: out, exitCode: 0 }
   }
   override copyOut = async (_a: string, p: string) => {
@@ -195,6 +200,23 @@ test('deliver: files already under ~/files are in the Bot\'s folder on disk: ado
     await assert.rejects(s.run({ paths: ['files/../../etc/passwd'] }), /outside|does not exist|missing/)
   } finally { s.cleanup() }
 })
+test('deliver: a PDF in ~/files too big to read is delivered in place, and the Bot is told it has no preview or text', async () => {
+  const s = setup()
+  try {
+    const dir = filesDir(s.ctx.cfg.dataRoot, { id: s.main.id, shared: false }), abs = path.join(dir, 'atlas.pdf'), size = 100 * 1_048_576 + 1
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(abs, '%PDF-1.7\n'); fs.truncateSync(abs, size) // sparse
+    fs.writeFileSync(path.join(dir, 'doc.pdf'), hello())
+    for (const f of ['atlas.pdf', 'doc.pdf']) s.box.files.set(`/home/box/files/${f}`, Buffer.from('NOT READ'))
+    const ino = fs.statSync(abs).ino
+    const r = await s.run({ paths: ['files/atlas.pdf', 'files/doc.pdf'] })
+    assert.match(r, /^Delivered to the owner: atlas\.pdf \(100\.0 MB\), doc\.pdf/)
+    assert.match(r, /\natlas\.pdf is over 100 MB, too big to read here: it was delivered as it is, in place and unchanged, with no preview and no extracted text\./)
+    assert.equal(r.split('\n').length, 2, 'only the big one has a note')
+    assert.deepEqual(s.cards()[0]!.data.files.map((f: any) => [f.name, f.size, f.kind]), [['atlas.pdf', size, 'other'], ['doc.pdf', hello().length, 'pdf']])
+    assert.deepEqual([fs.statSync(abs).ino, fs.statSync(abs).size], [ino, size])
+  } finally { s.cleanup() }
+})
 test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive', async () => {
   const s = setup()
   try {
@@ -207,16 +229,15 @@ test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive
     assert.equal(s.cards().at(-1)!.data.zipped, true)
   } finally { s.cleanup() }
 })
-test('deliver: 500 MB per call cap and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
+test('deliver: loose files have no total, a zip stops at 500 MB, and outside paths are refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
   const s = setup()
   try {
     const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
     for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
-    // no per-Bot file budget any more: the 500 MB per-call copy cap (box-copy abuse guard) is what stops the third
     const r = await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] })
-    assert.match(r, /Delivered to the owner: a\.bin/)
-    assert.match(r, /Not delivered: c\.bin: Over 500 MB/)
-    assert.equal(s.rows().length, 2)
+    assert.match(r, /^Delivered to the owner: a\.bin \(166\.7 MB\), b\.bin \(166\.7 MB\), c\.bin \(166\.7 MB\)/)
+    assert.doesNotMatch(r, /Not delivered/)
+    assert.equal(s.rows().length, 3)
     await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
     await assert.rejects(s.run({ paths: [] }), /1-50 paths/)
