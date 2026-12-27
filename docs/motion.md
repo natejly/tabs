@@ -12,7 +12,10 @@ Variables live in `packages/desktop/src/renderer/src/motion.css`, which loads af
 - Keyboard changes do not animate (`html[data-input='key']`, `keyDriven()`). The sidebar, the Stage and a tab's page keep their short slide or fade from the keyboard: it shows where a persistent thing went.
 - Nothing moves on first paint (`html[data-still]`, lifted by the first key or click).
 - **Never switch an animation off with `animation: none` under a state that can flip back** (input mode, a data attribute): giving it back replays it. Set `--view-from` / `--view-scale` / `--view-rise` instead.
-- Reduce Motion (the system setting) and Panel animations at 0 (`html[data-motion-off]`) are a full stop: nothing moves or fades. Spinners keep turning.
+- **Coming back replays nothing.** A hidden view is `display: none`, which restarts its animations and `@starting-style` transitions when it returns. As it hides, `markShown` (`components/KeepAlive.tsx`) puts `data-shown` on everything in it that has an entrance, and `motion.css` leaves those still. New entrance inside a chat, page or Stage tab: add its selector to that list, and `:not([data-shown])` to its `@starting-style`.
+- **Nothing waits for focus to appear.** `html.blurred` pauses every animation while another app is in front (a focused web page inside the app does not count). An entrance that starts at opacity 0 would stay invisible, so its selector goes in the exception list in `motion.css`; `src/test/motionCss.test.ts` fails if one is missing.
+- Stepping through find matches or turns jumps, it does not glide: a second press must start from where the first one landed. The row you land on is marked with `flashRow` (`lib/reveal.ts`).
+- Reduce Motion (the system setting) and Panel animations at 0 (`html[data-motion-off]`) are a full stop: nothing moves or fades. Spinners keep turning, and "you landed here" becomes a still outline.
 - A button darkens while held. Only icon-only buttons and Send also shrink, to `--press-scale` (NM-013, G-07). Rows, cards, tiles, tabs, menu items, wide buttons, menu triggers and Bots do not move.
 
 ## Hover and press
@@ -44,7 +47,7 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 | `--dur-release` | 120ms | A held icon button coming back. |
 | `--dur-snap` / `--dur-pop` | 160ms | Scrims, popovers, menus, the command palette, tabs. |
 | `--dur-enter` | 200ms | A sent message, a card, a row, Settings. |
-| `--dur-close` | 120ms | A dialog's dim lifting. |
+| `--dur-close` | 120ms | A dialog's dim lifting, a disclosure closing, a toast leaving. |
 | `--dur-reveal` | 240ms | Content reveals, the Library tile preview. |
 | `--dur-spring` | 280ms | View-transition morphs. |
 | `--dur-panel` / `--dur-exit` | `--panel-ms` (200ms) / 75% of it | Sidebar and Stage, in and out (Settings > Appearance > Panel animations). |
@@ -53,7 +56,7 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 
 | What | Motion | Time |
 | --- | --- | --- |
-| Dialog | Fade and scale from 0.98, centred; closing by pointer fades the dim and an empty card (`fadeAway`) | 200ms in, 120ms out |
+| Dialog, Quick Look | Fade and scale from 0.98, centred; closing by pointer fades the dim and an empty card (`fadeAway`) | 200ms in, 120ms out |
 | Menus and popovers | Fade and scale from 0.96, out of the point of what was clicked (`originFor`); close at once | 160ms |
 | Command palette | Fade and scale from 0.98 (pointer only) | 160ms |
 | Settings, setup | Fade (Settings also scales from 0.985) | 200ms |
@@ -61,7 +64,11 @@ One system for the whole app. Tokens are in `ui/primitives.css`, the shared rule
 | Tab page, chat, page | Fade the first time it shows; going back to one that stayed mounted is instant | 160 to 200ms |
 | Sidebar, Stage | Slide and fade | 200ms in, 150ms out |
 | Sent or arriving message | Rises 6px and fades in | 200ms |
-| Approval card | Rises 6px in; folds away when answered | 200ms |
+| Approval card | Rises 6px in. Answered, it keeps its look and folds away as one piece, with the gap under it (`lib/leavingCards.ts`); so do suggestions, choices and messages held before sending | 200ms |
+| Disclosure (`.collapse`) | Rows open and close with a fade | 160ms in, 120ms out |
+| Toast | Slides in; a long one grows; fades out | 198ms, 300ms to grow, 120ms out |
+| Jump to latest, page chips, Reload and Stop | Fade in, no movement | 160 to 200ms |
+| Full view's chat window | Grows out of its tab and back (`clip-path`); clicked again part way, it turns round from where it is | 240ms in, 160ms out |
 | Routines list | New row fades in, the rest slide (`useRowMotion`) | 200ms |
 | Sidebar Bot added | Rises 6px | 240ms |
 | Switch | The knob slides | 100ms |
