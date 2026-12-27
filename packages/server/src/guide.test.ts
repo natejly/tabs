@@ -6,7 +6,7 @@ import { recover } from './ctx.js'
 import { migrateGuide, GUIDE_SKILL, guideSkill, guideText } from './plugins/core/guide.js'
 import core from './plugins/core/index.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 const commandsSrc = fs.readFileSync(new URL('../../desktop/src/renderer/src/lib/commands.ts', import.meta.url), 'utf8')
 
@@ -52,6 +52,26 @@ test('the guide skill holds every section once, each in reach by its title, and 
   assert.deepEqual(ctx.skills.get(GUIDE_SKILL)!.files, ['SKILL.md', ...Object.keys(files)].sort())
   assert.equal(fs.readFileSync(`${ctx.skills.dir(GUIDE_SKILL)}/vault.md`, 'utf8'), files['vault.md'])
   cleanup()
+})
+
+test('a Bot on the default tool search can read a section straight after the skill, with no search or load step', async () => {
+  const claude = new FakeClaude([[toolUse('g1', 'skill', { name: GUIDE_SKILL })], [toolUse('g2', 'skill_file', { name: GUIDE_SKILL, path: 'vault.md' })], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the product default (makeCtx turns it off)
+    const id = ctx.agents.ensureMain().id
+    migrateGuide(ctx)
+    for (const provider of ['anthropic', 'openai', 'claude-cli'] as const) {
+      const snap = buildSnapshot(ctx, ctx.agents.get(id)!, { provider })
+      const names = snap.params.map((p) => (p as { name?: string }).name)
+      assert.ok(names.includes('load_tools') || names.includes('tool_search'), `${provider}: some tools wait behind a search`)
+      for (const n of ['skill', 'skill_file']) assert.ok(names.includes(n), `${provider}: ${n} is not offered`)
+    }
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'How do I use the vault?' })
+    await ctx.loop.idle(id)
+    const b = ctx.tx.toolCall('g2')?.body
+    assert.equal(b?.kind === 'tool_call' && b.output, guideSkill().files['vault.md'])
+  } finally { cleanup() }
 })
 
 test('a built-in skill that cannot be installed does not cost a new Bot the others', async () => {

@@ -39,7 +39,7 @@ const core: PluginManifest = {
   version: '1.0.0',
   description: 'Plan, conversation search, skills and suggestions',
   tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, submitPlan, ...reactTools, ...ctxTools],
-  hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
+  hot: ['todo_write', 'output_read', 'skill', 'skill_file', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
   connectPrompt: offerConnect,
   turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
