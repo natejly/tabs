@@ -41,5 +41,6 @@ const Run: FC<WidgetProps> = ({ data, state, act }) => {
 }
 // The steps stay readable once the run is over.
 ;(Run as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+;(Run as FC<WidgetProps> & { ownNote?: (state: string, data: unknown) => boolean }).ownNote = (_state, data) => (data as Partial<ScreenAgentRun> | null)?.status !== 'running' // the chip already says how it ended
 
 export const renderers: Record<string, FC<WidgetProps>> = { 'screenagent.run': Run }

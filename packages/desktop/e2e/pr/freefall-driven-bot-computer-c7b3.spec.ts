@@ -60,6 +60,7 @@ test('Screen agent is off by default, turns on in Labs, and /screenagent posts a
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card).toContainText('e2e ff press the button') // the task as typed, not the model's paraphrase
     await expect(card).toContainText('The computer is off', { timeout: 30_000 })
+    await expect(chat.getByText('The computer is off', { exact: true })).toHaveCount(1) // said once, on the card
     await expect(card.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
     await expect(chat.getByRole('button', { name: 'Start the computer' })).toHaveCount(1) // the owner's way to go on
     await page.screenshot({ path: info.outputPath('run.png') })
