@@ -203,8 +203,8 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
-    const next = tabLefts(el), r = (el.parentElement ?? el).getBoundingClientRect()
-    // The strip's room moved or resized (the divider, the sidebar, the window): the tabs ride along. A slide here would restart at every step of a drag.
+    const next = tabLefts(el), r = (el.closest('.tr-stage') ?? el).getBoundingClientRect() // the row's column, not the strip: Back and Forward coming or going resize the strip alone
+    // The column moved or resized (the divider, the sidebar, the window): the tabs ride along. A slide here would restart at every step of a drag.
     const rode = Math.abs(r.left - room.current.left) >= 0.5 || Math.abs(r.width - room.current.width) >= 0.5
     if (!rode) playFlip(el, flipDeltas(lefts.current, next))
     lefts.current = next; room.current = { left: r.left, width: r.width }
