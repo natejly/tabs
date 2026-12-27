@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { AttachmentRef, ImageInput, UploadKind, WebPageRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { assertUnder, BOX_FILES, filesDir } from './paths.js'
+import { BOX_FILES, filesDir, held } from './paths.js'
 import { HttpError, uid } from '../../util.js'
 import { assertRoom, blobPath, commitBlob, discardStaged, putBlob, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { detectKind, type Detected } from '../../uploads/detect.js'
@@ -52,8 +52,7 @@ export function materialize(ctx: Ctx, a: Attachment): string | undefined {
     const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
     if (!src && !a.text) return undefined
     fs.mkdirSync(dir, { recursive: true })
-    assertUnder(root, dir)
-    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(dst, a.text, { flag: 'wx' })
+    held(dst, root, (p) => { if (src) fs.copyFileSync(src, p, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(p, a.text, { flag: 'wx' }) })
     return dst
   } catch { return undefined }
 }

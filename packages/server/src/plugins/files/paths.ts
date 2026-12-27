@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { inFolder, openRegular } from '../../regularfile.js'
 
 /**
  * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
@@ -118,20 +119,32 @@ export function assertUnder(root: string, dir: string): void {
   if (d !== r && !d.startsWith(r + path.sep)) throw new Error('Refusing to touch anything outside the files folder')
 }
 
+/** The files folder `abs` is in, by its spelling (see filesDir). */
+const filesRootOf = (abs: string): string | undefined => {
+  const s = abs.split(path.sep), i = s.findIndex((x, n) => (x === BOT_DIR || x === SHARED_DIR) && ID.test(s[n + 1] ?? '') && s[n + 2] === 'files')
+  return i > 0 && s.length > i + 3 ? s.slice(0, i + 3).join(path.sep) : undefined
+}
+/** `abs` with the files folder it is in spelled as its real path. What is above that folder is ours; below it the box can change any name at any time, so no name there is resolved. */
+function placed(abs: string, root = filesRootOf(abs)): string {
+  if (!root || !inside(root, abs)) throw new Error('Refusing to touch anything outside the files folder')
+  return path.join(fs.realpathSync.native(root), path.relative(root, abs))
+}
+
+/** Runs `f` with a name for `abs` (in the files folder `root`) that keeps meaning this name in this very folder, also when a folder above it is replaced meanwhile. */
+export function held<T>(abs: string, root: string, f: (p: string) => T): T {
+  const at = placed(abs, root)
+  return inFolder(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
+}
+
 /**
- * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
- * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
+ * Read a regular file the Bot's box could have swapped: never follows a link at the end or in a folder above it, never blocks on a fifo,
+ * and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those, and for a path that is in no files folder.
+ * `root`: the folder no link may be below, when it is not the files folder `abs` spells.
  */
 export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
   let fd: number | undefined
   try {
-    fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
-    const st = fs.fstatSync(fd)
-    if (!st.isFile() || st.size > max) return undefined
-    if (root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
-      const real = fs.realpathSync.native(abs), r = fs.realpathSync.native(root), at = fs.lstatSync(real)
-      if (!real.startsWith(r + path.sep) || at.ino !== st.ino || at.dev !== st.dev) return undefined
-    }
-    return fs.readFileSync(fd)
+    fd = openRegular(placed(abs, root), fs.constants.O_RDONLY, { hardLinks: true })
+    return fs.fstatSync(fd).size > max ? undefined : fs.readFileSync(fd)
   } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
 }

@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
-import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, held, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { readBlob } from '../../uploads/blobs.js'
 
@@ -57,14 +57,17 @@ const cached = (key: string, load: () => string): string => {
   return v
 }
 
-/** Write via a temp file and rename. `root` (the files folder) makes it re-check, right before writing, that the parent still really is inside it. */
+/** Write via a temp file and rename. With `root` (the files folder) both happen in the one folder that was there when it began, never through a link. */
 export const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
-  if (root) assertUnder(root, path.dirname(abs))
+  if (root) return held(abs, root, (p) => atomicWrite(p, data))
   const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
   try { fs.writeFileSync(tmp, data, { flag: 'wx' }); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
 }
 /** JSON from a file the Bot's box may have replaced: never followed through a link, never a fifo. */
-const readJson = <T>(f: string): T | undefined => { try { return JSON.parse(readFileSafe(f, 8_000_000)!.toString('utf8')) as T } catch { return undefined } }
+const readJson = <T>(f: string, root?: string): T | undefined => { try { return JSON.parse(readFileSafe(f, 8_000_000, root)!.toString('utf8')) as T } catch { return undefined } }
+/** Rename and remove in the files folder `root`, by the folders that are there now (see `held`). A missing one is nothing to remove. */
+const moveHeld = (root: string, a: string, b: string): void => held(a, root, (x) => held(b, root, (y) => fs.renameSync(x, y)))
+const rmHeld = (root: string, abs: string): void => { try { held(abs, root, (p) => fs.rmSync(p, { recursive: true, force: true })) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e } }
 const strip = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 const rmEmptyDirs = (root: string, from: string): void => {
   for (let d = from; d !== root && d.startsWith(root); d = path.dirname(d)) { try { fs.rmdirSync(d) } catch { return } }
@@ -137,7 +140,7 @@ export class FileStore {
     let o = this.owners.get(k)
     if (o) return o
     const idx = indexFile(this.root, ref)
-    const raw = readJson<{ entries?: Entry[]; trash?: Record<string, TrashRec> }>(idx)
+    const raw = readJson<{ entries?: Entry[]; trash?: Record<string, TrashRec> }>(idx, path.dirname(idx))
     if (!raw && !create && !fs.existsSync(filesDir(this.root, ref))) return undefined
     o = new Owner(ref, ownerDir(this.root, ref), filesDir(this.root, ref), idx)
     if (!raw && fs.existsSync(idx)) fs.renameSync(idx, `${idx}.bad-${Date.now()}`) // unreadable: start over, the folder is adopted again
@@ -275,8 +278,8 @@ export class FileStore {
       if (f.blobId) {
         if (prev && !prev.blobId && prev.kind !== 'other') { // text replaced by an upload of the same name: the text file and its history go
           const a = this.fastAbs(o, prev.path)
-          if (a) fs.rmSync(a, { force: true })
-          fs.rmSync(o.hist(prev.path), { recursive: true, force: true })
+          if (a) rmHeld(o.files, a)
+          rmHeld(o.files, o.hist(prev.path))
         }
         const dir = path.join(this.root, 'blobtext'), t = path.join(dir, `${f.blobId}.txt`)
         if (f.text && !fs.existsSync(t)) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); atomicWrite(t, f.text) }
@@ -315,8 +318,7 @@ export class FileStore {
     if (a) {
       const r = resolveIn(o.files, to, true)
       const dest = path.join(path.dirname(r.abs), baseName(to))
-      assertUnder(o.files, path.dirname(dest))
-      if (a !== dest) fs.renameSync(a, dest)
+      if (a !== dest) moveHeld(o.files, a, dest)
       rmEmptyDirs(o.files, path.dirname(a))
     }
     this.moveHist(o, from, to)
@@ -326,8 +328,8 @@ export class FileStore {
     if (!fs.existsSync(h) || from === to) return
     const dest = o.hist(to)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
-    if (foldKey(from) !== foldKey(to)) fs.rmSync(dest, { recursive: true, force: true })
-    fs.renameSync(h, dest)
+    if (foldKey(from) !== foldKey(to)) rmHeld(o.files, dest)
+    moveHeld(o.files, h, dest)
     rmEmptyDirs(path.join(o.files, '.history'), path.dirname(h))
   }
   /** A file changing owner (a section's files moving to a Bot): content and history go along, the old copy goes. Returns the new entry. */
@@ -341,11 +343,11 @@ export class FileStore {
       const body = readFileSafe(src)
       if (!body) throw new Error(`"${e.path}" is not a plain file any more`)
       atomicWrite(dest, body, to.files)
-      fs.rmSync(src, { force: true })
+      rmHeld(from.files, src)
       rmEmptyDirs(from.files, path.dirname(src))
     }
     const h = from.hist(e.path)
-    if (fs.existsSync(h)) { fs.mkdirSync(path.dirname(to.hist(rel)), { recursive: true }); fs.cpSync(h, to.hist(rel), { recursive: true }); fs.rmSync(h, { recursive: true, force: true }) }
+    if (fs.existsSync(h)) { fs.mkdirSync(path.dirname(to.hist(rel)), { recursive: true }); held(h, from.files, (a) => held(to.hist(rel), to.files, (b) => fs.cpSync(a, b, { recursive: true }))); rmHeld(from.files, h) }
     from.drop(e.id)
     from.save()
     const next: Entry = { ...e, path: rel }
@@ -432,7 +434,7 @@ export class FileStore {
         atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), s[0].files)
         return true
       },
-      delByAgent: (fileId: string): void => { const s = split(`${fileId}:0`); if (s) fs.rmSync(s[0].hist(s[1].path), { recursive: true, force: true }) },
+      delByAgent: (fileId: string): void => { const s = split(`${fileId}:0`); if (s) rmHeld(s[0].files, s[0].hist(s[1].path)) },
     }
   }
 
@@ -453,13 +455,13 @@ export class FileStore {
       o.save() // the record first: a crash after this leaves the file in place and a record without a folder, which is ignored
       fs.rmSync(t, { recursive: true, force: true })
       fs.mkdirSync(t, { recursive: true, mode: 0o755 })
-      if (abs) fs.renameSync(abs, path.join(t, 'data'))
+      if (abs) moveHeld(o.files, abs, path.join(t, 'data'))
       const h = o.hist(e.path)
-      if (fs.existsSync(h)) fs.renameSync(h, path.join(t, 'history'))
+      if (fs.existsSync(h)) moveHeld(o.files, h, path.join(t, 'history'))
     } else {
       o.trashRecs.delete(id)
-      if (abs) fs.rmSync(abs, { force: true })
-      fs.rmSync(o.hist(e.path), { recursive: true, force: true })
+      if (abs) rmHeld(o.files, abs)
+      rmHeld(o.files, o.hist(e.path))
       fs.rmSync(path.join(o.trashDir, id), { recursive: true, force: true })
     }
     if (abs) rmEmptyDirs(o.files, path.dirname(abs))
@@ -518,13 +520,12 @@ export class FileStore {
     const data = path.join(t, 'data')
     if (fs.lstatSync(data, { throwIfNoEntry: false })?.isFile()) {
       const dest = resolveIn(o.files, rel, true).abs
-      assertUnder(o.files, path.dirname(dest))
-      fs.renameSync(data, dest)
+      moveHeld(o.files, data, dest)
       const st = fs.statSync(dest)
       e.mt = st.mtimeMs; e.size = st.size
     }
     const hist = path.join(t, 'history')
-    if (fs.lstatSync(hist, { throwIfNoEntry: false })?.isDirectory()) { fs.mkdirSync(path.dirname(o.hist(rel)), { recursive: true }); fs.renameSync(hist, o.hist(rel)) }
+    if (fs.lstatSync(hist, { throwIfNoEntry: false })?.isDirectory()) { fs.mkdirSync(path.dirname(o.hist(rel)), { recursive: true }); moveHeld(o.files, hist, o.hist(rel)) }
     fs.rmSync(t, { recursive: true, force: true })
     o.trashRecs.delete(tid)
     o.add(e)
@@ -662,9 +663,9 @@ export class FileStore {
         fs.rmSync(t, { recursive: true, force: true })
         fs.mkdirSync(t, { recursive: true })
         atomicWrite(path.join(t, 'data'), snapshot, o.files)
-        fs.renameSync(o.hist(g.path), path.join(t, 'history'))
+        moveHeld(o.files, o.hist(g.path), path.join(t, 'history'))
         o.trashRecs.set(g.id, { entry: g, deletedAt: now })
-      } else fs.rmSync(o.hist(g.path), { recursive: true, force: true })
+      } else rmHeld(o.files, o.hist(g.path))
       o.drop(g.id); this.byId.delete(g.id)
       out.push({ type: 'deleted', id: g.id, path: g.path })
     }

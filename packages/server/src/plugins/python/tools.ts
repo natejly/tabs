@@ -7,7 +7,7 @@ import { COPY_FILE_MAX } from '../computer/docker.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
-import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
+import { cleanSegment, filesDir, held, readFileSafe, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 
@@ -43,7 +43,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).t
  * write there, and a link would let it reach the original. Paths go through resolveIn (links, `..`, dot folders refused). A name already
  * taken gets a numeric suffix. Returns what landed where, and the bytes (so inputs never count against the output cap).
  */
-function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]): { lines: string[]; bytes: number } {
+export function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]): { lines: string[]; bytes: number } {
   const ref = { id: c.t.agent.id, shared: false }, inDir = path.join(outDir, IN), lines: string[] = []
   let bytes = 0
   if (!items.length) return { lines, bytes }
@@ -71,8 +71,10 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
     for (let n = 2; fs.lstatSync(path.join(inDir, dst), { throwIfNoEntry: false }); n++) dst = `${stem} (${n})${ext}`
     const size = fs.statSync(src).size
     if (size > COPY_FILE_MAX || bytes + size > OUT_CAP) throw new Error(`${item} is too large to pass in (inputs total at most ${kb(OUT_CAP)}, each at most ${kb(COPY_FILE_MAX)})`)
-    fs.copyFileSync(src, path.join(inDir, dst), fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL)
-    bytes += size
+    const data = readFileSafe(src, COPY_FILE_MAX)
+    if (!data) throw new Error(`${item} changed while it was read`)
+    held(path.join(inDir, dst), files, (p) => fs.writeFileSync(p, data, { flag: 'wx' }))
+    bytes += data.length
     lines.push(`${IN}/${dst} (from ${from})`)
   }
   return { lines, bytes }

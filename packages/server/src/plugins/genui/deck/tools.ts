@@ -143,7 +143,7 @@ const view: ToolDef = {
     const mediaType = /\.png$/i.test(d.abs) ? 'image/png' : /\.jpe?g$/i.test(d.abs) ? 'image/jpeg' : undefined
     if (!mediaType) throw new Error('Only .png, .jpg and .jpeg files can be viewed')
     if (!c.attach) throw new Error('Images cannot be shown in this context')
-    const buf = readFileSafe(d.abs, MAX_IMAGE)
+    const buf = readFileSafe(d.abs, MAX_IMAGE, d.files)
     if (!buf) throw new Error(`${d.rel} cannot be read (missing, not a plain file, or over 5 MB)`)
     const magic = mediaType === 'image/png' ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8, 0xff]
     if (!magic.every((b, k) => buf[k] === b)) throw new Error(`${d.rel} is not a real ${mediaType === 'image/png' ? 'PNG' : 'JPEG'} image`)
