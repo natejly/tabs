@@ -26,8 +26,8 @@ function save(c: FolderChoice, home: string): void {
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
 const same = (a: string, b: string): boolean => real(a) === real(b)
 const without = (list: string[] | undefined, ...drop: string[]): string[] => (list ?? []).filter((d) => !drop.some((x) => same(x, d)))
-/** An error on its way into a sentence that already says Tabs could not open the folder. */
-const reason = (e: unknown): string => errMsg(e).replace(/^Tabs did not start: /, '')
+/** An error on its way into a sentence that already says Tabs could not open the folder, without openDb's advice for a start that has nothing else to open. */
+const reason = (e: unknown): string => errMsg(e).replace(/^Tabs did not start: /, '').replace(/ If you have a good copy, .*$/s, '')
 const GONE = 'there is no Tabs data in it now. If it is on another drive, that drive may not be connected.'
 
 export interface FolderState {

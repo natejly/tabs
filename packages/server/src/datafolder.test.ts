@@ -132,7 +132,7 @@ describe('when it cannot be opened, the data used before is', () => {
     const h = home(), was = print(h.own)
     await h.ask(h.other)
     fs.writeFileSync(path.join(h.other, 'server.db'), 'junk '.repeat(4000))
-    await stays(h, /^its database is damaged/)
+    await stays(h, /^its database is damaged and there is no usable copy to restore\. The damaged file is kept at [^ ]+$/)
     assert.deepEqual(print(h.own), was)
   })
   test('it is gone', async () => {

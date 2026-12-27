@@ -71,6 +71,8 @@ test('back up, restore, use it, and go back: chats, a file and a routine each ti
     assert.equal(await s.bytes(file), PNG)
     const f = await s.folder()
     assert.deepEqual([f.root, f.next, f.failed, f.others], [dest, undefined, undefined, [{ root: s.own, used: true }]])
+    const { label } = (await s.api('GET', '/api/recovery/service')).body
+    assert.ok(label.includes(dataRootId(s.own)), `one background service, whichever folder is used: ${label}`)
     assert.ok((await s.events({ agentId: bot, since: seen }, (e) => e.event === 'resync', 3000)).some((e) => e.event === 'resync'))
     await s.tell(bot, 'on the backup')
     await s.restart('SIGTERM')
