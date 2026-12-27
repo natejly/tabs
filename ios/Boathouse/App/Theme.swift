@@ -116,13 +116,13 @@ extension View {
 
 // MARK: - Motion (desktop packages/desktop/src/renderer/src/motion.css and styles.css)
 
-/// Desktop motion tokens. Chat motion reads only these, so a change on desktop is a change here.
+/// Desktop motion tokens; every animation in the app reads these. The desktop's iosMotion.test.ts fails when a number here and the desktop's drift apart.
 /// Reduce Motion: desktop's `prefers-reduced-motion` rule drops every animation and transition, so `Motion.run` and `Entrance` apply changes at once.
 enum Motion {
-    /// Seconds. --dur-hover, --dur-snap (disclosures, chevrons), --dur-spring (message and card entrances), --dur-reveal (an answered approval).
-    static let hover = 0.14, snap = 0.16, spring = 0.28, reveal = 0.24
-    /// .status-flip: a new status word flips in.
-    static let statusFlip = 0.12
+    /// Seconds. --dur-hover, --dur-snap (disclosures, chevrons), --dur-enter (messages and cards arriving), --dur-spring (the glide after a send), --dur-reveal (an answered approval).
+    static let hover = 0.10, snap = 0.16, enter = 0.20, spring = 0.28, reveal = 0.24
+    /// .status-flip: a new status word flips in (--dur-hover).
+    static let statusFlip = 0.10
     /// .shimmer: one sweep of the status text.
     static let shimmerPeriod = 2.0
     /// .typing-bubble i: one dot cycle, and each later dot's delay.
@@ -133,13 +133,11 @@ enum Motion {
     static let rowStagger = 0.03, rowStaggerCap = 5
 
     /// Points. msg-rise, card-rise, row-in; tick-pop's starting scale.
-    static let msgRise: CGFloat = 10, cardRise: CGFloat = 6, rowRise: CGFloat = 4
+    static let msgRise: CGFloat = 6, cardRise: CGFloat = 6, rowRise: CGFloat = 4
     static let tickScale: CGFloat = 0.94
 
-    /// --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
-    static func easeOut(_ d: Double) -> Animation { .timingCurve(0.2, 0.8, 0.2, 1, duration: d) }
-    /// CSS `ease-out` keyword: cubic-bezier(0, 0, 0.58, 1).
-    static func cssEaseOut(_ d: Double) -> Animation { .timingCurve(0, 0, 0.58, 1, duration: d) }
+    /// --ease-out: cubic-bezier(0.23, 1, 0.32, 1).
+    static func easeOut(_ d: Double) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: d) }
     /// --spring-snappy: damped spring, zeta 0.85 (0.6% overshoot), sampled exactly as desktop's linear().
     static func snappy(_ d: Double) -> Animation { Animation(SampledCurve(samples: snappySamples, duration: d)) }
     /// --spring-bouncy: damped spring, zeta 0.7 (4.6% overshoot).

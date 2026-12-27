@@ -732,6 +732,7 @@ public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var
 public struct RoutineRun: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var startedAt: Double
+    public var endedAt: Double?
     public var status: String
     public var summary: String?
 }

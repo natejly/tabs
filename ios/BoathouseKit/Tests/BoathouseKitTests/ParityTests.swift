@@ -60,6 +60,7 @@ final class ParityTests: XCTestCase {
     func testRunNowFollowsTheRunItStarted() throws {
         let runs = try dec([RoutineRun].self, #"[{"id":"new","startedAt":9,"endedAt":10,"status":"failed","summary":"No plan"},{"id":"old","startedAt":1,"status":"ok"}]"#)
         XCTAssertEqual(RoutineText.started(runs, known: ["old"])?.id, "new")
+        XCTAssertEqual(RoutineText.started(runs, known: [])?.id, "old", "newest first: the oldest new run is the tap's, a later one is the schedule's or a webhook's")
         XCTAssertNil(RoutineText.started(runs, known: ["old", "new"]))
         XCTAssertEqual(RoutineText.finished(runs[0]), "Failed: No plan")
         XCTAssertEqual(RoutineText.finished(runs[1]), "Done")
