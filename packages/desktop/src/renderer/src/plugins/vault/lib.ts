@@ -13,6 +13,9 @@ export const fieldsBody = (v: Record<string, string>): Record<string, string> | 
   const o = Object.fromEntries(Object.entries(v).filter(([, x]) => x))
   return Object.keys(o).length ? o : null
 }
+/** Labels of the saved fields that replacing a login, card or contact would remove, because their inputs are blank. */
+export const blankFields = (s: Pick<SecretRow, 'kind' | 'fields'> | undefined, kind: SecretKind, typed: Record<string, string>): string[] =>
+  s?.kind === kind ? (KIND_FIELDS[kind] ?? []).filter((d) => s.fields?.includes(d.key) && !typed[d.key]).map((d) => d.label) : []
 
 export interface SecretRow {
   id: string; name: string; kind: SecretKind; hint: string; source?: 'local' | 'op'; ref?: string; provider?: string; fields?: string[]; tools: string[]; sites: string[]; note: string
@@ -44,10 +47,17 @@ export function showFor(set: (v: string | null) => void, value: string, ms = REV
 }
 
 /** One Access log row from GET /api/vault/log. Names only, never values. */
-export interface LogRow { id: string; ts: number; kind: string; agentName?: string; name?: string; tool?: string; host?: string; field?: string; authorizedBy?: string }
-const LOG_VERB: Record<string, string> = { vault_use: 'used', vault_save: 'saved', vault_delete: 'deleted', vault_reveal: 'revealed', vault_touchid_enroll: 'set up Touch ID' }
+export interface LogRow { id: string; ts: number; kind: string; agentName?: string; name?: string; tool?: string; host?: string; field?: string; authorizedBy?: string; count?: number }
+const LOG_VERB: Record<string, string> = { vault_use: 'used', vault_save: 'saved', vault_import: 'imported', vault_delete: 'deleted', vault_reveal: 'revealed', vault_touchid_enroll: 'set up Touch ID' }
 /** "Used github (password) with vault_fill on github.com" */
 export function logLine(r: LogRow): string {
-  const what = r.name ? ` ${r.name}${r.field ? ` (${r.field})` : ''}` : ''
+  const what = r.name ? ` ${r.name}${r.field ? ` (${r.field})` : ''}` : r.count ? ` ${r.count} login${r.count === 1 ? '' : 's'}` : ''
   return `${LOG_VERB[r.kind] ?? r.kind.replace('vault_', '')}${what}${r.tool ? ` with ${r.tool}` : ''}${r.host ? ` on ${r.host}` : ''}`.replace(/^./, (c) => c.toUpperCase())
 }
+
+/** What POST /api/vault/import/preview found in a password manager's CSV. Sites, names, usernames and counts, never a password. `common`: the password could turn up in ordinary text. `clash`: the file has another password for this account. `coded`: the password holds an HTML code (&amp;), which LastPass can write in place of &. */
+export interface CsvPreview { logins: { i: number; sites: string[]; name: string; username: string; common?: true; clash?: true; coded?: true }[]; duplicates: number; changed: string[]; skipped: number; archived: number; room: number; guessed?: true }
+/** What starts ticked: everything new when it fits, except a password that would hide ordinary text in chats, one that may be written wrong, and an account with two passwords. Nothing when it does not fit: the owner picks. */
+export const firstPicks = (p: CsvPreview): Set<number> => new Set(p.logins.length > p.room ? [] : p.logins.filter((l) => !l.common && !l.clash && !l.coded).map((l) => l.i))
+/** Whether two of these logins are for one site, so only their names tell a Bot which is which. */
+export const shareSite = (l: { sites: string[] }[]): boolean => { const all = l.flatMap((x) => x.sites); return new Set(all).size < all.length }

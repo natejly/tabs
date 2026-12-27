@@ -56,6 +56,17 @@ test('a run that saved everything, or one an older server recorded, shows nothin
   await expect(sec.getByRole('status').filter({ hasText: 'Backup finished.' })).toBeVisible()
 })
 
+test('an ok run with something to say is marked as a warning, with the files it left out below when there are any', async ({ page }, info) => {
+  const message = 'The vault key could not be read from the Keychain, so this backup cannot open saved passwords, cards and keys on another computer. Unlock the Keychain, then back up again.'
+  const sec = await backups(page, { local: { at: now - 60_000, status: 'ok', message }, external: { at: now - 60_000, status: 'ok', message, skipped: 1, left: [{ path: 'files/movie.mp4', why: 'large' }] } })
+  await expect(sec.locator('.badge.warn', { hasText: 'ok' })).toHaveCount(2)
+  await expect(sec.locator('.badge.ok')).toHaveCount(0)
+  await expect(sec.getByText(message)).toHaveCount(2)
+  await expect(sec.getByText('1 file left out', { exact: true })).toBeVisible()
+  await expect(sec.getByRole('listitem').filter({ hasText: 'movie.mp4' })).toHaveText('files/movie.mp4 over 2 GB')
+  await shot(page, info, 'message-and-left-out')
+})
+
 test('Back up now with a damaged database says so instead of "Backup finished."', async ({ page }, info) => {
   const failed = { at: now, status: 'error', message: DAMAGED }
   const sec = await backups(page, { local: { at: now - 60_000, status: 'ok' } }, { local: failed, external: failed })

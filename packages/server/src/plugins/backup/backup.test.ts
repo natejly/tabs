@@ -8,9 +8,10 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
-import { keychain, sealedKeys, seal, type KeyStore } from './crypto.js'
-import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
-import { backupStale, deps, leftOutWhy, sweepStaleTmp, tick } from './index.js'
+import { keychain, sealedKeys, seal, unseal, type KeyStore } from './crypto.js'
+import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, SECRETS_ENTRY, snapshots } from './engine.js'
+import { backupStale, deps, leftOutWhy, snapshotNeeds, sweepStaleTmp, tick } from './index.js'
+import type { PluginManifest } from '../types.js'
 
 disk.free = () => Infinity // a nearly-full dev machine must not skip the scheduler tests
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
@@ -679,4 +680,131 @@ test('a missing `security` binary rejects with a plain message and never an unha
     await new Promise((r) => setTimeout(r, 50)) // a stdin 'error' would arrive on a later tick
     assert.deepEqual(crashed, [])
   } finally { process.off('uncaughtException', onErr); process.env.PATH = oldPath; fs.rmSync(empty, { recursive: true, force: true }) }
+})
+
+const SECRET = 'KEPT-OUTSIDE-THE-FOLDER-7hQ2'
+/** Two plugins with the hook pair, and what each was handed on restore. */
+function keepers(ctx: ReturnType<typeof makeCtx>['ctx'], read: () => Record<string, string> | undefined = () => ({ token: SECRET })) {
+  const got: Record<string, { root: string; values?: Record<string, string> }> = {}
+  const mk = (id: string, own: Partial<PluginManifest>): PluginManifest => ({
+    id, name: `Name of ${id}`, icon: 'key', version: '1.0.0', description: 'test', tools: [], hot: [], outbound: [], defaultEnabled: false, hidden: true,
+    restoreSecrets: async (_c, root, values) => { got[id] = { root, ...(values && { values }) }; return values ? undefined : `${id} will not open` }, ...own,
+  })
+  ctx.plugins.register(mk('keeper', { backupSecrets: async () => read() }))
+  ctx.plugins.register(mk('nosy', {})) // asks for values on restore but never kept any
+  return got
+}
+
+test('what plugins keep outside the folder travels sealed, goes back only to its own plugin, and an older Tabs reads the snapshot as before', async () => {
+  const s = setup()
+  try {
+    const got = keepers(s.ctx)
+    await s.enable({ mode: 'passphrase', passphrase: 'a passphrase to keep', keep: 1 })
+    await s.call('POST', '/run', {}); await sleep()
+    const run = (await s.call('POST', '/run', {})).json.lastRuns.local // the second one pushed the first out, and its sealed object with it
+    assert.equal(run.status, 'ok', JSON.stringify(run))
+    assert.equal(run.message, undefined)
+    const key = s.map.get(`${s.mid}.passphrase`)!
+    const id = snapshots(s.local)[0]!
+    const entries = readSnapshot(s.local, key, id)
+    assert.equal(entries.filter((e) => e.path === SECRETS_ENTRY).length, 1)
+    assert.equal(run.files, entries.length - 1, 'it is not one of the owner\'s files')
+    assert.equal((await s.call('POST', '/verify', {})).json.ok, true)
+    // The cloud copy goes by this list, so the object is in it at its real size.
+    for (const n of await snapshotNeeds(s.ctx, s.mid, id)) assert.equal(fs.statSync(path.join(s.local, 'objects', n.object.slice(0, 2), `${n.object}.bin`)).size, n.bytes)
+
+    const dest = path.join(s.tmp, 'back')
+    const r = await s.call('POST', '/restore', { target: 'local', snapshot: id, dest })
+    assert.deepEqual(got, { keeper: { root: dest, values: { token: SECRET } }, nosy: { root: dest } })
+    assert.deepEqual(r.json.warnings, ['nosy will not open'])
+    assert.ok(!JSON.stringify(r.json).includes(SECRET))
+    assert.ok(!fs.existsSync(path.join(dest, SECRETS_ENTRY)))
+
+    // What the version before this one does with it: every entry is a file. It gets bytes that even the backup's own key does not open.
+    const older = path.join(s.tmp, 'older')
+    for (const e of entries) {
+      const f = path.join(older, e.path)
+      fs.mkdirSync(path.dirname(f), { recursive: true })
+      fs.writeFileSync(f, unseal(key, fs.readFileSync(path.join(s.local, 'objects', e.object.slice(0, 2), `${e.object}.bin`))))
+    }
+    const left = fs.readFileSync(path.join(older, SECRETS_ENTRY))
+    assert.ok(!left.includes(SECRET) && !left.includes('token') && !left.includes('keeper'))
+    assert.throws(() => unseal(key, left))
+    // Such a leftover in a data folder is not taken for one of its files.
+    fs.copyFileSync(path.join(older, SECRETS_ENTRY), path.join(s.root, SECRETS_ENTRY))
+    await sleep()
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
+    assert.equal(readSnapshot(s.local, key, snapshots(s.local)[0]!).filter((e) => e.path === SECRETS_ENTRY).length, 1)
+  } finally { s.cleanup() }
+})
+
+test('a plugin that cannot read its secret does not fail the backup: the run says so, without the secret, and the restore hands it nothing', async () => {
+  const s = setup()
+  try {
+    const got = keepers(s.ctx, () => { throw new Error(`The key store is locked (password: ${SECRET}).`) })
+    await s.enable()
+    const run = (await s.call('POST', '/run', {})).json.lastRuns.local
+    assert.equal(run.status, 'ok')
+    assert.match(run.message, /^The key store is locked/)
+    assert.ok(!run.message.includes(SECRET))
+    const dest = path.join(s.tmp, 'back')
+    const r = await s.call('POST', '/restore', { target: 'local', snapshot: snapshots(s.local)[0], dest })
+    assert.equal(r.status, 200)
+    assert.equal(got.keeper!.values, undefined)
+    assert.deepEqual(r.json.warnings, ['keeper will not open', 'nosy will not open'])
+  } finally { s.cleanup() }
+})
+
+test('a run that misses a secret and leaves a file out says both, and a database that is not good asks no plugin for its secrets', async () => {
+  const s = setup()
+  const { backup } = s.ctx.db
+  try {
+    let asked = 0
+    keepers(s.ctx, () => { asked++; throw new Error('The key store is locked.') })
+    await s.enable()
+    const big = path.join(s.root, 'files', 'big.bin')
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 2 ** 31)
+    const both = (await s.call('POST', '/run', {})).json.lastRuns.local
+    assert.deepEqual([both.status, both.message, both.skipped, both.left], ['ok', 'The key store is locked.', 1, [{ path: 'files/big.bin', why: 'large' }]])
+    assert.equal(asked, 1)
+
+    s.ctx.db.backup = async () => { throw Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' }) }
+    const bad = (await s.call('POST', '/run', {})).json.lastRuns.local
+    assert.deepEqual([bad.status, bad.message], ['error', 'The database may be damaged, so nothing was backed up. Earlier backups are kept.'])
+    assert.equal(asked, 1, 'nothing would be stored, so a key store is not opened for it')
+  } finally { s.ctx.db.backup = backup; s.cleanup() }
+})
+
+test('a damaged sealed object is caught by verify, and costs the restore only the secrets', async () => {
+  const s = setup()
+  try {
+    const got = keepers(s.ctx)
+    await s.enable()
+    await s.call('POST', '/run', {})
+    const key = s.map.get(s.mid)!, id = snapshots(s.local)[0]!
+    const e = readSnapshot(s.local, key, id).find((x) => x.path === SECRETS_ENTRY)!
+    const f = path.join(s.local, 'objects', e.object.slice(0, 2), `${e.object}.bin`)
+    const b = fs.readFileSync(f); b[b.length - 1]! ^= 1; fs.writeFileSync(f, b)
+    const v = (await s.call('POST', '/verify', {})).json
+    assert.deepEqual([v.ok, v.errors.map((x: { path: string }) => x.path)], [false, [SECRETS_ENTRY]])
+    const dest = path.join(s.tmp, 'back')
+    const r = await s.call('POST', '/restore', { target: 'local', snapshot: id, dest })
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(fs.readFileSync(path.join(dest, 'files', 'f0.txt'), 'utf8'), `file 0 ${MARKER}`)
+    assert.equal(got.keeper!.values, undefined)
+  } finally { s.cleanup() }
+})
+
+test('a throwing restore hook is a line for the owner, not a failed restore', async () => {
+  const s = setup()
+  try {
+    keepers(s.ctx)
+    s.ctx.plugins.register({ ...s.ctx.plugins.get('nosy')!, restoreSecrets: () => { throw new Error('disk trouble') } })
+    await s.enable()
+    await s.call('POST', '/run', {})
+    const r = await s.call('POST', '/restore', { target: 'local', snapshot: snapshots(s.local)[0], dest: path.join(s.tmp, 'back') })
+    assert.equal(r.status, 200)
+    assert.deepEqual(r.json.warnings, ['Name of nosy: some of its data may not open in the restored folder (disk trouble)'])
+  } finally { s.cleanup() }
 })
