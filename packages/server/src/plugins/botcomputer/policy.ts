@@ -98,7 +98,7 @@ const redirTargets = (ts: string[]): string[] => ts.flatMap((t, k) => [...t.spli
 const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*(?:\[[\s\S]*?\])?\+?=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
 /** Every path a word can carry: the word, what follows an `=` (`if=/p`, `of=/p`, `--dir=/p`), and what is attached to a short option (`-C/p`, `-o/p`, `-t/p`), twice over (`-o=/p`). */
-const pathValues = (a: string): string[] => {
+export const pathValues = (a: string): string[] => {
   const out = new Set<string>([a])
   for (let n = 0; n < 2; n++) for (const x of [...out]) {
     const eq = x.indexOf('=')

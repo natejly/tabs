@@ -8,8 +8,10 @@ import { inFolder, removeTree } from '../../regularfile.js'
 import { HttpError, uid } from '../../util.js'
 import { real } from '../claude-code/realpath.js'
 import { secretRoots, under } from '../claude-code/secretpaths.js'
+import { approvedGit, pushNote } from './approved.js'
 import { botRoot, homeOf, incomingOf, notInPlace, resolveIn, scrubbedEnv } from './home.js'
 import { createLog, readTail, trimLog } from './logfile.js'
+import { settingsOf } from './state.js'
 
 /** One process a Bot started on its computer. Spawned detached in its own process group, so closing the app, another session or a server restart never kills it; only Stop, Wipe or its own timeout does. */
 export interface ProcRec {
@@ -137,12 +139,13 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const direct = o.noSandbox ? o.argv : undefined // argv, no shell: nothing after the clone's own words can run
   if (direct) resolveIn(home, path.resolve(o.cwd, direct.at(-1)!)) // where the clone lands
   const argv = o.ownerEnv || (direct && !inHome(home, direct.at(-2)!)) ? undefined : sandboxArgv(ctx, o.agentId, direct ?? o.command, o.cwd)
+  const env = direct && !argv ? { ...scrubbedEnv(home), GIT_CONFIG_GLOBAL: os.devNull } : o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
+  const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
+  if (o.ownerEnv) Object.assign(clean, await approvedGit(clean, home, o.cwd, o.command, settingsOf(ctx, o.agentId).cloneSources))
   const id = o.id ?? uid() // a linked origin names the id so its Stop can reach the process before the call returns
   const logPath = logFile(ctx, { id, agentId: o.agentId })
   const stage = direct && !argv ? cloneStage(ctx, o.agentId, id) : undefined
   const fd = createLog(logPath)
-  const env = direct && !argv ? { ...scrubbedEnv(home), GIT_CONFIG_GLOBAL: os.devNull } : o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
-  const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
   const opts = { env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
   let child: ChildProcess
   try {
@@ -176,7 +179,8 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   clearTimeout(timer)
   signal?.removeEventListener('abort', onAbort)
   const done = finish(code, 'exited')
-  return { rec: done, output: tailOf(logPath) + note, exitCode: code, timedOut }
+  const output = tailOf(logPath)
+  return { rec: done, output: output + (o.ownerEnv ? pushNote(output) : note), exitCode: code, timedOut }
 }
 
 /** Groups that got TERM and are not killed yet, by pid. */

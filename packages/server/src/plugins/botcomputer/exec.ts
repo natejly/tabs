@@ -70,7 +70,7 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
 export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(ctx, a))
 /** Where an approved command runs, as plain fact for the card. Approved commands skip the sandbox on this computer (they use the owner's git and gh sign-in); on a linked computer they run in its sandbox only when it has one. */
 const placeNote = (ctx: Ctx, agentId: string): string => {
-  if (!hostedElsewhere(ctx, agentId)) return 'It runs on this computer outside the sandbox, with your own git and gh sign-in.'
+  if (!hostedElsewhere(ctx, agentId)) return 'It runs on this computer outside the sandbox, with your own git and gh sign-in. Hooks in the Bot\'s repositories do not run.'
   const iso = remoteInfoOf(agentId)?.isolation
   return iso === 'sandbox' ? 'It runs on the linked computer inside its sandbox.' : 'It runs on the linked computer with no sandbox, as the user that runs Tabs there.'
 }

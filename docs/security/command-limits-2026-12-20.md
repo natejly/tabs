@@ -19,6 +19,10 @@ Redirect words (`2>&1`, `>&2`, `&>f`, `>f`) in front of a command are dropped be
 - Interpreters run with inline code or a script file (`python -c`, `node -e`, `perl`, `osascript`): the check sees the interpreter, not what it does.
 - A script file written earlier and run later.
 
+## Approved Bot computer commands
+
+A command the owner approves runs on this computer outside the sandbox, with the owner's git and gh sign-in (`botcomputer/approved.ts`). Its git asks only the owner's own sign-in helpers. Hooks, aliases, helper programs and connection settings that the Bot's repositories set are off, and a push goes to a web or ssh address or to a repository on this computer that the owner allowed as a clone source. Because hooks are off, a repository that uses Git LFS needs `git lfs push` before the push. What the command itself starts (a script, `npm`) is not limited, and the card does not show where a remote's name leads.
+
 ## Taint gates in the Bot computer tools
 
 `computer/tools.ts` decides whether a `box_shell` command sends data out or drives the screen by matching a word list (`curl`, `wget`, `nc`, `ssh`, `scp`, `rsync`, `git push`, `/dev/tcp`, `urllib`, `requests.post`, `fetch(`; `xdotool` and friends for the screen). After a turn has read untrusted content, a command that reaches the network another way (`python3 -c "import socket..."`, `perl`, `openssl s_client`, `socat`, `telnet`, a quoted or split program name, a script file written earlier, `node -e "require('https')..."`) is not recognised and runs without the extra card. A word list cannot be made exact here; the real limit on what such a command can reach is the box itself (its own folder and home, no Tabs data, a capability-dropped container). Treat the gate as a speed bump after prompt injection, not a wall. The only exact fix is to run tainted turns with no network, which is not built.
