@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import type { ClaudeClient } from './claude.js'
 import { loadConfig } from './config.js'
@@ -22,7 +22,7 @@ import { FakeClaude, holdFirstCall, text, toolUse, waitFor } from './testutil.js
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const made: string[] = []
-after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
+process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }) }) // not after(): a plugin may still write its status file into a closed one
 
 /** One data folder that servers come and go on. */
 function site(claude: ClaudeClient, plugins: PluginManifest[] = []) {
