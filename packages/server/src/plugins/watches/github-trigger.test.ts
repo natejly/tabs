@@ -8,7 +8,7 @@ import { FakeClaude, makeCtx, mintTestDevice, text, waitFor } from '../../testut
 import type { ToolCtx } from '../../tools/types.js'
 import { holdOf } from '../routines/hold.js'
 import { listRuns } from '../routines/runs.js'
-import { pub, type Stored } from '../routines/triggers.js'
+import { pub, type Stored, Triggers } from '../routines/triggers.js'
 import { createWatch, decideWatch } from './engine.js'
 import { MAX_PER_RUN, places, pollEvents } from './github-trigger.js'
 import { watchesOf } from './store.js'
@@ -52,7 +52,8 @@ test('a pull request that is opened starts the routine once; what was there befo
     assert.match(t.sent(0), /merged/)
     assert.doesNotMatch(t.sent(0), /PR 7/)
     t.g.pr = [pr(8, { headRefOid: 'b' }), pr(7, { headRefOid: 'c' })]
-    await t.poll(15); await t.poll(20) // new commits are not a new pull request; the place is on disk, so a restart changes nothing
+    t.ctx.triggers = new Triggers(t.ctx) // a restarted server: same database, nothing in memory
+    await t.poll(15); await t.poll(20) // new commits are not a new pull request
     assert.equal(runs(t.ctx, r.id), 1)
   } finally { t.cleanup() }
 })

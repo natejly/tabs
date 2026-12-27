@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
+import { FakeClaude, holdFirstCall, makeCtx, text, waitFor } from '../../testutil.js'
 import { heldPayload, holdOf } from '../routines/hold.js'
-import { listRuns } from '../routines/runs.js'
-import { pub, type Stored } from '../routines/triggers.js'
+import { closeStaleRuns, listRuns } from '../routines/runs.js'
+import { pub, type Stored, Triggers } from '../routines/triggers.js'
 import { prefs } from './accounts.js'
 import { calendarJob, MAX_PER_RUN, places, pollCalendar, READ_MS, TICK_MS } from './calendar-trigger.js'
 import { accounts, net, remember, sealRefresh } from './client.js'
@@ -77,6 +77,23 @@ test('starts once, N minutes before, and not again on later ticks or after a res
     for (const m of [21, 25, 30, 31, 40]) await t.poll(m) // all it knows is in the database, so this is also what a restart sees
     assert.equal(runs(t.ctx, r.id), 1)
   } finally { t.cleanup() }
+})
+
+test('the app closes in the middle of the run: after the restart the event is not run a second time, and a card says it was cut off', async () => {
+  const t = setup()
+  const first = holdFirstCall(t.claude)
+  try {
+    const r = t.routine('10')
+    t.set(ev('standup', T0 + 30 * MIN))
+    await t.poll(0); await t.poll(20)
+    await waitFor(() => first.started())
+    t.ctx.triggers = new Triggers(t.ctx) // the restarted server: same database, nothing in memory
+    closeStaleRuns(t.ctx)
+    for (const m of [21, 25, 29]) await t.poll(m)
+    assert.equal(runs(t.ctx, r.id), 1)
+    assert.equal(t.claude.calls.length, 0) // the parked call is the only one: a second run's would have gone through
+    assert.ok(t.ctx.inbox.get(`routine-fail:${r.id}:cut`))
+  } finally { first.release(); await waitFor(() => listRuns(t.ctx, t.ctx.scheduler.list()[0]!.id)[0]?.status === 'ok'); t.cleanup() }
 })
 
 test('an event is looked up again at its moment: moved or cancelled ones do not start at the old time', async () => {
