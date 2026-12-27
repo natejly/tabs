@@ -7,14 +7,18 @@ import { diagnoseTask, diagnoseTurn } from './classify.js'
 import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, POLICY, record, resolve, running, summaryOf, tick, titleOf } from './engine.js'
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
 
+/** Messages whose turn just ended on an error card, in any thread: the loop reports that end to `turnDone` too, and it settles nothing. */
+const failedTurns = new WeakMap<Ctx, Set<string>>()
+
 /** A turn ended on an error card. Only a Bot's own open chat is tracked: a thread a plugin drives is that plugin's to follow up. */
 function turnFailed(ctx: Ctx, e: TurnFailed): void {
+  if (e.messageId) (failedTurns.get(ctx) ?? failedTurns.set(ctx, new Set()).get(ctx)!).add(e.messageId)
   const agent = ctx.agents.get(e.agentId)
   if (!agent || e.sessionId !== agent.currentSessionId) return
   const id = turnId(e.agentId, e.sessionId)
   if (e.code === 'halted') { const cur = issues(ctx).get(id); if (cur) cancel(ctx, cur, 'Stopped'); return } // Stop all is the owner's stop, not a failure
   let unanswered = false
-  try { unanswered = ctx.msgs.last(e.sessionId)?.role === 'user' } catch { /* a closing database */ }
+  try { unanswered = e.own && ctx.msgs.last(e.sessionId)?.role === 'user' } catch { /* a closing database */ }
   record(ctx, {
     id, agentId: e.agentId, kind: 'turn', subject: `${agent.name}'s reply`, diag: diagnoseTurn(e.code, e.message), message: e.message, ...(e.code ? { code: e.code } : {}),
     eventId: `${e.messageId ?? ''}:${e.history}:${e.code ?? ''}`,
@@ -24,13 +28,13 @@ function turnFailed(ctx: Ctx, e: TurnFailed): void {
 
 /** A later turn that ended without an error card settles the chat's open failure; a job's failure is settled when the Bot's turn about it ended well. */
 function turnDone(ctx: Ctx, e: TurnDone): void {
-  const agent = ctx.agents.get(e.agentId)
-  if (!agent) return
+  if (failedTurns.get(ctx)?.delete(e.messageId)) return
   const mine = liveIssues(ctx).filter((i) => i.agentId === e.agentId)
   if (!mine.length) return
-  const turn = mine.find((i) => i.id === turnId(agent.id, agent.currentSessionId))
-  if (turn && turn.messageId === e.messageId && turn.status === 'open') return // this is the failed turn itself ending
-  if (turn) resolve(ctx, turn)
+  // Only a turn of that chat itself, on a message sent after the one that failed: a mission step, a parallel request and the turn a parallel request ran beside say nothing about it.
+  const sent = (id?: string): number | undefined => (id ? ctx.tx.get(id)?.seq : undefined)
+  const turn = mine.find((i) => i.id === turnId(e.agentId, e.sessionId))
+  if (turn && !(sent(e.messageId)! < sent(turn.messageId)!)) resolve(ctx, turn) // a hidden message has no place in the chat: taken as later
   if (e.source !== 'task' || e.outcome === 'partial' || e.outcome === 'blocked') return // the Bot tried and did not finish: the owner still hears about it
   for (const i of mine) if (i.kind === 'task' && i.taskTitle && e.messageText.includes(`"${i.taskTitle}"`)) resolve(ctx, i, 'The Bot dealt with it')
 }

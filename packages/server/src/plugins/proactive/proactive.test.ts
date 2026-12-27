@@ -62,8 +62,8 @@ test('remind me creates one routine; a fuzzy remind creates one too (act, then t
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'maybe remind me at 9am to stretch' })
     await ctx.loop.idle(main.id)
     assert.equal(ctx.scheduler.list(main.id).length, 1) // A10: a fuzzy remind is an offer; nothing is created behind the owner's back
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm3', messageText: 'ship the PR' })
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm4', messageText: 'ship the PR' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: "I'll check back when the PR lands", messageId: 'm3', messageText: 'ship the PR' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: "I'll check back when the PR lands", messageId: 'm4', messageText: 'ship the PR' })
     const follow = ctx.scheduler.list(main.id).filter((r) => r.name.startsWith('Follow up:'))
     assert.equal(follow.length, 1)
     assert.equal(follow[0]!.trigger.kind, 'once')
@@ -76,10 +76,10 @@ test('a finished repeated ask offers one routine and waits; filler is not report
   try {
     const main = ctx.agents.ensureMain()
     const agent = ctx.agents.get(main.id)!
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog regularly' })
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm2', messageText: 'fix the login bug' })
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm3', messageText: 'write a file again' }) // a redo is not a schedule
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm4', messageText: 'do the same next time' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog regularly' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: 'All set, merged.', messageId: 'm2', messageText: 'fix the login bug' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: 'All set, merged.', messageId: 'm3', messageText: 'write a file again' }) // a redo is not a schedule
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: 'All set, merged.', messageId: 'm4', messageText: 'do the same next time' })
     const open = ctx.suggestions.list(main.id, 'open')
     assert.equal(open.length, 1)
     assert.equal(open[0]!.kind, 'routine')
@@ -120,9 +120,9 @@ test('a promise in a tainted turn creates no routine; the same reply untainted s
   try {
     const main = ctx.agents.ensureMain()
     const reply = "I'll update you once the `deploy` $(evil) lands"
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm1', messageText: 'read my email', sources: ['gmail'] })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: reply, messageId: 'm1', messageText: 'read my email', sources: ['gmail'] })
     assert.equal(ctx.scheduler.list(main.id).length, 0)
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm2', messageText: 'read my email' })
+    proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text: reply, messageId: 'm2', messageText: 'read my email' })
     const made = ctx.scheduler.list(main.id)
     assert.equal(made.length, 1)
     assert.doesNotMatch(made[0]!.name, /[`$()]/)
@@ -133,7 +133,7 @@ test('a dated promise is scheduled for that day, once, and not when the Bot alre
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const say = (text: string, tools?: string[]) => proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text, messageId: 'm1', messageText: 'any news on the visa?', ...(tools ? { tools } : {}) })
+    const say = (text: string, tools?: string[]) => proactive.turnDone!(ctx, { agentId: main.id, sessionId: main.currentSessionId, source: 'user', text, messageId: 'm1', messageText: 'any news on the visa?', ...(tools ? { tools } : {}) })
     say("I'll check back tomorrow at 3pm.", ['routine_create'])
     assert.equal(ctx.scheduler.list(main.id).length, 0)
     say("I'll check back tomorrow at 3pm.")

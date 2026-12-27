@@ -41,13 +41,15 @@ function flaky() {
 }
 const overloaded = () => new ProviderError('fake', 503, 'upstream down')
 
-interface X { ctx: Ctx; root: string; main: string; sid: string; claude: FakeClaude; st: ReturnType<typeof flaky>['st']; pushes: { title?: string; message: string }[]; cleared: string[]; clock: { t: number }; counted: { n: number; tainted?: boolean; sources?: string[] } }
+interface X { ctx: Ctx; root: string; main: string; sid: string; claude: FakeClaude; st: ReturnType<typeof flaky>['st']; pushes: { title?: string; message: string }[]; cleared: string[]; clock: { t: number }; counted: { n: number; tainted?: boolean; sources?: string[]; /** The session of every turn that ended. */ ended: string[] } }
 const orig = { ...env }
+/** A thread of the Bot that a plugin drives (a mission or workflow step runs in one). */
+const THREAD = 'thread-of-a-plugin'
 function t(name: string, fn: (x: X) => Promise<void>): void {
   test(name, async () => {
     const { claude, st } = flaky()
-    const counted: X['counted'] = { n: 0 }
-    const counter: PluginManifest = { id: 'counter', name: 'Counter', icon: 'x', version: '1.0.0', description: 'd', hot: ['count_it'], outbound: [], defaultEnabled: true, tools: [{ name: 'count_it', description: 'd', properties: {}, required: [], readOnly: true, summary: () => 's', run: async (_i, c) => { counted.n++; counted.tainted = c.turn.tainted; counted.sources = [...c.turn.sources]; return 'counted' } }] }
+    const counted: X['counted'] = { n: 0, ended: [] }
+    const counter: PluginManifest = { id: 'counter', name: 'Counter', icon: 'x', version: '1.0.0', description: 'd', hot: ['count_it'], outbound: [], defaultEnabled: true, ownsSession: (_c, sid) => sid === THREAD, turnDone: (_c, e) => void counted.ended.push(e.sessionId), tools: [{ name: 'count_it', description: 'd', properties: {}, required: [], readOnly: true, summary: () => 's', run: async (_i, c) => { counted.n++; counted.tainted = c.turn.tainted; counted.sources = [...c.turn.sources]; return 'counted' } }] }
     const { ctx, root, cleanup } = makeCtx(claude, undefined, [counter])
     const a = ctx.agents.ensureMain()
     const pushes: X['pushes'] = [], cleared: string[] = [], clock = { t: 1_800_000_000_000 }
@@ -321,6 +323,79 @@ t('a message a plugin wrote keeps its limits when it is run again: what would ha
   assert.equal(await answered(tryAgain), true)
 })
 
+// ---- other threads of the same Bot ----
+
+/** One turn in the plugin's thread, sent the way missions and workflows send theirs. */
+async function threadTurn(x: X, messageId: string): Promise<void> {
+  const n = x.counted.ended.length
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId, text: 'one step of the work', sessionId: THREAD, initiator: 'user', scripted: true, queue: true })
+  await waitFor(() => x.counted.ended.length > n)
+  await idle(x.ctx, x.main)
+}
+
+t('a turn that ends in another thread of the Bot leaves the open chat\'s failed reply open; the chat\'s own next good turn closes it', async (x) => {
+  const i = await failTurn(x, new ProviderError('fake', 401, 'bad key'))
+  await tick(x.ctx, x.clock.t)
+  await threadTurn(x, 't1') // fails on the same sign-in: the loop reports its end all the same
+  x.st.fail = undefined
+  await threadTurn(x, 't2') // ends well
+  assert.deepEqual(x.counted.ended, [x.sid, THREAD, THREAD])
+  await tick(x.ctx, x.clock.t)
+  assert.equal(x.ctx.msgs.last(x.sid)?.role, 'user') // still unanswered
+  assert.deepEqual([get(x)!.status, get(x)!.failures, openCards(x)], ['open', 1, [cardId(i.id)]])
+  await tick(x.ctx, x.clock.t + POLICY.followUpMs[0]!)
+  assert.equal(x.pushes.length, 2) // the card's, and its first reminder
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'try now' })
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.deepEqual(openCards(x), [])
+})
+
+t('a turn that ends in another thread of the Bot does not drop the open chat\'s planned retry', async (x) => {
+  on(x)
+  const { retryAt } = await failTurn(x, overloaded())
+  x.st.fail = undefined
+  await threadTurn(x, 't1')
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, get(x)!.retryAt], ['open', retryAt])
+  await retryNow(x)
+  await waitFor(() => get(x)?.status === 'resolved')
+  assert.deepEqual([get(x)!.retries, x.ctx.msgs.last(x.sid)?.role, users(x), x.pushes.length], [1, 'assistant', 1, 0])
+})
+
+t('a job\'s failure stays open when the Bot\'s turn about it failed too, in whichever thread that turn ran', async (x) => {
+  x.st.fail = overloaded()
+  for (const sessionId of [THREAD, x.sid]) {
+    const { task } = x.ctx.tasks.start(x.main, 'shell', `build in ${sessionId}`, undefined, { sessionId })
+    const n = x.counted.ended.length
+    x.ctx.tasks.finish(task.id, 'failed', 'exit 1: boom')
+    await waitFor(() => x.counted.ended.length > n)
+    assert.equal(x.counted.ended.at(-1), sessionId)
+    await idle(x.ctx, x.main)
+    assert.equal(get(x, taskId(task))!.status, 'open', sessionId)
+    await tick(x.ctx, x.clock.t + POLICY.taskGraceMs)
+    assert.ok(openCards(x).includes(cardId(taskId(task))), sessionId)
+  }
+})
+
+for (const fails of ['main', 'side'] as const) for (const first of ['main', 'side'] as const) t(`a message and a parallel request beside it: the ${fails} one fails, the other's answer does not settle it (${first} ends first)`, async (x) => {
+  const go: Record<string, () => void> = {}, may = Object.fromEntries(['main', 'side'].map((k) => [k, new Promise<void>((ok) => { go[k] = ok })]))
+  const stream = x.claude.stream.bind(x.claude)
+  let n = 0
+  x.claude.stream = async (req, h) => { n++; const which = req.sessionId === x.sid ? 'main' : 'side'; await may[which]; if (which === fails && n === 2) throw new ProviderError('fake', 401, 'bad key'); return stream(req, h) }
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'book the flight' })
+  await waitFor(() => n === 1)
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm2', text: 'what time is it', parallel: true })
+  await waitFor(() => n === 2)
+  for (const which of first === 'main' ? ['main', 'side'] : ['side', 'main']) { const k = x.counted.ended.length; go[which]!(); await waitFor(() => x.counted.ended.length > k) }
+  await idle(x.ctx, x.main)
+  assert.equal(x.ctx.msgs.last(x.sid)!.role, 'assistant') // the parallel exchange is kept in the chat's history, behind the other message
+  await tick(x.ctx, x.clock.t)
+  await tick(x.ctx, x.clock.t + 60_000)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['open', [cardId(get(x)!.id)]])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm3', text: 'try now' })
+  await waitFor(() => get(x)?.status === 'resolved')
+})
+
 // ---- what is never retried ----
 
 t('a rejected sign-in and a denial are never run again by Tabs', async (x) => {
@@ -536,11 +611,11 @@ t('a job that later finishes, or that the Bot dealt with, is resolved and its ca
   assert.deepEqual(openCards(x), [])
   assert.equal(x.cleared.length, 1)
   const b = failTask(x, { title: 'deploy docs' })
-  failures.turnDone!(x.ctx, { agentId: x.main, source: 'task', text: 'I could not finish', messageId: 'w0', messageText: '[Background shell task "deploy docs" failed]', outcome: 'partial' })
+  failures.turnDone!(x.ctx, { agentId: x.main, sessionId: x.sid, source: 'task', text: 'I could not finish', messageId: 'w0', messageText: '[Background shell task "deploy docs" failed]', outcome: 'partial' })
   assert.equal(get(x, taskId(b))!.status, 'open') // the Bot tried and did not finish
-  failures.turnDone!(x.ctx, { agentId: x.main, source: 'user', text: 'hi', messageId: 'u1', messageText: 'about "deploy docs"' })
+  failures.turnDone!(x.ctx, { agentId: x.main, sessionId: x.sid, source: 'user', text: 'hi', messageId: 'u1', messageText: 'about "deploy docs"' })
   assert.equal(get(x, taskId(b))!.status, 'open') // an unrelated chat turn settles nothing
-  failures.turnDone!(x.ctx, { agentId: x.main, source: 'task', text: 'It failed because of X; I told the owner.', messageId: 'w1', messageText: '[Background shell task "deploy docs" failed]' })
+  failures.turnDone!(x.ctx, { agentId: x.main, sessionId: x.sid, source: 'task', text: 'It failed because of X; I told the owner.', messageId: 'w1', messageText: '[Background shell task "deploy docs" failed]' })
   assert.equal(get(x, taskId(b))!.status, 'resolved')
   await tick(x.ctx, x.clock.t + 86_400_000)
   assert.equal(x.pushes.length, 1) // only the first job's card; nothing after either was resolved

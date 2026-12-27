@@ -257,13 +257,16 @@ async function autoRetry(ctx: Ctx, i: Issue, now: number): Promise<void> {
   try { await startCoding(ctx, i, now) } catch (e) { log.warn('failures', `[failures] ${i.id} not resumed: ${errMsg(e)}`) }
 }
 
+/** The very next message after the unanswered one is the Bot's. A parallel request that was folded into the history behind it is another message with its own answer. */
+const answered = (ctx: Ctx, i: Issue): boolean => i.history !== undefined && ctx.msgs.load(i.sessionId!)[i.history]?.role === 'assistant'
+
 /** What the world says about an issue, for the cases no event reports. Returns false when it closed or is running. */
 async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
   if (i.kind === 'turn') {
     if (!ctx.agents.get(i.agentId)) { cancel(ctx, i, 'The Bot is gone', now); return false }
     if (ctx.loop.isBusy(i.agentId)) return false // on a turn right now: its end says more than a card would
     if (i.status === 'retrying') { settleTurn(ctx, i.id); return issues(ctx).get(i.id)?.status === 'open' }
-    if (i.unanswered && i.sessionId && ctx.msgs.last(i.sessionId)?.role === 'assistant') { resolve(ctx, i, 'Resolved', now); return false } // answered by a run that reports no turn end (a resume)
+    if (i.unanswered && i.sessionId && ctx.msgs.last(i.sessionId)?.role === 'assistant' && answered(ctx, i)) { resolve(ctx, i, 'Resolved', now); return false } // by a run that reports no turn end (a resume)
     return true
   }
   if (i.kind === 'coding') {

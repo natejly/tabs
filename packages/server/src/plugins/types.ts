@@ -351,6 +351,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
 
 export interface TurnDone {
   agentId: string
+  /** The model session the turn ran in: a chat of the Bot, a thread a plugin drives, or the parallel request's own (its messages are in the chat, its session is not). */
+  sessionId: string
   source: Initiator
   text: string
   /** The message that started the turn. */
