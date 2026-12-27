@@ -1,6 +1,7 @@
 import type { SettingsBlock } from '../../pages/common'
-import { ComputerSettings } from './SettingsComputer'
+import { ComputerSettings, UnusedStorage } from './SettingsComputer'
 
 export const settingsPages: Record<string, SettingsBlock> = {
-  computer: { page: 'advanced', order: 1, Page: () => <ComputerSettings /> },
+  computer: { page: 'advanced', order: 30, Page: () => <ComputerSettings /> },
+  storage: { page: 'data', group: 'storage', Page: () => <UnusedStorage /> },
 }

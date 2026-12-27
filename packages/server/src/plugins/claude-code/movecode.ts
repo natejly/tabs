@@ -122,7 +122,7 @@ export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: s
     write(dest, p.files)
     repo = (await addRepo(ctx, dest, h.label)).repo
   } else if (!repo) {
-    if (!h.clone || !p.remoteUrl) throw new HttpError(409, `This computer does not have the project "${h.label}". Add its folder in ${SETTINGS_PATHS.codingAgents} here, or move it again with "Clone the project there" on.`)
+    if (!h.clone || !p.remoteUrl) throw new HttpError(409, `This computer does not have the project "${h.label}". Add its folder in ${SETTINGS_PATHS.projects} here, or move it again with "Clone the project there" on.`)
     const dest = arrivalDir(h)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
     await git(os.tmpdir(), ['clone', '--', p.remoteUrl, dest], { timeout: 600_000 }).catch((e) => { throw new HttpError(409, `Cloning "${h.label}" failed: ${errMsg(e).slice(0, 200)}`) })

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { log } from './log.js'
-import type { Entry, InboxItem, InboxPublish } from '@tabs/protocol'
+import { SETTINGS_PAGE_LABELS, settingsEntry, type Entry, type InboxItem, type InboxPublish } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { NOTICE, type NoticeData } from './plugins/core/notice.js'
 import type { WidgetEntry } from './plugins/types.js'
@@ -14,8 +14,16 @@ import { runWidgetAction, WIDGET_DONE } from './plugins/core/widgets.js'
  * No Inbox any more: `ctx.inbox.publish/retract` is a shim that posts (or closes) a `core.notice` card in the owning Bot's main chat,
  * keyed by the item id. Plugins keep running inline actions in `manifest.inbox.act` (through the card's buttons).
  */
-/** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded). */
-export const NAVIGATE = /^(connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?|settings:(models|general|connections|bots))$/
+const CONNECT = /^connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?$/
+const SETTINGS = /^settings:([a-z/]+)(?:#([A-Za-z0-9._-]+))?$/
+const isPage = (p: string | undefined): boolean => !!p && Object.hasOwn(SETTINGS_PAGE_LABELS, p)
+
+/** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded), the Bot's own list (`settings:bots`), or a real Settings page, optionally at a row that is on one. */
+export function navigable(to: string): boolean {
+  if (to === 'settings:bots') return true // on no Settings page: the app opens it in the Bot editor
+  const at = SETTINGS.exec(to)
+  return at ? isPage(at[1]) && (at[2] === undefined || isPage(settingsEntry(at[2])?.section)) : CONNECT.test(to)
+}
 
 /** Text from untrusted sources (email subjects, page titles) lands here: one line, no control or bidi characters, capped. */
 export const clean = (s: string, max: number, keepLines = false): string => {
@@ -95,10 +103,10 @@ export class Inbox {
       createdAt: p.createdAt ?? Date.now(),
       ...(p.fix ? { fix: p.fix } : {}),
       ...(p.row ? { row: p.row } : {}),
-      ...(p.items?.length ? { items: p.items.slice(0, 8).map(({ navigate, label, hint, text }) => ({ text: clean(redactSecrets(text), 160), ...(hint ? { hint: clean(redactSecrets(hint), 200) } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate, label: clean(label || 'Open', 40) } : {}) })) } : {}),
+      ...(p.items?.length ? { items: p.items.slice(0, 8).map(({ navigate, label, hint, text }) => ({ text: clean(redactSecrets(text), 160), ...(hint ? { hint: clean(redactSecrets(hint), 200) } : {}), ...(navigate && navigable(navigate) ? { navigate, label: clean(label || 'Open', 40) } : {}) })) } : {}),
       ...(p.actionHash ? { actionHash: p.actionHash } : {}),
       ...(p.revision !== undefined ? { revision: p.revision } : {}),
-      ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),
+      ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && navigable(navigate) ? { navigate } : {}) })) } : {}),
     }
     if (p.carded || HAS_CARD.test(p.id)) return { ...data, agentId: bot.id, href: p.href, createdAt: data.createdAt! }
     const cur = this.latest(p.id)

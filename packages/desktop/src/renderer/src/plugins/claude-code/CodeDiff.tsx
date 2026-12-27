@@ -377,7 +377,7 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
   useEffect(() => { setRefs([]); setBase('') }, [repoQ])
   useEffect(() => { void codeApi.sessionRepos(id).then((r) => setRepos(r.repos.filter((x) => !x.submodule)), () => {}) }, [id, rev])
   const [goto, setGoto] = useState<Goto | undefined>()
-  const [dflt, setDflt] = useState<Record<string, unknown>>({}) // Settings > coding: what the toolbar starts with
+  const [dflt, setDflt] = useState<Record<string, unknown>>({}) // Settings > Diffs & terminal: what the toolbar starts with
   useEffect(() => { void api.settings().then((s) => setDflt(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
   useEffect(() => onViewSetting((s) => setDflt((d) => ({ ...d, [s.setting]: s.value }))), [])
   useEffect(() => { // a sha link or an Open diff button hands a place over, possibly before this view mounted (diffNav.ts)
