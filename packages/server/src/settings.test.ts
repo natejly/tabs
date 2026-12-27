@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { systemTimezone, THEME_IDS } from '@boathouse/protocol'
-import { kvSet } from './db.js'
+import { systemTimezone, THEME_IDS, type Settings } from '@boathouse/protocol'
+import { kvGet, kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -14,17 +14,32 @@ test('fresh store follows the system zone', () => {
   cleanup()
 })
 
-test('look defaults reach only values the owner never saved', () => {
+const LOOK = ['theme', 'themeLight', 'themeDark', 'chatWidth', 'responseStreaming'] as const
+const lookOf = (s: Settings) => LOOK.map((k) => s[k])
+const NEW_LOOK = ['orchid-dark', 'orchid', 'orchid-dark', 'wide', 'paragraph']
+
+test('the default look is what a fresh install gets, and an install that saved only some of it keeps those', () => {
   const { ctx, cleanup } = mk()
   try {
-    const fresh = ctx.settings.get()
-    assert.deepEqual([fresh.theme, fresh.themeLight, fresh.themeDark, fresh.chatWidth, fresh.responseStreaming], ['t3-chat-dark', 't3-chat', 't3-chat-dark', 'wide', 'paragraph'])
-    kvSet(ctx.db, 'settings', JSON.stringify({ theme: 'dark', chatWidth: 'default' })) // an install that saved these two and nothing else
-    const kept = ctx.settings.get()
-    assert.deepEqual([kept.theme, kept.chatWidth], ['dark', 'default'])
-    assert.deepEqual([kept.themeLight, kept.themeDark, kept.responseStreaming], ['t3-chat', 't3-chat-dark', 'paragraph'])
-    ctx.settings.put({ theme: 'dark', themeLight: 'light', themeDark: 'dark', chatWidth: 'default', responseStreaming: 'full' }, 'owner') // the old defaults are still valid choices
-    assert.equal(ctx.settings.get().responseStreaming, 'full')
+    assert.deepEqual(lookOf(ctx.settings.get()), NEW_LOOK)
+    kvSet(ctx.db, 'settings', JSON.stringify({ theme: 'light', chatWidth: 'default' }))
+    assert.deepEqual(lookOf(new SettingsStore(ctx.db).get()), ['light', 'orchid', 'orchid-dark', 'default', 'paragraph'])
+  } finally { cleanup() }
+})
+
+test('an existing install keeps its saved look: across a boot, and when it changes something else', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    // Every save writes the whole object, so an install that ever changed one setting holds the old defaults for the rest.
+    for (const old of [['dark', 'light', 'dark', 'default', 'full'], ['light', 'cream', 'nord', 'narrow', 'full'], ['system', 'light', 'dark', 'full', 'full']]) {
+      const saved = Object.fromEntries(LOOK.map((k, i) => [k, old[i]]))
+      kvSet(ctx.db, 'settings', JSON.stringify(saved))
+      const s = new SettingsStore(ctx.db)
+      assert.deepEqual(lookOf(s.get()), old)
+      assert.deepEqual(lookOf(s.put({ docDiffs: false }, 'owner')), old)
+      const raw = JSON.parse(kvGet(ctx.db, 'settings')!) as Settings
+      assert.deepEqual(lookOf(raw), old, 'the stored values themselves are untouched')
+    }
   } finally { cleanup() }
 })
 
@@ -97,7 +112,7 @@ test('theme migration: known themes stay, system -> the OS at migration time, on
   assert.equal(run('midnight', false), 'midnight')
   assert.equal(run('system', true), 'dark')
   assert.equal(run('system', false), 'light')
-  assert.equal(run(undefined, false), 't3-chat-dark') // fresh install default
+  assert.equal(run(undefined, false), 'orchid-dark') // fresh install default
   // saved once: a later boot with the opposite OS appearance leaves it alone
   run('system', false)
   assert.equal(new SettingsStore(ctx.db, () => true).get().theme, 'light')
