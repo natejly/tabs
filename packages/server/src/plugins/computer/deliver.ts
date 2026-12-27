@@ -16,19 +16,27 @@ const done = new WeakMap<TurnState, Set<string>>()
 export const deliveredIn = (turn: TurnState): Set<string> => done.get(turn) ?? new Set()
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
-/** Per requested path: F<file>, M<missing>, L<symlink> records, folders expanded (without .git and node_modules). */
+/**
+ * Per requested path: F<file>, M<missing>, L<symlink> records, folders expanded (without .git and node_modules), X<folder> when find could not read all of one.
+ * Every record ends in NUL and one NUL comes first, so what a login shell's profile prints is not taken for a part of the first record.
+ */
 export const expandScript = (paths: string[]): string =>
-  `for p in ${paths.map(sq).join(' ')}; do if [ -L "$p" ]; then printf 'L%s\\0' "$p"; elif [ -d "$p" ]; then find -P "$p" \\( -name node_modules -o -name .git \\) -prune -o -type f -printf 'F%p\\0' | head -z -n ${MAX_FOLDER_FILES + 1}; elif [ -f "$p" ]; then printf 'F%s\\0' "$p"; else printf 'M%s\\0' "$p"; fi; done`
+  `printf '\\0'; for p in ${paths.map(sq).join(' ')}; do if [ -L "$p" ]; then printf 'L%s\\0' "$p"; elif [ -d "$p" ]; then { find -P "$p" \\( -name node_modules -o -name .git \\) -prune -o -type f -printf 'F%p\\0' || printf 'X%s\\0' "$p"; } 2>/dev/null | head -z -n ${MAX_FOLDER_FILES + 1}; elif [ -f "$p" ]; then printf 'F%s\\0' "$p"; else printf 'M%s\\0' "$p"; fi; done`
 
+const GARBLED = 'Those files could not be listed (something else in your computer printed into the list, or ended the shell), so nothing was delivered. Check ~/.profile, then try again'
 export interface Expanded { files: string[]; folders: boolean }
-/** Turn the expand script's records into the files to copy; throws an owner-readable Error for a missing path or a symlink. */
+/** Turn the expand script's records into the files to copy; throws an owner-readable Error for a missing path, a symlink, a folder not read whole, or text that is no record (a file name may be lost in it). */
 export function readExpanded(output: string, requested: string[]): Expanded {
   const files: string[] = []
-  for (const rec of output.split('\0')) {
+  const recs = output.split('\0')
+  for (const rec of recs.slice(1, -1)) { // before the first NUL: the login shell; after the last: the rebuild notice
     if (rec[0] === 'M') throw new Error(`${rec.slice(1)} does not exist in your computer`)
     if (rec[0] === 'L') throw new Error(`${rec.slice(1)} is a symlink; symlinks are not delivered. Copy the real file first`)
-    if (rec[0] === 'F') files.push(rec.slice(1))
+    if (rec[0] === 'X') throw new Error(`Part of ${rec.slice(1)} cannot be read (its permissions, or it changed meanwhile), so nothing was delivered. Put that right and try again, or deliver the files you need by path`)
+    if (rec[0] !== 'F') throw new Error(GARBLED)
+    files.push(rec.slice(1))
   }
+  if (recs.length < 2) throw new Error(GARBLED)
   if (files.length > MAX_FOLDER_FILES) throw new Error(`Too many files (over ${MAX_FOLDER_FILES}); deliver a smaller folder`)
   return { files: [...new Set(files)], folders: files.length !== requested.length || files.some((f) => !requested.includes(f)) }
 }

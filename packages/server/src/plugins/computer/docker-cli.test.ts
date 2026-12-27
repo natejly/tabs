@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
+import { persist, prune, restore, wrap, type Cookie } from '../chromeimport/sealed.js'
 import { diskFiles } from '../files/disk.js'
 import { helperCall, MAX_NODES, parseSnapshot, SNAPSHOT_ARGS } from './a11y.js'
 import { deliverTool, MAX_FOLDER_FILES } from './deliver.js'
@@ -21,18 +22,18 @@ import { boxTools } from './tools.js'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fakedocker-'))
 const home = path.join(root, 'home'), bin = path.join(root, 'bin'), canned = path.join(root, 'canned')
 fs.mkdirSync(home); fs.mkdirSync(bin)
-// `docker exec` runs the command here with /home/box moved into the temp folder; `timeout` is dropped (macOS has none). A `for p in` or scrot script and box-a11y answer with the canned file.
+// `docker exec` runs the command here with /home/box, /home/chrome and HOME moved into the temp folder; `timeout` is dropped (macOS has none). A `for p in` or scrot script and box-a11y answer with the canned file, when there is one.
 fs.writeFileSync(path.join(bin, 'docker'), String.raw`#!/bin/sh
 [ "$1" = inspect ] && { echo true; exit 0; }
 [ "$1" = exec ] || exit 0
 shift
 while :; do case "$1" in -i) shift;; -u) shift 2;; *) break;; esac; done
 shift
-case "$*" in *box-provision*) echo isolated; exit 0;; *"for p in "*|*scrot*|*box-a11y*) exec cat "$FAKE_CANNED";; esac
+case "$*" in *box-provision*) echo isolated; exit 0;; *"for p in "*|*scrot*|*box-a11y*) [ -e "$FAKE_CANNED" ] && exec cat "$FAKE_CANNED";; esac
 [ "$1" = timeout ] && shift 4
 n=$#
-while [ "$n" -gt 0 ]; do a=$1; shift; case "$a" in /home/box*) a="$FAKE_HOME${"$"}{a#/home/box}";; esac; set -- "$@" "$a"; n=$((n-1)); done
-exec "$@"
+while [ "$n" -gt 0 ]; do a=$1; shift; case "$a" in /home/box*) a="$FAKE_HOME${"$"}{a#/home/box}";; */home/chrome/*) a=$(printf '%s' "$a" | sed "s#/home/chrome/#$FAKE_HOME/chrome/#g");; esac; set -- "$@" "$a"; n=$((n-1)); done
+exec env HOME="$FAKE_HOME" "$@"
 `, { mode: 0o755 })
 const saved = process.env.PATH
 Object.assign(process.env, { PATH: `${bin}${path.delimiter}${saved}`, FAKE_HOME: home, FAKE_CANNED: canned })
@@ -144,12 +145,32 @@ test('a file read and written back with the reader\'s cut notice still on it is 
   } finally { s.cleanup(); for (const f of fs.readdirSync(home)) fs.rmSync(path.join(home, f)) }
 })
 
+test('a part of a file that does not fit one read is an error, never a part with its middle missing under a header that says it is all there', async () => {
+  const s = setup()
+  try {
+    const file = path.join(home, 'data.json'), before = wide(440_000), lines = before.split('\n')
+    fs.writeFileSync(file, before)
+    const e = await s.run('box_read_file', { path: 'data.json', from: 1, to: lines.length }).then(() => undefined, (x: Error) => x)
+    assert.match(String(e), new RegExp(`lines 1-${lines.length} of ${lines.length} are \\d+ characters`))
+    const to = Number(/from 1 to (\d+)/.exec(String(e))![1])
+    assert.equal(await s.run('box_read_file', { path: 'data.json', from: 1, to }), `lines 1-${to} of ${lines.length}\n${lines.slice(0, to).join('\n')}`, 'the part it names fits')
+    await assert.rejects(s.run('box_read_file', { path: 'data.json', from: 1, to: to + 1 }), /at most 100000/)
+    await assert.rejects(s.run('box_read_file', { path: 'data.json', from: 9 }), /from 9 to \d+/, 'without `to` it is the rest of the file')
+    // a part written back with its header still on it would replace the whole file
+    const part = String(await s.run('box_read_file', { path: 'data.json', from: 1, to: 20 }))
+    await assert.rejects(s.run('box_write_file', { path: 'data.json', content: part.replace('0 caf', '0 tea') }), /part of a file.*box_edit_file/s)
+    assert.equal(fs.readFileSync(file, 'utf8'), before)
+    fs.writeFileSync(file, `short\n${'y'.repeat(100_001)}`)
+    await assert.rejects(s.run('box_read_file', { path: 'data.json', from: 2, to: 2 }), /Line 2 alone.*shell/)
+  } finally { s.cleanup(); for (const f of fs.readdirSync(home)) fs.rmSync(path.join(home, f)) }
+})
+
 test('deliver: a folder with a listing over 100,000 characters is delivered whole', async () => {
   const s = setup()
   try {
     const dir = `/home/box/${'p'.repeat(90)}\u65e5\u672c`
     const names = Array.from({ length: 1500 }, (_, n) => `${dir}/${n}.txt`)
-    fs.writeFileSync(canned, names.map((p) => `F${p}\0`).join(''))
+    fs.writeFileSync(canned, `\0${names.map((p) => `F${p}\0`).join('')}`)
     const seen: string[] = []
     s.box.copyOut = async (_a, p) => (seen.push(p), Buffer.from('x'))
     const r = await deliverTool.run({ paths: [dir], zip: true, name: 'all' }, s.c)
@@ -171,6 +192,69 @@ test('deliver: a listing that did not finish, or is too long to keep, delivers n
     await assert.rejects(run({ output: `F/home/box/a/1.txt\0`, exitCode: 0, cut: true }), new RegExp(`over ${MAX_FOLDER_FILES}`))
     assert.equal(diskFiles(s.ctx).list(s.main.id).length, 0)
   } finally { s.cleanup() }
+})
+
+/** The listing script itself, in a login shell. It needs GNU find and head, as in the box. */
+const gnu = { skip: process.platform !== 'linux' && 'needs GNU find and head' }
+function folder(s: ReturnType<typeof setup>) {
+  fs.rmSync(canned, { force: true })
+  const dir = fs.mkdtempSync('/tmp/fakedeliver-') // deliver takes /home/box and /tmp only
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), f)
+  const seen: string[] = []
+  s.box.copyOut = async (_a, p) => (seen.push(path.relative(dir, p)), fs.readFileSync(p))
+  return { dir, seen, run: () => deliverTool.run({ paths: [dir], zip: true, name: 'all' }, s.c) }
+}
+test('deliver: what a login shell prints before the list does not cost a file', gnu, async () => {
+  const s = setup(), f = folder(s)
+  try {
+    fs.writeFileSync(path.join(home, '.profile'), '. "$HOME/.cargo/env"\nprintf "Loading the toolchain"\n')
+    assert.match((await s.box.exec(s.main.id, 'echo ok')).output, /No such file[^]*Loading the toolchainok/, 'the profile does print')
+    assert.match(String(await f.run()), /^Delivered to the owner: all\.zip/)
+    assert.deepEqual(f.seen.sort(), ['a.txt', 'b.txt', 'c.txt'])
+  } finally { s.cleanup(); fs.rmSync(f.dir, { recursive: true, force: true }); fs.rmSync(path.join(home, '.profile'), { force: true }) }
+})
+
+test('deliver: a folder with a part that cannot be read is refused by name, and delivered once it can be', { skip: gnu.skip || (process.getuid?.() === 0 && 'root reads everything') }, async () => {
+  const s = setup(), f = folder(s), shut = path.join(f.dir, 'shut')
+  try {
+    fs.mkdirSync(shut); fs.writeFileSync(path.join(shut, 'd.txt'), 'd'); fs.chmodSync(shut, 0)
+    await assert.rejects(f.run(), (e: Error) => e.message.includes(f.dir) && /cannot be read.*nothing was delivered/.test(e.message))
+    assert.deepEqual([f.seen, diskFiles(s.ctx).list(s.main.id).length], [[], 0])
+    fs.chmodSync(shut, 0o700)
+    await f.run()
+    assert.deepEqual(f.seen.sort(), ['a.txt', 'b.txt', 'c.txt', 'shut/d.txt'])
+  } finally { s.cleanup(); fs.chmodSync(shut, 0o700); fs.rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test('deliver: over the file limit is still said as that', gnu, async () => {
+  const s = setup(), f = folder(s)
+  try {
+    for (let n = 0; n < MAX_FOLDER_FILES + 500; n++) fs.writeFileSync(path.join(f.dir, `${n}.txt`), '')
+    await assert.rejects(f.run(), new RegExp(`over ${MAX_FOLDER_FILES}`))
+  } finally { s.cleanup(); fs.rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test('imported logins: a sealed copy over 100,000 characters comes back whole, and the next save and a revoke keep the rest of it', async () => {
+  const s = setup(), ok = wrap.ok
+  wrap.ok = () => true // no Keychain under test
+  let jar: Cookie[] = []
+  const cdp = { send: async (m: string, p: { cookies?: Cookie[] }) => { if (m === 'Storage.setCookies') jar.push(...p.cookies!.map((c) => ({ ...c }))); return m === 'Storage.getCookies' ? { cookies: jar.map((c) => ({ ...c })) } : {} } } as never
+  const make = (domain: string, n: number): Cookie[] => Array.from({ length: n }, (_, k) => ({ name: `c${k}`, value: `${k}-${'v'.repeat(250)}`, domain, path: '/', secure: true }))
+  const count = (d: string) => jar.filter((c) => c.domain === d).length
+  try {
+    jar = [...make('a.com', 400), ...make('c.com', 2)]
+    await persist(s.ctx, s.main.id, cdp, ['a.com', 'c.com'])
+    assert.ok(fs.statSync(path.join(home, 'chrome/.boathouse/logins.sealed')).size > 150_000)
+    jar = [] // the computer stopped and started
+    assert.equal(await restore(s.ctx, s.main.id, cdp, ['a.com', 'c.com']), 402)
+    assert.equal(jar[399]!.value, `399-${'v'.repeat(250)}`)
+    jar = make('b.com', 3) // the browser has a new site only: the others are carried over
+    await persist(s.ctx, s.main.id, cdp, ['a.com', 'b.com', 'c.com'])
+    await prune(s.ctx, s.main.id, ['a.com', 'b.com'])
+    jar = []
+    await restore(s.ctx, s.main.id, cdp, ['a.com', 'b.com'])
+    assert.deepEqual([count('a.com'), count('b.com'), count('c.com')], [400, 3, 0])
+  } finally { wrap.ok = ok; s.cleanup(); fs.rmSync(path.join(home, 'chrome'), { recursive: true, force: true }) }
 })
 
 test('screenshot and zoom: a picture over 100,000 base64 characters arrives whole', async () => {

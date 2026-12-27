@@ -268,6 +268,9 @@ test('mac: host_read_file from/to return a lines header and the slice; no range 
   await tool('host_write_file').run({ path: '/r.txt', content: 'a\nb\nc\nd' }, c)
   assert.equal(await tool('host_read_file').run({ path: '/r.txt' }, c), 'a\nb\nc\nd')
   assert.equal(await tool('host_read_file').run({ path: '/r.txt', from: 2, to: 3 }, c), 'lines 2-3 of 4\nb\nc')
+  d.files.set('/long.txt', Buffer.from('a line\n'.repeat(20_000)))
+  await assert.rejects(tool('host_read_file').run({ path: '/long.txt', from: 1, to: 20_000 }, c), /lines 1-20000 of 20001 are 139999 characters.*from 1 to \d+/)
+  await assert.rejects(tool('host_write_file').run({ path: '/long.txt', content: await tool('host_read_file').run({ path: '/long.txt', from: 1, to: 9 }, c) }, c), /part of a file.*host_edit_file/s)
   d.cleanup()
 })
 

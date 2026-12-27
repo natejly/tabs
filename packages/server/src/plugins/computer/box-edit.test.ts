@@ -48,6 +48,7 @@ test('box_read_file: from/to return a lines header and the slice; a cut read say
   assert.equal(await read({ from: 4 }), 'lines 4-5 of 5\nl4\nl5')
   s.files.set('/home/box/a.txt', 'x\n'.repeat(60_000))
   assert.match(await read({}), /^\[cut: the file has 60001 lines; read a part with from and to\]\n/)
+  await assert.rejects(read({ from: 1, to: 60_000 }), /lines 1-60000 of 60001 are 119999 characters.*from 1 to 50000/)
   s.cleanup()
 })
 

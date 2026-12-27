@@ -1,4 +1,4 @@
-import { cap } from '../util.js'
+import { cap, MAX_OUTPUT } from '../util.js'
 import { optNum, S } from './types.js'
 
 /** Input schema bits shared by every ranged reader (file_read, canvas_read, document_read). */
@@ -41,18 +41,21 @@ export function readRange(text: string, i: Record<string, unknown>): { body: str
   return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `lines ${a}-${Math.max(a - 1, b)} of ${ls.length}${heading ? `, section "${String(i.heading)}"` : ''}` }
 }
 
-/** A whole-file write of text that still carries a raw reader's cut notice: a script read a long file, changed the text without looking and is about to replace the file with the part it got. */
+/** A whole-file write of text that still carries a raw reader's own line: a script read a long file, or a part of one, changed the text without looking and is about to replace the file with what it got. */
 export function refuseCutCopy(tool: string, content: string): void {
-  if (CUT_HEAD.test(content) || CUT_FILE.test(content)) throw new Error(`${tool} failed because the text is a cut copy of a file (the reader's notice is still on it), and writing it would lose the rest. Change the file in place with ${tool.replace('write', 'edit')}, or use the shell.`)
+  if (CUT_HEAD.test(content) || CUT_FILE.test(content)) throw new Error(`${tool} failed because the text is a cut copy or a part of a file (the reader's own line is still on it), and writing it would lose the rest. Change the file in place with ${tool.replace('write', 'edit')}, or use the shell.`)
 }
-const CUT_HEAD = /^\[cut: the file has \d+ lines; read a part with from and to\]\n/
+const CUT_HEAD = /^(?:\[cut: the file has \d+ lines; read a part with from and to\]|lines \d+-\d+ of \d+)\n/
 /** The last line of a read that stopped at the size limit (Sandbox.readFile). */
 export const CUT_FILE = /\n\[truncated: only the first \d+ MB of this file is shown\]$/
 
 /** from/to only (no heading), for the raw readers box_read_file and host_read_file. */
 export const LINE_PROPS = { from: RANGE_PROPS.from, to: RANGE_PROPS.to }
 
-/** A raw file read: the from/to slice under a `lines a-b of N` header, or the whole text. When the output cap cuts it, say how long the file is and how to read a part. */
+/**
+ * A raw file read: the from/to slice under a `lines a-b of N` header, or the whole text. When the output cap cuts the whole text, say how long the file is and how to read a part.
+ * A slice over the cap is an error: a script takes the lines it named as they are, and a header it strips could not warn it that the middle is missing.
+ */
 export function readRaw(tool: string, text: string, i: Record<string, unknown>): string {
   const num = (k: 'from' | 'to'): number | undefined => {
     const v = i[k]
@@ -67,7 +70,10 @@ export function readRaw(tool: string, text: string, i: Record<string, unknown>):
   if (from !== undefined && from > lines) throw new Error(`${tool} failed because from ${from} is past the end: the file has ${lines} lines.`)
   if (to !== undefined && to < 1) throw new Error(`${tool} failed because to must be 1 or more (lines are 1-based).`)
   const { body, note } = readRange(text, { from, to })
-  const out = cap(body)
-  if (note) return `${note}\n${out}`
-  return out === body ? out : `[cut: the file has ${text.split('\n').length} lines; read a part with from and to]\n${out}`
+  if (body.length <= MAX_OUTPUT) return note ? `${note}\n${body}` : body
+  if (!note) return `[cut: the file has ${lines} lines; read a part with from and to]\n${cap(body)}`
+  const first = from ?? 1
+  let fits = 0, size = -1
+  for (const l of body.split('\n')) { if ((size += l.length + 1) > MAX_OUTPUT) break; fits++ }
+  throw new Error(`${tool} failed because ${note} are ${body.length} characters, and one read returns at most ${MAX_OUTPUT}. ${fits ? `Read them in parts: from ${first} to ${first + fits - 1} fits.` : `Line ${first} alone is over that, so read it with the shell.`}`)
 }
