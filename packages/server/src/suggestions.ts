@@ -14,7 +14,7 @@ const lc = (s: string) => s.trim().toLowerCase()
 export const keyOf = (p: SuggestionPayload): string =>
   p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.at ?? p.cron.trim()}` : p.kind === 'profile' ? lc(p.text) : lc(p.name)
 
-const whenOf = (ctx: Ctx, p: { cron: string; at?: number }): string =>
+export const whenOf = (ctx: Ctx, p: { cron: string; at?: number }): string =>
   p.at === undefined ? p.cron : `once, ${new Date(p.at).toLocaleString('en-US', { timeZone: ctx.settings.timezone(), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
 
 const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>
@@ -241,9 +241,9 @@ export class Suggestions {
     return card.result?.agentId as string
   }
 
-  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. A set time alone is no match: two follow-ups for "tomorrow" share a minute. */
+  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. For a set time, only the same prompt at that time: two follow-ups for "tomorrow" share a minute, and "I'll check back in an hour" can be said twice. */
   private sameRoutine(botId: string, p: Extract<SuggestionPayload, { kind: 'routine' }>) {
-    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && (r.prompt.trim() === p.prompt.trim() || (p.at === undefined && r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
+    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && ((r.prompt.trim() === p.prompt.trim() && (p.at === undefined || r.trigger.kind !== 'once' || Math.abs(r.trigger.at - p.at) < 60_000)) || (p.at === undefined && r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
   }
 
   /** The card's footer follows the real outcome of the approval, never the interim "waiting" note. */
