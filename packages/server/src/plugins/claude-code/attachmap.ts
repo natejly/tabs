@@ -1,4 +1,4 @@
-import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachmentRef, type CodeEngineId } from '@boathouse/protocol'
+import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachmentRef, type CodeEngineId } from '@tabs/protocol'
 import { HttpError } from '../../util.js'
 import type { Loaded } from './attach.js'
 

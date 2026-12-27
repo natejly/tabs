@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
-// Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): start a scratch session from the route, see its tab with no Push or Open PR, turn it into a project at a temp folder.
-// The only stub is the native folder picker (the main process dialog answers a temp folder). Run with BOATHOUSE_NO_FOCUS=1.
+// Real server, fake engine (TABS_FAKE_PROVIDER): start a scratch session from the route, see its tab with no Push or Open PR, turn it into a project at a temp folder.
+// The only stub is the native folder picker (the main process dialog answers a temp folder). Run with TABS_NO_FOCUS=1.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/feat-code-scratch'
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })

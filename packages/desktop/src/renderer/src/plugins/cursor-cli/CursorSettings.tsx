@@ -1,4 +1,4 @@
-import type { CursorStatus } from '@boathouse/protocol'
+import type { CursorStatus } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
@@ -7,7 +7,7 @@ import { t } from '../../../../shared/i18n'
 
 const BADGE: Record<CursorStatus['state'], { text: string; cls: string }> = { ready: { text: 'Ready', cls: 'ok' }, not_installed: { text: 'Not installed', cls: '' }, signed_out: { text: 'Not signed in', cls: '' }, error: { text: 'Problem', cls: 'bad' } }
 
-/** What Boathouse can see of the Cursor CLI (`cursor-agent`): installed, version, signed in, its models. Sign-in is `cursor-agent login` in Terminal. */
+/** What Tabs can see of the Cursor CLI (`cursor-agent`): installed, version, signed in, its models. Sign-in is `cursor-agent login` in Terminal. */
 export function CursorSettings() {
   const [st, setSt] = useState<CursorStatus | null>(null)
   const [busy, setBusy] = useState(false)

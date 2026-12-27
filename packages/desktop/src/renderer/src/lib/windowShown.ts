@@ -1,17 +1,18 @@
-// Whether this window is on screen, as main reports it. Not `document.hidden`: that stays false in the app's windows even when they are minimized or hidden (main/windowShown.ts).
-let shown = true
-const back = new Set<() => void>()
-if (typeof window !== 'undefined') window.desktop?.onWindowShown?.((on) => {
-  const came = on && !shown
-  shown = on
-  if (came) for (const f of [...back]) f()
-})
+/** Can anyone see this window? The page is visible, and the main process has not said the window is hidden or minimised (`document.hidden` alone stays false for those: main/windowShown.ts). Gate polling on it. */
+export const windowShown = (): boolean => !document.hidden && window.desktop?.windowShown?.() !== false
 
-/** Runs `fn` now and every `ms` while the window is on screen, and at once when it comes back. Returns the stop. */
+/** Calls `cb` whenever that may have changed. Returns the cleanup. */
+export function onWindowShown(cb: () => void): () => void {
+  document.addEventListener('visibilitychange', cb)
+  const off = window.desktop?.onWindowShown?.(cb)
+  return () => { document.removeEventListener('visibilitychange', cb); off?.() }
+}
+
+/** Runs `fn` now and every `ms` while the window can be seen, and at once when it comes back. Returns the stop. */
 export function pollWhileShown(fn: () => void, ms: number): () => void {
-  const tick = () => { if (shown) fn() }
-  tick()
-  const t = setInterval(tick, ms)
-  back.add(tick)
-  return () => { clearInterval(t); back.delete(tick) }
+  let seen = windowShown()
+  if (seen) fn()
+  const t = setInterval(() => { if (windowShown()) fn() }, ms)
+  const off = onWindowShown(() => { const was = seen; seen = windowShown(); if (seen && !was) fn() })
+  return () => { clearInterval(t); off() }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Msg } from './claude.js'
 import { pruneImages, PAGE_KEEP, PAGE_STUB, SCREENSHOT_STUB, stubSuperseded, SUPERSEDED_STUB } from './transcript.js'
 import { surfaceOf } from './toolpipeline.js'

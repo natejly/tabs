@@ -1,4 +1,4 @@
-import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyHow, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
+import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyHow, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { CtxWeakMap } from '../../rawctx.js'

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A scripted stand-in for `cursor-agent` AND `grok` chat runs (test helper, not a real CLI). No network, no CLI config read.
-// Point BOATHOUSE_CURSOR_BIN and BOATHOUSE_GROK_BIN at wrappers that set FAKECHAT_FLAVOR=cursor|grok (the `models` subcommand is the same word in both); without it the flavour is read from argv.
+// Point TABS_CURSOR_BIN and TABS_GROK_BIN at wrappers that set FAKECHAT_FLAVOR=cursor|grok (the `models` subcommand is the same word in both); without it the flavour is read from argv.
 // FAKECHAT_SCRIPT = path of a JSON script { steps: Step[], usage?, help?: string[] }, FAKECHAT_OUT = path of a JSONL log the test reads, FAKECHAT_AUTH = none -> signed out.
 // Step: { say } an assistant message | { call: { name, args } } an MCP tools/call to the Tabs host from the project's MCP file (the result text is logged and kept) | { sayResult } says the last call's text |
 //       { resultError } a failed result | { stderr, exit } prints to stderr and exits with no result | { hang } stays open | { sleep } ms.

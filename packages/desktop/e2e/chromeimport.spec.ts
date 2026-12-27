@@ -12,8 +12,8 @@ import { enableDevMode } from './settingsNav'
 import { openStagePanel } from './stage'
 
 // A fixture Chrome profile (never the owner's real one) read by the REAL daemon code with a fake Keychain, paired to the throwaway server.
-// The final import needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:4
-const DOCKER = !!process.env.BOATHOUSE_DOCKER_TESTS
+// The final import needs Docker and the display image: TABS_DOCKER_TESTS=1 TABS_BOX_IMAGE=boathouse-box-display:4
+const DOCKER = !!process.env.TABS_DOCKER_TESTS
 const KEY = pbkdf2Sync('fixture-keychain-password', 'saltysalt', 1003, 16, 'sha1')
 const WIN = 11_644_473_600
 const enc = (plain: string, host: string) => {
@@ -82,7 +82,7 @@ test.describe('Chrome import', () => {
   })
 
   test('an imported grant shows on the Computer tab; Revoke and Forget remove it (real box browser)', async ({ page, env }, info) => {
-    test.skip(!DOCKER, 'needs Docker and the display image (BOATHOUSE_DOCKER_TESTS=1)')
+    test.skip(!DOCKER, 'needs Docker and the display image (TABS_DOCKER_TESTS=1)')
     test.setTimeout(240_000)
     const chrome = fixtureChrome()
     const stop = await pair(env.url, env.token, chrome)

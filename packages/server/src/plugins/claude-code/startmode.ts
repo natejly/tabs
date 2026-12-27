@@ -1,4 +1,4 @@
-import { autonomyOfStep, stepOfMode, type Autonomy } from '@boathouse/protocol'
+import { autonomyOfStep, stepOfMode, type Autonomy } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { sessions, type Rec } from './store.js'
 

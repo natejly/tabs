@@ -92,7 +92,7 @@ export interface CustomProvider {
   /** Model ids the owner added by hand (used when the endpoint's /models list fails or omits one). */
   models?: string[]
 }
-/** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
+/** Owner corrections to what Tabs knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
 export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number; tools?: boolean; documents?: boolean; parallelTools?: boolean; /** Tool results that carry an image reach the model. */ imageResults?: boolean; structuredOutput?: boolean }
 export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
@@ -121,7 +121,7 @@ export interface AcpAgentView { id: string; preset?: string; /** Set for a vendo
 /** What Settings shows for a vendor profile: the sign-in methods it offers, the permission modes it supports and a plain note. */
 export interface AcpProfileView { signInMethods?: { id: string; label: string; hint: string; needsProject?: boolean }[]; modes: string[]; note: string; launchArgs?: boolean }
 export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string; unverified?: boolean; profile?: AcpProfileView }[] }
-/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
+/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Tabs never runs it. */
 export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
 export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
@@ -132,13 +132,13 @@ export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' |
 export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Grok CLI (`grok`). The same shape as the Cursor one: `ready` = installed and signed in with the owner's own login. */
 export type GrokStatus = CursorStatus
-/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
+/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Tabs never sees the token. */
 export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; code?: string; error?: string }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
 export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** Tool-call support, when the model list says. */ tools?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
-/** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+/** `GET /api/providers/caps?model=`: what Tabs believes about one model, after the owner's overrides. `from` says where each value came from. */
 export type CapSource = 'override' | 'provider' | 'built-in'
 export interface ModelCapsInfo {
   model: string
@@ -439,7 +439,7 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
-  /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
+  /** Install plugins that Tabs did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
   /** Durable workflows (Labs): TypeScript files in the workflows folder run as journaled runs. Off by default; runs pause while off. */
   workflowsEnabled: boolean
@@ -925,7 +925,7 @@ export interface Agent {
   roleFrom?: string
   /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
   badge?: BadgeId | 'none'
-  /** Bot avatar (never set on the main Bot, which uses the Boathouse mark). */
+  /** Bot avatar (never set on the main Bot, which uses the Tabs mark). */
   avatar?: AvatarSpec
   avatarBy?: 'auto' | 'owner'
   /** Fingerprint of the inputs an auto avatar was made from. */
@@ -1087,6 +1087,8 @@ export interface Task {
   homeAgentId?: string
   /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
   chain?: number
+  /** The call that started it waits for its result, so it is part of the turn and not background work. Gone once it is left running in the background. */
+  foreground?: true
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
@@ -1264,6 +1266,13 @@ export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 't
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
+/**
+ * What one message puts in the model request itself. A provider refuses a request with more than 20 pictures unless each is small, and one over about 32 MB
+ * (base64 adds a third). Anything past this is still sent: it is stored, named to the Bot, and opened with attachment_read.
+ */
+export const MESSAGE_IMAGES = 20, MESSAGE_IMAGE_BYTES = 20 * 1024 * 1024
+/** Files one message can name; each costs the Bot a line. */
+export const MESSAGE_FILES = 500
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number; web?: WebPageRef }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
@@ -1297,7 +1306,7 @@ export interface BotFile {
   delivered?: number
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
-export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
+export interface FileTree { /** Files the folder holds past the most a list can show. */ leftOut?: number; folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
 /** A deleted file (or, with `pluginId`, another plugin's item such as a canvas) waiting in the Trash (30 days). */
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind'] | 'canvas'; size: number; deletedAt: number; expiresAt: number; /** Set for items another plugin keeps in this Trash (absent = a file). */ pluginId?: string }
 /** One search hit; `n` is the [n] citation. */
@@ -1396,7 +1405,7 @@ export interface JoinBundle { link: string; expiresAt: number; included: Array<{
 /** Result of redeeming a join link here, one row per node. */
 /** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
 export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean; /** The owner's computers on the same Tailscale account pair without a code. Absent: a server without the switch. */ autoPair?: boolean }
-/** A one-time code for another computer's daemon (`boathouse-daemon join`); `command` is ready to paste. */
+/** A one-time code for another computer's daemon (`tabs-daemon join`); `command` is ready to paste. */
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
@@ -2498,8 +2507,10 @@ export interface DownloadPrefs {
 /** Why the home server could not be reached (desktop main probe). */
 export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
 
+/** Instead of a file's bytes: its address on the app's own server (`/api/...`), which the desktop streams to disk at any size. */
+export interface FromServer { path: string }
 export interface DesktopApi {
-  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean; /** BOATHOUSE_LOWFX: '1' forces the low-effects mode on, '0' off; unset asks the graphics renderer. */ lowFx?: string }
+  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean; /** TABS_LOWFX: '1' forces the low-effects mode on, '0' off; unset asks the graphics renderer. */ lowFx?: string }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
@@ -2626,16 +2637,17 @@ export interface DesktopApi {
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
     /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
     capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
-    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recSave` writes the finished file under browser-artifacts (null: refused, over 50 MiB or not mp4/webm); `recEnd` stops watching. */
+    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recWrite` adds the next piece of the video to its file on disk (false: the disk is nearly full, or not a tab being recorded); `recSave` finishes that file under browser-artifacts (null: there is none); `recEnd` stops watching. */
     recBegin(guestId: number, input: boolean): Promise<{ w: number; h: number } | null>
     recFrame(guestId: number, maxW: number): Promise<Uint8Array | null>
-    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm', keepDays?: number): Promise<string | null>
+    recWrite(guestId: number, bytes: Uint8Array, ext: 'mp4' | 'webm'): Promise<boolean>
+    recSave(guestId: number, keepDays?: number): Promise<string | null>
     recEnd(guestId: number): Promise<void>
     /** Input on a tab being recorded (owner presses and keys, a Bot's cursor target), in the page's CSS pixels. */
     onRecInput(cb: (e: { guestId: number; k: 'mouse' | 'glide'; x: number; y: number } | { guestId: number; k: 'key'; label: string }) => void): () => void
     /** A Bot asked to start or stop recording one of its tabs: answer with recReply. */
     onRecCmd(cb: (e: { id: string; op: 'start' | 'stop'; guestId: number }) => void): () => void
-    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }): Promise<void>
+    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }): Promise<void>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
@@ -2791,7 +2803,7 @@ export interface DesktopApi {
       enabled(): Promise<boolean>
       setEnabled(on: boolean): Promise<void>
       /** A sign-in field took focus (or lost it: field null) on a page with saved accounts; x, y (field bottom-left), w, h are in px from the page's top-left. Site and username only. */
-      /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture logins, in memory). */
+      /** Test seam: exists only when the app runs with TABS_E2E=1 (fixture logins, in memory). */
       e2eSeed?(logins: { origin: string; username: string; secret: string }[]): Promise<void>
       onFocus(cb: (e: { guestId: number; field: { x: number; y: number; w: number; h: number } | null; accounts: OwnerLoginInfo[] }) => void): () => void
     }
@@ -2814,7 +2826,7 @@ export interface DesktopApi {
     tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
-    /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
+    /** Test seam: exists only when the app runs with TABS_E2E=1 (fixture history and bookmarks, in memory). */
     e2eHistory?(d: { history?: (OwnerSite & { visits?: number })[]; bookmarks?: OwnerSite[] }): Promise<void>
     /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
     suggest(text: string): Promise<OwnerSuggest>
@@ -2824,7 +2836,7 @@ export interface DesktopApi {
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
-  saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  saveDelivered(key: string, name: string, data: ArrayBuffer | FromServer): Promise<boolean>
   /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. `assets` (md only): images written beside the .md at their relative paths. */
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
@@ -2832,9 +2844,9 @@ export interface DesktopApi {
   /** An ```html preview block's page address in the sandboxed canvas scheme (scripts run, nothing goes out), or null when it cannot be shown that way. */
   canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
-  revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  revealDelivered(key: string, name: string, data?: ArrayBuffer | FromServer): Promise<boolean>
   /** Native file drag out (P25): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
-  stageDrag(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  stageDrag(key: string, name: string, data: ArrayBuffer | FromServer): Promise<boolean>
   startDrag(key: string): void
   /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
   openOfficeCopy(name: string, data: Uint8Array): Promise<{ id: string } | { error: string }>
@@ -2903,8 +2915,10 @@ export interface DesktopApi {
   onDock?(cb: (item: PopOutItem) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
-  /** Whether this window is on screen: false while it is minimized, hidden or closed to the tray (on macOS also fully covered). Called at once with the current state, then on every change. */
-  onWindowShown?(cb: (shown: boolean) => void): () => void
+  /** Is this window on screen? False when it is closed to the tray or minimised (and, on macOS, fully covered). `document.hidden` cannot say: the app's windows run unthrottled, so a hidden one still reads "visible". */
+  windowShown?(): boolean
+  /** Fires when that changes. Returns an unsubscribe. */
+  onWindowShown?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
   /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */
@@ -3489,7 +3503,7 @@ export interface CodeConfig {
   forgesOff?: CodeForge[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
-  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Tabs' Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
   /** Absolute path to the claude CLI; empty = auto-detect. */
@@ -3498,7 +3512,7 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
-  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
+  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Tabs sessions get none of them. Owner only. */
   codexGlobalSetup?: boolean
   /** Owner only (the config route, never a Bot tool): Claude Code sessions may run in bypassPermissions mode when asked. Off by default. */
   allowBypass?: boolean

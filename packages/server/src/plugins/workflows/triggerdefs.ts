@@ -1,5 +1,5 @@
 // Apart from triggers.ts: the loader reads this while the plugins are still being imported.
-import type { WorkflowTriggerKind } from '@boathouse/protocol'
+import type { WorkflowTriggerKind } from '@tabs/protocol'
 import { dur, type WorkflowTriggers } from './engine.js'
 
 /** What a definition may declare; nothing fires until the owner switches that trigger on. */

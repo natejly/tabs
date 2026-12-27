@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo } from '@tabs/protocol'
 import { body, HOSTED_ROW, providersOf, rig } from './test/fakeComplete.js'
 
 type Item = { id: string; speed: string; where: string; reason?: string; reasonKey?: string; auto?: boolean }

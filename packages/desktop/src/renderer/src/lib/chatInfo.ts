@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { PlanItem } from '@boathouse/protocol'
+import type { PlanItem } from '@tabs/protocol'
 
 /** What the Details panel needs from the open chat (it computes the plan and thread). Keyed by Bot/crew id. */
 export interface ChatInfo { plan?: PlanItem[]; thread?: { sessionId: string; turnStart?: number; tick: number } }

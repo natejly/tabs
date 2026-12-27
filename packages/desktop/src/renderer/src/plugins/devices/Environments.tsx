@@ -1,4 +1,4 @@
-import type { BackendView, DiagReport, RouteProbe } from '@boathouse/protocol'
+import type { BackendView, DiagReport, RouteProbe } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { hostOf, statusLabel, statusOf, useBackends, type Status } from '../../lib/backends'

@@ -1,4 +1,4 @@
-import type { BotFile, MeetingNotesView } from '@boathouse/protocol'
+import type { BotFile, MeetingNotesView } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { baseName } from '../files/paths.js'
 import { createFile, files, freePath, writeFile } from '../files/tools.js'

@@ -1,7 +1,7 @@
 // The session list is read every few seconds by every window and linked computer: a row carries what a list shows, the single-session route the whole record.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeCaps } from '@boathouse/protocol'
+import type { CodeCaps } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { newRec } from './fakesdk.js'

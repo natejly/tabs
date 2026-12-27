@@ -1,4 +1,4 @@
-import type { CodeTask } from '@boathouse/protocol'
+import type { CodeTask } from '@tabs/protocol'
 import { Fragment, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'

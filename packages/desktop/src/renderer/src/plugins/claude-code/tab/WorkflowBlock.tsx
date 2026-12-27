@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'

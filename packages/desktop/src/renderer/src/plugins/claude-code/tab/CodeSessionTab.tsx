@@ -2,7 +2,7 @@ import { FolderGone, SideChatHost } from './SideChat'
 import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
-import { chatGptAdminRequest, isChatGptWorkspaceLimit, CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { chatGptAdminRequest, isChatGptWorkspaceLimit, CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
@@ -47,16 +47,14 @@ import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
 import { requestDiffNav } from './diffNav'
 import { codeKey, codeKeyLabel, keyReaches, stepSession, type CodeKey } from './keys'
-import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosIdle, todosOf } from './model'
+import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, runningAgents, todosIdle, todosOf } from './model'
 import { HelperAsks } from './HelperAsks'
 import { InlineApproval, LivePlan } from './InlineAsk'
 import { QuestionCard } from './QuestionCard'
-import { AgentsRunning } from './AgentsRunning'
 import { noteAgents } from './panelEnv'
 import { canPr } from './surfaces'
-import { openSubagentTab } from './subagentRef'
+import { SessionWork } from './SessionWork'
 import { ProactiveAgents } from '../sessions/ProactiveAgents'
-import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
 import { StatusLine } from './CcParts'
@@ -378,10 +376,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const project = config.value?.repos.find((r) => r.id === s.repoId)
   const todos = todosOf(events)
   const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
-  const agentsUp = upRows.length
   noteAgents(id, upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))) // the empty panel's launcher lists them too
-  const reported = reportedModels(events)
-  const upModels = upRows.map((r) => { const m = subagentModel({ reported: reported.get(r.id), input: (r.input as { model?: unknown } | undefined)?.model, inherited: s.model }); return `${r.summary.replace(/^Subagent /, '')}${m ? ` · ${m.label}${m.source === 'inherited' ? ' (inherited)' : ''}` : ''}` })
   const phase = phaseOf(s)
   const stat = statusOf(s)
   const ctx = { session: s }
@@ -506,11 +501,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.asides?.map((a) => <div key={a.id} className="ct-ask"><AsideCard sessionId={s.id} ask={a} onDone={afterAnswer} /></div>)}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
-      <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
-      <Todos todos={todos} idle={todosIdle(stat.kind, agentsUp)} />
+      <Todos todos={todos} idle={todosIdle(stat.kind, upRows.length)} />
       {s.queuePaused && queued > 0 && <p className="ct-status" role="status" data-testid="ct-paused"><span className="truncate">{t('Paused')}</span><Button size="sm" variant="ghost" disabled={busy} onClick={() => void sendNow()}>{t('Resume')}</Button></p>}
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">{t('Usage limit reached. It resumes at {until}.', { until: stat.until })}</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>{t('Resume now')}</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
+      <SessionWork s={s} events={events} col={root} toTab={appSettings.subagentClick !== 'main'} />
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">{t('This session was continued on {v0}; it can\'t take messages. Use the link in Session details to open the one that carries on.', { v0: s.continuedOn.machine?.label ?? CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code'] })}</p>
         : <CodeComposer history={() => sentPrompts(buildRows(events, { engine: s.engine, paused: s.queuePaused }))} editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm session={s} open={dock} onClose={() => setDock(false)} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />

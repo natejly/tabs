@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { pickAutoOpen } from '../renderer/src/plugins/claude-code/sessions/autoOpen'
 
 const NOW = 1_000_000

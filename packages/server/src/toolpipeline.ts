@@ -1,4 +1,4 @@
-import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
+import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE, outboundOf } from './plugins/types.js'
 import { ownerCtx } from './plugins/scope.js'

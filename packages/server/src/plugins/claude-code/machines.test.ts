@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import { test } from 'node:test'
-import { CODE_LOCAL_MACHINE, type UcHelloRequest } from '@boathouse/protocol'
+import { CODE_LOCAL_MACHINE, type UcHelloRequest } from '@tabs/protocol'
 import { SPAWN_UNSUPPORTED } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'

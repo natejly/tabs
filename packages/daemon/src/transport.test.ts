@@ -6,7 +6,7 @@ import { createServer as createTcpServer, type AddressInfo, type Socket } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { LocalSettings, RequestFrame, ResponseFrame, UcHelloRequest } from '@boathouse/protocol'
+import type { LocalSettings, RequestFrame, ResponseFrame, UcHelloRequest } from '@tabs/protocol'
 import { createExecutor } from './executor.js'
 import { SseParser, createTransport } from './transport.js'
 

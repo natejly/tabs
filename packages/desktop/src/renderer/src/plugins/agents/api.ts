@@ -1,4 +1,4 @@
-import type { Agent, BotCopyInfo, BotFileExport, BotFileView } from '@boathouse/protocol'
+import type { Agent, BotCopyInfo, BotFileExport, BotFileView } from '@tabs/protocol'
 import { req } from '../../api'
 
 const at = (id: string, what: string) => `/api/botfile/${encodeURIComponent(id)}/${what}`

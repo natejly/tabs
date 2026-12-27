@@ -73,7 +73,7 @@ To use API keys instead, open **Settings > Models**, or copy `.env.example` to `
 
 | What | Where |
 | --- | --- |
-| Chats, memory, files, settings, vault, logs | `~/.boathouse/` (set `BOATHOUSE_DATA_ROOT` to move it) |
+| Chats, memory, files, settings, vault, logs | `~/.boathouse/` (set `TABS_DATA_ROOT` to move it) |
 | Browser cookies, logins and window state | the app data folder named `Boathouse` (`~/.config/Boathouse` on Linux, `~/Library/Application Support/Boathouse` on macOS) |
 | Encrypted backups (when you turn them on) | a folder you can see in **Settings > Safety > Backups** |
 
@@ -105,7 +105,7 @@ Core is only the chat loop. Everything else is a plugin in `packages/server/src/
 - `packages/cloud` - the Cloudflare Worker behind cloud sync
 - `packages/backup-watch` - a Cloudflare Worker that checks a hosted server's off-site backups from outside
 - `packages/siwc` - `@siwc/local`, the Sign in with ChatGPT OAuth and Responses client
-- `ios/` - SwiftUI app and `BoathouseKit`; installed with `ios/install.sh`
+- `ios/` - SwiftUI app and `TabsKit`; installed with `ios/install.sh`
 - `clients/browser-extension`, `clients/macos` - capture extension and macOS Quick Actions; see `clients/README.md`
 
 ### Commands
@@ -127,8 +127,8 @@ CI (`.github/workflows/pr.yml`) runs `pnpm typecheck` and `pnpm test:scoped` on 
 
 - Write a Playwright spec for the touched feature only at `packages/desktop/e2e/pr/<branch-slug>.spec.ts`, importing `test` and `expect` from `../fixtures`. Skip it if the change has no UI.
 - `pnpm test:scoped` diffs against the merge base with `origin/build` (override with `SCOPED_BASE`) and runs only matching unit tests plus your spec. Flags: `--dry-run`, `--no-e2e`.
-- The fixtures launch a throwaway Electron with `BOATHOUSE_E2E=1`, `BOATHOUSE_NO_FOCUS`, a fake provider, and its own `PORT` and `BOATHOUSE_DATA_ROOT`.
-- Never use port 4000 or the owner's data dirs for tests. Give every throwaway run its own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir`. Kill only processes you started, by PID.
+- The fixtures launch a throwaway Electron with `TABS_E2E=1`, `TABS_NO_FOCUS`, a fake provider, and its own `PORT` and `TABS_DATA_ROOT`.
+- Never use port 4000 or the owner's data dirs for tests. Give every throwaway run its own `PORT`, `TABS_DATA_ROOT` and `--user-data-dir`. Kill only processes you started, by PID.
 
 ### Branches
 
@@ -139,7 +139,7 @@ Work branches (`feat/...`, `fix/...`, `docs/...`) open pull requests into `build
 Host (the computer that runs the agents):
 
 1. Install Node 22, pnpm and Docker; clone this repo, run `pnpm i`, and create `.env` with `ANTHROPIC_API_KEY`.
-2. Start the server under a process manager (launchd, systemd, pm2): `pnpm --filter @boathouse/server start`, or use `tabs serve`.
+2. Start the server under a process manager (launchd, systemd, pm2): `pnpm --filter @tabs/server start`, or use `tabs serve`.
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.boathouse/server.json`.
 

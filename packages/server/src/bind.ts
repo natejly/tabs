@@ -2,7 +2,7 @@ import { log } from './log.js';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
-import { isTailnetBindHost, type BindStatus } from '@boathouse/protocol'
+import { isTailnetBindHost, type BindStatus } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 /** Long-lived/slow connections are normal here: uploads and big sendPrompt bodies must outlive Node's 300 s requestTimeout, and idle SSE/keep-alive sockets must outlast common proxy idle timeouts (60 s) so the client is not handed a half-closed socket. */
 export function configureServer(s: Server): void {
@@ -58,7 +58,7 @@ export function listenExtra(host: string | null): Promise<{ restartRequired: boo
   return outsideActor(() => listen(host)) // the listener outlives the request that set it: every connection it accepts would inherit that request's device
 }
 /** What to tell whoever started a server on a port something else already holds. */
-export const busyPortText = (port: number): string => `Port ${port} is already in use, so this server did not start. Another Tabs server (the installed app, or an earlier pnpm dev) is probably running on it; quit it, or give this one its own PORT and BOATHOUSE_DATA_ROOT.`
+export const busyPortText = (port: number): string => `Port ${port} is already in use, so this server did not start. Another Tabs server (the installed app, or an earlier pnpm dev) is probably running on it; quit it, or give this one its own PORT and TABS_DATA_ROOT.`
 
 function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })

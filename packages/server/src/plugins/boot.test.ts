@@ -2,7 +2,7 @@
 // safety key, ctx.approvals, ctx.bridge or ctx.vault without the right to would raise PluginScopeError here.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SLOT_IDS } from '@boathouse/protocol'
+import { SLOT_IDS } from '@tabs/protocol'
 import { recover } from '../ctx.js'
 import { ensureToken } from '../config.js'
 import { createApp } from '../http.js'

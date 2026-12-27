@@ -9,7 +9,7 @@ export const BASELINE = path.join(path.dirname(fileURLToPath(import.meta.url)), 
 export const strip = (r: Result): Omit<Result, 'msToEnd'> => { const { msToEnd: _m, ...rest } = r; return rest }
 export const readBaseline = (): Record<string, Omit<Result, 'msToEnd'>> => JSON.parse(fs.readFileSync(BASELINE, 'utf8')).scenarios
 export const writeBaseline = (rs: Result[]): void =>
-  fs.writeFileSync(BASELINE, JSON.stringify({ note: 'Written by `pnpm --filter @boathouse/server eval:loop -- --update-baseline`. Scenarios that fail today are recorded as failing on purpose.', scenarios: Object.fromEntries(rs.map((r) => [r.id, strip(r)])) }, null, 2) + '\n')
+  fs.writeFileSync(BASELINE, JSON.stringify({ note: 'Written by `pnpm --filter @tabs/server eval:loop -- --update-baseline`. Scenarios that fail today are recorded as failing on purpose.', scenarios: Object.fromEntries(rs.map((r) => [r.id, strip(r)])) }, null, 2) + '\n')
 
 export interface Summary { completionRate: number; completed: number; total: number; wastedCalls: number; invariantFailures: number }
 export const summarize = (rs: Result[]): Summary => ({

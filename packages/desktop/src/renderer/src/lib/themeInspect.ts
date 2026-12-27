@@ -1,4 +1,4 @@
-import { THEME_TOKENS, type ThemeToken } from '@boathouse/protocol'
+import { THEME_TOKENS, type ThemeToken } from '@tabs/protocol'
 
 export type Paint = 'background' | 'border' | 'text'
 export interface Found { paint: Paint; token: ThemeToken }

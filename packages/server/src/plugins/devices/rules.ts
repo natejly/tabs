@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 export type PingReason = 'approval' | 'text' | 'error' | 'report' | 'task'
 

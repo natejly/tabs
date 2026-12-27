@@ -1,4 +1,4 @@
-import type { BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@tabs/protocol'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'

@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { CodexStatus, PlanWindow } from '@boathouse/protocol'
+import type { CodexStatus, PlanWindow } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { codexVersion, forgetCodexLookup, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer, type Server } from './cli.js'
 import type { Listed } from './models.js'

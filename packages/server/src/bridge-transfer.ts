@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { CHUNKED_TRANSFER, TRANSFER_CHUNK_BYTES, type AuthorizedBy, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { CHUNKED_TRANSFER, MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES, type AuthorizedBy, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import { HELPER_RESTARTED, MachineOfflineError, OFFLINE_MESSAGE, type Bridge } from './bridge.js'
 import { uid } from './util.js'
 
@@ -21,6 +21,9 @@ export interface TransferOpts {
   maxStalls?: number
   onChunk?: (c: { dir: 'up' | 'down'; offset: number; length: number }) => void
 }
+
+/** What to upload: bytes, or a file read a piece at a time (any size), whose content must stay the same until the upload ends. */
+export type UploadSource = Buffer | { size: number; read(offset: number, length: number): Promise<Buffer> }
 
 const SINGLE_TIMEOUT_MS = 60_000
 class Stall extends Error {}
@@ -97,17 +100,29 @@ export async function readFileVia(bridge: Bridge, machineId: string | undefined,
   }
 }
 
-export async function uploadFileVia(bridge: Bridge, machineId: string | undefined, path: string, content: Buffer, authorizedBy: AuthorizedBy, o: TransferOpts): Promise<ResponseFrame> {
+export async function uploadFileVia(bridge: Bridge, machineId: string | undefined, path: string, content: UploadSource, authorizedBy: AuthorizedBy, o: TransferOpts): Promise<ResponseFrame> {
+  const total = Buffer.isBuffer(content) ? content.length : content.size
+  const read = async (at: number, end: number): Promise<Buffer> => {
+    if (Buffer.isBuffer(content)) return content.subarray(at, end)
+    const b = await content.read(at, end - at)
+    if (b.length !== end - at) throw new Error('The file changed while it was being sent')
+    return b
+  }
   const size = Math.min(o.chunkBytes ?? TRANSFER_CHUNK_BYTES, TRANSFER_CHUNK_BYTES)
-  const mid = content.length > size ? chunked(bridge, machineId) : undefined // one frame is fine when it fits a chunk
+  const mid = total > size ? chunked(bridge, machineId) : undefined // one frame is fine when it fits a chunk
   if (!mid) {
-    const f = await bridge.request({ type: 'upload', requestId: uid(), path, contentBase64: content.toString('base64'), authorizedBy }, { timeoutMs: SINGLE_TIMEOUT_MS, machineId, signal: o.signal })
+    if (total > MAX_FILE_BYTES) throw new Error(`The Tabs helper on that computer is too old to take a file over ${MAX_FILE_BYTES / 1_048_576} MB. Update Tabs there, then try again.`)
+    const f = await bridge.request({ type: 'upload', requestId: uid(), path, contentBase64: (await read(0, total)).toString('base64'), authorizedBy }, { timeoutMs: SINGLE_TIMEOUT_MS, machineId, signal: o.signal })
     const bad = failure(f)
     if (bad) throw new Error(bad)
     return f
   }
-  const total = content.length
-  const sha256 = createHash('sha256').update(content).digest('hex')
+  const hash = createHash('sha256')
+  for (let at = 0; at < total; at += TRANSFER_CHUNK_BYTES) {
+    if (o.signal?.aborted) throw new Error('Cancelled')
+    hash.update(await read(at, Math.min(total, at + TRANSFER_CHUNK_BYTES)))
+  }
+  const sha256 = hash.digest('hex')
   const transferId = uid()
   const max = o.maxStalls ?? 5
   let offset = 0, best = 0, stalls = 0, sync = false, finished = false
@@ -120,7 +135,7 @@ export async function uploadFileVia(bridge: Bridge, machineId: string | undefine
       if (sync) frame = status()
       else {
         o.onChunk?.({ dir: 'up', offset, length: end - offset })
-        frame = { type: 'upload_chunk', requestId: uid(), transferId, path, offset, total, contentBase64: content.subarray(offset, end).toString('base64'), ...(end === total ? { sha256 } : {}), authorizedBy }
+        frame = { type: 'upload_chunk', requestId: uid(), transferId, path, offset, total, contentBase64: (await read(offset, end)).toString('base64'), ...(end === total ? { sha256 } : {}), authorizedBy }
       }
       let f: ResponseFrame
       try { f = await attempt(bridge, mid, frame, o) } catch (e) {

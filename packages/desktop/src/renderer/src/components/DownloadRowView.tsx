@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { DownloadRow } from '@boathouse/protocol'
+import type { DownloadRow } from '@tabs/protocol'
 import { useApp } from '../context'
 import { detailOf, fileIconOf } from '../lib/downloads'
 import { openItem } from '../lib/stage'

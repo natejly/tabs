@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, CODE_ENGINES, type CodeEngineId } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_ENGINES, type CodeEngineId } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context'
 import { api, ApiError, errText } from '../../api'

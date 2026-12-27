@@ -283,7 +283,7 @@ Severity: **High** = wrong behaviour every Bot hits, or a security gap. **Medium
 
 | File | How it runs | Result on this branch |
 |---|---|---|
-| `packages/server/src/plugins/memory/audit.test.ts` | Picked up by `pnpm --filter @boathouse/server test` (glob `src/plugins/*/*.test.ts`) and by `pnpm test:scoped`. The bug tests are `todo`, so they never fail the run. `MEMORY_AUDIT_STRICT=1` makes them real failures. | 16 tests: 15 `todo` (M1a, M1b, M2a, M2b, M2c, M3, M4, M5, M6a, M6b, M6c, M7, M8, M9, M11), all `not ok # TODO`; M10 (characterisation) passes. Strict mode: 15 fail, 1 passes. |
+| `packages/server/src/plugins/memory/audit.test.ts` | Picked up by `pnpm --filter @tabs/server test` (glob `src/plugins/*/*.test.ts`) and by `pnpm test:scoped`. The bug tests are `todo`, so they never fail the run. `MEMORY_AUDIT_STRICT=1` makes them real failures. | 16 tests: 15 `todo` (M1a, M1b, M2a, M2b, M2c, M3, M4, M5, M6a, M6b, M6c, M7, M8, M9, M11), all `not ok # TODO`; M10 (characterisation) passes. Strict mode: 15 fail, 1 passes. |
 
 M3 waits 7 s on a real loopback socket, so it is the slow one.
 
@@ -291,14 +291,14 @@ Scratch scripts used for the live-data checks are in `/tmp/memaudit/scripts`, ou
 
 ## 4. Full suite and typecheck (phase 1; phase 2 results are in section 5)
 
-Run on sliger-ubuntu (Linux, Node 22.23.5) with `HOME=/home/nate PORT=4791 BOATHOUSE_DATA_ROOT=/tmp/memaudit/data`.
+Run on sliger-ubuntu (Linux, Node 22.23.5) with `HOME=/home/nate PORT=4791 TABS_DATA_ROOT=/tmp/memaudit/data`.
 
 | Command | Result |
 |---|---|
 | `pnpm typecheck` | exit 0 (all packages) |
 | `pnpm test` (`pnpm -r`) → protocol | 178 tests, 178 pass, 0 fail |
 | `pnpm test` → server | 5435 tests: 5251 pass, **80 fail**, 1 cancelled, 88 skipped, 15 todo (this branch's audit file) |
-| server failures, after `pnpm -r` stopped | `pnpm -r --no-bail --filter '!@boathouse/server' --filter '!@boathouse/protocol' test` |
+| server failures, after `pnpm -r` stopped | `pnpm -r --no-bail --filter '!@tabs/server' --filter '!@tabs/protocol' test` |
 | → daemon | 158 tests: 127 pass, **1 fail**, 30 skipped |
 | → desktop | 1844 tests: 1823 pass, **18 fail**, 3 skipped |
 | `pnpm test:scoped -- --no-e2e` | 16 tests: 1 pass, 0 fail, 15 todo; exit 0 |
@@ -382,7 +382,7 @@ The scoped e2e spec is `packages/desktop/e2e/pr/audit-memory.spec.ts`. It checks
 
 ### Phase 2 suite and typecheck
 
-Run on sliger-ubuntu (Node 22.23.5) with `HOME=/home/nate PORT=4791 BOATHOUSE_DATA_ROOT=/tmp/memaudit/data`.
+Run on sliger-ubuntu (Node 22.23.5) with `HOME=/home/nate PORT=4791 TABS_DATA_ROOT=/tmp/memaudit/data`.
 
 | Command | Result |
 |---|---|
@@ -410,10 +410,10 @@ mem_log c099b7b9… (Bot "Tabby"), all live, none superseded/dead
  #1 11-29 17:54 CST source=mac          "Owner is user 'nate' on shared Ubuntu box sliger-ubuntu…"
  #2 11-29 18:08 CST source=mac          "Bot computer (container) enabled Nov 29 2026…"   (wake date 2026-11-30: UTC)
  #3 11-30 09:34 CST source=mac          "Nov 30 2026: Claude Code parity audit…"
- #4 11-30 10:24 CST source=mac          "Boathouse repo ~/boathouse on sliger-ubuntu…"
+ #4 11-30 10:24 CST source=mac          "Tabs repo ~/boathouse on sliger-ubuntu…"
  #5 11-30 13:03 CST source=claude-code  "Nov 30 2026: owner decided NOT to adopt ACP…"
- #6 12-01 09:54 CST source=NULL         "Boathouse repo on sliger-ubuntu at ~/boathouse (branch build)…"
- #7 12-01 12:22 CST source=claude-code  "Boathouse iOS: Linux sessions on sliger can't build Swift…"
+ #6 12-01 09:54 CST source=NULL         "Tabs repo on sliger-ubuntu at ~/boathouse (branch build)…"
+ #7 12-01 12:22 CST source=claude-code  "Tabs iOS: Linux sessions on sliger can't build Swift…"
 mem_log owner: #0 (owner, by c099…), #1 and #2 captured 12-01 09:54:27 (source owner, by c099…)
 mem_tree: c099… 0-2 0-4 0-8 2-4 4-6 4-8 6-8; owner 0-2
 kv: optmem.ver:owner=1  optmem.ver:c099…=22  optmem.wake:c099…={session 13f8e72f…, v "1.22", owner block still asks for #0-1}

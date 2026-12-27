@@ -1,15 +1,14 @@
 // Tab screen recording, main half (the encoder is the renderer's: lib/tabRecorder.ts runs a MediaRecorder over frames main captures here).
 // The same path serves the owner's recording of a page and a Bot's recording_start / recording_stop on one of its own tabs.
 import { webContents, type BrowserWindow, type WebContents } from 'electron'
-import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { dataFile } from './paths'
-import { REC_MAX_BYTES, keyLabel, recExt } from '../shared/recording'
+import { keyLabel } from '../shared/recording'
+import { recordingFiles } from './recordingFiles'
 import type { IpcHandle } from './ipc'
 
 const active = new Map<number, () => void>() // guest id -> stop watching input
 const pending = new Map<string, { res(v: Rec): void; t: NodeJS.Timeout }>()
-type Rec = { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }
+type Rec = { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean; why?: 'size' | 'disk' } | { ok: false; error: string }
 let seq = 0
 
 /** A webview of the main window (the owner's page or a Bot's tab): the only things that can be recorded. */
@@ -20,6 +19,7 @@ const guestOf = (win: BrowserWindow | null, id: unknown): WebContents | null => 
 
 export function registerRecording(deps: { handle: IpcHandle; getWindow(): BrowserWindow | null }): void {
   const { handle, getWindow } = deps
+  const files = recordingFiles(() => dataFile('browser-artifacts'), (id) => active.has(id))
   const send = (ch: string, v: unknown) => { try { getWindow()?.webContents.send(ch, v) } catch { /* the window is closing */ } }
   handle('desktop:recBegin', async (guestId: unknown, input: unknown) => {
     const wc = guestOf(getWindow(), guestId)
@@ -57,16 +57,13 @@ export function registerRecording(deps: { handle: IpcHandle; getWindow(): Browse
     } catch { return null }
   })
   handle('desktop:recEnd', (guestId: unknown) => { if (Number.isInteger(guestId)) { active.get(guestId as number)?.(); active.delete(guestId as number) } })
-  handle('desktop:recSave', (bytes: unknown, ext: unknown, keepDays: unknown) => {
+  handle('desktop:recWrite', (guestId: unknown, bytes: unknown, ext: unknown) => {
+    if (!Number.isInteger(guestId) || !(bytes instanceof Uint8Array)) return false
+    try { return files.write(guestId as number, bytes, ext) } catch { return false }
+  })
+  handle('desktop:recSave', (guestId: unknown, keepDays: unknown) => {
     const days = typeof keepDays === 'number' && keepDays >= 1 ? Math.min(365, keepDays) : 30 // the Settings retention of page captures, which recordings share
-    const e = recExt(ext)
-    if (!e || !(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > REC_MAX_BYTES) return null
-    const dir = dataFile('browser-artifacts')
-    mkdirSync(dir, { recursive: true })
-    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (/\.(mp4|webm)$/.test(f) && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
-    const file = join(dir, `recording-${new Date().toISOString().replace(/[:.]/g, '-')}.${e}`)
-    writeFileSync(file, bytes)
-    return file
+    return Number.isInteger(guestId) ? files.finish(guestId as number, days) : null
   })
   handle('desktop:recReply', (id: unknown, r: Rec) => { const p = typeof id === 'string' ? pending.get(id) : undefined; if (p) { clearTimeout(p.t); pending.delete(id as string); p.res(r) } })
 }

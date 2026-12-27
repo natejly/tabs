@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { approvalOf } from '../renderer/src/lib/vault'
 import { askBadge, blankFields, fieldsBody, firstPicks, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, shareSite, showFor } from '../renderer/src/plugins/vault/lib'
 

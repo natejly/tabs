@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react'
-import type { Routine } from '@boathouse/protocol'
+import type { Routine } from '@tabs/protocol'
 import { useApp } from '../../context'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon, type IconName } from '../../components/icons'

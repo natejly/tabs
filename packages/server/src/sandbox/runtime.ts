@@ -38,7 +38,7 @@ export class IntegrityError extends Error {
 }
 
 // Lock files: beside this file from source, in Resources/sandbox when packaged (the server is one bundle there).
-export const RUNTIME_FILES = process.env.BOATHOUSE_RESOURCES ? resourcePath('sandbox') : path.dirname(new URL(import.meta.url).pathname)
+export const RUNTIME_FILES = process.env.TABS_RESOURCES ? resourcePath('sandbox') : path.dirname(new URL(import.meta.url).pathname)
 export const runtimeDir = (dataRoot: string) => path.join(dataRoot, 'runtimes', 'deck')
 const LOCK = 'deck.lock.json'
 

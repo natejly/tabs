@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeWithdrawn, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeWithdrawn, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@tabs/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
@@ -77,9 +77,10 @@ export const tabApi = {
   workflowScript: (id: string, task: string) => req<{ script: string; path?: string; truncated: boolean }>('GET', `${B}/${encodeURIComponent(id)}/workflow-script?task=${encodeURIComponent(task)}`),
   /** Bash mode (`!cmd`): runs in the session's folder; the command and its output ride the next message. */
   bash: (id: string, command: string) => req<{ ok: boolean; code: number; output: string }>('POST', `${B}/${encodeURIComponent(id)}/bash`, { command }),
-  /** A picture a tool returned (its tool row's thumbnail). */
+  mediaPath: (id: string, name: string): string => `${B}/${encodeURIComponent(id)}/media/${encodeURIComponent(name)}`,
   /** A file the agent sent (its send_to_owner tool); `download` asks for an attachment. */
-  media: async (id: string, name: string, download?: { name: string }): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/media/${encodeURIComponent(name)}${download ? `?download=1&name=${encodeURIComponent(download.name)}` : ''}`, { timeoutMs: 10 * 60_000 }))).blob(),
+  media: async (id: string, name: string, download?: { name: string }): Promise<Blob> => (await rawOk(await rawFetch(`${tabApi.mediaPath(id, name)}${download ? `?download=1&name=${encodeURIComponent(download.name)}` : ''}`, { timeoutMs: 10 * 60_000 }))).blob(),
+  /** A picture a tool returned (its tool row's thumbnail). */
   toolImage: async (id: string, name: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/tool-images/${encodeURIComponent(name)}`))).blob(),
 
 }

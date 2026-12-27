@@ -1,4 +1,4 @@
-import type { WorkflowTriggerKind, WorkflowTriggerView } from '@boathouse/protocol'
+import type { WorkflowTriggerKind, WorkflowTriggerView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { webhookUrl } from '../../lib/routines'
 import { errText, getConnection, req } from '../../api'

@@ -1,3 +1,4 @@
+import '@tabs/protocol/envcompat' // first: later modules read env as they load
 import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -40,7 +41,6 @@ import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { installSystemLook } from './systemPrefs'
-import { watchWindowShown } from './windowShown'
 import { checkForUpdates, startUpdater } from './updater'
 import { createWindow, lockDownSession, setAppTheme } from './window'
 import { getSavedTheme } from './local-settings'
@@ -66,7 +66,7 @@ function argvUserData(): string | undefined {
 /** Dev userData followed the package name. Keep that folder when it already has files and Boathouse's does not. */
 function pinUserData(): void {
   // e2e: keep the dir Chromium already selected (a throwaway --user-data-dir) so we never share the owner's lock.
-  const keep = argvUserData() || (process.env.BOATHOUSE_E2E === '1' ? app.getPath('userData') : '')
+  const keep = argvUserData() || (process.env.TABS_E2E === '1' ? app.getPath('userData') : '')
   // The app is "Tabs" to the owner, but this internal name stays "Boathouse": Electron derives userData (cookies, web logins, partitions, window state), logs, crash dumps and the
   // Chromium "Safe Storage" Keychain item from it. Renaming it would silently orphan all of that. Menu and About labels are set to Tabs explicitly below.
   app.setName('Boathouse')
@@ -85,7 +85,7 @@ pinUserData()
 app.setAboutPanelOptions({ applicationName: 'Tabs', applicationVersion: app.getVersion(), version: app.getVersion(), copyright: 'Everything is a tab', credits: 'Everything is a tab', iconPath: join(__dirname, '../../build/icon.png') })
 
 /** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
-const e2e = process.env.BOATHOUSE_E2E === '1'
+const e2e = process.env.TABS_E2E === '1'
 
 // Smoke and e2e set this so the window never becomes the key window.
 applyActivationPolicy(app, process.env, process.platform)
@@ -279,7 +279,6 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installWebGuard(() => [serverUrl()])
     installAppKeys(() => mainWindow)
     installSystemLook() // NM-003/NM-004: system colours and accent to every window
-    app.on('browser-window-created', (_e, win) => watchWindowShown(win))
     if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
@@ -332,9 +331,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
     const sn = snapShot?.start()
     if (sn && !sn.ok) console.error('[desktop] SnapShots shortcut:', sn.error)
-    const shots = process.env.BOATHOUSE_SCREENSHOT
+    const shots = process.env.TABS_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
-    if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    if (!shots && !(process.env.TABS_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
         taps.pairrequest.add((r) => void askPairRequest(r))
@@ -348,7 +347,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (shots) {
       void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
-        .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
+        .finally(() => { if (process.env.TABS_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', () => showFront(false))
     app.on('browser-window-focus', clearBounces)

@@ -17,20 +17,20 @@ const NO_BROWSER = 'No Chromium-based browser (Chrome, Chromium, Edge, Brave) wa
 const MAC_APPS = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser'].map((n) => `/Applications/${n}.app/Contents/MacOS/${n}`)
 const exe = (p: string) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
 const onPath = (names: string[], extraDirs: string[] = []) => [...(process.env.PATH ?? '').split(path.delimiter), ...extraDirs].flatMap((d) => (d ? names.map((n) => path.join(d, n)) : [])).find(exe)
-/** BOATHOUSE_CHROME wins; when it is set but not runnable there is no fallback (the owner chose, and tests rely on it). */
+/** TABS_CHROME wins; when it is set but not runnable there is no fallback (the owner chose, and tests rely on it). */
 export const findBrowser = (): string | undefined => {
-  const e = process.env.BOATHOUSE_CHROME
+  const e = process.env.TABS_CHROME
   if (e) return exe(e) ? e : undefined
   return MAC_APPS.find(exe) ?? onPath(['chrome', 'chromium', 'google-chrome'])
 }
 const findPlantuml = (): string | undefined => {
-  const e = process.env.BOATHOUSE_PLANTUML
+  const e = process.env.TABS_PLANTUML
   if (e) return exe(e) ? e : undefined
   return onPath(['plantuml'], ['/opt/homebrew/bin', '/usr/local/bin'])
 }
 
 const CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
-const TIMEOUT = 60_000, IMG_MAX = 2_000_000, SVG_MAX = 5_000_000
+const TIMEOUT = 60_000, IMG_MAX = 20 * 1_048_576, IMGS_MAX = 60 * 1_048_576, SVG_MAX = 5_000_000
 const IMG_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
 const DATA_IMG = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
 
@@ -56,7 +56,7 @@ function run(bin: string, args: string[], o: { signal?: AbortSignal; ms: number;
 
 /** Print `html` to PDF bytes. */
 export async function htmlToPdf(browser: string, html: string, signal?: AbortSignal): Promise<Buffer> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pdf-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-pdf-'))
   const server = http.createServer((req, res) => {
     if (!hostIsLoopback(req.headers.host, (server.address() as { port: number } | null)?.port ?? 0)) { res.writeHead(421).end(); return } // DNS rebinding
     if (req.url !== '/doc') { res.writeHead(404).end(); return }
@@ -182,15 +182,19 @@ export const tool: ToolDef = {
     if (!browser) throw new Error(NO_BROWSER)
     // Images resolve inside this file's own folder only, through the same link-refusing path guard as every file read.
     const root = diskFiles(c.ctx).ensure(refOf(f)), here = dirName(rel)
+    const left = new Set<string>()
+    let room = IMGS_MAX
     const img: Img = (src) => {
       if (DATA_IMG.test(src)) return src
       if (/^([a-z][a-z0-9+.-]*:|\/|~)/i.test(src)) return undefined
       try {
         const r = resolveIn(root, cleanRel(here ? `${here}/${decodeURI(src.split(/[?#]/)[0]!)}` : decodeURI(src.split(/[?#]/)[0]!)))
         const type = IMG_TYPES[/\.([a-z0-9]+)$/i.exec(r.rel)?.[1]?.toLowerCase() ?? '']
-        const b = type ? readFileSafe(r.abs, IMG_MAX) : undefined
-        return b ? `data:${type};base64,${b.toString('base64')}` : undefined
-      } catch { return undefined }
+        const b = type ? readFileSafe(r.abs, Math.min(IMG_MAX, room)) : undefined
+        if (!b) { left.add(src.slice(0, 120)); return undefined }
+        room -= b.length
+        return `data:${type};base64,${b.toString('base64')}`
+      } catch { left.add(src.slice(0, 120)); return undefined }
     }
     let html: string, skipped = 0
     if (ext.startsWith('htm')) html = imgTags(strip(f.text), img)
@@ -198,6 +202,6 @@ export const tool: ToolDef = {
     const pdf = await htmlToPdf(browser, html, c.signal)
     const saved = await storeDelivered(c.ctx, c.t.agent.id, baseName(out), pdf, { ...([...c.turn.sources][0] ?? f.source ? { source: [...c.turn.sources][0] ?? f.source } : {}), folder: dirName(out) })
     card(c, saved)
-    return `Exported ${rel} to ${saved.path ?? saved.name} (id ${saved.id}, version ${saved.version}${saved.pages ? `, ${saved.pages} pages` : ''}).${skipped ? ` ${skipped} PlantUML diagram${skipped === 1 ? ' was' : 's were'} not rendered and kept as code: a local plantuml install is needed to draw them.` : ''}`
+    return `Exported ${rel} to ${saved.path ?? saved.name} (id ${saved.id}, version ${saved.version}${saved.pages ? `, ${saved.pages} pages` : ''}).${skipped ? ` ${skipped} PlantUML diagram${skipped === 1 ? ' was' : 's were'} not rendered and kept as code: a local plantuml install is needed to draw them.` : ''}${left.size ? ` Left out (not found, not a picture, or over ${IMG_MAX / 1_048_576} MB each or ${IMGS_MAX / 1_048_576} MB together): ${[...left].slice(0, 20).join(', ')}${left.size > 20 ? ` and ${left.size - 20} more` : ''}.` : ''}`
   },
 }

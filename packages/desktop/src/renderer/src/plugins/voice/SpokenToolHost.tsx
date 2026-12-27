@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { useEffect, useRef } from 'react'
 import { play } from '../../lib/readAloud'
 import { on } from '../../lib/bus'

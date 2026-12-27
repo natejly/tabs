@@ -1,4 +1,4 @@
-import { PLAIN_NOTE, type CodeBrowseRes } from '@boathouse/protocol'
+import { PLAIN_NOTE, type CodeBrowseRes } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { nativePicker } from '../../lib/codeMachines'

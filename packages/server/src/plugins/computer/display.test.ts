@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import WebSocket from 'ws'
 import { ensureToken } from '../../config.js'
+import { clearErrors, recentErrors } from '../../errors.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { upgradeListener } from '../../upgrade.js'
@@ -33,16 +34,17 @@ function fakeStream() {
 
 const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
-async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; claude?: FakeClaude } = {}) {
+async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; display?: 'ready' | 'asleep'; shotFails?: boolean; claude?: FakeClaude } = {}) {
   const m = makeCtx(opts.claude ?? new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
   const inputs: DisplayAction[] = []
   let execs = 0
+  const shots: { maxWidth?: number; peek?: boolean }[] = []
   const sb = {
     exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
     display: {
-      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => 'ready' as const,
-      screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async (_i: string, a: DisplayAction) => void inputs.push(a),
+      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => opts.display ?? ('ready' as const),
+      screenshot: async (_i: string, o?: { maxWidth?: number; peek?: boolean }) => { shots.push(o ?? {}); if (opts.shotFails) throw new Error('Screenshot failed: the box stopped'); return { jpegBase64: '/9j/', width: 640, height: 400 } }, input: async (_i: string, a: DisplayAction) => void inputs.push(a),
       view: async () => ({ kind: 'rfb' as const, open: async () => { const s = fakeStream(); streams.push(s); return s } }),
     },
   } as unknown as Sandbox
@@ -61,7 +63,7 @@ async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavail
     w.once('error', () => res({ ok: false, code: 0 })) // 0: the server dropped the socket without answering
   })
   const app = createApp(m.ctx, token)
-  return { ...m, agent, token, url, open, settle, streams, inputs, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
+  return { ...m, agent, token, url, open, settle, streams, inputs, shots, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
 }
 
 test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 403, unknown agent 404, container names in the path go nowhere', async () => {
@@ -187,6 +189,38 @@ test('routes: need the owner token; state does not start anything; control and w
     assert.equal((await s.app.request(`/api/agents/${id}/display/screenshot`, { headers: auth })).status, 429)
     assert.equal((await s.app.request(`/api/agents/nope/display`, { headers: auth })).status, 404)
   } finally { s.close() }
+})
+
+test("screenshot ?peek=1: a preview's look is small, on its own clock, never a use; a screen that is off is an empty answer and a failed look is not an app error", async () => {
+  const s = await setup()
+  const look = (x: typeof s, q = '?peek=1') => x.app.request(`/api/agents/${x.agent.id}/display/screenshot${q}`, { headers: { authorization: `Bearer ${x.token}` } })
+  try {
+    assert.equal((await s.app.request(`/api/agents/${s.agent.id}/display/screenshot?peek=1`)).status, 401)
+    const r = await look(s)
+    assert.equal(r.status, 200)
+    assert.equal(r.headers.get('content-type'), 'image/jpeg')
+    assert.equal(r.headers.get('cache-control'), 'no-store')
+    assert.equal((await look(s)).status, 429)
+    assert.equal((await look(s, '')).status, 200) // a peek never costs the full screenshot its turn
+    assert.deepEqual(s.shots, [{ maxWidth: 480, peek: true }, { maxWidth: 640 }])
+    assert.equal(s.execs(), 0)
+  } finally { s.close() }
+  // Off: nothing is asked for a picture or started.
+  const off = await setup({ state: 'stopped', display: 'asleep' })
+  try {
+    assert.equal((await look(off)).status, 204)
+    assert.equal((await look(off, '')).status, 409)
+    assert.deepEqual(off.shots, [])
+    assert.equal(off.execs(), 0)
+  } finally { off.close() }
+  const bad = await setup({ shotFails: true })
+  try {
+    clearErrors()
+    assert.equal((await look(bad)).status, 409)
+    assert.deepEqual(recentErrors(), [])
+    assert.equal((await look(bad, '')).status, 500)
+    assert.equal(recentErrors().length, 1)
+  } finally { bad.close() }
 })
 
 test('ws: a client that talks past the handshake before the screen is up is cut off; RFB 3.3 is refused', async () => {

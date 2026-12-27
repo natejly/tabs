@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { createExecutor } from './executor.js'
 import { createTransport } from './transport.js'
 
@@ -182,7 +182,7 @@ const spawnFrame = (id: string, root: string, script: string): { id: string; fra
 function realDaemon(s: Stub, root: string, env: Record<string, string> = {}) {
   const c: ChildProcess = spawnProc(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
     cwd: daemonDir, stdio: process.env.CHAOS_DEBUG ? 'inherit' : 'ignore',
-    env: { ...process.env, BOATHOUSE_SERVER_URL: `http://127.0.0.1:${s.port}`, BOATHOUSE_UC_CREDENTIAL: 'cred', BOATHOUSE_DATA_ROOT: root, BOATHOUSE_MACHINE_ID: 'chaos-real', ...env },
+    env: { ...process.env, TABS_SERVER_URL: `http://127.0.0.1:${s.port}`, TABS_UC_CREDENTIAL: 'cred', TABS_DATA_ROOT: root, TABS_MACHINE_ID: 'chaos-real', ...env },
   })
   return { pid: c.pid!, kill: () => { try { process.kill(c.pid!, 'SIGKILL') } catch { /* gone */ } } }
 }
@@ -231,7 +231,7 @@ test('SIGKILLed daemon: the watchdog kills the child group; the restarted daemon
 })
 
 test('SIGKILLed between intent and pid record: the restarted daemon finds the child by its env marker and kills it', { skip: process.platform !== 'linux' }, async () => {
-  const r = await orphanRig({ BOATHOUSE_TEST_STALL_BEFORE_PID_MS: '20000' }) // the daemon sits between spawn() and the pid record
+  const r = await orphanRig({ TABS_TEST_STALL_BEFORE_PID_MS: '20000' }) // the daemon sits between spawn() and the pid record
   try {
     await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
     r.s.notify()
@@ -250,7 +250,7 @@ test('SIGKILLed between intent and pid record: the restarted daemon finds the ch
 })
 
 test('watchdog disabled: the restarted daemon\'s boot reconcile kills the surviving orphan and reports reapedSpawns', async () => {
-  const r = await orphanRig({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+  const r = await orphanRig({ TABS_DAEMON_NO_WATCHDOG: '1' })
   try {
     await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
     r.s.notify()
@@ -260,7 +260,7 @@ test('watchdog disabled: the restarted daemon\'s boot reconcile kills the surviv
     r.d1.kill()
     await sleepMs(1000)
     assert.ok(alive(child) && alive(grand), 'without the watchdog the children outlive the daemon')
-    r.restart({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+    r.restart({ TABS_DAEMON_NO_WATCHDOG: '1' })
     await until(() => r.s.hellos >= 2, 30_000)
     await until(() => !alive(child), 5000)
     await until(() => !alive(grand), 5000) // same group as the shell
@@ -271,7 +271,7 @@ test('watchdog disabled: the restarted daemon\'s boot reconcile kills the surviv
 })
 
 test('pid reuse: a registry record whose pid now belongs to an unrelated process never signals it', async () => {
-  const r = await orphanRig({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+  const r = await orphanRig({ TABS_DAEMON_NO_WATCHDOG: '1' })
   const reuser = spawnProc('sleep', ['300'], { detached: true, stdio: 'ignore' }) // the unrelated process that "got the pid"
   try {
     await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
@@ -286,7 +286,7 @@ test('pid reuse: a registry record whose pid now belongs to an unrelated process
     assert.ok(p, 'pid record written')
     p.pid = reuser.pid; p.pgid = reuser.pid // the old child's pid, now "reused" (identity stays the old child's)
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
-    r.restart({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+    r.restart({ TABS_DAEMON_NO_WATCHDOG: '1' })
     await until(() => r.s.hellos >= 2, 30_000)
     assert.ok(alive(reuser.pid!), 'the unrelated process was not touched')
     assert.equal(r.s.helloBodies.at(-1)!.reapedSpawns, undefined)

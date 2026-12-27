@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
+import type { Entry, EntryBody, TurnStats } from '@tabs/protocol'
+import { NO_ROOM } from '../main/saveStream'
 import { isSettledCard, decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle, toolCalls, toolCallsPatch, zenPatch } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
@@ -167,6 +168,14 @@ test('Lost connection drops the raw cause in simple mode only', () => {
   assert.equal(errorView({ kind: 'error', message: raw }, true).detail, raw)
   assert.equal(shownError('Model error (500): x', false), PLAIN)
   assert.equal(shownError('Model error (500): x', true), 'Model error (500): x')
+})
+
+test('what the app itself says about a failed save is shown, without the words Electron puts in front', () => {
+  const from = (kind: string, text: string) => `Error invoking remote method 'desktop:saveDelivered': ${kind}: ${text}`
+  for (const said of [NO_ROOM, 'The original file is gone.', 'The file did not arrive whole. Try again.', "Tabs can't reach its server, so the file was not saved. Try again in a moment."]) assert.equal(shownError(from('Error', said), false), said)
+  assert.equal(shownError(from('TypeError', 'terminated'), false), PLAIN)
+  assert.equal(shownError(from('Error', "ENOENT: no such file or directory, open '/x'"), false), PLAIN)
+  assert.equal(shownError(from('Error', NO_ROOM), true), from('Error', NO_ROOM))
 })
 
 test('errText is raw in Dev mode and plain otherwise', () => {

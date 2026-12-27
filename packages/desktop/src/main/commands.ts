@@ -3,7 +3,7 @@
 import {
   DEFAULT_COMMAND_PREFS, COMMAND_SEARCH_ENGINES as SEARCH_ENGINES, INSTANT_COMMAND_DENY_WORDS,
   type AppleSttEvent, type CommandPrefs, type CommandSearchId, type InstantCommandKind, type MediaKey, type WindowPosition,
-} from '@boathouse/protocol'
+} from '@tabs/protocol'
 import type { ActApp, ActClient } from './actProc'
 
 export type Command =

@@ -1,11 +1,11 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Effort } from '@boathouse/protocol'
+import type { Effort } from '@tabs/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
@@ -18,7 +18,7 @@ import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
 import { errResult, park, startMcpHost, toMcp, type CallExtra, type CallParams, type McpHost, type McpResult } from './mcphost.js'
 
-// This file drives the owner's own `claude` CLI as a model. It must never run a Boathouse tool: a tool call from the CLI is only
+// This file drives the owner's own `claude` CLI as a model. It must never run a Tabs tool: a tool call from the CLI is only
 // parked until the agent loop (which owns the gate, taint, budget and audit) hands back a result for that exact tool_use id.
 
 export interface CliDeps {
@@ -366,7 +366,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const name = typeof a?.tool_name === 'string' ? a.tool_name : ''
     const ok = name.startsWith(PREFIX) && s.tools.some((t) => nameOf(t) === name.slice(PREFIX.length))
     const input = a?.input && typeof a.input === 'object' ? a.input : {}
-    // Allow only means "this is one of Boathouse's tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
+    // Allow only means "this is one of Tabs' tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
     return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Tabs tools can be used here.' }) }] }
   }
 
@@ -531,7 +531,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   // ---- spawn
 
   function work(system: string): { dir: string; sys: string; cwd: string } {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-cp-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-cp-'))
     fs.chmodSync(dir, 0o700)
     const sys = path.join(dir, 'sys.txt')
     const cwd = path.join(dir, 'cwd')

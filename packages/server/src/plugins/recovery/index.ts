@@ -1,4 +1,4 @@
-import type { Agent, RecoveryItem } from '@boathouse/protocol'
+import type { Agent, RecoveryItem } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'

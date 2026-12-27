@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import type { Entry, PlanItem } from '@tabs/protocol'
 import { canDo, latestPlan, pendingApproval, planDiff, planHead, progress, showCard, stepRows } from '../renderer/src/lib/steerPlan'
 
 const todos: PlanItem[] = [

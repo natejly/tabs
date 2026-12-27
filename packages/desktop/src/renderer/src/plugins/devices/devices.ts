@@ -1,4 +1,4 @@
-import type { BindStatus, CommandsSetting, Device, DeviceKind, PairBack, PairGrant, PermissionLevel, Settings } from '@boathouse/protocol'
+import type { BindStatus, CommandsSetting, Device, DeviceKind, PairBack, PairGrant, PermissionLevel, Settings } from '@tabs/protocol'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 

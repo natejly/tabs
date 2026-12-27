@@ -1,4 +1,4 @@
-import type { CustomProvider, ModelInfo, ModelOverride } from '@boathouse/protocol'
+import type { CustomProvider, ModelInfo, ModelOverride } from '@tabs/protocol'
 
 // Process-wide view of the owner's custom providers, per-model overrides and the last model lists, so the pure
 // helpers (splitModel, priceOf, capsOf) can stay synchronous. SettingsStore.get() refreshes the first two on every read.

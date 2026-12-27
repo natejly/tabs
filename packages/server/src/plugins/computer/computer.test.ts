@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, Entry } from '@boathouse/protocol'
-import type { BoxResponse } from '@boathouse/protocol'
+import type { BotFile, Entry } from '@tabs/protocol'
+import type { BoxResponse } from '@tabs/protocol'
 import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -19,7 +19,7 @@ import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
-process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
+process.env.TABS_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
   assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')
@@ -85,13 +85,13 @@ test('zipFiles makes a zip that unzip accepts, with safe names', { skip: !fs.exi
 })
 
 // ---- auto-detect filter ----
-test('keep/offer: ignores dotfiles, caches, node_modules, oversize and other roots; media always, others only on a hand-over message', () => {
+test('keep/offer: ignores dotfiles, caches, node_modules, empty files and other roots; media always, others only on a hand-over message', () => {
   const f = (p: string, size = 10) => ({ path: p, size })
   assert.ok(keep(f('/home/box/report.pdf')))
   assert.ok(keep(f('/tmp/outputs/chart.png')))
   for (const p of ['/home/box/.bashrc', '/home/box/.cache/x.png', '/home/box/proj/node_modules/a/b.md', '/home/box/x/__pycache__/a.csv', '/tmp/scratch.pdf', '/etc/x.pdf', '/home/box/.git/config'])
     assert.ok(!keep(f(p)), p)
-  assert.ok(!keep(f('/home/box/huge.zip', 100 * 1048576 + 1)))
+  assert.ok(keep(f('/home/box/huge.zip', 100 * 1048576 + 1))) // the box hands a big one over itself
   assert.ok(!keep(f('/home/box/empty.pdf', 0)))
   const found = [f('/home/box/report.pdf'), f('/home/box/chart.png'), f('/home/box/run.py'), f('/home/box/.hidden.pdf')]
   assert.deepEqual(offer(found, 'ok').map((x) => x.path), ['/home/box/report.pdf', '/home/box/chart.png'])
@@ -229,16 +229,15 @@ test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive
     assert.equal(s.cards().at(-1)!.data.zipped, true)
   } finally { s.cleanup() }
 })
-test('deliver: 500 MB per call cap and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
+test('deliver: loose files have no total, a zip stops at 500 MB, and outside paths are refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
   const s = setup()
   try {
     const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
     for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
-    // no per-Bot file budget any more: the 500 MB per-call copy cap (box-copy abuse guard) is what stops the third
     const r = await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] })
-    assert.match(r, /Delivered to the owner: a\.bin/)
-    assert.match(r, /Not delivered: c\.bin: Over 500 MB/)
-    assert.equal(s.rows().length, 2)
+    assert.match(r, /^Delivered to the owner: a\.bin \(166\.7 MB\), b\.bin \(166\.7 MB\), c\.bin \(166\.7 MB\)/)
+    assert.doesNotMatch(r, /Not delivered/)
+    assert.equal(s.rows().length, 3)
     await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
     await assert.rejects(s.run({ paths: [] }), /1-50 paths/)

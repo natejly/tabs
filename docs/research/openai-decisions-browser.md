@@ -106,7 +106,7 @@ Browser Use implements the same `BrowserToolset` driver contract in Python (`fro
 
 Searches ("BrowserToolset", "BROWSER_MEMBERS", "ResponsesToolRunner", "OPENAI_DECISIONS_MODEL", "gpt-6-astra browser") found no blog posts, GitHub repos, or forum threads beyond OpenAI's own docs, the openai-node/python demo, and Browser Use docs. Third-party pages about gpt-6-astra (e.g. https://lennysnewsletter.com/p/gpt-6-astra-is-a-banger-heres-everything) are launch coverage, not integration reports. Could not search GitHub code (API requires auth). UNVERIFIED: any community usage.
 
-## 8. Implications for Boathouse (Chrome extension)
+## 8. Implications for Tabs (Chrome extension)
 
 Mapping is nearly 1:1; implement a driver whose methods call the extension over the existing ws, and let the toolset do validation/state:
 
@@ -122,7 +122,7 @@ Mapping is nearly 1:1; implement a driver whose methods call the extension over 
 - Minimal members list: `["navigate","list_tabs"(auto),"read_page","get_page_text","find","click","type","key","scroll","wait_for","screenshot","new_tab","switch_tab","close_tab"]`; skip scroll_to/hover/select_option/zoom and all opt-ins at first.
 - Our server is not Node-20-friendly for `openai` 7.x? UNVERIFIED engines; check `engines` before adding. Alternative with no SDK helper: copy the declarations from section 2 and run the loop by hand (function_call -> function_call_output, full input resent), which is only ~50 lines and keeps our existing approvals/Skip/trustedDomains policy as `confirm`.
 - Default to Responses mode (model free to pick args). Offer Decisions only as an optional "bounded" mode for cheap routing/verification steps, behind a capability probe: on first 401/403/404 from `/v1/decisions` disable it and fall back. Read `OPENAI_DECISIONS_MODEL` (default `gpt-6-luna`) separately from the main model env.
-- Safety: map `confirm` to Boathouse approvals (trustedDomains, one-shot allow); always return strict `true`; run `urlPolicy` with URL parsing; treat page text as untrusted; screenshots/text go to OpenAI (retention note in DOC).
+- Safety: map `confirm` to Tabs approvals (trustedDomains, one-shot allow); always return strict `true`; run `urlPolicy` with URL parsing; treat page text as untrusted; screenshots/text go to OpenAI (retention note in DOC).
 
 ## 9. UNVERIFIED list
 
@@ -133,7 +133,7 @@ Mapping is nearly 1:1; implement a driver whose methods call the extension over 
 
 ## 10. Implementation (feat/openai-decisions-browser)
 
-- Code: `packages/server/src/plugins/chromectl/decisions-browser.ts` (loop, tool declarations, `browse` tool); fake extension and pages for tests/eval in `fake-ext.ts`; tests in `decisions-browser.test.ts`; eval in `src/eval/browser.eval.test.ts` (`pnpm --filter @boathouse/server eval:browser`, dry run without `OPENAI_API_KEY`).
+- Code: `packages/server/src/plugins/chromectl/decisions-browser.ts` (loop, tool declarations, `browse` tool); fake extension and pages for tests/eval in `fake-ext.ts`; tests in `decisions-browser.test.ts`; eval in `src/eval/browser.eval.test.ts` (`pnpm --filter @tabs/server eval:browser`, dry run without `OPENAI_API_KEY`).
 - Per-Bot setting `browserAgent: 'default' | 'openai-decisions'` plus `browserFallbackModel` (`openai:<id>`, default `OPENAI_DEFAULT`), edited in the Bot editor. The `browse` tool (`{task}`) is offered only when `browserAgent` is `openai-decisions` (via `ToolDef.when`). The `chrome` tool is left as is, so such a Bot sees both; `browse`'s description tells it to prefer `browse`. (Hiding `chrome` with `when` would move it into the prompt suffix for every Bot.)
 - Model: `OPENAI_DECISIONS_MODEL` (default `gpt-6-luna`) through a hand-rolled `POST /v1/responses` loop: `store:false`, full input resent every step, no `previous_response_id`, `include: reasoning.encrypted_content`, 20 steps max (the 20th request sends `tool_choice:"none"`), `AbortSignal` honoured. The key comes from `resolveKey(ctx,'openai')` and is scrubbed from every error. A 401/403/404 or model-not-found on the first request retries once on the fallback model and the result notes it; a second failure comes back as an error, not a crash. No key: "OpenAI Decisions needs an OpenAI API key". Usage is metered as source `browser`.
 - Mapped members (strict function tools `browser_<member>`, all keys required, optional ones nullable): navigate, read_page, get_page_text, find, click, type, key, scroll, wait_for, screenshot, new_tab, switch_tab, close_tab, list_tabs. They call the extension's existing commands through `prepareChrome`/`act`, so the site allowlist, sensitive-control rules, redirect check and `guard()` all still apply. `read_page` lines `[ref] role "name"` become BrowserReadV1; `get_page_text` returns it with `elements: []`; `wait_for` polls `get_text` on the server (at most 30 s); `key` joins `keys` with `+`; `filter` is accepted and ignored (the extension only lists interactive elements).

@@ -9,7 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redact, rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
-import { parseSecretRef } from '@boathouse/protocol'
+import { parseSecretRef } from '@tabs/protocol'
 import { derefSecret } from '../secrets/providers.js'
 import { errMsg, HttpError, tailOf } from '../../util.js'
 import { installPrefixes, sandboxArgv, sandboxAvailable, SANDBOX_EXEC, type Grant } from './sandbox.js'
@@ -185,7 +185,7 @@ export function crashed(ctx: Ctx, id: string, reason: string, h: Hooks): void {
 }
 
 // ---- the transport: spawn in its own process group, kill the group, never orphan ----
-// sh watchdog (outside the sandbox and the group): when Boathouse dies without cleaning up (kill -9, crash) it kills the server's group.
+// sh watchdog (outside the sandbox and the group): when Tabs dies without cleaning up (kill -9, crash) it kills the server's group.
 const REAPER = 'p=$1; g=$2; while kill -0 "$p" 2>/dev/null && kill -0 -- "-$g" 2>/dev/null; do sleep 1; done; if ! kill -0 "$p" 2>/dev/null; then kill -TERM -- "-$g" 2>/dev/null; sleep 1; kill -KILL -- "-$g" 2>/dev/null; fi'
 
 class ProcTransport implements Transport {

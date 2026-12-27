@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
-import { DEFAULT_MODEL, type ClaudeModelList } from '@boathouse/protocol'
+import { DEFAULT_MODEL, type ClaudeModelList } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'

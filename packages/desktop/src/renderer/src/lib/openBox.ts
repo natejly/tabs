@@ -1,4 +1,4 @@
-import type { LibraryItem, OwnerSite, SearchEngineId } from '@boathouse/protocol'
+import type { LibraryItem, OwnerSite, SearchEngineId } from '@tabs/protocol'
 import { panelItemOf } from './library'
 import { webLabel, webTarget } from '../../../shared/webUrl'
 import { commandScore, textScore, type OCommand } from './omnibox'

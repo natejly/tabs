@@ -6,7 +6,7 @@ import { isTermReport } from './termReport'
 import { termClipboardKey, termNavKey, termPassesToApp, termPromptKey } from './termKeys'
 import { findLinks, type TermHit } from './termLinks'
 import { findInRows, pickMatch } from './termFind'
-import { BROWSER_OSC, browserOscUrl } from '@boathouse/protocol/browsershim'
+import { BROWSER_OSC, browserOscUrl } from '@tabs/protocol/browsershim'
 import { t } from '../../../../shared/i18n'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }

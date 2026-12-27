@@ -6,31 +6,31 @@ import { test, type TestContext } from 'node:test'
 import { envPaths, loadConfig, type Config } from './config.js'
 
 test('envPaths ends with the data root .env, the lowest-precedence entry', () => {
-  const prevB = process.env.BOATHOUSE_DATA_ROOT
+  const prevB = process.env.TABS_DATA_ROOT
   const prevG = process.env.GROKBOT_DATA_ROOT
   const restore = () => {
-    if (prevB === undefined) delete process.env.BOATHOUSE_DATA_ROOT; else process.env.BOATHOUSE_DATA_ROOT = prevB
+    if (prevB === undefined) delete process.env.TABS_DATA_ROOT; else process.env.TABS_DATA_ROOT = prevB
     if (prevG === undefined) delete process.env.GROKBOT_DATA_ROOT; else process.env.GROKBOT_DATA_ROOT = prevG
   }
   try {
-    delete process.env.BOATHOUSE_DATA_ROOT
+    delete process.env.TABS_DATA_ROOT
     process.env.GROKBOT_DATA_ROOT = '/tmp/old-data-root'
     assert.equal(envPaths().at(-1), path.join('/tmp/old-data-root', '.env'))
-    process.env.BOATHOUSE_DATA_ROOT = '/tmp/some-data-root'
+    process.env.TABS_DATA_ROOT = '/tmp/some-data-root'
     assert.equal(envPaths().at(-1), path.join('/tmp/some-data-root', '.env'))
   } finally { restore() }
 })
 
 /** Name, field, values that work and what they become, values that must stop the start, and what the error says to use. */
 const SETTINGS: [env: string, field: keyof Config, good: [string, unknown][], bad: string[], says: RegExp][] = [
-  ['BOATHOUSE_EXEC', 'exec', [['strict', 'strict']], ['strikt', 'Strict', 'strict ', '1', '0', 'off'], /Set it to strict, or leave it out\./],
-  ['BOATHOUSE_REQUIRE_DATA', 'requireData', [['1', true], ['0', false]], ['true', 'yes', '2', ' '], /Set it to 1 for on or 0 for off, or leave it out\./],
-  ['BOATHOUSE_DB_CORRUPT', 'dbCorrupt', [['stop', 'stop']], ['restore', 'STOP', '1'], /Set it to stop, or leave it out\./],
-  ['BOATHOUSE_DRAIN_MS', 'drainMs', [['600000', 600_000], ['0', 0], ['2147483647', 2147483647]], ['10m', '-1', '1.5', '1e3', 'Infinity', '2147483648'], /Set it to a whole number of milliseconds up to 2147483647, such as 600000 for 10 minutes/],
-  ['BOATHOUSE_HOLD_FILE', 'holdFile', [['/run/tabs/hold', '/run/tabs/hold']], ['hold', './hold', '~/hold', '1'], /Set it to the full path of a file/],
-  ['BOATHOUSE_TLS', 'tls', [['1', true], ['0', false]], ['on', 'false'], /Set it to 1 for on or 0 for off/],
-  ['BOATHOUSE_TAILNET_IFACE', 'tailnetIface', [['tailscale0', 'tailscale0'], ['utun4', 'utun4']], ['100.64.0.1', 'fd7a::1', 'tailscale 0', 'dev/tun0', 'sixteen-letters-'], /Set it to the name of a network interface/],
-  ['BOATHOUSE_STANDBY', 'standby', [['1', true], ['0', false]], ['standby', '01'], /Set it to 1 for on or 0 for off/],
+  ['TABS_EXEC', 'exec', [['strict', 'strict']], ['strikt', 'Strict', 'strict ', '1', '0', 'off'], /Set it to strict, or leave it out\./],
+  ['TABS_REQUIRE_DATA', 'requireData', [['1', true], ['0', false]], ['true', 'yes', '2', ' '], /Set it to 1 for on or 0 for off, or leave it out\./],
+  ['TABS_DB_CORRUPT', 'dbCorrupt', [['stop', 'stop']], ['restore', 'STOP', '1'], /Set it to stop, or leave it out\./],
+  ['TABS_DRAIN_MS', 'drainMs', [['600000', 600_000], ['0', 0], ['2147483647', 2147483647]], ['10m', '-1', '1.5', '1e3', 'Infinity', '2147483648'], /Set it to a whole number of milliseconds up to 2147483647, such as 600000 for 10 minutes/],
+  ['TABS_HOLD_FILE', 'holdFile', [['/run/tabs/hold', '/run/tabs/hold']], ['hold', './hold', '~/hold', '1'], /Set it to the full path of a file/],
+  ['TABS_TLS', 'tls', [['1', true], ['0', false]], ['on', 'false'], /Set it to 1 for on or 0 for off/],
+  ['TABS_TAILNET_IFACE', 'tailnetIface', [['tailscale0', 'tailscale0'], ['utun4', 'utun4']], ['100.64.0.1', 'fd7a::1', 'tailscale 0', 'dev/tun0', 'sixteen-letters-'], /Set it to the name of a network interface/],
+  ['TABS_STANDBY', 'standby', [['1', true], ['0', false]], ['standby', '01'], /Set it to 1 for on or 0 for off/],
 ]
 const tmp = (t: TestContext): string => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'))

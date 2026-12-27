@@ -7,7 +7,7 @@ import { HOME_SECRET_DIRS, under } from '../claude-code/secretpaths.js'
 
 /**
  * The thread's file rules, a named Codex permission profile (`permissions: PROFILE` on thread/start, resume and fork). The old `sandbox: workspace-write` is NOT used:
- * Codex runs a command it asked about and Boathouse approved with no sandbox at all (verified live on 0.164: `$CODEX_SANDBOX` empty, writes anywhere), so everything the
+ * Codex runs a command it asked about and Tabs approved with no sandbox at all (verified live on 0.164: `$CODEX_SANDBOX` empty, writes anywhere), so everything the
  * gate approves without the owner (allow lists, Skip, the quick check, rules) had full disk access. A profile stays in force for an approved command.
  *  - read: the whole disk, except the deny list (`none`: not even readable). Write: the session folder and its private $TMPDIR; not /tmp, not anywhere else.
  *  - network: no `network` table, so off, as `workspace-write` was (an approved command that needs the network is still asked as a WebFetch card).
@@ -15,7 +15,7 @@ import { HOME_SECRET_DIRS, under } from '../claude-code/secretpaths.js'
  */
 export const PROFILE = 'boathouse'
 
-/** Absolute and realpath'd, once each: the owner's secrets (the shared HOME_SECRET_DIRS), the data root and every .env Boathouse loads (a file, not its folder: the repo can live in that folder). */
+/** Absolute and realpath'd, once each: the owner's secrets (the shared HOME_SECRET_DIRS), the data root and every .env Tabs loads (a file, not its folder: the repo can live in that folder). */
 export function denyPaths(dataRoot: string, home = os.homedir(), remote = false): string[] {
   if (remote) return [...new Set(HOME_SECRET_DIRS.map((d) => path.posix.join(home, d)))] // another computer: only its own home's secret folders (nothing of this server's, no local realpath)
   const all = [dataRoot, path.join(dataRoot, 'code-scratch-git'), path.join(dataRoot, 'engine-profiles'), ...HOME_SECRET_DIRS.map((d) => path.join(home, d)), ...envPaths()].map((p) => path.resolve(p))

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { EntryBody, PendingApproval } from '@boathouse/protocol'
+import type { EntryBody, PendingApproval } from '@tabs/protocol'
 import { composeEdits, fromReview, type ComposerState } from './composer'
 
 /**

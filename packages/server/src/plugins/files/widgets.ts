@@ -22,10 +22,13 @@ export const plainName = (v: string): string => v.replace(/[\u0000-\u001f\u007f-
 
 export interface DeliveredData { files: { id: string; name: string; size: number; kind: string; version: number }[]; zipped?: boolean; note?: string }
 
+/** The most files one card lists. A tool that may write more has to say so itself: the rest would go without a word. */
+export const CARD_FILES = 200
+
 export const parseDelivered = (v: unknown): DeliveredData => {
   const d = rec(v)
   return {
-    files: list(d.files, 50, 'files').map((x) => ({ id: s(rec(x).id, 100, 'id'), name: plainName(s(rec(x).name, 400, 'name')), size: n(rec(x).size, 'size'), kind: s(rec(x).kind, 20, 'kind'), version: n(rec(x).version, 'version') })),
+    files: list(d.files, CARD_FILES, 'files').map((x) => ({ id: s(rec(x).id, 100, 'id'), name: plainName(s(rec(x).name, 400, 'name')), size: n(rec(x).size, 'size'), kind: s(rec(x).kind, 20, 'kind'), version: n(rec(x).version, 'version') })),
     ...(d.zipped ? { zipped: true } : {}),
     ...(typeof d.note === 'string' && d.note ? { note: d.note.slice(0, 500) } : {}),
   }

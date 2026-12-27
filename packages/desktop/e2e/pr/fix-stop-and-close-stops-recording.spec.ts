@@ -302,7 +302,7 @@ for (const how of ['the tray', 'the app'] as const) test(`Quit from ${how} while
   const bot = (await bots(env))[0]!
   const app = await electron.launch({
     args: [desktopDir, `--user-data-dir=${join(env.root, `quit-${how.replace(' ', '-')}`)}`],
-    env: { ...process.env, PORT: new URL(env.url).port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' } as Record<string, string>,
+    env: { ...process.env, PORT: new URL(env.url).port, TABS_DATA_ROOT: join(env.root, 'data'), TABS_NO_DAEMON: '1', TABS_E2E: '1', TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' } as Record<string, string>,
   })
   const gone = new Promise<void>((r) => { app.process().once('exit', () => r()) })
   try {

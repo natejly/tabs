@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS } from '@tabs/protocol'
 import { closeAction, type CloseState } from '../shared/closeAction'
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')

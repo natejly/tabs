@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, sep } from 'node:path'
-import { APP_PROFILES, HOME_SECRETS } from '@boathouse/protocol'
+import { APP_PROFILES, HOME_SECRETS } from '@tabs/protocol'
 import { dataRoot } from './settings.js'
 
 export const DENIED_PATH = 'Tabs never touches that location'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CHEAT_SHEET } from '@boathouse/protocol'
+import { CHEAT_SHEET } from '@tabs/protocol'
 import { recover } from './ctx.js'
 import { migrateShortcutsSkill, SHORTCUTS_SKILL, shortcutsBody } from './plugins/core/shortcutsskill.js'
 import { FakeClaude, makeCtx } from './testutil.js'

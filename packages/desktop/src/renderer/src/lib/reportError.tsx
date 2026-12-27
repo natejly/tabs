@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from 'react'
-import { redact } from '@boathouse/protocol/redact'
+import { redact } from '@tabs/protocol/redact'
 import { api } from '../api'
 import { devModeOn } from './devMode'
 import { Button } from '../ui'

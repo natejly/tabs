@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { OwnerSite } from '@boathouse/protocol'
+import type { OwnerSite } from '@tabs/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit, on, requestCodeComposer } from '../lib/bus'

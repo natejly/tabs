@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { CODE_ATTACH_LIMITS as L } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L } from '@tabs/protocol'
 import { imageSize } from '../../image.js'
 import { HttpError } from '../../util.js'
 

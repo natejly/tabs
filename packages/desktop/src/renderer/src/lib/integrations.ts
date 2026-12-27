@@ -1,4 +1,4 @@
-import type { AppRow, IntegrationItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem } from '@tabs/protocol'
 import { msg, t } from '../../../shared/i18n'
 
 /** What a card on Settings > Integrations is showing. "Unverified" is a badge on the card, not a state. */

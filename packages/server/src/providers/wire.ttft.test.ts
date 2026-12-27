@@ -20,13 +20,13 @@ const tag = { provider: 'openai', model: 'openai:x', source: 'user', ttftMs: 80 
 const quiet = async <T>(fn: () => Promise<T>): Promise<T> => { const o = process.stderr.write.bind(process.stderr); process.stderr.write = (() => true) as any; try { return await fn() } finally { process.stderr.write = o as any } }
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ttft-'))
 
-test('default cap is 180000 and BOATHOUSE_TTFT_MS overrides', () => {
-  const was = process.env.BOATHOUSE_TTFT_MS
-  delete process.env.BOATHOUSE_TTFT_MS
+test('default cap is 180000 and TABS_TTFT_MS overrides', () => {
+  const was = process.env.TABS_TTFT_MS
+  delete process.env.TABS_TTFT_MS
   assert.equal(ttftCapMs(), 180_000)
-  process.env.BOATHOUSE_TTFT_MS = '123'
+  process.env.TABS_TTFT_MS = '123'
   assert.equal(ttftCapMs(), 123)
-  if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was
+  if (was === undefined) delete process.env.TABS_TTFT_MS; else process.env.TABS_TTFT_MS = was
 })
 
 test('pings, keepalives, comments, rate limits and empty deltas never count as a first token', async () => {
@@ -121,8 +121,8 @@ const client = (bodies: Array<Response>) => {
 const keepalives = (onCancel: () => void) => stream([{ at: 5, text: ': ping\n\n' }, { at: 25, text: 'event: ping\ndata: {}\n\n' }], { onCancel })
 
 test('TtftTimeout is retried: keepalive-only first attempt, tokens on the second, one clean text', async () => {
-  const was = process.env.BOATHOUSE_TTFT_MS
-  process.env.BOATHOUSE_TTFT_MS = '80'
+  const was = process.env.TABS_TTFT_MS
+  process.env.TABS_TTFT_MS = '80'
   try {
     let cancelled = 0
     const { c, calls } = client([keepalives(() => cancelled++), stream(text('hello'), { open: false })])
@@ -133,12 +133,12 @@ test('TtftTimeout is retried: keepalive-only first attempt, tokens on the second
     assert.deepEqual(started, ['text'])
     assert.deepEqual(deltas, ['hello'])
     assert.deepEqual((m.content as any[]).filter((b) => b.type === 'text').map((b) => b.text), ['hello'])
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was }
+  } finally { if (was === undefined) delete process.env.TABS_TTFT_MS; else process.env.TABS_TTFT_MS = was }
 })
 
 test('every attempt timing out ends with one TtftTimeout after 2 calls, all bodies cancelled, nothing streamed', async () => {
-  const was = process.env.BOATHOUSE_TTFT_MS
-  process.env.BOATHOUSE_TTFT_MS = '40'
+  const was = process.env.TABS_TTFT_MS
+  process.env.TABS_TTFT_MS = '40'
   try {
     let cancelled = 0
     const { c, calls } = client(Array.from({ length: 6 }, () => keepalives(() => cancelled++)))
@@ -147,7 +147,7 @@ test('every attempt timing out ends with one TtftTimeout after 2 calls, all bodi
     assert.equal(calls(), 2)
     assert.equal(cancelled, 2)
     assert.deepEqual(seen, [])
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was }
+  } finally { if (was === undefined) delete process.env.TABS_TTFT_MS; else process.env.TABS_TTFT_MS = was }
 })
 
 test('retryDelay: TtftTimeout and a plain StreamStall both get one retry', () => {

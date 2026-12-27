@@ -5,8 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import { promisify } from 'node:util'
-import { IN_USE_EXIT, LOCK_FILE, LOCK_NOTE, lockHolder } from '@boathouse/protocol/datalock'
-import type { Entry } from '@boathouse/protocol'
+import { IN_USE_EXIT, LOCK_FILE, LOCK_NOTE, lockHolder } from '@tabs/protocol/datalock'
+import type { Entry } from '@tabs/protocol'
 import { ChaosServer, freePort, waitUntil } from './chaos/harness.js'
 import { answers, boot, folder, serverDir, sleep, waited } from './datalock.helper.js'
 import { inUseText, lockDataRoot } from './datalock.js'
@@ -69,7 +69,7 @@ describe('the lock', () => {
   })
 
   test('the message names the other server when it is known', () => {
-    assert.match(inUseText('/data', { pid: 12, port: 4000 }), /^Another Tabs server \(process 12, port 4000\) is already using \/data, so this one did not start\. .*PORT and BOATHOUSE_DATA_ROOT/)
+    assert.match(inUseText('/data', { pid: 12, port: 4000 }), /^Another Tabs server \(process 12, port 4000\) is already using \/data, so this one did not start\. .*PORT and TABS_DATA_ROOT/)
     assert.match(inUseText('/data'), /^Another Tabs server is already using \/data/)
   })
 })
@@ -97,7 +97,7 @@ test('a second server on the same folder leaves without touching it; the first o
     }
     const was = rows()
     await Promise.all([a.port, await freePort()].map(async (port) => { // `pnpm dev` while the app is open, and the same with a PORT of its own
-      const b = boot(root, port, undefined, { BOATHOUSE_FAKE_SCRIPT: script })
+      const b = boot(root, port, undefined, { TABS_FAKE_SCRIPT: script })
       assert.equal(await b.exit, IN_USE_EXIT, b.out())
       assert.match(b.out(), new RegExp(`process ${a.pid}, port ${a.port}\\) is already using`))
     }))

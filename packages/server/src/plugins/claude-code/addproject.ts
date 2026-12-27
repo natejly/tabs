@@ -8,7 +8,7 @@ import { env as ghEnv, ghProblem } from './gh.js'
 import { startClone } from './clonejobs.js'
 import { addRepo, isRepo } from './repos.js'
 import { config, repoOf, saveConfig } from './store.js'
-import { PROJECT_COLORS } from '@boathouse/protocol'
+import { PROJECT_COLORS } from '@tabs/protocol'
 
 /** Add a project (docs/coding-orchestration.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
 export const DEFAULT_PROJECTS_ROOT = (): string => path.join(os.homedir(), 'boathouse-projects')

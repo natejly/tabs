@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type CodeMachine, type CodeRepo, type CodeSession } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodeMachine, type CodeRepo, type CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { balanced } from './balance.js'

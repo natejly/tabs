@@ -454,13 +454,13 @@ test('11. authentication_failed raises ConfigError and marks the sign-in expired
 })
 
 test('11. a stalled CLI is killed and raises StreamStall', async () => {
-  const prev = process.env.BOATHOUSE_STREAM_STALL_MS
-  process.env.BOATHOUSE_STREAM_STALL_MS = '3000'
+  const prev = process.env.TABS_STREAM_STALL_MS
+  process.env.TABS_STREAM_STALL_MS = '3000'
   const r = rig({ turns: [[{ hang: true }]] })
   try {
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof StreamStall)
     await waitFor(() => r.of('sigint').length === 1)
-  } finally { r.cleanup(); if (prev === undefined) delete process.env.BOATHOUSE_STREAM_STALL_MS; else process.env.BOATHOUSE_STREAM_STALL_MS = prev }
+  } finally { r.cleanup(); if (prev === undefined) delete process.env.TABS_STREAM_STALL_MS; else process.env.TABS_STREAM_STALL_MS = prev }
 })
 
 // 12 -----------------------------------------------------------------------------------------------------------------------------
@@ -788,7 +788,7 @@ const alive = (pid: number): boolean => { try { process.kill(pid, 0); return tru
 const dies = async (pid: number, ms = 5000): Promise<void> => { await waitFor(() => !alive(pid), ms) }
 const rq = (o: Partial<ReviewRequest> = {}): ReviewRequest => ({ model: 'claude-cli:claude-haiku-5-5', system: 'judge', user: '{}', schema: { type: 'object' }, ...o })
 const pids = (r: ReturnType<typeof rig>): number[] => r.of('start').map((e) => e.pid)
-const bootDirs = (): number => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('boathouse-cp-')).length
+const bootDirs = (): number => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-cp-')).length
 
 test('stopAll counts every live child (turn, review, pooled), kills them, and rejects waiters that have no abort signal', async () => {
   const r = rig({ review: { hang: true }, turns: [[{ blocks: [], hang: true }]] })

@@ -2,7 +2,7 @@
  * Screen agent runs against a Bot computer: who is running, their live card and Stop. A run always lives inside a turn of the Bot, so every
  * action is a `computer` call through the loop's own pipeline; an owner-typed command is a run the Bot is told to start (see index.ts).
  */
-import type { Agent, BoxState, Initiator } from '@boathouse/protocol'
+import type { Agent, BoxState, Initiator } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { capsOf } from '../../providers/caps.js'

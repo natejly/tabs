@@ -2,28 +2,27 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import type { BrowserWindow } from 'electron'
-import { watchWindowShown } from './windowShown'
+import { reportShown } from './windowShown'
 
-function fakeWindow() {
-  const sent: unknown[] = [], w = { visible: false, minimized: false, dead: false }
-  const page = Object.assign(new EventEmitter(), { isDestroyed: () => w.dead, send: (ch: string, on: unknown) => { assert.equal(ch, 'desktop:windowShown'); sent.push(on) } })
-  const win = Object.assign(new EventEmitter(), { webContents: page, isDestroyed: () => w.dead, isVisible: () => w.visible, isMinimized: () => w.minimized })
-  watchWindowShown(win as unknown as BrowserWindow)
-  return { win, page, w, sent }
-}
-
-test('the page hears when its window leaves the screen and when it is back', () => {
-  const { win, sent } = fakeWindow()
-  for (const e of ['show', 'minimize', 'restore', 'hide', 'focus']) win.emit(e)
-  assert.deepEqual(sent, [true, false, true, false, true])
-})
-
-test('a page that loads hears where its window is now, and a closed window is left alone', () => {
-  const { win, page, w, sent } = fakeWindow()
-  page.emit('did-finish-load')
-  Object.assign(w, { visible: true }); page.emit('did-finish-load')
-  Object.assign(w, { minimized: true }); page.emit('did-finish-load') // Windows calls a minimized window visible
-  assert.deepEqual(sent, [false, true, false])
-  Object.assign(w, { dead: true }); win.emit('hide')
-  assert.equal(sent.length, 3)
+test('a window tells its page when it is hidden, minimised and back, and again after a reload; a closed one is left alone', () => {
+  const said: unknown[] = []
+  const is = { visible: false, minimized: false, destroyed: false }
+  const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => is.destroyed, send: (ch: string, v: unknown) => said.push([ch, v]) })
+  const win = Object.assign(new EventEmitter(), { webContents, isDestroyed: () => is.destroyed, isVisible: () => is.visible, isMinimized: () => is.minimized })
+  reportShown(win as unknown as BrowserWindow)
+  const after = (patch: Partial<typeof is>, ev: string, from: EventEmitter = win) => { Object.assign(is, patch); said.length = 0; from.emit(ev); return said.map((x) => (x as unknown[])[1]) }
+  assert.deepEqual(after({}, 'did-finish-load', webContents), [false], 'loaded before the window is shown')
+  assert.deepEqual(after({ visible: true }, 'show'), [true])
+  assert.deepEqual(said, [['desktop:windowShown', true]])
+  assert.deepEqual(after({ minimized: true }, 'minimize'), [false], 'a minimised window can still report itself visible')
+  assert.deepEqual(after({ minimized: false }, 'restore'), [true])
+  assert.deepEqual(after({ visible: false }, 'hide'), [false])
+  assert.deepEqual(after({}, 'did-finish-load', webContents), [false], 'reloaded while hidden')
+  assert.deepEqual(after({ visible: true }, 'focus'), [true], 'a missed show')
+  // macOS: `hide` for a window that is fully covered, which still reports itself visible.
+  assert.deepEqual(after({}, 'hide'), [false], 'covered')
+  assert.deepEqual(after({}, 'did-finish-load', webContents), [false], 'reloaded while covered')
+  assert.deepEqual(after({}, 'show'), [true], 'uncovered')
+  for (const back of ['focus', 'restore']) { after({}, 'hide'); assert.deepEqual(after({}, back), [true], `${back} after a missed show`) }
+  assert.deepEqual(after({ destroyed: true }, 'hide'), [])
 })

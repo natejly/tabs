@@ -3,12 +3,12 @@ import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
-import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@tabs/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
-import type { SettingsSchema } from '@boathouse/protocol'
+import type { SettingsSchema } from '@tabs/protocol'
 import { setForgesOff } from './forge/offer.js'
 import type { CutOff } from './cutoff.js'
-import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
+import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { capEvents, KEEP } from './eventcap.js'
@@ -74,7 +74,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'threadGroups', kind: 'toggle', label: 'Thread groups (beta)', desc: 'Named, coloured groups that keep sessions with a shared goal together across projects and computers.', default: false },
   { key: 'codingReportTo', kind: 'select', label: 'When a coding session you started finishes', desc: "The Bot tells you in a sentence or two what the session found and what is left (one Bot turn), or stays quiet.", options: [{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }], default: 'bot' },
   { key: 'sendMedia', kind: 'toggle', label: 'Let coding agents send me files', desc: 'A session may show you screenshots, charts, recordings, PDFs and other files in its chat (its send_to_owner tool). Only files from its own folder, never secrets.', default: true },
-  { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 uses the built-in limits (images 20, video 200, audio 50, PDF 50, text 5, other files 25).', min: 0, max: 2000, default: 0 },
+  { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 sends any size: above images 20, video 200, audio 50, PDF 50 and text 5 a file is a download instead of being shown.', min: 0, max: 2000, default: 0 },
   { key: 'staleAfter', kind: 'select', label: 'Put idle sessions to sleep after', desc: 'A session with no turn running, nothing waiting on you and no activity for this long has its process closed (never deleted). It shows as Sleeping and wakes with its next message. Closing a tab, quitting an app or a computer sleeping never stops a session.', options: STALE_OPTIONS, default: '24h' },
   { key: 'diffLayout', kind: 'select', label: 'Diff layout', desc: 'How the Diff view lays out a file: one column, or old and new side by side (only when there is room).', options: [{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }], default: 'stacked' },
   { key: 'proactivePanels', kind: 'toggle', label: 'Open pull request, changes and subagent panels proactively', desc: 'Off (default): panels open only when you ask. On: Diff opens when a turn finishes with edits, Pull request when one is opened, and a subagent\'s timeline when it starts, all in the background. A panel you picked meanwhile is left alone, and a closed one stays closed until there is something new.', default: false },

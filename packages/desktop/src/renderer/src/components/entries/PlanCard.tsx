@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PlanItem } from '@boathouse/protocol'
+import type { PlanItem } from '@tabs/protocol'
 import { orderPlan, type PlanRow } from '../../lib/todoDag'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'

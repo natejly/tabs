@@ -1,4 +1,4 @@
-import { STAGE_OPEN_KINDS, STAGE_OPEN_PANELS, type StageOpen } from '@boathouse/protocol'
+import { STAGE_OPEN_KINDS, STAGE_OPEN_PANELS, type StageOpen } from '@tabs/protocol'
 import type { OpenItem } from '../../lib/stage'
 
 /** The Stage item for an agent's request, or null for a shape this app does not open. */

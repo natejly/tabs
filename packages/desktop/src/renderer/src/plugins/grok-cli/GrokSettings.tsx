@@ -1,4 +1,4 @@
-import type { GrokStatus } from '@boathouse/protocol'
+import type { GrokStatus } from '@tabs/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
@@ -7,7 +7,7 @@ import { t } from '../../../../shared/i18n'
 
 const BADGE: Record<GrokStatus['state'], { text: string; cls: string }> = { ready: { text: 'Ready', cls: 'ok' }, not_installed: { text: 'Not installed', cls: '' }, signed_out: { text: 'Not signed in', cls: '' }, error: { text: 'Problem', cls: 'bad' } }
 
-/** What Boathouse can see of the Grok CLI (`grok`): installed, version, signed in, its models. Sign-in is `grok login` in Terminal. */
+/** What Tabs can see of the Grok CLI (`grok`): installed, version, signed in, its models. Sign-in is `grok login` in Terminal. */
 export function GrokSettings() {
   const [st, setSt] = useState<GrokStatus | null>(null)
   const [busy, setBusy] = useState(false)

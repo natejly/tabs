@@ -1,7 +1,7 @@
 // Opt-in live run on a real Bot computer (Apple's `container` CLI on a Mac, with the display image built):
-//   BOATHOUSE_LIVE_SCREENAGENT=1 [BOATHOUSE_BOX_IMAGE=boathouse-box-display:4] node --import tsx --test src/plugins/screenagent/live.apple.test.ts
+//   TABS_LIVE_SCREENAGENT=1 [TABS_BOX_IMAGE=boathouse-box-display:4] node --import tsx --test src/plugins/screenagent/live.apple.test.ts
 // The first case scripts the planner, so it spends nothing: it proves the loop sees the real screen and its input lands in the container.
-// BOATHOUSE_LIVE_SCREENAGENT_MODEL=1 adds a case where the owner's signed-in Claude plans one simple typed task (it spends plan usage).
+// TABS_LIVE_SCREENAGENT_MODEL=1 adds a case where the owner's signed-in Claude plans one simple typed task (it spends plan usage).
 // Each case makes its own Bot and removes that Bot's container and volumes at the end.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -14,9 +14,9 @@ import { boxName, containerCli, createDockerBox } from '../computer/docker.js'
 import { createDockerDisplay } from '../computer/docker-display.js'
 import { getRun, listRuns, settled, stopRuns } from './runs.js'
 
-const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:4'
-const LIVE = process.env.BOATHOUSE_LIVE_SCREENAGENT === '1' && process.platform === 'darwin' && containerInstalled()
-const MODEL = process.env.BOATHOUSE_LIVE_SCREENAGENT_MODEL === '1'
+const IMAGE = process.env.TABS_BOX_IMAGE ?? 'boathouse-box-display:4'
+const LIVE = process.env.TABS_LIVE_SCREENAGENT === '1' && process.platform === 'darwin' && containerInstalled()
+const MODEL = process.env.TABS_LIVE_SCREENAGENT_MODEL === '1'
 const skip = (on: boolean, why: string) => (on ? false : why)
 
 /** A real Apple-container Bot computer with its screen, wired as the computer plugin wires it. */
@@ -52,7 +52,7 @@ function rig(planner: ClaudeClient['stream']) {
   return { ...m, bot, box, frames, list, end }
 }
 
-test('live: a typed command drives a real Apple-container Bot computer (scripted planner); Stop and teardown leave nothing behind', { skip: skip(LIVE, 'set BOATHOUSE_LIVE_SCREENAGENT=1 on a Mac with Apple containers'), timeout: 600_000 }, async () => {
+test('live: a typed command drives a real Apple-container Bot computer (scripted planner); Stop and teardown leave nothing behind', { skip: skip(LIVE, 'set TABS_LIVE_SCREENAGENT=1 on a Mac with Apple containers'), timeout: 600_000 }, async () => {
   const plan = new FakeClaude([[text('move 400 300\nwait 300\n')], [text('done "the pointer is at 400 300"')], [text('YES')]])
   const s = rig((req, h) => plan.stream(req, h))
   try {
@@ -86,7 +86,7 @@ test('live: a typed command drives a real Apple-container Bot computer (scripted
   } finally { await s.end() }
 })
 
-test('live: the owner\'s Claude plans one simple typed task on a real Bot computer', { skip: skip(LIVE && MODEL, 'set BOATHOUSE_LIVE_SCREENAGENT=1 and BOATHOUSE_LIVE_SCREENAGENT_MODEL=1 (spends plan usage)'), timeout: 900_000 }, async () => {
+test('live: the owner\'s Claude plans one simple typed task on a real Bot computer', { skip: skip(LIVE && MODEL, 'set TABS_LIVE_SCREENAGENT=1 and TABS_LIVE_SCREENAGENT_MODEL=1 (spends plan usage)'), timeout: 900_000 }, async () => {
   const raw = createCliClient({ enabled: () => true, prewarmOn: () => false, bin: () => defaultBin(), onAuth: () => {} })
   const s = rig((req, h) => raw.stream(req, h))
   try {

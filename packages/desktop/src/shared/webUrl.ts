@@ -1,4 +1,4 @@
-import { registrableDomain, SEARCH_ENGINES, validSearchTemplate, type SearchEngineId } from '@boathouse/protocol'
+import { registrableDomain, SEARCH_ENGINES, validSearchTemplate, type SearchEngineId } from '@tabs/protocol'
 // The Browser tab's address rules, shared by main (the guard) and the renderer (address bar, ⌘T). Electron-free: tests load it directly.
 /** One session for every Browser tab: logins stick, and it is not the Preview partition (in-memory per Bot) nor the Bot's own browser profile. */
 export const WEB_PARTITION = 'persist:boathouse-web'

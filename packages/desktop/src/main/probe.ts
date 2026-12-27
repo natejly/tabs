@@ -1,5 +1,5 @@
 // Home-server reachability probe: classifies why a probe failed and adapts its timeout to the link. No electron imports.
-import type { ProbeReason } from '@boathouse/protocol'
+import type { ProbeReason } from '@tabs/protocol'
 
 export type { ProbeReason }
 export interface ProbeResult { ok: boolean; reason?: ProbeReason; status?: number; rttMs: number }

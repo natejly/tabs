@@ -1,4 +1,4 @@
-import { codeBotsOf, type CodeSession } from '@boathouse/protocol'
+import { codeBotsOf, type CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { ownerActive } from './ownership.js'
