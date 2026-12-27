@@ -53,3 +53,28 @@ test('a restore that opens everything shows no warning, and neither does an olde
   await expect(sec.getByRole('status').filter({ hasText: 'Restored to /tmp/restored.' }).first()).toBeVisible()
   await expect(sec.locator('.banner.warn')).toHaveCount(0)
 })
+
+// The backup's line about Bots' logins sends the owner to Settings > Browser. A login the site signed out has no row there, so the button has to work for it.
+test('Sign out everywhere works for a login that is not listed, and says whose it is', async ({ page }, info) => {
+  let rows = [{ id: 'g1', agentId: 'a1', agentName: 'Ada', site: 'example.org', source: 'chrome', status: 'missing', importedAt: now, expiresAt: now + 9e8, cookieCount: 1 }]
+  let asked = 0
+  await stubApi(page, /^\/api\/(chromeimport\/grants\/all|boathouse-browser\/logins\/(copied|sign-out-all))$/, ({ path }) => {
+    if (path.endsWith('/grants/all')) return { json: rows }
+    if (path.endsWith('/copied')) return { json: { logins: [] } }
+    asked++; rows = rows.map((r) => ({ ...r, status: 'revoking' })) // the Bot's browser is off: it goes at the next start
+    return { json: { bots: 1, sites: 1 } }
+  })
+  await openSettingsPage(page, 'Browser')
+  const sec = page.locator('[data-setting="general.browser-shared"]')
+  const all = sec.getByRole('button', { name: 'Sign out everywhere' })
+  const hint = sec.getByText('Not listed: other logins of Ada, such as ones that stopped working. Sign out everywhere removes them too.')
+  await expect(hint).toBeVisible()
+  await expect(sec.getByText('Nothing right now.')).toHaveCount(0)
+  await hint.scrollIntoViewIfNeeded()
+  expect((await hint.boundingBox())!.width, 'the whole text fits the section').toBeLessThanOrEqual((await sec.boundingBox())!.width)
+  await shot(page, info, 'unlisted')
+  await all.click()
+  await expect(sec.getByText('Nothing right now.')).toBeVisible()
+  await expect(all).toBeDisabled()
+  expect(asked).toBe(1)
+})

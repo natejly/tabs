@@ -14,7 +14,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { snapshots } from '../backup/engine.js'
 import { deps as backupDeps, localBackups } from '../backup/index.js'
 import type { KeyStore } from '../backup/crypto.js'
-import { signOutEverywhere } from '../boathouse-browser/copy.js'
+import { copiedLogins, signOutEverywhere } from '../boathouse-browser/copy.js'
 import { putPasswords, secretsFor } from '../boathouse-browser/vault.js'
 import { encrypt } from '../chromeimport/sealed.js'
 import { sealWeb, openWeb } from '../chromeimport/webshare.js'
@@ -89,7 +89,7 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
   }
   const fill = (ctx = old.ctx) => { fillVault(ctx); fillBot(ctx) }
   /** The key to the copy of a Bot's logins on its computer. Only a Mac with its key writes one again. */
-  const boxKey = (ctx = old.ctx) => ctx.store<{ id: string; agentId: string; k: string; at: number }>('chromeimport_keys').put({ id: bot, agentId: bot, k: encrypt(ctx, []).k, at: Date.now() })
+  const boxKey = (ctx = old.ctx, id = bot) => ctx.store<{ id: string; agentId: string; k: string; at: number }>('chromeimport_keys').put({ id, agentId: id, k: encrypt(ctx, []).k, at: Date.now() })
   /** The folder gets another path: its key is still in the Keychain, under the name of the old one. */
   const rename = () => { const right = kc.items.get(nameOf(old.root))!; kc.items.delete(nameOf(old.root)); kc.items.set(nameOf('/the/old/path'), right); resetKeys(); return right }
   const backUp = async () => {
@@ -103,11 +103,10 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
   const dest = path.join(tmp, 'restored')
   const repoId = () => localBackups(old.ctx).repoId!
   const repo = () => path.join(localBackups(old.ctx).dir, repoId())
+  const fresh = () => { const m = makeCtx(new FakeClaude([])); t.after(m.cleanup); return m }
   /** Restores through the HTTP route of `ctx` (a fresh install by default). */
-  const restore = async (ctx?: Ctx, to = dest) => {
-    let c = ctx
-    if (!c) { const m = makeCtx(new FakeClaude([])); t.after(m.cleanup); c = m.ctx }
-    const r = await api(c)('POST', '/restore', { target: 'local', repo: repoId(), snapshot: snapshots(repo())[0], dest: to, ...(mode === 'passphrase' ? { passphrase: PASS } : {}) })
+  const restore = async (ctx: Ctx = fresh().ctx, to = dest) => {
+    const r = await api(ctx)('POST', '/restore', { target: 'local', repo: repoId(), snapshot: snapshots(repo())[0], dest: to, ...(mode === 'passphrase' ? { passphrase: PASS } : {}) })
     assert.equal(r.status, 200, JSON.stringify(r.json))
     return r.json as { dest: string; files: number; warnings: string[] }
   }
@@ -117,12 +116,16 @@ function setup(t: TestContext, mode: 'passphrase' | 'keychain' = 'passphrase') {
     password: fieldsOf(c, byName(c, 'site')!).password, card: fieldsOf(c, byName(c, 'visa')!).number,
     login: secretsFor(c, bot, 'https://example.com')[0]?.password, cookie: openWeb(c, bot, 'example.com')[0]?.value,
   })
-  return { kc, tmp, ctx: old.ctx, root: old.root, dest, repo, api, fill, fillVault, fillBot, shareWeb, boxKey, rename, backUp, newMac, restore, start, opened }
+  return { kc, tmp, ctx: old.ctx, root: old.root, bot, dest, repo, api, fresh, fill, fillVault, fillBot, shareWeb, boxKey, rename, backUp, newMac, restore, start, opened }
 }
 // What a backup says. The vault's lines start with "The" (no entry opens) or "Some of the".
-const MAC = "saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them. If the data folder was renamed or moved, move it back, then back up again. If not, enter them again in the vault."
+const NO_KEY = "can't be opened on this computer, so this backup can't open them either: the Keychain has no key that fits them."
+const MAC = `saved passwords, cards and keys ${NO_KEY} If the data folder was renamed or moved, move it back, then back up again. If not, enter them again in the vault.`
+// With values that the key does open, moving the folder back costs those: said, and after the way that costs nothing.
+const TRADE = 'If the data folder was renamed or moved, moving it back opens them too, but what was saved since then stops opening.'
+const MAC_SOME = `saved passwords, cards and keys ${NO_KEY} To fix it, enter them again in the vault. ${TRADE}`
 const LINUX = "saved passwords, cards and keys can't be opened on this computer, so this backup can't open them either: their key is in a Mac's Keychain. To fix it, enter them again in the vault, or make the backup on that Mac."
-const BOTS = "Some logins saved for Bots can't be opened on this computer, so this backup can't open them either: "
+const BOTS = "Some logins saved for Bots (Tabby) can't be opened on this computer, so this backup can't open them either: "
 const AGAIN = "sign those Bots out of the sites in Settings > Browser or in the Bot's Details, then give them the logins again."
 const ALL = { password: PW, card: '4111 1111 1111 1111', login: PW, cookie: 'cookie-value-1' }
 
@@ -260,7 +263,7 @@ test('entries saved with another key are named as such; the rest open', async (t
   const s = setup(t)
   s.fill()
   secrets(s.ctx).put({ ...byName(s.ctx, 'site')!, id: 'stray', name: 'stray', sealed: `k1:${crypto.randomBytes(60).toString('base64')}` })
-  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC}`)
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC_SOME}`)
   s.newMac()
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
@@ -298,7 +301,67 @@ test('after a rename, one value saved with the new key does not hide that the fo
   assert.equal((await s.backUp()).message, `The vault's ${MAC}`)
   // The same with one vault entry saved since.
   upsert(s.ctx, { name: 'new', kind: 'password', value: 'saved after the rename' })
-  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC}`)
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC_SOME}`)
+})
+
+test('entries saved before and after a rename: moving the folder back is said to close the newer ones, and there is a way out on both sides', async (t) => {
+  const s = setup(t)
+  s.fillVault()
+  const right = s.rename()
+  for (let i = 0; i < 6; i++) upsert(s.ctx, { name: `new${i}`, kind: 'password', value: `saved after the rename ${i}` })
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC_SOME}`)
+  // Moved back all the same: now the six are closed, and the first thing said is still what opens everything.
+  const since = s.kc.items.get(nameOf(s.root))!
+  s.kc.items.set(nameOf(s.root), right); resetKeys()
+  assert.equal((await s.backUp()).message, `Some of the vault's ${MAC_SOME}`)
+  s.kc.items.set(nameOf(s.root), since); resetKeys()
+  s.fillVault()
+  assert.equal((await s.backUp()).message, undefined)
+})
+
+test('a restore uses the key that opens more of the vault, whether it came with the backup or is this computer\'s own', async (t) => {
+  const s = setup(t)
+  s.fill()
+  const right = s.rename()
+  s.shareWeb() // makes a new key, which opens this one value and goes into the backup
+  const since = vaultKey(s.ctx)!.toString('base64')
+  await s.backUp()
+  assert.deepEqual(await vault.backupSecrets!(s.ctx, () => {}), { key: since })
+  const LEFT = ["Some logins saved for Bots (Tabby) can't be opened in the restored folder: they were saved with another key. Add those again there."]
+
+  // A new Tabs at the old path finds the right key there.
+  const again = s.fresh()
+  s.kc.items.set(nameOf(again.root), right)
+  assert.deepEqual((await s.restore(again.ctx)).warnings, LEFT)
+  assert.deepEqual(s.opened(s.start(s.dest)), { ...ALL, cookie: undefined })
+  // So does the same Tabs once its folder is moved back.
+  s.kc.items.set(nameOf(s.root), right); resetKeys()
+  const here = path.join(s.tmp, 'here')
+  assert.deepEqual((await s.restore(s.ctx, here)).warnings, LEFT)
+  assert.deepEqual(s.opened(s.start(here)), { ...ALL, cookie: undefined })
+  assert.equal(s.kc.items.get(nameOf(s.root)), right, "this computer's own key is only read")
+
+  // The other way round: as many entries open with the backup's key, and one Bot login more.
+  s.kc.items.set(nameOf(s.root), since); resetKeys()
+  s.ctx.db.prepare("DELETE FROM boathouse_browser_vault").run()
+  for (const name of ['new1', 'new2']) upsert(s.ctx, { name, kind: 'password', value: 'saved after the rename' })
+  await s.backUp()
+  s.kc.items.set(nameOf(again.root), right); resetKeys()
+  const there = path.join(s.tmp, 'there')
+  assert.match((await s.restore(again.ctx, there)).warnings.join(), /^Some of the vault's .* they were saved with another key/)
+  assert.equal(s.kc.items.get(nameOf(there)), since)
+})
+
+test("Bots' logins alone are enough to look for this computer's own key on restore", async (t) => {
+  const s = setup(t)
+  s.fillBot()
+  const hook = vault.backupSecrets
+  delete vault.backupSecrets // a backup from before it held the key
+  try { await s.backUp() } finally { vault.backupSecrets = hook }
+  assert.deepEqual((await s.restore(s.ctx)).warnings, [])
+  const c = s.start(s.dest)
+  assert.equal(secretsFor(c, s.bot, 'https://example.com')[0]?.password, PW)
+  assert.equal(openWeb(c, s.bot, 'example.com')[0]?.value, 'cookie-value-1')
 })
 
 test("a Mac's folder on Linux: entries that open there are not called lost, and Bots' logins are named as what they are", async (t) => {
@@ -315,7 +378,7 @@ test("a Mac's folder on Linux: entries that open there are not called lost, and 
   assert.equal((await s.backUp()).message, left)
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0]!, /^Some logins saved for Bots can't be opened in the restored folder: /)
+  assert.match(warnings[0]!, /^Some logins saved for Bots \(Tabby\) can't be opened in the restored folder: /)
   // The advice works: signed out and given the logins again, there is nothing left to say.
   await signOutEverywhere(s.ctx)
   s.fillBot()
@@ -337,6 +400,23 @@ test("a Mac after a rename: with the vault filled again, only Bots' old logins a
   b.fillBot()
   b.rename()
   assert.equal((await b.backUp()).message, `${BOTS}the Keychain has no key that fits them. If the data folder was renamed or moved, move it back, then back up again. If not, ${AGAIN}`)
+  // One of them saved again by itself, as a Bot's browser does when it stops: the move back is still named, with what it costs.
+  b.boxKey()
+  assert.equal((await b.backUp()).message, `${BOTS}the Keychain has no key that fits them. To fix it, ${AGAIN} ${TRADE}`)
+})
+
+test("the line about Bots' logins names the Bots, and signing out clears it for an archived one and for a login that is gone from its browser", async (t) => {
+  const s = setup(t)
+  const [ada, bo] = ['Ada', 'Bo'].map((name) => s.ctx.agents.create({ name }).id) as [string, string]
+  putPasswords(s.ctx, ada, 'example.com', [{ origin: 'https://example.com', username: 'owner', password: PW }]) // a password never expires
+  s.boxKey(s.ctx, bo)
+  s.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g2', agentId: bo, site: 'example.org', importedAt: Date.now(), cookieCount: 1, status: 'missing', machine: 'your Mac', expiresAt: Date.now() + 9e8, source: 'chrome' })
+  s.ctx.agents.update(ada, { archived: true })
+  s.kc.on = false; resetKeys()
+  assert.match((await s.backUp()).message!, /^Some logins saved for Bots \((Ada, Bo|Bo, Ada)\) can't be opened on this computer/)
+  assert.deepEqual((await copiedLogins(s.ctx)).map((l) => [l.agentName, l.site, l.passwords]), [['Ada', 'example.com', 1]])
+  assert.deepEqual(await signOutEverywhere(s.ctx), { bots: 2, sites: 2 })
+  assert.equal((await s.backUp()).message, undefined)
 })
 
 /** Overwrites the page `table` starts on, as a bad disk would. */
@@ -360,6 +440,21 @@ test('a table that cannot be read leaves neither the backup nor the restored fol
   const { warnings } = await s.restore()
   assert.equal(warnings.length, 1)
   assert.match(warnings[0]!, /^Part of the restored data could not be read/)
+  assert.deepEqual(s.opened(s.start(s.dest)), ALL)
+})
+
+test('a Touch ID table that cannot be read does not keep the vault key out of the restored folder', async (t) => {
+  const s = setup(t)
+  s.fill()
+  assert.equal(enroll(s.ctx, crypto.randomBytes(32).toString('base64')), 'new')
+  damage(s.ctx, s.root, 'vault_meta')
+  assert.match((await s.backUp()).message!, PART)
+  s.newMac()
+  const { warnings } = await s.restore()
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /^Part of the restored data could not be read/)
+  assert.equal(s.kc.items.size, 1)
+  assert.ok(!fs.readdirSync(s.dest).some((f) => /-wal|-shm/.test(f)))
   assert.deepEqual(s.opened(s.start(s.dest)), ALL)
 })
 
