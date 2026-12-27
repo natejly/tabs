@@ -34,6 +34,8 @@ export interface Command {
   args?: string
   description: string
   advancedOnly?: boolean
+  /** Offered only while this holds for the owner's settings (a feature behind a switch). Unset = always. */
+  when?(settings: { plugins?: Record<string, unknown> }): boolean
   run(args: string, env: CommandEnv): Promise<void> | void
   /** Typeahead for what follows `/name `: a known set (a select, never free text). Read synchronously on every keystroke. */
   complete?(typed: string): { value: string; label: string }[]
@@ -98,13 +100,15 @@ export function parseCommand(text: string): { name: string; args: string } | nul
   return m ? { name: m[1]!.toLowerCase(), args: m[2] ?? '' } : null
 }
 
-export const findCommand = (name: string, advanced: boolean): Command | undefined =>
-  COMMANDS.find((c) => (advanced || !c.advancedOnly) && (c.name === name || c.aliases?.includes(name)))
+const offered = (c: Command, advanced: boolean, settings: { plugins?: Record<string, unknown> }): boolean => (advanced || !c.advancedOnly) && (!c.when || c.when(settings))
+
+export const findCommand = (name: string, advanced: boolean, settings: { plugins?: Record<string, unknown> } = {}): Command | undefined =>
+  COMMANDS.find((c) => offered(c, advanced, settings) && (c.name === name || c.aliases?.includes(name)))
 
 /** Popup list for the text typed after "/" (names and aliases, prefix match). */
-export const matchCommands = (prefix: string, advanced: boolean): Command[] => {
+export const matchCommands = (prefix: string, advanced: boolean, settings: { plugins?: Record<string, unknown> } = {}): Command[] => {
   const p = prefix.toLowerCase()
-  return COMMANDS.filter((c) => (advanced || !c.advancedOnly) && (c.name.startsWith(p) || c.aliases?.some((a) => a.startsWith(p))))
+  return COMMANDS.filter((c) => offered(c, advanced, settings) && (c.name.startsWith(p) || c.aliases?.some((a) => a.startsWith(p))))
 }
 
 /** Models matching what was typed after "/model " (id or label substring); 'default' is always offered. */
