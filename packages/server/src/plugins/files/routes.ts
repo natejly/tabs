@@ -3,8 +3,8 @@ import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { sweep } from './attach.js'
-import { diskFiles } from './disk.js'
+import { sweep, sweepOnce } from './attach.js'
+import { diskFiles, unread } from './disk.js'
 import type { OwnerRef } from './paths.js'
 import { baseName, cleanRel } from './paths.js'
 import { createFile, fileMeta, files, deleteFile, transferFile } from './tools.js'
@@ -88,7 +88,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
     return c.json(fileMeta(next))
   })
-  /** "name copy.ext", "name copy 2.ext"...: a text file is created again, a binary gets a row on the same blob. */
+  /** "name copy.ext", "name copy 2.ext"...: a text file is created again, a binary gets a row on the same blob, a file only the folder holds (or holds newer) is copied there. */
   app.post('/api/files/:id/duplicate', (c) => {
     const f = files(ctx).get(c.req.param('id'))
     if (!f) throw new HttpError(404, 'No such file')
@@ -96,10 +96,11 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const stem = rel.replace(/(\.[^./]+)?$/, '')
     const ext = rel.slice(stem.length)
     let copy = `${stem} copy${ext}`
-    for (let i = 2; files(ctx).byPath(ref, copy); i++) copy = `${stem} copy ${i}${ext}`
+    for (let i = 2; store.taken(ref, copy); i++) copy = `${stem} copy ${i}${ext}`
     const kind = f.ownerKind ? ('crew' as const) : undefined
     const next = guard(() => {
-      if (!f.blobId && f.kind !== 'other') return createFile(ctx, f.agentId, copy, f.text, 'owner', undefined, kind, { kind: f.kind })
+      if (f.blobId ? store.newer(f.id) : f.kind === 'other' || unread(f)) return store.copy(f.id, copy) // only the file itself has the bytes: no text in the row, or an original older than the file
+      if (!f.blobId) return createFile(ctx, f.agentId, copy, f.text, 'owner', undefined, kind, { kind: f.kind })
       const now = Date.now()
       return files(ctx).put({ ...f, id: uid(), name: baseName(copy), path: copy, version: 1, createdAt: now, updatedAt: now, author: 'owner' })
     })
@@ -118,7 +119,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const r = ref(q(c))
     const p = guard(() => cleanRel(c.req.query('path') ?? ''))
     const inside = store.meta(r.id).filter((f) => !!f.ownerKind === r.shared && (f.path ?? f.name).toLowerCase().startsWith(`${p.toLowerCase()}/`))
-    const ids = inside.filter((f) => deleteFile(ctx, f.id)).map((f) => f.id)
+    const ids = sweepOnce(ctx, () => inside.filter((f) => deleteFile(ctx, f.id)).map((f) => f.id))
     guard(() => store.pruneFolder(r, p))
     return c.json({ removed: ids.length, ids })
   })

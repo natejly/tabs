@@ -12,7 +12,7 @@ import { openDownloadsPage } from '../lib/downloadsPage'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { openBrowserWindow } from '../lib/webTab'
-import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
+import { keyDriven, motionMs, motionToken } from '../lib/motion'
 import { useBarAsks, useInlineAsks } from '../lib/inlineAsks'
 import { approvalDetail } from '../lib/botApprovals'
 import { actionOf } from '../lib/browserStates'
@@ -276,7 +276,7 @@ export function ChatStage() {
         if (e.code === 'Backslash') {
           eat()
           const g = s.split && s.current && s.split.ids.includes(s.current) ? s.split : null, edge = s.current ? splitEdgeFor(g, s.current, e.shiftKey ? 'bottom' : 'right') : null // two columns at most: "right" stacks under a pane of a two-column grid
-          if (!e.repeat && edge) withMotion(() => stageDispatch({ t: 'split', edge }))
+          if (!e.repeat && edge) stageDispatch({ t: 'split', edge })
           return
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
@@ -300,7 +300,7 @@ export function ChatStage() {
       }
       if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
-        if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
+        if (e.code === 'Backslash' && s.shown) { eat(); toggleSplit(); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
         if (isKeyLetter(e, 'j') && !(['code', 'codeview'] as string[]).includes(s.items.find((i) => i.id === s.current)?.kind ?? '')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome); a coding tab in front keeps it for its terminal view
         if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
@@ -329,7 +329,7 @@ export function ChatStage() {
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
         const from = e.target as HTMLElement | null
         if (from && s.split.ids.some((id) => { const i = itemOf(s, id); return !!i && !!tabKindOf(i.kind)?.escBack?.(i, from) })) { e.preventDefault(); return } // the pane beside hands the keyboard back first
-        e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
+        e.preventDefault(); stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' }) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
       const arrow = tabArrow(e, MAC, modal) // ⌘←/⌘→: same step as Ctrl+Tab, but a field with text keeps its caret motion (nothing eaten)
@@ -552,7 +552,7 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
       {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>
         <span className="sih-ico" aria-hidden="true"><TabGlyph item={item} bot={item.kind === 'browser' || item.kind === 'botweb' ? bot : undefined} size={14} /></span>
         <span className="sih-title truncate">{tabTitle(item)}</span>
-        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label={t('Close pane')} tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
+        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label={t('Close pane')} tip="Close pane" onClick={() => stageDispatch({ t: 'closePane', index: slot })} />
       </div>}
       {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>{t('This could not be shown.')}</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>{t('This kind of item is not available.')}</p></div>}
     </div>

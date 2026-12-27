@@ -148,6 +148,12 @@ export class Transcript {
     return b?.kind === 'user_message' ? b.text : ''
   }
 
+  /** The owner's newest own message in one chat: not a Bot's, and not text written for them (`scripted`). */
+  lastOwner(agentId: string, sessionId: string): Entry | undefined {
+    const r = this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind='user_message' AND json_extract(data,'$.body.initiator')='user' AND json_extract(data,'$.body.from') IS NULL AND json_extract(data,'$.body.scripted') IS NOT 1 ORDER BY seq DESC LIMIT 1").get(agentId, sessionId)
+    return r ? row(r) : undefined
+  }
+
   /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
   lastTexts(): Record<string, string> {
     const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0 AND json_extract(data,'$.body.text') NOT LIKE '%NO!_REPLY%' ESCAPE '!'"

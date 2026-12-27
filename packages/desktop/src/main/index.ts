@@ -157,8 +157,8 @@ function open(): BrowserWindow {
     if (lifecycle.isQuitting) return
     e.preventDefault()
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // anything holding the mic must let go
-    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
-    void meetingsSlot.onClose().then((keep) => { if (!keep) hideWindow(win) }) // stay alive in the tray; a full screen window leaves full screen first (an empty Space otherwise)
+    // While recording, ask first; "Stop and close" hides only once the microphone is off.
+    void meetingsSlot.onClose().then((keep) => { if (!keep && !win.isDestroyed()) hideWindow(win) }) // stay alive in the tray; a full screen window leaves full screen first (an empty Space otherwise)
   })
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })

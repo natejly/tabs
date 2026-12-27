@@ -168,7 +168,7 @@ const boathouseBrowser: PluginManifest = {
       await shareSite(ctx, bot(c.req.param('id')).id, site)
       return c.json({ ok: true })
     })
-    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await ctx.plugins.call('chromeimport', 'revokeSite', bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) }))
+    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await signOutSite(ctx, bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) })) // its saved password too: this list does not show that one is left
     // Where this Bot's browser runs: its own pick over the global default. A running browser keeps going until it stops, unless nobody is using it (then it restarts where asked).
     app.get('/api/boathouse-browser/:id/backend', (c) => { const id = bot(c.req.param('id')).id; return c.json({ backend: overrideOf(ctx, id) ?? null, effective: backendOf(ctx, id), global: globalBackend(ctx), running: B.browsersOf(ctx).sessions.has(id) ? (B.browsersOf(ctx).sessions.get(id)!.l.desktop ? 'app' : 'cloud') : null, appConnected: relayOf(ctx).connected() }) })
     app.put('/api/boathouse-browser/:id/backend', async (c) => {

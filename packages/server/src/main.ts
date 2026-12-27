@@ -61,7 +61,7 @@ server.on('upgrade', onUp)
 // A second server on a taken port (pnpm dev while the installed app holds 4000) died as a bare uncaughtException that was retried 8 times.
 server.on('error', (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EADDRINUSE') throw e
-  log.error('server', busyPortText(cfg.port))
+  log.error('server', busyPortText(cfg.port), { fatal: true }) // the desktop's start dialog shows a fatal line's words
   process.exit(1)
 })
 configureServer(server as unknown as import('node:http').Server)
