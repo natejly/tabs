@@ -1,0 +1,7 @@
+[Unit]
+Description=Take back the new firewall rules (nobody confirmed them)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft delete table inet tabs_guard
+ExecStartPost=/usr/bin/systemctl --no-block stop tabs-firewall@guard.service
