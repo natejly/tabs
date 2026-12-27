@@ -244,6 +244,15 @@ test('what the open slot shows is where the tab lands: a slot outside the group 
   await settled(page)
   // At rest the name is back in its place, in front of its tabs.
   expect(await before()).toBeLessThanOrEqual((await box(tab(page, 'Bee'))).x + 1)
+  // A flick whose last move is the one that enters the name: the slot is open there too, before the release.
+  const f = await box(tab(page, 'Dog')), name = await xAt(chip(page, 'Work'), 0.6)
+  await page.mouse.move(f.x + f.width * 0.5, y); await page.mouse.down()
+  await page.mouse.move(f.x + f.width * 0.5 - 12, y, { steps: 3 }); await page.mouse.move(name, y); await page.waitForTimeout(300)
+  expect(await before()).toBeLessThan((await box(tab(page, 'Bee'))).x - 20)
+  await page.mouse.up()
+  await is(['Ant', 'Dog', 'Bee', 'Cat'], ['Dog', 'Bee', 'Cat'])
+  await drag(page, tab(page, 'Dog'), 0.6, await xAt(tab(page, 'Ant'), 0.8)); await is(['Ant', 'Dog', 'Bee', 'Cat'], ['Bee', 'Cat'])
+  await settled(page)
   // From the left, over the name: it slides aside and the slot opens behind it.
   const over = await xAt(chip(page, 'Work'), 0.6)
   await drag(page, tab(page, 'Dog'), 0.5, over, async () => { expect(await before()).toBeLessThan((await box(tab(page, 'Bee'))).x - 20); await shot('slot-name') })
@@ -271,6 +280,32 @@ test('a dragged group takes along what is drawn in it: a split with a tab from o
   await is(['Dog', 'Ant', 'Bee', 'Cat', 'Elk'], ['Bee'])
   await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Cat'), 0.8)); await is(['Dog', 'Ant', 'Cat', 'Bee', 'Elk'], ['Bee'])
   await drag(page, chip(page, 'Work'), 0.4, await xAt(tab(page, 'Dog'), 0.2)); await is(['Bee', 'Dog', 'Ant', 'Cat', 'Elk'], ['Bee'])
+})
+
+test('a group dropped in front of one whose first tab is drawn in a split lands there, where the line was', async ({ page }) => {
+  test.setTimeout(120_000)
+  await open(page, ['Ant', 'Bee', 'Cat', 'Dog', 'Elk'])
+  await makeGroup(page, ['Bee', 'Cat'], 'Work')
+  await makeGroup(page, ['Dog'], 'Pets')
+  await tab(page, 'Ant').locator('.bs-body').click()
+  await menu(page, tab(page, 'Bee'), 'Split with current tab')
+  const is = async (want: string[]) => { await expect.poll(() => order(page)).toEqual(want); expect(await members(page, 'Work')).toEqual(['Cat']); await expect(page.getByTestId('split-group')).toHaveCount(1) }
+  await is(['Ant', 'Bee', 'Cat', 'Dog', 'Elk'])
+  await drag(page, chip(page, 'Pets'), 0.4, await xAt(chip(page, 'Work'), 0.2), async () => {
+    const l = await box(line(page)), split = await box(page.getByTestId('split-group')), work = await box(group(page, 'Work'))
+    expect(l.x).toBeGreaterThanOrEqual(split.x + split.width - 1); expect(l.x + l.width).toBeLessThanOrEqual(work.x + 1)
+  })
+  await is(['Ant', 'Bee', 'Dog', 'Cat', 'Elk']); expect(await members(page, 'Pets')).toEqual(['Dog'])
+  await drag(page, chip(page, 'Pets'), 0.4, await xAt(group(page, 'Work'), 0.8)); await is(['Ant', 'Bee', 'Cat', 'Dog', 'Elk'])
+  // A group whose only tab is in the split keeps its name in the strip, and moves by it. In front of the split it has no place, so no line shows there and nothing moves.
+  await menu(page, tab(page, 'Ant'), 'Unsplit')
+  await tab(page, 'Ant').locator('.bs-body').click()
+  await menu(page, tab(page, 'Dog'), 'Split with current tab')
+  const drawn = () => page.locator('.top-rail .bs-list > *').evaluateAll((els) => els.map((e) => e.textContent))
+  await expect.poll(drawn).toEqual(['AntDog', 'WorkBeeCat', 'Pets', 'Elk'])
+  await drag(page, chip(page, 'Pets'), 0.4, await xAt(tab(page, 'Elk'), 0.8)); await expect.poll(drawn).toEqual(['AntDog', 'WorkBeeCat', 'Elk', 'Pets'])
+  await drag(page, chip(page, 'Pets'), 0.4, await xAt(group(page, 'Work'), 0.1)); await expect.poll(drawn).toEqual(['AntDog', 'Pets', 'WorkBeeCat', 'Elk'])
+  await drag(page, chip(page, 'Pets'), 0.4, await xAt(tab(page, 'Ant'), 0.2), async () => { await expect(line(page)).toHaveCount(0) }); await expect.poll(drawn).toEqual(['AntDog', 'Pets', 'WorkBeeCat', 'Elk'])
 })
 
 test('in a strip that scrolls, a group let go past the last tab in sight goes last, and the line shows it', async ({ page, env }, info) => {

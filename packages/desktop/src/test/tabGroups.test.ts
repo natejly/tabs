@@ -112,6 +112,46 @@ test('tab groups: a dragged group takes along a split drawn in it, and leaves on
   assert.deepEqual(moveGroup(ids, g, 'e', ['c', 'd']), ['c', 'd', 'a', 'b', 'e'], 'a split of other tabs changes nothing')
 })
 
+test('tab groups: next to a split that joins tabs of several groups, a dragged group lands in the gap the line shows', () => {
+  const grp = (id: string, tabs: string[]) => ({ id, botId: 'b', name: id, color: 'blue' as const, collapsed: false, tabs })
+  // As components/BrowserStrip.tsx draws it: the split where its first tab sits, a group where its first tab is saved, even when that one is drawn in the split.
+  const draw = (ids: readonly string[], gs: ReturnType<typeof grp>[], split: string[] | null) => {
+    const lead = ids.find((x) => split?.includes(x)), chips = (x: string) => (split?.includes(x) ? (x === lead ? split : []) : [x])
+    return [...new Set(ids.map((x) => groupOf(gs, x)?.id ?? x))].flatMap((id) => { const g = gs.find((y) => y.id === id), tabs = (g ? ids.filter((x) => g.tabs.includes(x)) : [id]).flatMap(chips); return g || tabs.length ? [{ id, tabs, first: g ? ids.find((x) => g.tabs.includes(x))! : id, split: !!lead && tabs.includes(lead), bare: !tabs.length }] : [] })
+  }
+  const show = (ids: readonly string[], gs: ReturnType<typeof grp>[], split: string[] | null) => draw(ids, gs, split).map((u) => (u.id === u.tabs[0] ? u.tabs.join('+') : `${u.id}[${u.tabs.join(' ')}]`)).join(' ')
+  // The split a+b is loose and b is Work's first tab: in front of Work is before b, not before the first tab drawn in Work.
+  const work = grp('Work', ['b', 'c']), pets = grp('Pets', ['d']), ids = ['a', 'b', 'c', 'd', 'e'], split = ['a', 'b']
+  assert.equal(show(ids, [work, pets], split), 'a+b Work[c] Pets[d] e')
+  assert.equal(show(moveGroup(ids, pets, 'b', split, [work, pets]), [work, pets], split), 'a+b Pets[d] Work[c] e')
+  // Pets has the split with Work's b in it: Work keeps its place and its tab when Pets goes.
+  assert.equal(show(moveGroup(['d', 'b', 'c', 'e'], pets, 'e', ['d', 'b'], [work, pets]), [work, pets], ['d', 'b']), 'Work[c] Pets[d b] e')
+  // Work's only tab is in the split, so just its name is left. That tab cannot come first in the split, so the name never goes in front of it, and the line says so.
+  const bare = [grp('Work', ['b'])], units = draw(['x', 'a', 'b', 'y'], bare, split).map((u, i) => ({ ...u, left: i * 100, right: i * 100 + 90, pinned: false }))
+  assert.equal(show(['x', 'a', 'b', 'y'], bare, split), 'x a+b Work[] y')
+  assert.equal(groupSlot(units, 2, 10), null)
+  assert.deepEqual(groupSlot(units, 2, 390), { before: null, line: 390 })
+
+  // Every strip of five tabs in up to two groups, with every split of two or none, every group dropped on every gap.
+  const all = ['a', 'b', 'c', 'd', 'e'], splits = [null, ...all.flatMap((x) => all.filter((y) => y !== x).map((y) => [x, y]))], wrong: string[] = []
+  let moves = 0
+  for (let n = 0; n < 3 ** all.length; n++) {
+    const into = (k: number) => all.filter((_, i) => Math.floor(n / 3 ** i) % 3 === k), gs = [grp('G', into(1)), grp('H', into(2))].filter((g) => g.tabs.length), order = runs(all, gs)
+    for (const pair of splits) {
+      const us = draw(order, gs, pair).map((u, i) => ({ ...u, left: i * 100, right: i * 100 + 90, pinned: false }))
+      for (const [own, u] of us.entries()) for (let gap = 0; gap <= us.length && gs.some((g) => g.id === u.id); gap++) {
+        const to = groupSlot(us, own, gap * 100 - 5), rest = us.filter((x) => x !== u), at = !to?.before ? rest.length : rest.findIndex((x) => x.first === to.before)
+        if (!to) { if (gap !== own && gap !== own + 1 && !us.some((x) => x.bare)) wrong.push(`${show(order, gs, pair)}: ${u.id} to ${gap} shows no line`); continue }
+        moves++
+        const want = [...rest.slice(0, at), u, ...rest.slice(at)].map((x) => x.id).join(' '), next = moveGroup(order, gs.find((g) => g.id === u.id)!, to.before, pair, gs)
+        if (draw(next, gs, pair).map((x) => x.id).join(' ') !== want) wrong.push(`${show(order, gs, pair)}: ${u.id} to ${gap} gives ${show(next, gs, pair)}`)
+      }
+    }
+  }
+  assert.ok(moves > 10_000)
+  assert.deepEqual(wrong.slice(0, 5), [])
+})
+
 test('tab groups: while a tab is dragged, a group\'s name and band make room so the slot opens inside the band only for a tab that joins', () => {
   // a [b c] d
   const g = { tabs: ['b', 'c'] }, ids = ['a', 'b', 'c', 'd'], at = (from: string, slot: number, joins: boolean) => { const s = bandShift(ids, g, from, slot, joins); return [s.left, s.right] }

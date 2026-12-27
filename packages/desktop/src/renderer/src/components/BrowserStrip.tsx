@@ -277,8 +277,9 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const [line, setLine] = useState<number | null>(null) // the landing line, from the strip's left edge
   const slotOf = (gid: string, x: number) => {
     const units = [...(list.current?.querySelectorAll<HTMLElement>('.bs-list > *') ?? [])].flatMap((el) => {
-      const own = [el, ...el.querySelectorAll<HTMLElement>('[data-tab-id]')].map((e) => e.dataset.tabId), first = ids.find((id) => own.includes(id)), r = el.getBoundingClientRect()
-      return first ? [{ left: r.left, right: r.right, first, pinned: isPinnedTab(first), gid: el.dataset.gid }] : []
+      const drawn = [el, ...el.querySelectorAll<HTMLElement>('[data-tab-id]')].flatMap((e) => e.dataset.tabId ?? []), gid = el.dataset.gid, r = el.getBoundingClientRect()
+      const own = groups.find((g) => g.id === gid)?.tabs ?? drawn, lead = mine.find((t) => own.includes(t.id))?.id // a group sits where its first tab is, even one drawn in a split elsewhere
+      return lead ? [{ left: r.left, right: r.right, first: lead, pinned: isPinnedTab(lead), gid, split: !!first && drawn.includes(first), bare: !drawn.length }] : []
     })
     const right = list.current?.getBoundingClientRect().right ?? x
     return groupSlot(units, units.findIndex((u) => u.gid === gid), x >= right ? Infinity : x) // past the scroller is past the tabs scrolled out of it too
@@ -298,7 +299,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     if (!c?.moved || !g) return // a press that slipped a little: groupEnd takes it as the click it was
     carry.current = null
     const to = slotOf(g.id, e.clientX)
-    if (to) { settle(); setOrder(moveGroup(pair ? ids : runs(ids, groups), g, to.before, pair)) } // a split can join two groups: pulling each together could move it from one to the other
+    if (to) { settle(); setOrder(moveGroup(ids, g, to.before, pair, groups)) }
   }
   const groupEnd = (g: TabGroup, e: DragEvent<HTMLElement>) => {
     const c = carry.current
@@ -381,12 +382,13 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const groupEl = (g: TabGroup, list: StageItem[]) => {
     const members = list.filter((x) => g.tabs.includes(x.id))
     // A split pair is one chip, in its first member's place. A collapsed group's other tabs shrink to nothing (so the collapse animates); the tab in front stays.
+    const over = (e: DragEvent<HTMLElement>) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); if (members[0]) dragOver(e, members[0].id, false) } } // entering counts as being over, as on a tab
     const columns = groupColumns(members.filter((x) => !pair?.includes(x.id) || x.id === first).map((x) => ({ on: pair?.includes(x.id) ? pair.includes(active ?? '') : x.id === active, pinned: isPinnedTab(x.id), panes: pair?.includes(x.id) ? pair.length : 0 })), g.collapsed)
     return <div key={`g-${g.id}`} className="bs-ug" role="group" aria-label={g.name || t('Tab group')} data-c={g.color} data-collapsed={g.collapsed || undefined} data-gid={g.id} data-testid="tab-group" style={{ gridTemplateColumns: columns }}>
       <Tip label={g.name || t('Untitled group')} side="bottom"><span className="bs-ghw"><button type="button" className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`}
         onClick={() => editGroup(g.id, { collapsed: !g.collapsed })} onContextMenu={(e) => { e.preventDefault(); setBubble({ id: g.id, el: e.currentTarget }) }}
         draggable onDragStart={(e) => { e.dataTransfer.setData(BSG_MIME, g.id); e.dataTransfer.effectAllowed = 'move'; carry.current = { gid: g.id, x0: e.clientX, y0: e.clientY, moved: false } }} onDragEnd={(e) => groupEnd(g, e)}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); if (members[0]) dragOver(e, members[0].id, false) } }} onDrop={(e) => dropOnChip(e, g)}>{g.name}</button></span></Tip>
+        onDragEnter={over} onDragOver={over} onDrop={(e) => dropOnChip(e, g)}>{g.name}</button></span></Tip>
       {members.map((x) => one(x, list, 0, false))}
     </div>
   }
