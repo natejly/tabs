@@ -23,6 +23,7 @@ struct ViewerSheet: View {
     @State private var showFull = false
     enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool), picture(UIImage), note(String) }
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var content: Content = .loading
     @State private var draft = ""
     @State private var version: Int?
@@ -108,7 +109,7 @@ struct ViewerSheet: View {
             }
             // Collapsible title (desktop parity)
             ToolbarItem(placement: .principal) {
-                Button { withAnimation { collapsed.toggle() } } label: {
+                Button { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { collapsed.toggle() } } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(collapsed ? 0 : 90)).accessibilityHidden(true)
                         Text(item.title).font(.headline).lineLimit(1)

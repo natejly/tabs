@@ -17,6 +17,7 @@ struct TalkView: View {
     @State private var feed = ReplyFeed()
     @State private var asked: Set<String> = []
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Very large text needs the room the picture and buttons take.
     private var large: Bool { typeSize.isAccessibilitySize }
@@ -80,8 +81,8 @@ struct TalkView: View {
         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
         .frame(maxWidth: 440)
         .padding(.horizontal, 12)
-        .animation(.easeInOut(duration: 0.18), value: showThread)
-        .animation(.easeInOut(duration: 0.18), value: showSettings)
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: showThread)
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: showSettings)
     }
 
     // MARK: full call screen (iOS-Voice mockup)
@@ -191,7 +192,7 @@ struct TalkView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
-        .animation(.easeInOut(duration: 0.18), value: showThread)
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: showThread)
     }
 
     private var controls: some View {
@@ -398,7 +399,7 @@ struct TalkView: View {
             .frame(maxHeight: 200)
             .fixedSize(horizontal: false, vertical: true)
             .onAppear { if let last = shown.last { proxy.scrollTo(last.id, anchor: .bottom) } }
-            .onChange(of: hands.lines.count) { _, _ in if let last = hands.lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
+            .onChange(of: hands.lines.count) { _, _ in if let last = hands.lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
         }
         .accessibilityIdentifier("voice-thread")
     }
