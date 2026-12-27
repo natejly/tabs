@@ -720,7 +720,8 @@ export function recoverMissions(ctx: Ctx): void {
     }
     let inflight: { step: MissionStep; tool: string } | undefined
     for (const s of m.plan) {
-      if (s.status === 'waiting_bot') { s.status = 'pending'; continue }
+      if (s.status === 'waiting_bot') s.status = 'pending'
+      if (s.status === 'pending' && s.sessionId) ctx.loop.foldResults(s.sessionId) // its turn ended without the call, and the stop came before the next tick asked again
       if (s.status !== 'running' || !s.sessionId || asked(ctx, m, s.sessionId, s.id) || ctx.loop.keptResult(s.sessionId)) continue
       const tool = unfinishedEffect(ctx, s)
       ctx.loop.foldResults(s.sessionId) // after that look: it settles the thread's open calls

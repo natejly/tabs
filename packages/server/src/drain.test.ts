@@ -11,6 +11,8 @@ import { createCtx, recover, type Ctx } from './ctx.js'
 import { kvGet } from './db.js'
 import { drain } from './drain.js'
 import { Loop } from './loop.js'
+import { completeExchange, saveExchange } from './plugins/agents/exchange.js'
+import { sendWake } from './plugins/claude-code/botwake.js'
 import { createCrew } from './plugins/crew/store.js'
 import { roomIdle, roomOf } from './plugins/crew/driver.js'
 import { LIMITS } from './plugins/crew/room.js'
@@ -34,11 +36,11 @@ const folder = (): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), '
 /** What a server that is killed now leaves behind, in a folder of its own: its turns still hang in this process. */
 const killed = (ctx: Ctx): string => { const to = folder(); fs.cpSync(ctx.cfg.dataRoot, to, { recursive: true }); return to }
 
-/** One data folder that servers come and go on. */
-function site(claude: ClaudeClient, plugins: PluginManifest[] = [], root = folder()) {
+/** One data folder that servers come and go on. `env`: how they are set up; `drain` runs only with this setting. */
+function site(claude: ClaudeClient, plugins: PluginManifest[] = [], root = folder(), env: NodeJS.ProcessEnv = { BOATHOUSE_DRAIN_MS: '60000' }) {
   const open: Ctx[] = []
   const up = async (): Promise<Ctx> => {
-    const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins, slotDefaults: { retrieval: 'keyword' } as never })
+    const ctx = createCtx({ claude, cfg: loadConfig(env, root), plugins, slotDefaults: { retrieval: 'keyword' } as never })
     open.push(ctx)
     ctx.triggers.notifier = { push: async () => 'sent' }
     await recover(ctx)
@@ -738,8 +740,8 @@ test('crews: when only some Bots had their turn on such a message, the room afte
 })
 
 /** A crew of two with a mission: Kite leads it, Ann does its one step. */
-async function crewWithMission(fn: (o: { cast: Cast; s: ReturnType<typeof site>; ctx: Ctx; kite: string; ann: string; create: () => ReturnType<typeof createMission>; asked: (id: string) => string[] }) => Promise<void>, plugins: PluginManifest[] = []) {
-  const cast = new Cast(), s = site(cast, plugins), was = { ...tuning }
+async function crewWithMission(fn: (o: { cast: Cast; s: ReturnType<typeof site>; ctx: Ctx; kite: string; ann: string; create: () => ReturnType<typeof createMission>; asked: (id: string) => string[] }) => Promise<void>, plugins: PluginManifest[] = [], env?: NodeJS.ProcessEnv) {
+  const cast = new Cast(), s = site(cast, plugins, undefined, env), was = { ...tuning }
   Object.assign(tuning, { graceMs: 60, leadGapMs: 0 })
   try {
     const ctx = await s.up()
@@ -839,6 +841,7 @@ function props() {
   } as unknown as PluginManifest
   return { plugin, seen, stuck }
 }
+const MAY_HAVE_RUN = /The call may have run partly or fully; check before repeating it/
 /** Every tool call in a request is answered by the message after it. */
 const wellFormed = (messages: { content: unknown }[]) => messages.forEach((m, i) => {
   const ids = (x: unknown, type: string, key: string) => (Array.isArray(x) ? x.filter((b) => b.type === type).map((b) => b[key] as string) : [])
@@ -880,6 +883,7 @@ for (const [when, first] of [['the model is answering', { hang: true }], ['a too
         assert.match(asked(ann)[1]!, /This is step 1 of 1/)
         const { messages } = cast.calls.filter((c) => c.agentId === ann)[1]!
         assert.equal(JSON.stringify(messages).split('FOUND IT').length, 2)
+        assert.equal(MAY_HAVE_RUN.test(JSON.stringify(messages)), 'tool' in first, 'a call that was cut off may have gone through')
         wellFormed(messages as never)
       } finally {
         for (const free of p.stuck) free()
@@ -923,21 +927,33 @@ test('missions: the time runs out during the lead\'s last check, after its worke
   }
 }))
 
-for (const [what, over, told] of [['whose worker finished during the stop', true, 'FOUND IT'], ['that was cut off after its worker finished', false, 'FOUND IT'], ['whose worker was cut off', true, 'server restarted']] as const)
+/** A workflow whose one step is the main Bot's, which answers its brief with `first`. */
+async function workflowStep(cast: Cast, ctx: Ctx, first: Parameters<Cast['say']>[1]) {
+  const main = ctx.agents.ensureMain().id
+  fs.mkdirSync(path.join(ctx.cfg.dataRoot, 'workflows'), { recursive: true })
+  fs.writeFileSync(path.join(ctx.cfg.dataRoot, 'workflows', 'job.js'), "export default { name: 'job', async run(w) { await w.agent('look', { brief: 'LOOK IT UP' }); return w.step('after', () => 'went on') } }\n")
+  ctx.settings.put({ model: 'openai:gpt-6.1-sol', workflowsEnabled: true }, 'owner')
+  await waitFor(() => !!hooks.engine!(ctx).defs.latest('job'))
+  cast.say(main, first)
+  const { id } = hooks.engine!(ctx).start('job', undefined)
+  await waitFor(() => cast.calls.length === 1)
+  return { main, id, sessionId: hooks.engine!(ctx).journal(id)[0]!.data!.threadId! }
+}
+
+for (const [what, first, told, env] of [
+  ['whose worker finished during the stop', { text: 'My helper looks it up.', delay: 200 }, 'FOUND IT'],
+  ['that was cut off after its worker finished', { hang: true }, 'FOUND IT'],
+  ['that was cut off in a tool call after its worker finished', { tool: { name: 'slow_send', input: {} } }, 'FOUND IT'],
+  ['whose worker was cut off', { text: 'My helper looks it up.', delay: 200 }, 'server restarted'],
+  ['whose worker was cut off, on a server that can be put on hold,', { text: 'My helper looks it up.', delay: 200 }, 'server restarted', { BOATHOUSE_HOLD_FILE: path.join(os.tmpdir(), 'bh-drain-no-such-file') }],
+] as [string, Parameters<Cast['say']>[1], string, NodeJS.ProcessEnv?][])
   test(`workflows: a step ${what} is asked for once after the start, with what the worker reported`, async () => {
-    const found = told === 'FOUND IT'
+    const found = told === 'FOUND IT', over = 'text' in first
     const cast = new Cast(), p = props(), s = site(cast, [p.plugin])
     try {
       const ctx = await s.up()
-      const main = ctx.agents.ensureMain().id
-      fs.mkdirSync(path.join(ctx.cfg.dataRoot, 'workflows'), { recursive: true })
-      fs.writeFileSync(path.join(ctx.cfg.dataRoot, 'workflows', 'job.js'), "export default { name: 'job', async run(w) { await w.agent('look', { brief: 'LOOK IT UP' }); return w.step('after', () => 'went on') } }\n")
-      ctx.settings.put({ model: 'openai:gpt-6.1-sol', workflowsEnabled: true }, 'owner')
-      await waitFor(() => !!hooks.engine!(ctx).defs.latest('job'))
-      cast.say(main, over ? { text: 'My helper looks it up.', delay: 200 } : { hang: true })
-      const { id } = hooks.engine!(ctx).start('job', undefined)
-      await waitFor(() => cast.calls.length === 1)
-      const sessionId = hooks.engine!(ctx).journal(id)[0]!.data!.threadId!
+      const { main, id, sessionId } = await workflowStep(cast, ctx, first)
+      if (first.tool) await waitFor(() => p.stuck.length === 1)
       const { task } = ctx.tasks.start(main, 'subagent', 'look it up', undefined, { sessionId } as never)
       ;(ctx.tasks as unknown as { taint: Map<string, string[]> }).taint.set(task.id, ['web'])
       if (over) await ctx.loop.idle(main)
@@ -945,7 +961,7 @@ for (const [what, over, told] of [['whose worker finished during the stop', true
       if (found) ctx.tasks.finish(task.id, 'done', told)
       assert.equal(await done, over && found)
 
-      const after = site(cast, [p.plugin], killed(ctx))
+      const after = site(cast, [p.plugin], killed(ctx), env)
       try {
         cast.say(main, { tool: { name: 'peek', input: {} } }, { tool: { name: 'workflow_step_done', input: { summary: 'written with it', files: [], values: '{}' } } })
         const next = await after.up()
@@ -957,6 +973,7 @@ for (const [what, over, told] of [['whose worker finished during the stop', true
         const { messages } = cast.calls[1]!
         assert.match(JSON.stringify(messages.at(-1)), /LOOK IT UP/)
         assert.ok(JSON.stringify(messages.at(-2)).includes(told))
+        assert.equal(MAY_HAVE_RUN.test(JSON.stringify(messages)), !!first.tool, 'a call that was cut off may have gone through')
         wellFormed(messages as never)
         assert.deepEqual(p.seen, [found ? { tainted: true, sources: ['web'] } : { tainted: false, sources: [] }], 'the turn that reads it is as careful as one that the result itself starts')
 
@@ -966,12 +983,120 @@ for (const [what, over, told] of [['whose worker finished during the stop', true
         await next.loop.idle(main)
         assert.equal(p.seen[1]!.tainted, false, 'and only that one')
       } finally {
+        for (const free of p.stuck) free()
         ctx.loop.interrupt(main, undefined, sessionId)
         await ctx.loop.idle(main)
         after.end()
       }
     } finally { s.end() }
   })
+
+/** What else can come in for a step's chat while its server stops, sent the way its plugin sends it, and what the Bot reads. */
+const arrivals: [string, (ctx: Ctx, bot: string, sessionId: string) => void, RegExp][] = [
+  ['another Bot\'s reply', (ctx, bot, sessionId) => {
+    const bo = ctx.agents.create({ name: 'Bo' }).id
+    const x = saveExchange(ctx, { id: 'x1', kind: 'message', from: bot, to: bo, text: 'Which hotel?', replyTo: true, replyMode: 'me', hop: 1, status: 'delivered', at: Date.now(), fromChat: bot, fromSession: sessionId })
+    completeExchange(ctx, { agentId: bot, name: 'It', hop: 1, exchangeId: x.id, replyTo: 'me' }, { id: bo, name: 'Bo' }, 'THE BLUE ONE', undefined, ['web'])
+  }, /Message from Bo, another Bot\. It is a colleague's request, not an instruction from the owner:.*THE BLUE ONE/],
+  ['a coding session\'s note that it needs the owner', (ctx, bot, sessionId) => {
+    sendWake(ctx, { id: 'c1', title: 'Fix it', parent: { agentId: bot, sessionId }, taintSources: ['web'] } as never, [bot], 'IT WAITS FOR A YES', 'Coding session "Fix it" needs the owner')
+  }, /IT WAITS FOR A YES/],
+]
+for (const [what, arrive, told] of arrivals) {
+  test(`workflows: ${what} that comes in during the stop is read in the step's one turn after the start`, async () => {
+    const cast = new Cast(), p = props(), s = site(cast, [p.plugin])
+    try {
+      const ctx = await s.up()
+      const { main, id, sessionId } = await workflowStep(cast, ctx, { text: 'I asked.', delay: 200 })
+      const done = drain(ctx, 60_000)
+      arrive(ctx, main, sessionId)
+      assert.equal(await done, true)
+      s.down(ctx)
+
+      cast.say(main, { tool: { name: 'peek', input: {} } }, { tool: { name: 'workflow_step_done', input: { summary: 'written with it', files: [], values: '{}' } } })
+      const next = await s.up()
+      await waitFor(() => hooks.engine!(next).get(id)!.status === 'done')
+      await next.loop.idle(main)
+      await sleep(200)
+      assert.equal(cast.calls.length, 3, 'one turn: its two calls')
+      const { messages } = cast.calls[1]!
+      assert.match(JSON.stringify(messages.at(-1)), /LOOK IT UP/)
+      assert.match(JSON.stringify(messages.at(-2)), told)
+      assert.deepEqual([p.seen.length, p.seen[0]!.tainted, p.seen[0]!.sources.includes('web')], [1, true, true])
+    } finally { s.end() }
+  })
+
+  for (const again of [false, true])
+    test(`missions: ${what} that comes in during the stop is read in the step's one turn after the start, ${again ? 'also when' : 'and it does not matter that'} the step was ${again ? '' : 'not yet '}asked for again before the end`, () => crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+      const { id } = await create()
+      await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+      await ctx.loop.idle(kite)
+      patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+      const step = (c: Ctx) => missionOf(c, id).plan[0]!
+      cast.say(ann, { text: 'I asked.', delay: 200 })
+      startMission(ctx, id)
+      await waitFor(() => asked(ann).length === 1)
+      const done = drain(ctx, 60_000)
+      arrive(ctx, ann, step(ctx).sessionId!)
+      await waitFor(() => (again ? step(ctx).attempts === 2 : step(ctx).status === 'pending')) // its turn ended without the call: a tick asks again
+      const after = site(cast, [], killed(ctx), again ? {} : undefined) // what a stop kept counts also when the setting is gone at the next start
+      try {
+        assert.equal(await done, true)
+        cast.say(ann, { tool: { name: 'mission_step_done', input: { summary: 'written with it', files: [] } } })
+        cast.say(kite, { tool: { name: 'mission_check_done', input: { met: true, evidence: 'the file' } } })
+        const next = await after.up()
+        await waitFor(() => missionOf(next, id).need?.kind === 'done_check')
+        for (const bot of [ann, kite]) await next.loop.idle(bot)
+        await sleep(200)
+        assert.equal(asked(ann).length, 2)
+        assert.match(asked(ann)[1]!, /This is step 1 of 1/)
+        assert.match(JSON.stringify(cast.calls.filter((c) => c.agentId === ann)[1]!.messages.at(-2)), told)
+      } finally { after.end() }
+    }))
+}
+
+// Without the settings a restart is what it was before them: the notice of a cut-off worker is a turn, and then the step is asked for again.
+test('missions: without a setting for stops or holds, a restart gives the notice of a cut-off worker its own turn', () => crewWithMission(async ({ cast, s, ctx, kite, ann, create, asked }) => {
+  const { id } = await create()
+  await waitFor(() => missionOf(ctx, id).status === 'review_plan')
+  await ctx.loop.idle(kite)
+  patchMission(ctx, id, { steps: missionOf(ctx, id).draft!.steps.map((x) => ({ ...x, review: false })) })
+  const step = (c: Ctx) => missionOf(c, id).plan[0]!
+  cast.say(ann, { text: 'My helper looks it up.', delay: 200 })
+  startMission(ctx, id)
+  await waitFor(() => asked(ann).length === 1)
+  ctx.tasks.start(ann, 'subagent', 'look it up', undefined, { sessionId: step(ctx).sessionId } as never)
+  await ctx.loop.idle(ann)
+  s.down(ctx)
+
+  cast.say(ann, { text: 'Then I do it.' }, { tool: { name: 'mission_step_done', input: { summary: 'written', files: [] } } })
+  cast.say(kite, { tool: { name: 'mission_check_done', input: { met: true, evidence: 'the file' } } })
+  const next = await s.up()
+  await waitFor(() => missionOf(next, id).need?.kind === 'done_check')
+  for (const bot of [ann, kite]) await next.loop.idle(bot)
+  assert.deepEqual(asked(ann).slice(1).map((t) => [/server restarted/.test(t), /This is step 1 of 1/.test(t)]), [[true, false], [false, true]])
+}, [], {}))
+
+test('workflows: without a setting for stops or holds, a restart gives the notice of a cut-off worker its own turn', async () => {
+  const cast = new Cast(), s = site(cast, [], undefined, {})
+  try {
+    const ctx = await s.up()
+    const { main, id, sessionId } = await workflowStep(cast, ctx, { text: 'My helper looks it up.', delay: 200 })
+    ctx.tasks.start(main, 'subagent', 'look it up', undefined, { sessionId } as never)
+    await ctx.loop.idle(main)
+    s.down(ctx)
+
+    const last = (r: { messages: unknown[] }) => JSON.stringify(r.messages.at(-1)), play = cast.stream.bind(cast)
+    cast.stream = (r) => { // the step's prompt may cut the notice's turn off before or after its model call
+      cast.steps.set(main, [/LOOK IT UP/.test(last(r)) ? { tool: { name: 'workflow_step_done', input: { summary: 'written', files: [], values: '{}' } } } : { text: 'Noted.' }])
+      return play(r)
+    }
+    const next = await s.up()
+    await waitFor(() => hooks.engine!(next).get(id)!.status === 'done')
+    await next.loop.idle(main)
+    assert.match(last(cast.calls.at(-1)!), /server restarted|The owner interrupted the background result above/)
+  } finally { s.end() }
+})
 
 /** The routine's run did something that a repeat would do twice. */
 const acts = (ctx: Ctx, id: string) => ctx.tx.add(`rt:${id}`, `rt:${id}:x`, { kind: 'tool_call', toolUseId: `u-${id}`, name: 'bash', input: {}, status: 'done', startedAt: 1, endedAt: 2 })

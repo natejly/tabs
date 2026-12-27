@@ -75,6 +75,8 @@ const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 50
 const macNever = (machine: string) => `Not run: Commands on ${machine} is set to Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.devices} (the Commands choice on ${machine}: Ask every time or Always allow).`
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const FOLDED_NOTE = 'That came in while the app was restarting. The work it was for is asked for again in the next message: go on there from what is already done, and do not do it twice.'
+/** A message as the model reads it: another Bot's words say whose they are. */
+const bodyOf = (m: { text: string; from?: BotFrom }): string => (m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text)
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
@@ -529,22 +531,24 @@ export class Loop {
   }
 
   /**
-   * For a sender that asks for its work again after a restart: what background work reported to the chat meanwhile goes into the history, without a turn of its own, and the turn that sender starts reads it there.
+   * For a sender that asks for its work again after a restart: what came in for the chat meanwhile (a worker's result, another Bot's reply, a coding session's note; never the owner's words) goes into the history, without a turn of its own, and the turn that sender starts reads it there.
    * Two turns would do the work twice. For a side thread, before the restored turns start (a plugin's `start`).
+   * Only for messages that a stop or a hold kept, or on a server set up for either: after any other restart each starts its own turn, as it always did.
    */
   foldResults(sid: string): void {
     const { ctx } = this, run = this.runs.get(sid)
-    const mine = run && !run.current ? run.queue.filter((q) => q.reportsWork) : []
+    const hosted = !!ctx.cfg.drainMs || !!ctx.cfg.holdFile
+    const mine = run && !run.current ? run.queue.filter((q) => (q.initiator === 'task' || q.initiator === 'agent') && (q.kept || hosted)) : []
     if (!run || !mine.length) return
-    ctx.msgs.repair(sid, (id) => this.recorded(id), 'Interrupted by restart') // the turn before it may have been cut off in a tool call
+    ctx.msgs.repair(sid, (id) => this.recorded(id)) // the turn before may have been cut off in a tool call, and the next one must know that the call may have gone through
     const sources = [...new Set(mine.flatMap((q) => q.inheritSources ?? []))]
     for (const s of sources) this.taintChat(sid, s)
     if (sources.length) kvSet(ctx.db, `unread:${sid}`, JSON.stringify([...new Set([...this.unread(sid), ...sources])]))
-    for (const q of mine) ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: `<msg id="${q.messageId}"/>` }, { type: 'text', text: q.text }, { type: 'text', text: FOLDED_NOTE }] })
+    for (const q of mine) ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: `<msg id="${q.messageId}"/>` }, { type: 'text', text: bodyOf(q) }, { type: 'text', text: FOLDED_NOTE }] })
     run.queue = run.queue.filter((q) => !mine.includes(q))
     this.save(run.agentId)
   }
-  /** Outside sources of folded results that no turn has read yet: the turn that does starts tainted by them, as one started by the result itself would. */
+  /** Outside sources of folded messages that no turn has read yet: the turn that does starts tainted by them, as one started by the result itself would. */
   private unread(sid: string): string[] { return JSON.parse(kvGet(this.ctx.db, `unread:${sid}`) || '[]') as string[] }
   private takeUnread(sid: string, own: string[] = []): string[] {
     const all = this.unread(sid)
@@ -1396,9 +1400,8 @@ export class Loop {
       const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
       if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
-        const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
-        const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
+        const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : bodyOf(m) // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         // Plugin `notes` (owner-started turns only; `wakeNotes` on a turn that reports ended or stalled background work) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
