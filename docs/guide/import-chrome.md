@@ -13,3 +13,5 @@ Import again whenever you like: nothing doubles. If a part cannot be read, Tabs 
 - Quit the other browser first if nothing is found.
 
 **Logins for Bots** (same settings page) is separate: it copies the sites you pick to a Bot, only when you click, and the Bot never sees a password.
+
+To give Bots logins from 1Password, Bitwarden, LastPass, iCloud Keychain or a Chrome password file, use **Settings > Safety > Secrets > Import logins…**; see [connections](connections.md).

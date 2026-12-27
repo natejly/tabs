@@ -7,6 +7,7 @@ import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, sh
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner, EmptyState, Field, Modal, Select, Skeleton, Switch, Button, Checkbox } from '../../ui'
 import { useSecretProviders } from '../secrets/SecretSourceInput'
+import { ImportLogins } from './ImportLogins'
 import { Icon } from '../../components/icons'
 import { isMac } from '../../components/ShortcutList'
 import { t, t as tl } from '../../../../shared/i18n'
@@ -189,6 +190,7 @@ function AccessLog() {
   )
 }
 
+const SEARCH_FROM = 10 // rows before the list gets a search field
 const EMPTY_H = 64 // the "No secrets yet" box, kept while the list loads
 
 export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
@@ -197,6 +199,8 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   const [tools, setTools] = useState<VaultTool[]>([])
   const [err, setErr] = useState<unknown>(null)
   const [dlg, setDlg] = useState<'new' | SecretRow | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [q, setQ] = useState('')
   const [touch, setTouch] = useState(false)
   const load = useCallback(() => {
     api.vault().then(setRows).catch((e) => { setErr(e); setRows((r) => r ?? []) })
@@ -204,17 +208,22 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   }, [])
   useEffect(load, [load])
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
+  const find = q.trim().toLowerCase()
+  const shown = (rows ?? []).filter((s) => !find || [s.name, s.note, ...s.sites].some((x) => x.toLowerCase().includes(find)))
   return (
-    <Sec title={t('Secrets')} setting={setting} actions={<Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> {t('Add secret')}</Button>}>
+    <Sec title={t('Secrets')} setting={setting} actions={<><Button onClick={() => setImporting(true)}>{t('Import logins…')}</Button><Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> {t('Add secret')}</Button></>}>
       <p className="hint">{t('Bots use these without seeing them. Turn Vault on in a Bot\'s settings, under Apps.')}</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {!rows && <div aria-busy="true" style={{ height: EMPTY_H }}><Skeleton lines={1} /></div>}
       {rows && rows.length === 0 && <EmptyState title={t('No secrets yet')} />}
-      {rows && rows.length > 0 && (
-        <ul className="list">{rows.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>
+      {rows && (rows.length > SEARCH_FROM || find) && <input className="input" type="search" aria-label={t('Search secrets')} placeholder={t('Search secrets')} value={q} onChange={(e) => setQ(e.target.value)} />}
+      {rows && rows.length > 0 && !shown.length && <p className="hint">{t('No secret matches that.')}</p>}
+      {shown.length > 0 && (
+        <ul className="list">{shown.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>
       )}
       {devMode && <AccessLog />}
       {dlg && <SecretDialog secret={dlg === 'new' ? undefined : dlg} tools={tools} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load() }} />}
+      {importing && <ImportLogins onClose={() => setImporting(false)} onImported={load} />}
     </Sec>
   )
 }

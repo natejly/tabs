@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody } from '@boathouse/protocol'
 import { approvalOf } from '../renderer/src/lib/vault'
-import { askBadge, fieldsBody, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/plugins/vault/lib'
+import { askBadge, fieldsBody, firstPicks, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/plugins/vault/lib'
 
 type Ap = Extract<EntryBody, { kind: 'approval' }>
 const ap = (o: Partial<Ap>): Ap => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'outbound', title: 'x', summary: '', detail: '', status: 'pending', ...o })
@@ -57,4 +57,12 @@ test('structured kinds: one input per field, empty ones dropped', () => {
 test('logLine: names, tool, site and field; never a value', () => {
   assert.equal(logLine({ id: '1', ts: 0, kind: 'vault_use', name: 'github', field: 'password', tool: 'vault_fill', host: 'github.com' }), 'Used github (password) with vault_fill on github.com')
   assert.equal(logLine({ id: '2', ts: 0, kind: 'vault_delete', name: 'old' }), 'Deleted old')
+  assert.equal(logLine({ id: '3', ts: 0, kind: 'vault_import', count: 12 }), 'Imported 12 logins')
+  assert.equal(logLine({ id: '4', ts: 0, kind: 'vault_import', count: 1 }), 'Imported 1 login')
+})
+
+test('CSV import: everything new starts ticked except plain-word passwords; nothing when it does not fit', () => {
+  const p = (room: number) => ({ logins: [{ i: 0, site: 'a.example', name: 'a', hint: '' }, { i: 3, site: 'b.example', name: 'b', hint: '', common: true as const }, { i: 4, site: 'c.example', name: 'c', hint: '' }], duplicates: 0, changed: [], skipped: 0, room })
+  assert.deepEqual([...firstPicks(p(3))], [0, 4])
+  assert.deepEqual([...firstPicks(p(2))], [])
 })

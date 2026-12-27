@@ -44,10 +44,15 @@ export function showFor(set: (v: string | null) => void, value: string, ms = REV
 }
 
 /** One Access log row from GET /api/vault/log. Names only, never values. */
-export interface LogRow { id: string; ts: number; kind: string; agentName?: string; name?: string; tool?: string; host?: string; field?: string; authorizedBy?: string }
-const LOG_VERB: Record<string, string> = { vault_use: 'used', vault_save: 'saved', vault_delete: 'deleted', vault_reveal: 'revealed', vault_touchid_enroll: 'set up Touch ID' }
+export interface LogRow { id: string; ts: number; kind: string; agentName?: string; name?: string; tool?: string; host?: string; field?: string; authorizedBy?: string; count?: number }
+const LOG_VERB: Record<string, string> = { vault_use: 'used', vault_save: 'saved', vault_import: 'imported', vault_delete: 'deleted', vault_reveal: 'revealed', vault_touchid_enroll: 'set up Touch ID' }
 /** "Used github (password) with vault_fill on github.com" */
 export function logLine(r: LogRow): string {
-  const what = r.name ? ` ${r.name}${r.field ? ` (${r.field})` : ''}` : ''
+  const what = r.name ? ` ${r.name}${r.field ? ` (${r.field})` : ''}` : r.count ? ` ${r.count} login${r.count === 1 ? '' : 's'}` : ''
   return `${LOG_VERB[r.kind] ?? r.kind.replace('vault_', '')}${what}${r.tool ? ` with ${r.tool}` : ''}${r.host ? ` on ${r.host}` : ''}`.replace(/^./, (c) => c.toUpperCase())
 }
+
+/** What POST /api/vault/import/preview found in a password manager's CSV. Sites, names and counts only, never a password. */
+export interface CsvPreview { logins: { i: number; site: string; name: string; hint: string; common?: true }[]; duplicates: number; changed: string[]; skipped: number; room: number; guessed?: true }
+/** What starts ticked: everything new when it fits, except passwords that are a plain word (saving one hides that word in chats). Nothing when it does not fit: the owner picks. */
+export const firstPicks = (p: CsvPreview): Set<number> => new Set(p.logins.length > p.room ? [] : p.logins.filter((l) => !l.common).map((l) => l.i))
