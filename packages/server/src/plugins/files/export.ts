@@ -23,8 +23,9 @@ export function libraryBytes(ctx: Ctx, f: BotFile): Buffer {
     if (!b) throw new Error(`"${f.path ?? f.name}" has no stored original to copy`)
     return b
   }
-  const at = d.locate(f.id)?.file
-  return (at ? readFileSafe(at, MAX_EXPORT_BYTES + 1) : undefined) ?? Buffer.from(f.text, 'utf8')
+  const at = d.locate(f.id)?.file, b = at ? readFileSafe(at, MAX_EXPORT_BYTES + 1) : undefined
+  if (!b && !f.text && f.size) throw new Error(`"${f.path ?? f.name}" could not be read from its folder`) // its row has no text to fall back on: an empty copy would pass for the file
+  return b ?? Buffer.from(f.text, 'utf8')
 }
 
 /** A file the Bot may use, by id, by path (@crew/... for a shared one), or by its name alone when that is unambiguous. */

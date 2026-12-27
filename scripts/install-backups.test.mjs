@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { backupsToPrune, cleanupAfterInstall, isLegacyBackupApp, linuxRestorePlan, macRestorePlan, smokeHealthMismatch } from './install-backups.mjs'
+import { backupsToPrune, cleanupAfterInstall, isLegacyBackupApp, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
 
 test('backups are pruned only after the new app is healthy', () => {
   const names = ['Tabs-backup-20261118-0900.zip', 'Tabs-backup-20261120-1000.zip', 'Tabs-backup-20261119-0800.app']
@@ -22,6 +22,16 @@ test('linux restore: previous copy goes back over the new one; a first install j
   const p = { dest: '/h/Tabs', prev: '/h/Tabs.prev' }
   assert.deepEqual(linuxRestorePlan(p, true), [{ op: 'remove', path: '/h/Tabs' }, { op: 'move', from: '/h/Tabs.prev', to: '/h/Tabs' }])
   assert.deepEqual(linuxRestorePlan(p, false), [{ op: 'remove', path: '/h/Tabs' }])
+})
+
+test('a server that is copying or upgrading the data gets more than 30 s, but not for ever', () => {
+  const s = 1000, at = (now, end, upgrading) => waitEnd({ start: 0, end, now, ms: 30 * s, upgrading })
+  assert.equal(at(5 * s, 30 * s, false), 30 * s)
+  assert.equal(at(29 * s, 30 * s, true), 59 * s)
+  assert.equal(at(40 * s, 59 * s, false), 59 * s, 'the last 30 s are for the rest of the start')
+  let end = 30 * s, now = 0
+  for (; now < end; now += 500) end = at(now, end, true)
+  assert.equal(now, 600 * s, 'a file left by a killed server does not hold up the way back')
 })
 
 test('smoke /health must show the built version and a commit', () => {
