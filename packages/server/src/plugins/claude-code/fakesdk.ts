@@ -1,6 +1,10 @@
 // Test helper (not a test file): a scripted stand-in for the SDK's query().
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
+import { TEST_BIN, TEST_HOME } from '../codex-cli/cli.js'
 import { env as runnerEnv, timing } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, type Rec } from './store.js'
 
@@ -16,6 +20,8 @@ export class FakeQuery {
   pushed: SDKUserMessage[] = []
   closed = false
   interrupts = 0
+  /** Whether a named running call moves to the background (a steer asks per call): off unless a test is about that. */
+  moves = false
   models: (string | undefined)[] = []
   flags: unknown[] = []
   /** Every other control call the runner made: [method, args]. */
@@ -57,7 +63,7 @@ export class FakeQuery {
     const g = this.run()
     const c = this.c
     return Object.assign(g, { interrupt: this.interrupt, cancelAsyncMessage: this.cancelAsyncMessage, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close(),
-      setPermissionMode: c('setPermissionMode'), setMaxThinkingTokens: c('setMaxThinkingTokens'), backgroundTasks: c('backgroundTasks', true), stopTask: c('stopTask'), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), reloadPlugins: c('reloadPlugins', {}),
+      setPermissionMode: c('setPermissionMode'), setMaxThinkingTokens: c('setMaxThinkingTokens'), backgroundTasks: async (id?: string) => { this.calls.push(['backgroundTasks', [id]]); return id === undefined || this.moves }, stopTask: c('stopTask'), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), reloadPlugins: c('reloadPlugins', {}),
       supportedModels: c('supportedModels', CAPS.models), supportedCommands: c('supportedCommands', CAPS.commands), supportedAgents: c('supportedAgents', CAPS.agents), mcpServerStatus: c('mcpServerStatus', CAPS.mcp),
       getContextUsage: async (...a: unknown[]) => { this.calls.push(['getContextUsage', a]); if (fakeCtx.fail) throw new Error('closed'); return { percentage: 42, totalTokens: 84_000, maxTokens: 200_000, categories: [{ name: 'System prompt', tokens: 4_000, color: 'x', kind: 'used' }, { name: 'Messages', tokens: 80_000, color: 'x', kind: 'used' }, { name: 'Free space', tokens: 116_000, color: 'x', kind: 'free' }] } }, initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default', available_output_styles: ['default', 'Explanatory'], claude_code_version: '2.1.307' }) })
   }
@@ -81,6 +87,18 @@ export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: {
     return f.asQuery()
   }) as never
   return { fakes, reports, restore: () => void (runnerEnv.query = orig, runnerEnv.report = origReport, runnerEnv.resolveCli = origCli) }
+}
+
+/** Codex for a test: the scripted fake CLI in a temp home (or, with `missing`, none at all), whatever this computer has installed or signed in to. Returns the undo. */
+export function fakeCodex(o: { missing?: boolean } = {}): () => void {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-codex-'))
+  const vars: Record<string, string> = { [TEST_BIN]: o.missing ? path.join(home, 'codex') : path.join(import.meta.dirname, '../codex-cli/fakecodex.mjs'), [TEST_HOME]: home }
+  const saved = Object.keys(vars).map((k) => [k, process.env[k]] as const)
+  Object.assign(process.env, vars)
+  return () => {
+    for (const [k, v] of saved) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 }
 
 // ---- scripted messages ----

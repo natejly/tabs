@@ -216,7 +216,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         let _: Empty = try await call("POST", "\(base)/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
-    public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
+    public func pendingApprovals(timeout: TimeInterval = 30) async throws -> [PendingApproval] { try await call("GET", "/api/approvals", timeout: timeout) }
     /// GET /api/agents/:id/chat-rules: standing approvals for the chat the owner is looking at.
     public func chatRules(agentId: String) async throws -> [ChatRule] { try await call("GET", "/api/agents/\(agentId)/chat-rules") }
     public func revokeChatRule(agentId: String, id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(agentId)/chat-rules/\(id)") }
@@ -230,7 +230,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func crews() async throws -> CrewsState { try await call("GET", "/api/crews") }
     public func createCrew(_ input: CrewCreate) async throws -> Crew { try await call("POST", "/api/crews", body: input) }
     public func deleteCrew(_ id: String, files: Bool = false) async throws {
-        let _: Empty = try await call("DELETE", "/api/crews/\(id)" + (files ? "?files=delete" : ""))
+        let _: Empty = try await call("DELETE", "/api/crews/\(id)", query: ["files": files ? "delete" : nil])
     }
     public func stopCrew(_ id: String) async throws -> InterruptResponse { try await call("POST", "/api/crews/\(id)/stop") }
     /// The whole Settings object. The app only reads `halted` from it; PUT sends back what it was given.
@@ -271,6 +271,12 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func commitFile(_ id: String) async throws -> StoredFile { try await call("POST", "/api/files/\(id)/commit") }
     /// GET /api/canvases/:id -> Canvas {title, html, version}.
     public func canvas(_ id: String) async throws -> CanvasDoc { try await call("GET", "/api/canvases/\(id)") }
+    /// GET /api/canvases/:id/picture: a PNG the server drew of that version. 404 -> `.notFound` (nothing there can draw it).
+    public func canvasPicture(_ id: String, version: Int? = nil, width: Int = 390, dark: Bool = false) async throws -> Data {
+        try await perform(request("GET", "/api/canvases/\(id)/picture", query: ["v": version.map { String($0) }, "width": String(width), "theme": dark ? "dark" : "light"], timeout: 45))
+    }
+    /// GET /api/genui/:id -> a chat widget; the phone shows its `fallback` text, which the server computes.
+    public func widget(_ id: String) async throws -> WidgetDoc { try await call("GET", "/api/genui/\(id)") }
     public func react(_ entryId: String, emoji: String, on: Bool) async throws {
         let _: JSONValue = try await call("POST", "/api/entries/\(entryId)/reactions", body: ReactionRequest(emoji: emoji, on: on))
     }
@@ -283,6 +289,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func blob(_ id: String, name: String? = nil) async throws -> Data {
         try await perform(request("GET", "/api/blobs/\(id)", query: ["name": name], timeout: 120))
     }
+    /// GET /api/files/:id/blob -> the bytes of a file only the Bot's folder holds (a row with a size but no `blobId` and no text).
+    public func folderFile(_ id: String) async throws -> Data {
+        try await perform(request("GET", "/api/files/\(id)/blob", timeout: 120))
+    }
 
     // MARK: tasks, routines, library, apps, usage (generic enough for the parity views)
 
@@ -291,6 +301,8 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func retryTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/retry") }
     public func routines(agentId: String? = nil) async throws -> [Routine] { try await call("GET", "/api/routines", query: ["agentId": agentId]) }
     public func runRoutine(_ id: String) async throws { let _: Empty = try await call("POST", "/api/routines/\(id)/run") }
+    /// The run log, newest first. `runRoutine` answers before anything has started; this says what became of it.
+    public func routineRuns(_ id: String) async throws -> [RoutineRun] { try await call("GET", "/api/routines/\(id)/runs") }
     public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
     public func library(kind: String? = nil, author: String? = nil, agentId: String? = nil, q: String? = nil, limit: Int = 100) async throws -> LibraryPage {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
@@ -375,7 +387,21 @@ public struct StoredFile: Codable, Equatable, Sendable {
     public var version: Int?
 }
 public struct DocumentDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String; public var format: String?; public var content: String }
-public struct CanvasDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String?; public var html: String; public var version: Int? }
+public struct CanvasDoc: Codable, Equatable, Sendable {
+    public var id: String?; public var title: String?; public var html: String; public var version: Int?
+    /// "tsx" = `html` holds source code, which is never shown as a page.
+    public var format: String?
+    /// What can stand in for a picture: the stored page, or nothing for code.
+    public var offlinePage: String? { format == "tsx" ? nil : html }
+}
+public struct WidgetDoc: Codable, Equatable, Sendable { public var id: String; public var title: String; public var version: Int?; public var fallback: String }
+public enum CanvasPicture {
+    /// The embed is as tall as the picture at that width, up to `cap` (the rest is one tap away).
+    public static func height(width: Double, pictureWidth: Double, pictureHeight: Double, cap: Double = 360) -> Double {
+        guard width > 0, pictureWidth > 0, pictureHeight > 0 else { return 0 }
+        return min(cap, width * pictureHeight / pictureWidth)
+    }
+}
 
 struct AnyEncodable: Encodable {
     let value: any Encodable

@@ -34,8 +34,14 @@ export interface TabKind {
   tip?(tab: StageItem): string | undefined
   title?(tab: StageItem): string
   component: ComponentType<TabViewProps>
+  /** A view swapped out of its tab in place (replaceItem) stays mounted a while (lib/tabKeep PARK_MAX), so swapping back is instant and keeps its scroll and panels. */
+  keepReplaced?: boolean
   /** The family this kind belongs to (a plain name, e.g. one a plugin owns), or a function of the item when only some items do. Read through `scopeOf` (lib/tabScope.ts); a kind with none is general. */
   scope?: string | ((tab: StageItem) => string | undefined)
+  /** What the empty pane of a split offers while an item of this kind is in it, in place of the tab picker. `search` shows the picker after all. */
+  launcher?: ComponentType<{ tab: StageItem; focused: boolean; search(): void }>
+  /** Esc from `target`, in another pane of this item's split: take the keyboard back and return true, else the Esc keeps its usual meaning. */
+  escBack?(tab: StageItem, target: HTMLElement): boolean
   canClose?(tab: StageItem, env: TabCloseEnv): boolean | Promise<boolean>
   onClose?(tab: StageItem, env: TabCloseEnv): void | Promise<void>
 }

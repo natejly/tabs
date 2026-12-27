@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { WorkflowsView } from '@boathouse/protocol'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { denyNonApp, denyNonOwner } from '../../auth.js'
+import { denyCli, denyNonApp, denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
@@ -14,6 +14,7 @@ import { migrateAuthoringSkill } from './skill.js'
 import { rowsOf, makeStore } from './store.js'
 import { relayRun, runsOf, servers, ALL, THIS } from './servers.js'
 import { botTools, hooks } from './tools.js'
+import { KINDS, setTrigger, tickTriggers, triggerHookRoutes, triggerViews } from './triggers.js'
 
 interface State { engine: Engine; loader: Loader }
 const states = new CtxWeakMap<State>()
@@ -22,7 +23,7 @@ const on = (ctx: Ctx): boolean => ctx.settings.get().workflowsEnabled === true
 /** `BOATHOUSE_WORKFLOWS` moves the folder; the default sits in the data root. */
 export const folderOf = (ctx: Ctx): string => process.env.BOATHOUSE_WORKFLOWS || path.join(ctx.cfg.dataRoot, 'workflows')
 
-const startIn = z.object({ workflow: z.string().min(1).max(64), version: z.string().max(64).optional(), input: z.unknown().optional() })
+const startIn = z.object({ workflow: z.string().min(1).max(64), version: z.string().max(64).optional(), input: z.unknown().optional(), key: z.string().min(1).max(200).optional() })
 const signalIn = z.object({ name: z.string().min(1).max(100), value: z.unknown().optional() })
 const addressIn = z.union([z.object({ runId: z.string().min(1), wait: z.string().min(1).max(100) }), z.object({ workflow: z.string().min(1).max(64), channel: z.string().min(1).max(64) })])
 const sendIn = z.object({ address: addressIn, value: z.unknown().optional(), ttl: z.union([z.number(), z.string()]).optional() })
@@ -30,6 +31,7 @@ const signalAllIn = z.object({ channel: z.string().min(1).max(64), workflow: z.s
 const storeIn = z.object({ key: z.string().min(1).max(200), value: z.unknown() })
 const sourceIn = z.object({ source: z.string().max(MAX_SOURCE) })
 const answerIn = z.object({ name: z.string().min(1).max(100), choice: z.string().max(500).nullable(), reason: z.string().max(500).optional() })
+const triggerIn = z.object({ kind: z.enum(KINDS as [string, ...string[]]).transform((k) => k as (typeof KINDS)[number]), on: z.boolean() })
 const modeIn = z.object({ mode: z.enum(['ask', 'auto_accept_edits', 'full_access']) })
 
 /** Full app clients only: a Bot has no route to these, so only the owner starts, answers or cancels runs. */
@@ -65,7 +67,7 @@ const plugin: PluginManifest = {
   defaultEnabled: false,
   alwaysOn: true,
   capabilities: ['host_shell'], // reads Your computers to check a step's environment
-  collections: ['workflow_runs', 'workflow_journal', 'workflow_store', 'workflow_signals'],
+  collections: ['workflow_runs', 'workflow_journal', 'workflow_store', 'workflow_signals', 'workflow_triggers'],
   widgets: { 'workflows.ask': askCard, 'workflows.mode': modeCard },
   // A linked server (a `code` link) reaches runs and their answers, nothing else; the routes below refuse it while Workflows are off and never let it start a run.
   principalScopes: { code: ['/api/workflows/runs'] },
@@ -86,11 +88,23 @@ const plugin: PluginManifest = {
     migrateAuthoringSkill(ctx)
     void sync(ctx)
     const off = ctx.hub.subscribe((ch) => { if (ch === 'settings') void sync(ctx) })
-    const timer = setInterval(() => { if (on(ctx)) void engine.tick() }, 5000)
+    let polling = false // a slow issue list must not be read twice at once
+    const timer = setInterval(() => { if (!on(ctx)) return; void engine.tick(); if (!polling) { polling = true; void tickTriggers(ctx, engine, loader).finally(() => { polling = false }) } }, 5000)
     timer.unref()
     return () => { clearInterval(timer); off(); loader.unwatch() }
   },
+  publicRoutes: (app, ctx) => triggerHookRoutes(app, ctx, () => { const s = states.get(ctx); return s && { engine: s.engine, defs: s.loader } }),
   routes(app, ctx) {
+    // Switching a trigger on lets something start runs unasked, and the list carries the webhook secret: the owner's own, on this computer.
+    const triggers = () => triggerViews(ctx, st(ctx).loader, st(ctx).loader.definitions(() => 0).map((d) => d.name))
+    app.get('/api/workflows/triggers', ownOnly((c) => { const no = denyCli(c); if (no) throw new HttpError(403, 'The tabs command cannot read triggers.'); return triggers() }))
+    app.put('/api/workflows/triggers/:workflow', async (c) => {
+      const no = denyNonOwner(c, 'Only this computer\'s owner switches triggers.') ?? denyCli(c)
+      if (no) return no
+      const b = triggerIn.parse(await body(c))
+      setTrigger(ctx, st(ctx).loader, c.req.param('workflow') ?? '', b.kind, b.on)
+      return c.json(triggers())
+    })
     app.get('/api/workflows', own(() => view(ctx)))
     app.post('/api/workflows/reload', own(async () => { await st(ctx).loader.scan(); return view(ctx) }))
     // A linked server's token reaches runs only while Workflows are on here, and may never start one or change a mode.
@@ -111,6 +125,13 @@ const plugin: PluginManifest = {
       return merged.runs
     }))
     const peerOf = (c: Context): string | undefined => { const s = server(c); return s === THIS || s === ALL || linked(c) ? undefined : s }
+    // Starting spends models and may run with a step grant, so it is the owner's own act: not a phone, a linked computer or a Bot's shell.
+    app.post('/api/workflows/runs', async (c) => {
+      const no = denyNonOwner(c, 'Only this computer\'s owner starts a workflow.') ?? denyCli(c)
+      if (no) return no
+      const b = startIn.parse(await body(c))
+      return c.json(st(ctx).engine.start(b.workflow, b.input, { ...(b.version ? { version: b.version } : {}), ...(b.key ? { key: b.key } : {}) }))
+    })
     app.get('/api/workflows/runs/:id', own((c) => { guardLinked(c); const p = peerOf(c); return p ? relayRun(ctx, p, 'GET', `/api/workflows/runs/${encodeURIComponent(id(c))}`) : st(ctx).engine.view(id(c)) }))
     app.post('/api/workflows/runs/:id/cancel', own((c) => { guardLinked(c); const p = peerOf(c); return p ? relayRun(ctx, p, 'POST', `/api/workflows/runs/${encodeURIComponent(id(c))}/cancel`, {}) : st(ctx).engine.cancel(id(c), 'You cancelled the run') }))
     app.post('/api/workflows/runs/:id/resume', own((c) => { guardLinked(c); const p = peerOf(c); return p ? relayRun(ctx, p, 'POST', `/api/workflows/runs/${encodeURIComponent(id(c))}/resume`, {}) : st(ctx).engine.resume(id(c)) }))

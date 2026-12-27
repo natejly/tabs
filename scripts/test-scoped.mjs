@@ -29,10 +29,11 @@ if (printFlags) { // before any git diff; used by test-scoped.test.mjs
 
 let mb
 try { mb = sh(`git merge-base ${base} HEAD`) } catch { mb = base }
-const changed = new Set([
+const touched = [
   ...sh(`git diff --name-only ${mb}`).split('\n'),
   ...sh('git ls-files --others --exclude-standard').split('\n'),
-].filter(Boolean).filter((f) => existsSync(f)))
+].filter(Boolean)
+const changed = new Set(touched.filter((f) => existsSync(f)))
 
 const add = (pkg, f) => { if (existsSync(join(pkg, f)) && !pkgs[pkg].includes(f)) pkgs[pkg].push(f) }
 
@@ -55,6 +56,7 @@ if (['packages/protocol/src/display.ts', 'packages/desktop/src/renderer/src/lib/
 if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
 const scriptTests = []
+if (changed.has('pnpm-lock.yaml')) scriptTests.push('scripts/audit.test.mjs', 'scripts/node-gyp-headers.test.mjs') // offline: an updated package must not leave its audit exception behind, or break the packaging tools' node-gyp
 for (const f of changed) {
   if (!/^(scripts|clients)\//.test(f) || f.includes('..')) continue // clients/: the browser extension's plain-JS modules, tested as *.test.mjs
   if (/\.test\.(ts|mjs)$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
@@ -64,6 +66,17 @@ for (const f of changed) {
     if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
   }
 }
+
+// The setup of a hosted server is shell, firewall and systemd files, all tested by one file. A removed one counts too.
+const hosted = 'scripts/hosted-setup.test.mjs'
+if (touched.some((f) => f.startsWith('packaging/hosted/')) && existsSync(hosted) && !scriptTests.includes(hosted)) scriptTests.push(hosted)
+
+// A workflow is checked by this file only: nothing else notices a guard or a setting that went missing.
+const workflows = 'scripts/workflows.test.mjs'
+if (touched.some((f) => f.startsWith('.github/workflows/')) && existsSync(workflows) && !scriptTests.includes(workflows)) scriptTests.push(workflows)
+// What a release holds, and the name of its update feed, also depend on these: another electron-builder version can change both.
+const release = 'scripts/release-check.test.mjs'
+if (touched.some((f) => /^(packages\/desktop\/(package\.json|electron-builder\.config\.mjs|scripts\/build-sck\.mjs)|scripts\/(package|native-helpers)\.mjs)$/.test(f)) && existsSync(release) && !scriptTests.includes(release)) scriptTests.push(release)
 
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`
 const hasSpec = existsSync(spec)

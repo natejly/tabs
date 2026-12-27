@@ -1,5 +1,5 @@
-// Notices: THIRD_PARTY_NOTICES.md. A streaming reply is split into settled blocks and one open tail,
-// so each token re-parses only the tail and the blocks above keep their DOM (no re-layout, no lost selection).
+// A streaming reply is split into settled blocks and one open tail,
+// so each token re-parses only the tail and the blocks above keep their DOM (no re-layout, no lost selection). See THIRD_PARTY_NOTICES.md.
 
 /**
  * Splits streamed markdown at blank lines that close a block: outside a ``` or ~~~ fence, and only where the next line starts at column 0

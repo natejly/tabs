@@ -2,16 +2,19 @@ import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
 import { rememberSecret, redact } from '@boathouse/protocol/redact'
+import { t } from '../shared/i18n'
+import path from 'node:path'
 import { redactToken } from './logic'
 import { serverToken, serverUrl } from './server'
+import { newerBuild, readSource, updateCommand } from './updaterLinux'
 import { channelFrom, channelOptions, checkDue, dialogFor, UPDATE_CHECK_MS, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
 /**
  * Auto-update from the private GitHub releases of natejly/tabs (same repo as publish in electron-builder.config.mjs).
  * Off unless the packaged app has BOATHOUSE_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
  * it is handed to setFeedURL at runtime (never written to app-update.yml or the bundle), and logs are redacted. Nothing is published from here.
- * Track: Settings > About (the `updateChannel` setting; BOATHOUSE_UPDATE_CHANNEL=beta is the old switch) picks Stable (latest release, latest-mac.yml) or Nightly
- * (GitHub prereleases, beta-mac.yml). Setting a channel makes electron-updater turn allowDowngrade on; a Stable run never sets one, so a Nightly copy moving back to Stable needs a newer stable build.
+ * Track: Settings > About (the `updateChannel` setting; BOATHOUSE_UPDATE_CHANNEL=beta is the old switch) picks Stable (the latest release) or Nightly
+ * (GitHub prereleases). Both read latest-mac.yml from that release: the private-repo provider asks for no other name. Setting a channel makes electron-updater turn allowDowngrade on; a Stable run never sets one, so a Nightly copy moving back to Stable needs a newer stable build.
  * Downloads are verified by Squirrel.Mac against the app's code signature, so updates only install on a signed build.
  * The check never downloads on its own through the menu or About (they ask first); the launch check downloads in the background so Restart is one click.
  */
@@ -51,6 +54,7 @@ export async function checkForUpdates(): Promise<DesktopUpdateStatus> {
   const channel = await readChannel()
   const base = { ...updateStatus(), channel }
   if (!app.isPackaged) return publish({ ...base, phase: 'manual', manual: 'unpackaged' })
+  if (process.platform === 'linux') return checkLinux(base)
   if (!token) return publish({ ...base, phase: 'manual', manual: 'no-token' })
   rememberSecret(token)
   wire()
@@ -66,6 +70,21 @@ export async function checkForUpdates(): Promise<DesktopUpdateStatus> {
   } catch (e) { log((e as Error).message) /* the error event already published it */ }
   return updateStatus()
 }
+async function checkLinux(base: DesktopUpdateStatus): Promise<DesktopUpdateStatus> {
+  const source = readSource(path.dirname(process.execPath))
+  const { next: _n, how: _h, error: _e, ...rest } = base
+  const how = updateCommand(source?.root)
+  if (!source) return publish({ ...rest, phase: 'manual', manual: 'linux', how })
+  publish({ ...rest, phase: 'checking' })
+  try {
+    const next = await newerBuild(source)
+    return publish(next ? { ...rest, phase: 'manual', manual: 'linux', next, how, checkedAt: Date.now() } : { ...rest, phase: 'up-to-date', checkedAt: Date.now() })
+  } catch (e) {
+    log((e as Error).message)
+    return publish({ ...rest, phase: 'error', error: t('Could not ask the source folder for new builds. To update, run: {how}', { how }), checkedAt: Date.now() })
+  }
+}
+
 export async function downloadUpdate(): Promise<DesktopUpdateStatus> {
   if (status.phase === 'available') { try { await autoUpdater.downloadUpdate() } catch (e) { log((e as Error).message) } }
   return updateStatus()

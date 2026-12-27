@@ -273,6 +273,13 @@ test('needsConnect: a hidden plugin that has tools (voice) is still named when i
   cleanup()
 })
 
+test('needsConnect: a feature without tools (backups) is not named as missing them; a connection that has listed none yet is', () => {
+  const nc = { tools: [], outbound: [], status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
+  const { ctx, cleanup } = mk([], acct([], { id: 'f1', name: 'f1', ...nc, connection: undefined }), acct([], { id: 'm1', name: 'm1', ...nc }))
+  assert.deepEqual(ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['f1', 'm1'] }), ['m1 (m1): Do it'])
+  cleanup()
+})
+
 test('needsConnect: a default-on app the owner never connected is available (name index only); once it was ready and lapses, or the owner chose it, it is enabled-not-connected', () => {
   let ready = false
   const flip = { defaultEnabled: true, status: () => (ready ? { state: 'ready' } : { state: 'needs_connection', hint: 'Sign in.' }) } as Partial<PluginManifest>

@@ -23,6 +23,10 @@ export interface WorkflowWait {
   cardId?: string
 }
 
+export type WorkflowTriggerKind = 'every' | 'daily' | 'webhook' | 'issues' | 'pulls'
+/** One trigger a definition declares and the owner's switch for it; `path` is the webhook's secret path while on. */
+export interface WorkflowTriggerView { workflow: string; kind: WorkflowTriggerKind; on: boolean; detail?: string; path?: string }
+
 export interface WorkflowRun {
   id: string
   workflow: string
@@ -33,6 +37,10 @@ export interface WorkflowRun {
   tags: string[]
   subject?: string
   parentId?: string
+  /** What started it, when not the owner. `webhook`, `issues` and `pulls` carry outside text: agent steps run with normal approvals. */
+  trigger?: WorkflowTriggerKind
+  /** Set by whoever started it: a second start with the same key returns this run. */
+  key?: string
   waiting?: WorkflowWait
   startedAt: number
   updatedAt: number
@@ -55,7 +63,7 @@ export interface WorkflowJournalEntry {
   error?: string
   at: number
   /** Facts replay needs: the agent thread, the sleep's wake time, the child run. */
-  data?: { /** The owner's reason typed with an answer (R key). */ reason?: string; threadId?: string; wakeAt?: number; childId?: string; /** A pool place (kind `queue`): the pool, its limit, whether the run holds the place now, and whether it held one before a pause (it then goes ahead of the queue). */ pool?: string; limit?: number; held?: boolean; resumed?: boolean; runLevel?: boolean }
+  data?: { /** The owner's reason typed with an answer (R key). */ reason?: string; threadId?: string; /** The Bot whose thread `threadId` is. */ agentId?: string; wakeAt?: number; childId?: string; /** A pool place (kind `queue`): the pool, its limit, whether the run holds the place now, and whether it held one before a pause (it then goes ahead of the queue). */ pool?: string; limit?: number; held?: boolean; resumed?: boolean; runLevel?: boolean }
 }
 
 export interface WorkflowDefinitionView { name: string; version: string; description?: string; file: string; latest: boolean; loadedAt: number; runs: number }

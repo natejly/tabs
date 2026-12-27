@@ -6,8 +6,8 @@ export const MB = 1_048_576
 export const NATIVE_PDF_PAGES = 100, MAX_EXTRACT_CHARS = MB, NATIVE_TEXT_CHARS = 60_000
 /** Text inlined across ALL attachments of one message; the rest is listed as attached-but-not-inlined for the Bot to open on demand. */
 export const MESSAGE_TEXT_CHARS = 200_000
-/** Zip bomb check: unpacked/packed ratio (not absolute size). Small expansions are harmless, so the ratio only counts past the floor. ZIP_MAX_ENTRIES is all a zip's directory can declare (a real deck with thousands of pictures is not a bomb); a caller may pass a lower one. */
-export const ZIP_MAX_RATIO = 100, ZIP_RATIO_FLOOR = 64 * MB, ZIP_MAX_ENTRIES = 65_535
+/** Zip bomb check: unpacked/packed ratio (not absolute size). Small expansions are harmless, so the ratio only counts past the floor. */
+export const ZIP_MAX_RATIO = 100, ZIP_RATIO_FLOOR = 64 * MB, ZIP_MAX_ENTRIES = 2000
 /** Originals above this are stored but not parsed (the whole file would have to sit in the worker's 512 MB heap): the Bot gets a note, the file stays attached. */
 export const EXTRACT_READ_MAX = 100 * MB
 /** The disk must keep at least this much free (or 2x the incoming upload when that is bigger). */
@@ -24,8 +24,9 @@ export const SLIDES = { slides: 300 }
 export const DOCX_HTML_MAX = 2 * MB
 /** Real inflated bytes allowed per zip entry (declared sizes are never trusted) when parsing office packages. */
 export const ZIP_ENTRY_MAX = 32 * MB, ZIP_TOTAL_MAX = 128 * MB
-export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT, JSON, source code, archives, SQLite, EPUB, fonts, audio or OpenDocument'
-export const UNSUPPORTED = `That file type isn't supported. Supported: ${SUPPORTED_TYPES}.`
+export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, PPTX, CSV, PNG, JPEG, GIF, WEBP, text, code, archives, databases, EPUB, fonts, audio or OpenDocument'
+/** At most 160 characters and no "SQLite": the apps hide a longer error, or one naming it, as "Something went wrong." (`technicalError`, `Visibility.errorText`) */
+export const UNSUPPORTED = `That file type isn't supported. Use ${SUPPORTED_TYPES}.`
 export const KIND_LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', pptx: 'Slides', csv: 'CSV', image: 'Image', text: 'Text file', other: 'File' }
 /** Large files give partial text plus this note; the original is always kept whole. */
 export const partialNote = (what: string) => `[Showing ${what}; the full file is attached]`

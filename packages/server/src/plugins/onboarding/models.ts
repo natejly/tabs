@@ -2,6 +2,7 @@ import type { ProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { allProviders, firstUsableModel } from '../../providers/keys.js'
 import { readFlag } from '../chatgpt/session.js'
+import { insteadOfDefault } from '../claude-plan/models.js'
 import { planConfig } from '../claude-plan/status.js'
 
 /** The last `allProviders` answer per data root, so the sync readers (Health, onboarding, the settings model fallback) can ask "is any route connected" without I/O. */
@@ -25,5 +26,9 @@ export const hasModelRoute = (ctx: Ctx): boolean => {
   return (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled || routes(ctx).some((p) => p.connected)
 }
 
-/** The read-time model for an untouched default: the first connected route's model while the Claude plan is off, else undefined (Claude stays). */
-export const routeModel = (ctx: Ctx): string | undefined => (planConfig(ctx).enabled ? undefined : firstUsableModel(routes(ctx)))
+/** The read-time model for the default: the first connected route's model while the Claude plan is off, the newest Opus an older Claude Code knows while it is on, else undefined (the default stays). */
+export const routeModel = (ctx: Ctx): string | undefined => {
+  if (!planConfig(ctx).enabled) return firstUsableModel(routes(ctx))
+  const id = insteadOfDefault(ctx)
+  return id && `claude-cli:${id}`
+}

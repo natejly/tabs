@@ -3,7 +3,7 @@ import { modelDisplay } from '../../../lib/modelDisplay'
 export interface SubModel { id: string; /** Where it came from: the subagent's own messages, the Agent call's `model` param, or the main session. */ source: 'reported' | 'input' | 'inherited'; label: string; /** An alias ("haiku") that no model this session has seen pins to a version: shown muted and italic until its first message confirms it. */ approx?: true }
 
 const id = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'inherit' ? v.trim() : undefined)
-const family = (m: string): string | undefined => /(opus|sonnet|haiku)/i.exec(m)?.[1]?.toLowerCase()
+const family = (m: string): string | undefined => /(fable|mythos|opus|sonnet|haiku)/i.exec(m)?.[1]?.toLowerCase()
 const versioned = (m: string): boolean => modelDisplay(m).includes('.')
 
 /** An alias to the full name of the model it stands for: the session's own catalog label first, else a model of that family this session has already seen (the main one, or another subagent's). Unresolvable: undefined. */

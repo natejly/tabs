@@ -3,6 +3,7 @@ import path from 'node:path'
 import { ensureRuntime } from '../../sandbox/runtime.js'
 import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { COPY_FILE_MAX } from '../computer/docker.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
@@ -32,9 +33,7 @@ export function pruneEmptyJobs(runsDir: string): void {
   try { fs.rmdirSync(runsDir) } catch { /* has jobs */ }
 }
 const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
-const MAX_SCRIPT = 500_000
-/** What one run may write: a guard against a script that fills the disk by mistake (a zip bomb it unpacks), far above any real output. Inputs and outputs are copied on disk, never held in memory. An object so a test can lower it. */
-export const outCap = { bytes: 16 * 1024 ** 3 }
+const MAX_SCRIPT = 500_000, MAX_INPUTS = 20, MAX_ADOPT = 25, OUT_CAP = 200 << 20
 /** Mutable so a test can shorten the timeout; the default is the sandbox's own. */
 export const RUN_LIMITS: { timeoutMs?: number } = {}
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
@@ -71,6 +70,7 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
     let dst = name
     for (let n = 2; fs.lstatSync(path.join(inDir, dst), { throwIfNoEntry: false }); n++) dst = `${stem} (${n})${ext}`
     const size = fs.statSync(src).size
+    if (size > COPY_FILE_MAX || bytes + size > OUT_CAP) throw new Error(`${item} is too large to pass in (inputs total at most ${kb(OUT_CAP)}, each at most ${kb(COPY_FILE_MAX)})`)
     fs.copyFileSync(src, path.join(inDir, dst), fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL)
     bytes += size
     lines.push(`${IN}/${dst} (from ${from})`)
@@ -81,16 +81,15 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
 const run: ToolDef = {
   name: 'python_run',
   write: true,
-  description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell, and no subprocess, multiprocessing, os.fork or shared memory (a script runs as one process). Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
-    + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its hidden .in/ subfolder, so open them by relative name (".in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
-    + 'The env var FILES is your whole files folder (read-only except the job folder); an attachment is also at $FILES/.attachments/<id>/<name>, but pass its id in inputs so it is certain to exist. '
-    + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout (returned whole). Limits: 120 s run time, 2 GB memory; a run that exceeds either is killed. '
-    + 'Pass the same job again to keep working in the same folder: earlier inputs and outputs are still there, and a rewritten output becomes a new version of the same file.',
+  description: 'Run a Python 3 script on your files in a private sandbox: no network, pip or shell, and one process only (no subprocess, multiprocessing, os.fork or shared memory). Libraries: Pillow, numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml and the standard library. '
+    + 'It runs in files/runs/<job>/ with inputs copied into its hidden .in/ (open ".in/photo.jpg"). The env var FILES is your whole files folder (read-only except the job folder), but pass an attachment by id in inputs so it is certain to exist. '
+    + 'What it writes (outside .in/) joins your files as runs/<job>/<name>; stdout is returned whole. Killed past 120 s or 2 GB of memory. '
+    + 'The same job again keeps working in its folder; a rewritten output is a new version of that file.',
   properties: {
     script: S('The full Python script'),
     description: S('One line: what this run does'),
-    job: S('Folder name under runs/ (letters, digits, - _); default: a new one'),
-    inputs: { type: 'array', items: { type: 'string' }, description: 'Attachment ids or files-folder paths to copy into .in/' },
+    job: S('Folder under runs/ (letters, digits, - _); default: a new one'),
+    inputs: { type: 'array', items: { type: 'string' }, description: `Attachment ids (from an "attached file" or "image attachment" note) or paths in your files ("notes/a.csv"); at most ${MAX_INPUTS}` },
   },
   required: ['script', 'description'],
   summary: (i) => `Run Python: ${String(i.description ?? '').slice(0, 80)}`,
@@ -100,7 +99,7 @@ const run: ToolDef = {
     if (script.length > MAX_SCRIPT) throw new Error('The script is too long')
     const job = i.job === undefined || i.job === '' ? `run-${Date.now().toString(36)}` : str(i.job, 'job')
     if (!JOB.test(job)) throw new Error('"job" must be 1-60 letters, digits, - or _')
-    if (i.inputs !== undefined && !Array.isArray(i.inputs)) throw new Error('"inputs" must be a list of ids or paths')
+    if (i.inputs !== undefined && (!Array.isArray(i.inputs) || i.inputs.length > MAX_INPUTS)) throw new Error(`"inputs" must be a list of at most ${MAX_INPUTS} ids or paths`)
     const dataRoot = c.ctx.cfg.dataRoot, botId = c.t.agent.id
     taintReadable(c)
     taintJob(c, OUT, job) // a job folder keeps bytes the owner never sees: whoever ran it before taints this turn too
@@ -110,7 +109,7 @@ const run: ToolDef = {
     noteJob(c, OUT, job) // after the inputs (they may taint) and before the run: a crash must not lose it
     const before = snapshotDir(outDir)
     atomicWrite(path.join(outDir, SCRIPT), script, files)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: outCap.bytes + staged.bytes, signal: c.signal, ...RUN_LIMITS })
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, signal: c.signal, ...RUN_LIMITS })
     const changed = changedSince(before, snapshotDir(outDir))
     const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
     if (r.killedFor === 'abort') { changed.forEach(rm); dropIfEmptyJob(outDir, true); throw new Error('The run was stopped') } // Stop: nothing is adopted and no card is posted
@@ -119,6 +118,8 @@ const run: ToolDef = {
     const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = []
     for (const rel of changed) {
       const size = fs.statSync(path.join(outDir, rel)).size
+      if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); rm(rel); continue }
+      if (size > COPY_FILE_MAX) { skipped.push(`${rel}: over ${kb(COPY_FILE_MAX)}`); rm(rel); continue }
       try {
         const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`, { source })
         out.push(`${row.path} (id ${row.id}, ${kb(size)})`)

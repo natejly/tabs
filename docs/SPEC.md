@@ -1,5 +1,7 @@
 # Boathouse — build spec
 
+> Historical build spec, written before the plugin architecture and the name Tabs. The code wins. For what the app does today see the [user guide](guide/README.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 Architecture and product loop. The model is Claude (see `personal-agent/docs/reverse-engineering/boathouse/` for the
 reverse-engineering notes). Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
 so they can be split later.
@@ -84,7 +86,9 @@ attributed by `authorAgentId`.
 - `POST /api/interrupt {agentId}` → `{hadActiveRun}` (abort stream + running tools; mark tool entries cancelled).
 - `POST /api/approvals/:approvalId/resolve {resolution: 'allow-once'|'deny'|'always'}` (`always` sets that
   surface's mode to `always-allow` for this Bot).
-- Tasks: `GET /api/tasks?agentId=`, `POST /api/tasks/:id/cancel`.
+- Tasks: `GET /api/tasks?agentId=`, `POST /api/tasks/:id/cancel`. A job in a Bot's computer stays `running` with `stoppingAt` until that computer
+  confirms that everything it started is gone (daemons too, but not work handed to a server that was already running), then reads `cancelled`;
+  `stopFailedAt` means it may still be running and the server is still trying. A job being stopped holds nothing up: not keep awake, not a mission or workflow step, not the chat's working line or plan.
 - Routines: `GET /api/routines?agentId=`, `PATCH /api/routines/:id {paused}`, `DELETE /api/routines/:id`,
   `POST /api/routines/:id/run`.
 - Memories: `GET /api/memories?agentId=`, `DELETE /api/memories/:id`.

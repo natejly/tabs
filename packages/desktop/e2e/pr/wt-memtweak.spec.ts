@@ -14,7 +14,7 @@ test('meeting cards, the background model and Memory are listed without Dev mode
   await openSettingsPage(page, 'General') // Dev mode is on Advanced
   await page.getByRole('switch', { name: 'Dev mode' }).click()
   await expect(nav.getByRole('tab', { name: 'Memory & files', exact: true })).toHaveCount(0)
-  await openSettingsPage(page, 'Engines & Macs') // the meeting cards are in the Meetings app detail, a built-in feature
+  await openSettingsPage(page, 'Engines & plugins') // the meeting cards are in the Meetings app detail, a built-in feature
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await page.locator('.back').first().click()

@@ -88,7 +88,6 @@ export interface Rig {
 export function rig(o: { providers?: ProviderInfo[] } = {}): Rig {
   const fake = new FakeComplete()
   const { ctx, cleanup } = makeCtx(fake, undefined, [inlineComplete])
-  const stop = inlineComplete.start!(ctx) // the silent budget source, as at boot
   const clock = new TestClock()
   const providers = o.providers ?? providersOf()
   const engine = createEngine(ctx, { providers: async () => providers, clock })
@@ -102,6 +101,6 @@ export function rig(o: { providers?: ProviderInfo[] } = {}): Rig {
     get: (path, kind) => req(path, { method: 'GET', kind }),
     set: (patch) => void ctx.settings.put({ plugins: { 'inline-complete': patch } } as never, 'owner'),
     rows: () => ctx.db.prepare('SELECT source, model, usd FROM usage_calls').all() as { source: string; model: string; usd: number }[],
-    cleanup: () => { stop(); cleanup() },
+    cleanup,
   }
 }

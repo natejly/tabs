@@ -80,5 +80,5 @@ test('streaming: partial spec draws skeletons for unresolved refs', () => {
 })
 
 test('unknown / missing root renders without throwing', () => {
-  assert.match(html('foo = Nope()'), /Nothing to show/)
+  assert.match(html('foo = Nope()'), /This could not be drawn/)
 })

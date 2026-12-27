@@ -36,6 +36,38 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(exchangeStatusLabel(ex, targetName: "B"), "Answered")
     }
 
+    /// Times as the server sends them: epoch milliseconds.
+    func testRoutineTimesAreMilliseconds() throws {
+        let now = 1_798_281_780_000.0
+        let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","state":"active","trigger":{"kind":"cron","cron":"0 8 * * *"},"lastRunAt":1798278180000,"nextRunAt":1798293600000,"lastResult":{"at":1798278180000,"outcome":"error","text":"No plan"}}"#)
+        XCTAssertEqual(RoutineText.nextText(r, now: now), "in 3 hr")
+        XCTAssertEqual(RoutineText.lastText(r, now: now), "1 hr ago · error")
+        XCTAssertEqual(RoutineText.failure(r), "No plan")
+        let p = try dec(Routine.self, #"{"id":"p","agentId":"a1","name":"Mail","state":"active","trigger":{"kind":"plugin","event":"google.mail"}}"#)
+        XCTAssertEqual(RoutineText.trigger(p), "google.mail")
+        XCTAssertEqual(RoutineText.nextText(p, now: now), "On event")
+        XCTAssertNil(RoutineText.failure(p))
+    }
+
+    /// A run that has started but not ended: yesterday's error is not this run's.
+    func testAnOldResultIsNotShownForANewerRun() throws {
+        let now = 1_798_281_780_000.0
+        let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","state":"active","lastRunAt":1798281750000,"lastResult":{"at":1798195380000,"outcome":"error","text":"No plan"}}"#)
+        XCTAssertEqual(RoutineText.lastText(r, now: now), "< 1 min ago")
+        XCTAssertNil(RoutineText.failure(r))
+    }
+
+    func testRunNowFollowsTheRunItStarted() throws {
+        let runs = try dec([RoutineRun].self, #"[{"id":"new","startedAt":9,"endedAt":10,"status":"failed","summary":"No plan"},{"id":"old","startedAt":1,"status":"ok"}]"#)
+        XCTAssertEqual(RoutineText.started(runs, known: ["old"])?.id, "new")
+        XCTAssertEqual(RoutineText.started(runs, known: [])?.id, "old", "newest first: the oldest new run is the tap's, a later one is the schedule's or a webhook's")
+        XCTAssertNil(RoutineText.started(runs, known: ["old", "new"]))
+        XCTAssertEqual(RoutineText.finished(runs[0]), "Failed: No plan")
+        XCTAssertEqual(RoutineText.finished(runs[1]), "Done")
+        let skipped = try dec(RoutineRun.self, #"{"id":"s","startedAt":1,"status":"skipped","summary":"Skipped: Claude plan limit"}"#)
+        XCTAssertEqual(RoutineText.finished(skipped), "Skipped: Claude plan limit")
+    }
+
     // MARK: lists and pages
 
     func testPhoneScreenPagesAreDesktopOrPhoneOnly() {

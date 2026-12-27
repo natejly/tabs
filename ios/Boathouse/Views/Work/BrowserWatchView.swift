@@ -37,9 +37,12 @@ struct BrowserWatchListView: View {
 /// typing, the address bar, page dialogs, native select options, file chooser and "page copied text". Without control it only watches. Page text is shown as text only.
 struct BrowserWatchView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let browser: BotBrowser
     @State private var socket: BrowserSocket?
     @State private var page = BrowserPageState()
+    /// The server has said how the browser stands: before that, "not running" only means "not heard yet".
+    @State private var heard = false
     @State private var frame: (w: Int, h: Int, image: UIImage)?
     @State private var linked = true
     @State private var dialog: (kind: BrowserDialogKind, message: String, prompt: String)?
@@ -56,6 +59,14 @@ struct BrowserWatchView: View {
 
     private func send(_ m: BrowserClientMsg) { Task { await socket?.send(m) } }
 
+    /// The ZStack stays while the notice comes and goes, so there is something to animate the fade.
+    private var copiedNotice: some View {
+        ZStack {
+            if let toast { Text(toast).font(.footnote).padding(8).background(.thinMaterial, in: Capsule()).padding(.top, 48).transition(.opacity) }
+        }
+        .animation(reduceMotion ? nil : Motion.easeOut(Motion.snap), value: toast)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -68,13 +79,13 @@ struct BrowserWatchView: View {
                 } else {
                     Text(page.url.isEmpty ? browser.url : page.url).font(.caption.monospaced()).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button(page.held ? "Hand back" : "Take control") { asked = !page.held; note = nil; send(.control(on: !page.held)) }.font(.caption.weight(.semibold))
+                Button(page.held ? "Hand back" : "Take control") { asked = !page.held; note = nil; send(.control(on: !page.held)) }.font(.caption.weight(.semibold)).disabled(!page.running)
             }
             .padding(.horizontal, 12).padding(.vertical, 6).background(Theme.bg)
             GeometryReader { geo in
                 ZStack {
                     Color.black.opacity(0.05)
-                    if let f = frame {
+                    if page.running, let f = frame {
                         Image(uiImage: f.image).resizable().scaledToFit().frame(width: geo.size.width, height: geo.size.height)
                             .contentShape(Rectangle())
                             .gesture(SpatialTapGesture().onEnded { t in
@@ -85,7 +96,9 @@ struct BrowserWatchView: View {
                                 guard page.held, let p = BrowserFit.page(v.startLocation, box: geo.size, page: CGSize(width: f.w, height: f.h)) else { return }
                                 send(.wheel(x: Double(p.x), y: Double(p.y), dx: 0, dy: Double(-v.velocity.height / 20)))
                             })
-                    } else if let note { Text(note).foregroundStyle(Theme.warn).padding() } else { ProgressView() }
+                    } else if let note { Text(note).foregroundStyle(Theme.warn).padding() }
+                    else if heard, !page.running { Text("This Bot has no browser open.").foregroundStyle(Theme.text3).padding() } // no picture will come: not a spinner
+                    else { ProgressView() }
                 }
             }
             if page.held {
@@ -96,7 +109,7 @@ struct BrowserWatchView: View {
             }
             Text(footer).font(.caption2).foregroundStyle(Theme.text3).padding(6)
         }
-        .overlay(alignment: .top) { if let toast { Text(toast).font(.footnote).padding(8).background(.thinMaterial, in: Capsule()).padding(.top, 48).transition(.opacity) } }
+        .overlay(alignment: .top) { copiedNotice }
         .navigationTitle(browser.name.isEmpty ? "Browser" : browser.name).navigationBarTitleDisplayMode(.inline)
         .alert(dialog?.kind == .beforeunload ? "Leave this page?" : "The page says", isPresented: Binding(get: { dialog != nil }, set: { _ in })) {
             if dialog?.kind == .prompt { TextField("", text: $promptText) }
@@ -117,10 +130,10 @@ struct BrowserWatchView: View {
         .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.item], allowsMultipleSelection: chooser == true) { r in
             guard case .success(let urls) = r, let api = state.api else { return send(.chooserCancel) }
             Task {
-                for (i, u) in urls.enumerated() {
+                for (i, u) in urls.prefix(20).enumerated() {
                     let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
                     guard let d = try? Data(contentsOf: u) else { continue }
-                    do { try await api.browserChooserFile(browser.agentId, name: u.lastPathComponent, data: d, last: i == urls.count - 1) } catch { note = Visibility.errorText(error.localizedDescription) }
+                    do { try await api.browserChooserFile(browser.agentId, name: u.lastPathComponent, data: d, last: i == min(urls.count, 20) - 1) } catch { note = Visibility.errorText(error.localizedDescription) }
                 }
             }
         }
@@ -144,7 +157,7 @@ struct BrowserWatchView: View {
     private func handle(_ m: BrowserServerMsg) {
         switch m {
         case .state(let p):
-            page = p
+            page = p; heard = true
             if !p.held, asked { note = "The Mac did not hand over the browser. Turn on \"Let a paired phone take control of Bot browsers\"." } else { note = nil }
             if p.held { asked = false }
             if !address.contains("://") || !p.held { address = p.url }

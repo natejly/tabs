@@ -199,13 +199,13 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept) .web-view')).toBeVisible()
   await botTab.locator('.bs-body').click()
 
-  // Take over: "You have control" + Give back; then give it back.
+  // Take over: "You're driving" + Give back; then give it back.
   await ctl.getByRole('button', { name: 'Take over' }).click()
-  await expect(ctl).toContainText('You have control')
+  await expect(ctl).toContainText("You're driving")
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
   await shot('take-over')
   await ctl.getByRole('button', { name: 'Give back' }).click()
-  await expect(ctl).not.toContainText('You have control')
+  await expect(ctl).not.toContainText("You're driving")
   await settle()
 
   // Stop: ends the run and the tab becomes yours.
@@ -213,7 +213,7 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
   await start('bt2 stop')
   await expect(ctl).toContainText('Bot 05 is driving', { timeout: 20_000 })
   await ctl.getByRole('button', { name: 'Stop Bot 05' }).click()
-  await expect(ctl).toContainText('You have control')
+  await expect(ctl).toContainText("You're driving")
   await expect.poll(async () => (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status, { timeout: 15_000 }).toBe('idle')
   await ctl.getByRole('button', { name: 'Give back' }).click()
 

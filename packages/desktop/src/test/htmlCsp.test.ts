@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
+import { CODE_PAGE_BYTES } from '@boathouse/protocol'
 import { GuestNet, LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
 import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 
@@ -50,12 +51,12 @@ test('an html preview block is served from its own sandbox policy: scripts run, 
 })
 test('a preview block is registered once per content, refused when it is not text or too big, and only a real address resolves', () => {
   const u = registerSnippet('<p>hi</p><script>1</script>')!
-  assert.match(u, /^canvas:\/\/s\/[a-f0-9]{32}\/1$/)
+  assert.match(u, /^canvas:\/\/s-[a-f0-9]{32}\/1$/)
   assert.equal(registerSnippet('<p>hi</p><script>1</script>'), u)
   assert.equal(snippetHtml(parseSnippetUrl(u)!), '<p>hi</p><script>1</script>')
   assert.equal(registerSnippet('x'.repeat(MAX_SNIPPET + 1)), null)
   for (const bad of [null, 5, {}, undefined]) assert.equal(registerSnippet(bad), null)
-  for (const bad of ['canvas://s/abc/1', `${u}?x`, `${u}/..`, u.replace('/1', '/2'), u.toUpperCase()]) assert.equal(parseSnippetUrl(bad), null, bad)
+  for (const bad of ['canvas://s-abc/1', `${u}?x`, `${u}/..`, u.replace('/1', '/2'), u.toUpperCase()]) assert.equal(parseSnippetUrl(bad), null, bad)
   for (let i = 0; i < 120; i++) registerSnippet(`<p>${i}</p>`)
   assert.equal(snippetHtml(parseSnippetUrl(u)!), undefined) // the oldest fall out
 })
@@ -91,6 +92,10 @@ test('a file page link out is confirmed with its whole address, and an unreadabl
   const u = 'https://evil.test/?d=' + 'x'.repeat(100)
   assert.equal(fileLinkPrompt(u)?.detail, u)
   assert.equal(fileLinkPrompt('https://evil.test/?' + 'x'.repeat(FILE_LINK_MAX)), null)
+})
+test('the biggest page a coding session may keep runs here, and several at once stay kept while they load', () => {
+  const urls = ['a', 'b', 'c'].map((c) => registerSnippet(c.repeat(CODE_PAGE_BYTES)))
+  for (const u of urls) assert.ok(u && snippetHtml(parseSnippetUrl(u)!), 'a page the server took always shows')
 })
 test('previews kept in main are capped in total bytes, newest kept', () => {
   const each = 'x'.repeat(MAX_SNIPPET - 100), n = Math.floor(MAX_SNIPPET_TOTAL / each.length) + 3

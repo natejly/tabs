@@ -38,7 +38,7 @@ export function applyPublished(ctx: Ctx, id: string, now = Date.now()): { ids: s
 }
 
 const body = z.object({ id: z.string().regex(THEME_ID) }).strict()
-const publish = z.object({ id: z.string().regex(THEME_ID), text: z.string().max(260_000), imageBase64: z.string().optional(), set: z.boolean().optional() }).strict()
+const publish = z.object({ id: z.string().regex(THEME_ID), text: z.string().max(260_000), imageBase64: z.string().max(23_000_000).optional(), set: z.boolean().optional() }).strict()
 const add = z.object({ follow: z.boolean(), pick: z.boolean().optional() }).strict()
 const inst = z.object({ ext: z.string().max(170) }).strict()
 
@@ -111,7 +111,7 @@ const themes: PluginManifest = {
   suggestable: false,
   listed: true,
   halt: () => 0,
-  guide: 'restyle_app changes the look of the owner\'s app: only use it when they ask for a new look. It asks them first.',
+  guide: 'restyle_app changes the look of the owner\'s app: only use it when they ask for a new look.',
   routes(app, ctx) {
     const root = ctx.cfg.dataRoot
     app.get('/api/themes/environment', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ current: readCurrent(root), themes: listThemes(root) }) })

@@ -4,7 +4,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { canMove, cleanTitle, cleanUrl, MAX_IMPORT, MAX_ROWS, nextPos, planImport, ROOTS, sorted, subtree, type Bookmark } from './model.js'
+import { canMove, cleanTitle, cleanUrl, importedIds, MAX_IMPORT, MAX_ROWS, nextPos, planImport, ROOTS, sorted, subtree, type Bookmark } from './model.js'
 
 const rows = (ctx: Ctx) => ctx.store<Bookmark>('bookmarks')
 const meta = (ctx: Ctx) => ctx.store<{ id: string; importedAt: number }>('bookmarkmeta')
@@ -53,6 +53,13 @@ const bookmarks: PluginManifest = {
       if (b.data.url !== undefined) { if (cur.kind !== 'url') throw new HttpError(400, 'A folder has no address'); url = cleanUrl(b.data.url) ?? undefined; if (!url) throw new HttpError(400, 'Only web addresses can be bookmarked') }
       const parent = b.data.parent ?? cur.parent
       return c.json(rows(ctx).put({ ...cur, parent, ...(url ? { url } : {}), title: b.data.title !== undefined ? cleanTitle(b.data.title, cur.url ?? 'Folder') : cur.title, pos: b.data.pos ?? (parent === cur.parent ? cur.pos : nextPos(all, parent)) }))
+    })
+    app.delete('/api/bookmarks/import', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const ids = importedIds(rows(ctx).list())
+      for (const x of ids) rows(ctx).del(x)
+      meta(ctx).del('import')
+      return c.json({ removed: ids.length })
     })
     app.delete('/api/bookmarks/:id', (c) => {
       const no = denyNonOwner(c); if (no) return no

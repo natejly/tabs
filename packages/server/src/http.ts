@@ -12,6 +12,7 @@ import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
+import { ownerSeen } from './ownerseen.js'
 import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
@@ -30,8 +31,8 @@ import { isStreamedUploadPath } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-/** A body a route holds in memory (JSON, or raw bytes such as an Office save). Not a policy on what the owner may send: only what one buffer can sensibly carry. Files go through the streamed multipart routes, which have no limit. */
-export const apiBody = { max: 4 * 1024 ** 3 } // an object so a test can lower it
+/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
+const MAX_API_BODY = 64 * 1024 * 1024
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -42,20 +43,9 @@ const AGENT_OWNER_FIELDS = OWNER_AGENT_FIELDS // shared with the plugin scope gu
 /** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
 const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
 const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
-/** A device may tighten spend limits, never loosen them. A cap of 0 means none, so it counts as infinite; a missing key in a per-provider/feature record is no cap. */
-const eff = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : Infinity)
-function loosensSpend(raw: Record<string, unknown>, before: Record<string, unknown>, plugins: readonly PluginManifest[]): boolean {
-  const rb = raw.budget as Record<string, unknown> | undefined, bb = (before.budget ?? {}) as Record<string, unknown>
-  if (rb && typeof rb === 'object') {
-    for (const k of ['dailyUsdPerBot', 'dailyUsdTotal']) if (rb[k] !== undefined && eff(rb[k]) > eff(bb[k])) return true
-    if (rb.hardStop === false && bb.hardStop !== false) return true
-    for (const k of ['perProvider', 'perFeature']) {
-      const n = rb[k] as Record<string, unknown> | undefined, o = (bb[k] ?? {}) as Record<string, unknown>
-      if (n && typeof n === 'object') for (const key of new Set([...Object.keys(o), ...Object.keys(n)])) if (eff(n[key]) > eff(o[key])) return true
-    }
-  }
-  // plugins guard their own settings namespaces (a paired device may only tighten them)
-  for (const p of plugins) for (const [key, loosens] of Object.entries(p.deviceLoosens ?? {})) { const n = raw[key]; if (n && typeof n === 'object' && loosens(n as Record<string, unknown>, (before[key] ?? {}) as Record<string, unknown>)) return true }
+/** Plugins guard their own settings namespaces: a paired device may only tighten them. */
+function loosens(raw: Record<string, unknown>, before: Record<string, unknown>, plugins: readonly PluginManifest[]): boolean {
+  for (const p of plugins) for (const [key, isLooser] of Object.entries(p.deviceLoosens ?? {})) { const n = raw[key]; if (n && typeof n === 'object' && isLooser(n as Record<string, unknown>, (before[key] ?? {}) as Record<string, unknown>)) return true }
   return false
 }
 const agentPatch = z.object({
@@ -88,6 +78,7 @@ const agentPatch = z.object({
   skipPermissions: z.boolean(),
   autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
+  lasting: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
   avatar: z.object({
@@ -111,9 +102,9 @@ const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
   text: z.string().max(1_000_000),
-  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(100).optional(), // inline pictures go straight into the model request; 100 is the most a provider takes in one
+  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
-  attachments: z.array(z.string().min(1)).optional(),
+  attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   now: z.boolean().optional(),
@@ -142,19 +133,18 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: redact(err.message) }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
-    if ((err as { code?: string }).code === 'ERR_STRING_TOO_LONG' || (err instanceof RangeError && /string length/i.test(err.message))) return c.json({ error: 'Request body too large' }, 413) // a JSON body past what one string holds (~512 MB)
     recordError(err, { source: 'http', scope: 'http' })
     return c.json({ error: 'Internal error' }, 500)
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and have no cap.
+  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
     // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
     if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
     const len = c.req.header('content-length')
-    if (len && !c.req.header('transfer-encoding')) return Number(len) > apiBody.max ? c.json({ error: 'Request body too large' }, 413) : next()
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
     const raw = c.req.raw.body
     if (!raw) return next()
     const reader = raw.getReader()
@@ -164,7 +154,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         const { done, value } = await reader.read()
         if (done) return ctl.close()
         size += value.length
-        if (size > apiBody.max) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
         ctl.enqueue(value)
       },
       cancel: (why) => reader.cancel(why),
@@ -293,12 +283,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const cur = ctx.agents.get(c.req.param('id'))
     if (pc(c).get('principal').kind !== 'owner' && patch.proactivity && gateOf(cur?.proactivity)) patch.proactivity.heartbeat.decisionsGate = true // iOS echoes `proactivity` without the field; keep the owner's gate
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
+    const had = patch.plugins && cur ? ctx.plugins.idsFor(cur) : []
     const out = ctx.agents.update(c.req.param('id'), patch)
+    if (had.length) ctx.agents.switchedOff(out.id, had.filter((p) => !ctx.plugins.idsFor(out).includes(p)))
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
     for (const k of ['skipPermissions', 'autonomy', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
       if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
     }
-    return c.json(out)
+    return c.json(ctx.agents.get(out.id) ?? out)
   })
   app.delete('/api/agents/:id', async (c) => {
     const no = denyNonApp(c); if (no) return no // irreversible: wipes the Bot and its data
@@ -349,6 +341,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = pc(c).get('principal')
     const clientId = p.kind === 'device' ? p.deviceId : p.via ?? (ownerDirect(c) ? ctx.bridge.machines.list().find((m) => m.home)?.machineId : undefined)
     ctx.bridge.noteClient(body.agentId, clientId)
+    if (!isCli(p)) ownerSeen(ctx)
     return c.json(await ctx.loop.sendPrompt(body))
   })
   // H7 kill switch. Order matters: halt first so nothing new starts while we tear down.
@@ -446,7 +439,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel', 'edit', 'remove']) }).parse(await c.req.json())
     const id = c.req.param('messageId')
     const text = ctx.tx.get(id)?.body
-    if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    if (!(await ctx.loop.queued(agentId, id, action))) {
+      const now = ctx.tx.get(id), unsent = now?.body.kind === 'user_message' && !!now.body.unsent
+      // Nothing holds it any more (a turn read it, or it is Not sent): Send now has nothing to do and sends nothing twice, and the bubble already says which. Don't send is only refused when the Bot has read it.
+      if (now?.agentId === agentId && (action === 'now' || (action === 'cancel' && unsent))) return c.json({ ok: true, waiting: false })
+      throw new HttpError(409, (action === 'edit' || action === 'remove') && !unsent ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    }
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
   // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.
@@ -501,8 +499,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const top = OWNER_SETTINGS_KEYS.some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
-      const loop = !!rl && typeof rl === 'object' && OWNER_LOOP_KEYS.some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
-      if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && OWNER_ASSISTANT_KEYS.some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      const loop = !!rl && typeof rl === 'object' && OWNER_LOOP_KEYS.some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // the prompt, and the round and subagent limits
+      if (top || loop || loosens(r, b, ctx.plugins.list()) || (r.assistant && OWNER_ASSISTANT_KEYS.some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, appOwner(pc(c).get('principal')) ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}

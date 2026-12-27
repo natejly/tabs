@@ -28,7 +28,7 @@ async function setVariant(page: Page, v: Variant): Promise<void> {
 }
 
 /** Shoot `region` (with a margin) in each variant and check the selected element's computed skin: glass differs from solid, Reduce Transparency has no sheen, Increase Contrast has a 3px outline. */
-async function surface(page: Page, theme: string, name: string, region: Locator, selected: Locator, opts: { solidAlike?: boolean; noKeyline?: boolean } = {}): Promise<void> {
+async function surface(page: Page, theme: string, name: string, region: Locator, selected: Locator, opts: { solidAlike?: boolean; noKeyline?: boolean; joined?: boolean } = {}): Promise<void> {
   const skins = {} as Record<Variant, Skin>
   for (const v of VARIANTS) {
     await setVariant(page, v)
@@ -41,14 +41,20 @@ async function surface(page: Page, theme: string, name: string, region: Locator,
     await page.screenshot({ path: `${OUT}/${file}`, clip })
     appendFileSync(`${OUT}/manifest.jsonl`, JSON.stringify({ surface: name, variant: v, theme, file, skin: skins[v] }) + '\n')
   }
-  expect(skins.glass.image, `${name}: glass sheen`).toBe('gradient')
-  if (!opts.noKeyline) expect(skins.glass.outline, `${name}: glass keyline`).toMatch(/^solid 1px/)
-  expect(alpha(skins.glass.color), `${name}: glass fill`).toBeGreaterThan(0.03)
+  if (opts.joined) { // the browser strip's front tab is Chrome's joined shape (2026-12-25): the page's opaque surface, no sheen or keyline
+    expect(skins.glass.image, `${name}: no sheen`).toBe('none')
+    expect(skins.glass.outline, `${name}: no keyline`).toMatch(/^none/)
+    expect(alpha(skins.glass.color), `${name}: the page's own surface`).toBe(1)
+  } else {
+    expect(skins.glass.image, `${name}: glass sheen`).toBe('gradient')
+    if (!opts.noKeyline) expect(skins.glass.outline, `${name}: glass keyline`).toMatch(/^solid 1px/)
+    expect(alpha(skins.glass.color), `${name}: glass fill`).toBeGreaterThan(0.03)
+  }
   expect(skins['reduce-transparency'].image, `${name}: Reduce Transparency has no sheen`).toBe('none')
   expect(alpha(skins['reduce-transparency'].color), `${name}: Reduce Transparency is opaque`).toBe(1)
   expect(skins['reduce-transparency'].outline, `${name}: Reduce Transparency keyline`).toMatch(/^solid 1px/)
   expect(skins['increase-contrast'].outline, `${name}: Increase Contrast outline`).toBe('solid 3px')
-  if (!opts.solidAlike) expect(JSON.stringify(skins.solid), `${name}: glass off differs from glass`).not.toBe(JSON.stringify(skins.glass))
+  if (!opts.solidAlike && !opts.joined) expect(JSON.stringify(skins.solid), `${name}: glass off differs from glass`).not.toBe(JSON.stringify(skins.glass))
   await setVariant(page, 'glass')
 }
 
@@ -119,7 +125,7 @@ test('browser strip: five tabs with a pinned, a loading and an audio tab, and a 
   const audible = await page.locator('.top-rail .bs-aud').first().isVisible()
   const strip = page.locator('.top-rail .bs-scroll').first()
   const sel = page.locator('.top-rail .bs-tab.on').first()
-  await surface(page, theme, 'browser-loading-audio', strip, sel)
+  await surface(page, theme, 'browser-loading-audio', strip, sel, { joined: true })
   // the loading and audio tabs wear the glass too: probe the spinner, the audio button and the dot ring
   const probe = await page.evaluate(() => ({ spin: !!document.querySelector('.top-rail .bs-spin'), aud: !!document.querySelector('.top-rail .bs-aud') }))
   appendFileSync(`${OUT}/manifest.jsonl`, JSON.stringify({ surface: 'browser-loading-audio', theme, note: 'indicators', ...probe, audible }) + '\n')
@@ -167,7 +173,7 @@ test('tab groups: your own group and a split pair, with the group name bubble ov
   await page.locator('.top-rail [data-testid="tab-group"] .bs-tab').first().click() // the group's tab becomes the selected one
   const inGroup = page.locator('.top-rail [data-testid="tab-group"] .bs-tab.on').first()
   await expect(inGroup).toBeVisible()
-  await surface(page, theme, 'tab-group', page.locator('.top-rail [data-testid="tab-group"]').first(), inGroup)
+  await surface(page, theme, 'tab-group', page.locator('.top-rail [data-testid="tab-group"]').first(), inGroup, { joined: true })
 })
 
 test('Bot editor sections', async ({ page, env, theme }) => {

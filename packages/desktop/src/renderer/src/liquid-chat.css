@@ -7,9 +7,14 @@
   html.glass:not(.glass-solid) .chat[data-focused]:has(.composer-wrap)::before, html.glass:not(.glass-solid) .chat[data-focused]:has(.composer-wrap)::after { display: none; }
   html.glass:not(.glass-solid) .chat[data-focused] .transcript.transcript {
     --edge-top: calc(var(--g-h-bar) + var(--g-inset) + 12px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--edge-top), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
-    mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--edge-top), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
+    --edge: calc(var(--edge-top) + var(--s-6)); /* text is gone before the edge and comes in slowly: a straight ramp left it readable right up to the top */
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px)));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px) - var(--dock-h, 0px)));
   }
+}
+@media not (prefers-reduced-transparency: reduce) {
+  /* the fade ends where the first message rests (--row-over and --s-4), so text at rest stays clear; one as tall as a header this chat no longer has dimmed it */
+  html.glass:not(.glass-solid) .cs-chat:not(:has(.chat-bar)) .chat[data-focused] .transcript.transcript { --edge-top: var(--s-4); --edge: calc(var(--row-over, var(--s-6)) + var(--s-4)); }
 }
 html.glass .chat:has(.chat-bar) .transcript.transcript, html.glass .chat:has(.chat-head) .transcript.transcript { padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); scroll-padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); }
 html.glass .chat .transcript.transcript { padding-bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px); scroll-padding-bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px); }
@@ -22,21 +27,29 @@ html.glass .chat .chat-bar.g-bar .chat-float { top: 2px; right: 2px; gap: 8px; o
 html.glass .chat .chat-float .g-round { width: var(--g-round); height: var(--g-round); border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); }
 html.glass .chat .chat-float .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }
 html.glass .chat .chat-float .g-round.on, html.glass .chat .chat-float .g-round.on:hover { background-color: var(--glass-accent); color: var(--glass-on-accent); }
-html.glass .chat .jump-latest.g-round { position: absolute; bottom: calc(var(--composer-h, 0px) + 16px); z-index: 7; }
+html.glass .chat .jump-latest.g-round { position: absolute; bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 16px); z-index: 7; background-color: color-mix(in srgb, var(--surface-2) 92%, transparent); } /* above the plan dock; filled enough that a word under it is not read through the arrow */
+html.glass .chat .jump-latest.g-round:hover { background-color: var(--surface-hover); }
 
 /* One glass surface encloses both the editor and its controls. */
 html.glass .cshell.cshell.cshell-glass { gap: 8px; padding: 12px 12px 8px; border: var(--hairline) solid transparent; border-radius: var(--gr-bubble); background-color: var(--material-control); }
 html.glass .cshell.cshell.cshell-glass:focus-within { background-color: var(--material-control-hover); }
 html.glass .cshell.cshell.cshell-glass.dragging { border: var(--hairline) solid var(--accent); }
 html.glass .cshell.cshell.cshell-glass textarea { min-height: 52px; font-size: var(--prompt-fs, var(--t-15)); line-height: 22px; padding: 4px; }
+/* The one-line box keeps its own tight padding in glass. */
+html.glass .cshell.cshell.cshell-glass.cshell-inline { gap: 4px 6px; padding: 8px; }
+html.glass .cshell.cshell.cshell-glass.cshell-inline textarea { min-height: 32px; padding: 5px 4px; }
 html.glass .cshell.cshell .cshell-send.g-round:not(#x) { width: 32px; height: 32px; background-color: var(--glass-accent); color: var(--glass-on-accent); }
+html.glass .cshell.cshell .cshell-send.g-round:not(#x):disabled { background-color: var(--fill-disabled); color: var(--label-3); } /* nothing to send yet */
 html.glass .cshell.cshell .cshell-icon.g-round { border-radius: var(--gr-full); }
 
 /* ---- owner messages: accent bubbles, white text (>= 4.5:1 by the accent derivation). Bot replies are bubbles of the same shape on the left, in the panel's raised surface. ---- */
-html.glass .chat .bubbles .bub-user .bubble.user, html.glass .chat .bubble.user.bubble.user { background: var(--glass-accent); color: var(--glass-on-accent); border: 0; border-radius: var(--gr-bubble); padding: 8px 16px; font-size: var(--t-13); line-height: var(--lh-2); box-shadow: none; }
+html.glass .chat .bubbles .bub-user .bubble.user, html.glass .chat .bubble.user.bubble.user { background: var(--glass-accent); color: var(--glass-on-accent); border: 0; border-radius: var(--gr-bubble); padding: 8px 16px; font-size: var(--t-15); line-height: 22px; box-shadow: none; }
 html.glass .chat .transcript.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--gr-bubble); }
 html.glass .chat .bubble.user a { color: var(--glass-on-accent); text-decoration: underline; }
+html.glass .chat .bubble.user > .pre-wrap + .ui-btn.ghost { margin-left: calc(-1 * (var(--s-2) + 1px)); color: var(--glass-on-accent); } /* Show more: its text starts where the message does */
+html.glass .chat .bubble.user > .pre-wrap + .ui-btn.ghost:hover { background: color-mix(in srgb, var(--glass-on-accent) 16%, transparent); }
 html.glass .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { padding: 8px 16px; background: var(--surface-2); border: 0; border-radius: var(--gr-bubble); }
+html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant.assistant { background: var(--surface-hover); } /* a step off the white page, as far as the dark one is off its own */
 html.glass .chat .transcript.bubbles .bub-agent .assistant .codeblock { margin-inline: 0; }
 
 /* ---- plan dock sits inside the bottom strip: no blur of its own ---- */

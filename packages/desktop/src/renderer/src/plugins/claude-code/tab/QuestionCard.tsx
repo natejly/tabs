@@ -33,14 +33,16 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const x = q.questions[Math.min(step, last)]!
   const base = buildAnswers(q.questions, picks, others)
   const answers = base && JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(base) as Record<string, object>).map(([id, a]) => [id, files[id]?.length ? { ...a, files: files[id]!.map((f) => f.id) } : a])))
+  const total = Object.values(files).reduce((n, l) => n + l.length, 0)
   const attach = async (list: File[]) => {
     setErr(null)
-    for (const f of list) {
+    for (const f of list.slice(0, Math.max(0, 100 - total))) {
       setUp((n) => n + 1)
       try { const ref = await tabApi.upload(sessionId, f); setFiles((p) => ({ ...p, [x.id]: [...(p[x.id] ?? []), ref] })) } catch (e) { setErr(errText(e)) } finally { setUp((n) => n - 1) }
     }
   }
   const detach = (qid: string, id: string) => { setFiles((p) => ({ ...p, [qid]: (p[qid] ?? []).filter((f) => f.id !== id) })); void tabApi.unattach(sessionId, id).catch(() => undefined) }
+  const asks = x.id !== 'decision' // the engine's own question is the card's title; the card after a restart (server: resumeQuestion) has a title of its own over what it asks
   const here = (picks[x.id]?.length ?? 0) > 0 || (others[x.id] ?? '').trim() !== ''
   const send = async (body: { answers?: string; dismiss?: boolean }) => {
     setBusy(true); setErr(null)
@@ -58,17 +60,16 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   }
   return (
     <section className="ct-question ct-askroot" data-testid="ct-question" aria-label={t('Question from the agent')} tabIndex={-1} onKeyDown={onKey}>
-      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong>{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
+      <header className="ct-plan-head">{asks ? folded ? <strong className="truncate">{visible(x.question)}</strong> : <div className="ct-q-title"><PlainMarkdown text={visible(x.question)} /></div> : <strong>{visible(q.title)}</strong>}{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
       {!folded && <><div key={x.id} className="ct-q">
-        {x.header && <span className="ct-q-head">{visible(x.header)}</span>}
-        <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>
+        {!asks && <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>}
         {x.multi
           ? x.options.map((o, n) => <Checkbox key={o.id} label={`${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}`} checked={(picks[x.id] ?? []).includes(o.id)} onChange={() => pick(o.id)} />)
           : <RadioGroup label={visible(x.question)} value={picks[x.id]?.[0] ?? ''} options={x.options.map((o, n) => ({ value: o.id, label: `${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}` }))} onChange={pick} />}
         <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder={t('Other…')} maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); void attach(fs) } }} />
         <div className="ct-q-files">
           <input ref={pickFile} type="file" multiple hidden aria-label={t('Attach files to this answer')} onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => pickFile.current?.click()}>{t('Attach files')}</Button>
+          <Button size="sm" variant="ghost" disabled={busy || total >= 100} onClick={() => pickFile.current?.click()}>{t('Attach files')}</Button>
           {up > 0 && <span className="ct-q-head">{t('Uploading…')}</span>}
           {(files[x.id] ?? []).map((f) => <span key={f.id} className="ct-q-head">{visible(f.name)} <Button size="sm" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => detach(x.id, f.id)}>×</Button></span>)}
         </div>

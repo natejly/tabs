@@ -12,8 +12,8 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { joinNodes, mintJoin, pairWithHome } from './pairing'
-import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing } from './pairing'
+import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
@@ -49,6 +49,7 @@ import { showNativeMenu } from './nativeMenu'
 import { type NativeItem } from '../shared/nativeMenu'
 import { registerChromeOwner } from './chromeOwner'
 import { registerWebProfiles } from './webProfiles'
+import { registerPasskeys } from './passkeys'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -89,7 +90,8 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
 }
 
-export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** `this` is the call's event: `this.sender` is the window that asked (any of the app's windows may). */
+export type IpcHandle = (channel: string, fn: (this: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
 export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
@@ -97,7 +99,7 @@ export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => O
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
-  const handle = (channel: string, fn: (...args: any[]) => unknown) =>
+  const handle: IpcHandle = (channel, fn) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
@@ -106,7 +108,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
       const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
-      return fn(...args)
+      return fn.apply(event, args)
     })
 
   handle('desktop:getServerConnection', async () => {
@@ -210,14 +212,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
-  handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
   handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
   handle('desktop:tailscaleReachable', (ip) => {
     const u = new URL(serverUrl())
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
+  handle('desktop:tailnetComputers', async () => {
+    const mine = getBackendState().backends.filter((b) => b.kind === 'remote')
+    const [list, here] = await Promise.all([tailscale.computers(mine.map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])] }))), localComputers(localServing).catch(() => [])])
+    return list.map((c) => { const m = mine.find((b) => b.id === c.backendId)?.machineId; return m && here.some((x) => x.id === m) ? { ...c, both: true } : c })
+  })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:pairBack', (id) => letItUseThis(String(id)))
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
@@ -225,9 +232,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     adopt: adoptRemoteToken,
   }))
   handle('desktop:mintJoinBundle', () => mintJoin())
-  const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
   handle('desktop:localServing', () => servingStatus(localServing))
   handle('desktop:localServe', () => enableServing(localServing))
+  handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:localComputers', () => localComputers(localServing))
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
@@ -398,6 +405,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
   registerWebProfiles(handle)
+  registerPasskeys(handle, getWindow)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })

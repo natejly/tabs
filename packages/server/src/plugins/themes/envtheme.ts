@@ -2,8 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CUSTOM_THEME_LIMIT, THEME_FILE_MAX_BYTES, freeThemeId, parseThemeImport, pickThemePatch, setCustomThemes, type CustomTheme } from '@boathouse/protocol'
 
-// Environment themes: themes are published from a folder on the server (`themes/<id>.json`, an optional background image of the same base name)
-// and a command makes one the default. Here the folder is `<data root>/themes`, and "set" writes the theme into the owner's custom themes
+// Environment themes: themes published from a folder on the server (`<data root>/themes/<id>.json`, an optional background image of the same base name); "set" writes the theme into the owner's custom themes
 // (source.kind 'env') and picks it, so every connected client switches once through the normal settings stream; later manual edits win.
 
 export const THEME_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
@@ -34,7 +33,7 @@ export function imageOf(root: string, id: string): { file: string; type: ImageTy
       const file = path.join(themesDir(root), id + ext)
       try {
         const st = fs.statSync(file)
-        if (!st.isFile() || st.size < 12) continue
+        if (!st.isFile() || st.size > IMAGE_MAX || st.size < 12) continue
         const fd = fs.openSync(file, 'r')
         try { const head = Buffer.alloc(12); fs.readSync(fd, head, 0, 12, 0); if (sniffImage(head) === type) return { file, type, size: st.size } } finally { fs.closeSync(fd) }
       } catch { /* not there */ }
@@ -84,6 +83,7 @@ export function writeThemeFile(root: string, id: string, text: string, image?: B
   if ('error' in r) throw new Error(r.error)
   let type: ImageType | null = null
   if (image) {
+    if (image.length > IMAGE_MAX) throw new Error('A background image is at most 16 MB')
     type = sniffImage(image)
     if (!type) throw new Error('A background image must be a JPEG, PNG or WebP')
   }

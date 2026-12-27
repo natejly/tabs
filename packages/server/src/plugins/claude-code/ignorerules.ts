@@ -1,4 +1,4 @@
-/** `.ignore` files (ripgrep's ignore file): gitignore syntax, last matching line wins, `!` re-includes. */
+/** `.ignore` files (ripgrep's, a second ignore file): gitignore syntax, last matching line wins, `!` re-includes. */
 export interface IgnoreRule { re: RegExp; neg: boolean }
 
 const esc = (c: string): string => c.replace(/[.+^${}()|\\]/g, '\\$&')

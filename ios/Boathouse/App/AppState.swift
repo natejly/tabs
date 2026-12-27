@@ -39,11 +39,10 @@ final class AppState {
     var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
-    /// Today's spend and the daily budget, for the widgets (refreshed with the Bots).
+    /// Today's spend, for the widgets (refreshed with the Bots).
     var todaySpend: Double?
     /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
     var homeWidgets: [HomeWidget] = []
-    var dailyBudget: Double?
     /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
     var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
@@ -56,8 +55,10 @@ final class AppState {
     var banner: ConnectionBanner = .none
     /// When the next health check runs after a failure (drives "Retrying in Ns").
     var retryAt: Date?
-    /// This phone's token acts as the owner (paired with `pnpm pair --owner`); false = limited device (some routes refuse).
+    /// This phone's token acts as the owner (paired with `pnpm pair --owner --phone`); false = limited device (some routes refuse).
     var isOwner = false
+    /// The server said this token is a limited device's: controls it always refuses are not offered. False until it has answered.
+    var limited = false
     /// GET /api/instance of the active backend, and the paired devices/computers, for machine names.
     var instance: InstanceInfo?
     var devices: [Device] = []
@@ -94,6 +95,10 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
+    /// Routines a "Run now" tap is following. Here, not in the card: the run outlives the page it was started from.
+    var runningRoutines: Set<String> = []
+    /// How the last followed run of each routine went, for whichever card shows it now.
+    var routineNotes: [String: RunNote] = [:]
     var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
@@ -323,7 +328,7 @@ final class AppState {
     }
 
     private func validate(_ api: BoathouseAPI, _ url: URL?) async {
-        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
+        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; limited = !me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
         catch APIError.unauthorized { tokenDied(url) }
         catch { noteFailure(error) }
     }
@@ -614,7 +619,7 @@ final class AppState {
         background()
         if !keepData {
             agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; outboxSending = []; pendingList = []; previews = [:]
-            instance = nil; devices = []; isOwner = false
+            instance = nil; devices = []; isOwner = false; limited = false
             cursor.reset(); sinceSnapshot = 0; staleChats.clear()
             path = []
             openStores(for: c?.url)
@@ -867,8 +872,9 @@ final class AppState {
     }
 
     /// Re-read the pending approvals (also when an approval card changes, so resolving clears the count) and mirror the count on the app icon.
-    func refreshApprovals() async {
-        guard let api, let p = try? await api.pendingApprovals() else { return }
+    /// False when the server could not be asked; the old list stays.
+    @discardableResult func refreshApprovals(timeout: TimeInterval = 30) async -> Bool {
+        guard let api, let p = try? await api.pendingApprovals(timeout: timeout) else { return false }
         pendingList = p
         let n = approvalBadge
         let c = UNUserNotificationCenter.current()
@@ -878,6 +884,7 @@ final class AppState {
             _ = try? await c.requestAuthorization(options: [.badge, .alert, .sound])
         }
         try? await c.setBadgeCount(n)
+        return true
     }
 
     func loadTranscript(_ id: String) async {
@@ -987,8 +994,13 @@ final class AppState {
             var preview: String?
             switch en.body {
             case .approval(let a):
-                Task { await refreshApprovals() }
-                if a.status == .pending, a.folded != true { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+                // Folded cards too: a coding session's card is folded, and it waits on the owner like any other.
+                Task {
+                    let bg = BackgroundTask.begin("approval notice")
+                    defer { bg.end() }
+                    await refreshApprovals(timeout: 6)
+                    if a.status == .pending { await Notify.approvalNeeded(a, pending: pendingList.first { $0.approvalId == a.approvalId }, botId: en.agentId, botName: name(of: en.agentId)) }
+                }
             case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
             case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active" && !Visibility.isHiddenNotice(w):
@@ -1157,6 +1169,13 @@ final class AppState {
         catch { show(Visibility.surfaceError(error.localizedDescription)); return false }
     }
 
+    /// One request of work that outlives its page: sent with the token the app holds now, and only while it is still on `server` (else `CancellationError`).
+    func call<T>(on server: Credentials, _ request: (BoathouseAPI) async throws -> T) async throws -> T {
+        guard let current = api, let c = creds, c.isSameServer(as: server) else { throw CancellationError() }
+        do { return try await request(current) }
+        catch APIError.unauthorized where api !== current { throw APIError.transport("This phone's token was just renewed. Try again.") }
+    }
+
     func stopCrew(_ crewId: String) async {
         do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
@@ -1165,17 +1184,19 @@ final class AppState {
         do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on \(serverName.isEmpty ? "the server" : serverName).") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
-    func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
-        guard let api, let h = a.actionHash else { return }
+    /// True when the server took the answer.
+    @discardableResult func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async -> Bool {
+        guard let api, let h = a.actionHash else { return false }
         // Every grant path ends here: a card with part of the action hidden can only be declined.
-        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return }
-        do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge() }
+        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return false }
+        do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge(); return true }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
         catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(OwnerOnly.text(error, doing: "answer this")) } // says "Is Tailscale on?" for a dead link, not a bare "Something went wrong"
+        return false
     }
 
     /// An answer lost on the way is asked once more. Safe: if the first one did arrive, the second gets 404 ("Already answered"),
@@ -1189,16 +1210,23 @@ final class AppState {
 
     /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
     func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
-        guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
-        // A card the list cut is Deny-only here, whatever button or notification action asked.
-        if r != .deny && !p.canApprove { show(ApprovalDetail.cutNote); open(agentId: p.botId); return false }
-        do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return true }
-        catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
-        catch APIError.notFound { show("Already answered."); await refreshApprovals() }
-        catch APIError.server(409, _) { show("This card is out of date. Open the chat to see what will run."); await refreshApprovals() }
-        catch APIError.server(410, _) { show("This request expired; the action did not run."); await refreshApprovals() }
-        catch { show(OwnerOnly.text(error, doing: "answer this")) }
+        guard let why = await answerPending(p, r) else { return true }
+        show(why)
+        if p.actionHash == nil || (r != .deny && !p.canApprove) { open(agentId: p.botId) }
         return false
+    }
+
+    /// Nil when the server took the answer, else the line that says why not (a lock-screen answer has no toast to show it in).
+    func answerPending(_ p: PendingApproval, _ r: ApprovalResolution) async -> String? {
+        guard let api, let h = p.actionHash else { return "It can't be answered from here." }
+        // A card the list cut is Deny-only here, whatever button or notification action asked.
+        if r != .deny && !p.canApprove { return ApprovalDetail.cutNote }
+        do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return nil }
+        catch APIError.unauthorized { unauthorized = true; recomputeBanner(); return "This phone is not paired any more." }
+        catch APIError.notFound { await refreshApprovals(); return "Already answered." }
+        catch APIError.server(409, _) { await refreshApprovals(); return "This card is out of date. Open the chat to see what will run." }
+        catch APIError.server(410, _) { await refreshApprovals(); return "This request expired; the action did not run." }
+        catch { return OwnerOnly.text(error, doing: "answer this") }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
@@ -1212,7 +1240,8 @@ final class AppState {
     func show(_ message: String) {
         let message = Visibility.errorText(message)
         toast = message
-        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
+        let seconds = max(3, Double(message.count) / 20) // long enough to read
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); if toast == message { toast = nil } }
     }
 
     // MARK: lookups

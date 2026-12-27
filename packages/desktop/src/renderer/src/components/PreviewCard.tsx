@@ -14,7 +14,7 @@ export function PreviewCard({ text, agentId }: { text: string; agentId: string }
   return (
     <div className="preview-card">
       <Icon name="globe" size={16} />
-      <div className="grow"><strong className="truncate">{label}</strong><span className="hint">{t('Running on {v0}', { v0: instance?.name ?? 'the server' })}</span></div>
+      <div className="grow"><strong className="truncate">{label}</strong><span className="hint">{t('On {v0}', { v0: instance?.name ?? 'the server' })}</span></div>
       <Button type="button" onClick={() => openInLibrary({ type: 'preview', id: url, kind: 'url', title: label }, agentId)} size="sm">{t('Open preview')}</Button>
     </div>
   )

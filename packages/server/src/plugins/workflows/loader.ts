@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import type { WorkflowDefinitionView, WorkflowFileCheck, WorkflowFileView, WorkflowLoadError } from '@boathouse/protocol'
 import { errMsg, HttpError } from '../../util.js'
 import { cmpVersion, type Resolver, type WorkflowDef } from './engine.js'
+import { triggersOf } from './triggerdefs.js'
 
 interface Loaded { def: WorkflowDef; file: string; loadedAt: number }
 const EXT = /\.(?:m?ts|m?js)$/
@@ -14,9 +15,9 @@ const FILE = /^[A-Za-z0-9][\w.-]{0,80}\.(?:m?ts|m?js)$/
 export const MAX_SOURCE = 200_000
 const strip = (createRequire(import.meta.url)('node:module') as { stripTypeScriptTypes?: (code: string, o?: { mode: 'strip' }) => string }).stripTypeScriptTypes
 
-/** The line a syntax error points at, from the first stack line that names one. */
+/** The line of the owner's file an error points at (it loads as `.load-<hash>.mjs`). A stack line in our own code or a package is not one. */
 export const lineOf = (e: unknown): number | undefined => {
-  const m = /(?:^|\.[mc]?[jt]s):(\d+)/m.exec(String((e as Error)?.stack ?? ''))
+  const m = /(?:^|\/\.load-[0-9a-f]+\.mjs(?:\?h=[0-9a-f]+)?):(\d+)/m.exec(String((e as Error)?.stack ?? ''))
   return m ? Number(m[1]) : undefined
 }
 
@@ -152,7 +153,8 @@ export class Loader implements Resolver {
     if (!NAME.test(version)) throw new Error(`${label}: "version" must be short text or a number.`)
     if (typeof d.run !== 'function') throw new Error(`${label}: export default { name, version, run(w, input) { ... } }.`)
     if (d.concurrency !== undefined && (!Number.isInteger(d.concurrency) || (d.concurrency as number) < 1 || (d.concurrency as number) > 1000)) throw new Error(`${label}: "concurrency" must be a whole number from 1 to 1000.`)
-    return { name: d.name, version, ...(d.concurrency !== undefined ? { concurrency: d.concurrency as number } : {}), ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
+    const triggers = triggersOf(d.triggers, label)
+    return { name: d.name, version, ...(triggers ? { triggers } : {}), ...(d.concurrency !== undefined ? { concurrency: d.concurrency as number } : {}), ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
   }
   private add(def: WorkflowDef, file: string): void {
     const vs = this.defs.get(def.name) ?? new Map<string, Loaded>()

@@ -51,7 +51,7 @@ test('badgeOf: extension badge with a per-type tint; extensionless items badge b
   assert.deepEqual(badgeOf({ kind: 'file', title: 'notes/release-notes-v4.md' }), { label: 'MD', tint: 'blue' })
   assert.deepEqual(badgeOf({ kind: 'file', title: 'a.xlsx' }), { label: 'XLSX', tint: 'green' })
   assert.deepEqual(badgeOf({ kind: 'file', title: 'a.weird' }), { label: 'WEIR', tint: 'gray' })
-  assert.equal(badgeOf({ kind: 'canvas', title: 'Dash' }).label, 'APP')
+  assert.equal(badgeOf({ kind: 'canvas', title: 'Dash' }).label, 'CANVAS')
   assert.equal(badgeOf({ kind: 'google', title: 'Budget', mime: 'application/vnd.google-apps.spreadsheet' }).label, 'SHEET')
 })
 test('sourceLine: Bot and folder, Google account, kind fallbacks', () => {

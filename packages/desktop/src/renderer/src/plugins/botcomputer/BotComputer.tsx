@@ -8,28 +8,34 @@ import { t } from '../../../../shared/i18n'
 import './botcomputer.css'
 
 const LEVELS: { value: Autonomy; label: string }[] = [{ value: 'report', get label() { return t('Report only') } }, { value: 'workspace', get label() { return t('Act in its computer') } }, { value: 'full', get label() { return t('Full (gated)') } }]
-const PAUSE: Record<string, string> = { usd: 'its daily dollar limit', minutes: 'its daily computer time', disk: 'its disk limit' }
+const PAUSE: Record<string, string> = { minutes: 'its daily computer time', disk: 'its disk limit' }
 
-/** The Bot's Details tab: its own computer (where, how full, what runs), how much it may do alone, what waits on you, and what it did. */
-export function BotComputer({ agentId }: { agentId?: string }) {
-  const { toast } = useApp()
+/** The Bot's computer, re-read every 5 s, and one busy action at a time. */
+function useBotComputer(agentId: string | undefined, toast: (m: string) => void) {
   const [d, setD] = useState<ComputerInfo | null>(null)
   const [busy, setBusy] = useState('')
   const load = useCallback(() => { if (agentId) loadComputer(agentId).then(setD).catch(() => setD(null)) }, [agentId])
   useEffect(() => { setD(null); load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [load])
-  if (!agentId || !d) return null
   const act = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key)
     try { await fn(); if (done) toast(done) } catch (e) { toast(errText(e)) }
     setBusy(''); load()
   }
+  return { d, busy, act }
+}
+
+/** Computer and logins, in the Bot's Details tab: its own computer (where, how full, what runs), how much it may do alone, and what it did. */
+export function BotComputer({ agentId }: { agentId?: string }) {
+  const { toast } = useApp()
+  const { d, busy, act } = useBotComputer(agentId, toast)
+  if (!agentId || !d) return null
   const s = d.settings, st = d.status
   const hostOptions: SelectOption[] = d.hosts.map((h) => ({ value: h.id, label: `${h.label}${h.alwaysOn ? ' (always on)' : ''}${h.canHost ? '' : ' (not available yet)'}`, disabled: !h.canHost }))
   const host = d.hosts.find((h) => h.id === d.hostId)
   const pct = Math.min(100, Math.round((st.diskMb / Math.max(1, st.quotaMb)) * 100))
   const num = (label: string, value: number, key: string, unit: string) => (
     <Field label={label}>{(id) => (<>
-      <input id={id} className="input bc-num" type="number" min={0} step={key === 'dailyUsd' ? 0.5 : 10} defaultValue={value} key={`${key}-${value}`} aria-label={label}
+      <input id={id} className="input bc-num" type="number" min={0} step={10} defaultValue={value} key={`${key}-${value}`} aria-label={label}
         onBlur={(e) => { const n = Number(e.currentTarget.value); if (Number.isFinite(n) && n !== value) void act(key, () => saveComputer(agentId, { [key]: n }), 'Saved') }} />
       <span className="hint">{unit}</span></>
     )}</Field>
@@ -38,10 +44,6 @@ export function BotComputer({ agentId }: { agentId?: string }) {
     <section className="pane-section bc" aria-label={t('Computer')} data-testid="bot-computer">
       <div className="bset-block">
         <h3 className="pane-title">{t('Computer')}</h3>
-        {s.paused && (
-          <Banner kind="warn">{t('Paused: this Bot reached {what}.', { what: PAUSE[s.paused.reason] })} {s.paused.reason === 'disk' ? t('Free some space or wipe its computer.') : t('It resumes tomorrow.')}{' '}
-            <Button size="sm" variant="secondary" loading={busy === 'resume'} onClick={() => void act('resume', () => saveComputer(agentId, { resume: true }), 'Resumed')}>{t('Resume now')}</Button></Banner>
-        )}
         <Field label={t('Runs on')}>{(id) => (
           <Select id={id} label={t('Runs on')} value={d.hostId} options={hostOptions} onChange={(v) => void act('host', () => saveComputer(agentId, { hostId: v }), 'Saved')} />
         )}</Field>
@@ -66,19 +68,7 @@ export function BotComputer({ agentId }: { agentId?: string }) {
         <SegmentedControl label={t('Autonomy')} value={s.autonomy} options={LEVELS} onChange={(v) => void act('autonomy', () => saveComputer(agentId, { autonomy: v }), 'Saved')} />
         <p className="hint">{d.levels[s.autonomy].says}</p>
         <p className="hint">{t('Risky actions always wait for you, however long it takes: pushing to main, sending a message, deleting outside its computer, spending money and using your accounts.')}</p>
-        {num('Daily dollar limit', s.dailyUsd, 'dailyUsd', s.dailyUsd === 0 ? `Off. ${st.spentUsd ? `$${st.spentUsd.toFixed(2)} so far today.` : 'The Settings limit still applies.'}` : `$${st.spentUsd.toFixed(2)} so far today`)}
         {num('Daily computer time (minutes)', s.dailyMinutes, 'dailyMinutes', `${st.minutesToday} used today`)}
-      </div>
-
-      <div className="bset-block" data-testid="bot-waiting">
-        <h3 className="pane-title">{t('Waiting on you')}</h3>
-        {d.actions.filter((a) => a.status === 'pending').length === 0 && <p className="hint">{t('Nothing is waiting.')}</p>}
-        {d.actions.filter((a) => a.status === 'pending').map((a) => (
-          <div className="bset-row" key={a.id} data-testid={`bc-action-${a.id}`}>
-            <div><strong>{a.title}</strong><span className="hint">{a.why}</span><span className="hint mono truncate">{a.command}</span>{a.tainted && <span className="hint">{t('It had read outside content (a watch event) before it asked.')}</span>}</div>
-            <div className="row gap bc-btns"><Button size="sm" variant="primary" loading={busy === a.id} onClick={() => void act(a.id, () => decide(a.id, 'approve'), 'Approved')}>{t('Approve')}</Button>
-              <Button size="sm" variant="secondary" onClick={() => void act(a.id, () => decide(a.id, 'deny'), 'Denied')}>{t('Deny')}</Button></div>
-          </div>))}
       </div>
 
       <div className="bset-block" data-testid="bot-activity">
@@ -86,6 +76,29 @@ export function BotComputer({ agentId }: { agentId?: string }) {
         {d.log.length === 0 && <p className="hint">{t('Nothing yet.')}</p>}
         {d.log.slice(0, 12).map((r) => <div className="bc-log" key={r.id}><span className="hint bc-when">{formatRelative(r.at, Date.now())}</span><span className={r.notable ? '' : 'hint'}>{r.text}</span></div>)}
       </div>
+    </section>
+  )
+}
+
+/** What the Bot cannot go on without: a daily limit it hit, and the actions waiting for a yes. Nothing at all otherwise. */
+export function BotWaiting({ agentId }: { agentId?: string }) {
+  const { toast } = useApp()
+  const { d, busy, act } = useBotComputer(agentId, toast)
+  const pending = d?.actions.filter((a) => a.status === 'pending') ?? [], s = d?.settings
+  if (!agentId || !s || (!pending.length && !s.paused)) return null
+  return (
+    <section className="pane-section bc" aria-label={t('Waiting on you')} data-testid="bot-waiting">
+      <h3 className="pane-title">{t('Waiting on you')}</h3>
+      {s.paused && (
+        <Banner kind="warn">{t('Paused: this Bot reached {what}.', { what: PAUSE[s.paused.reason] })} {s.paused.reason === 'disk' ? t('Free some space or wipe its computer.') : t('It resumes tomorrow.')}{' '}
+          <Button size="sm" variant="secondary" loading={busy === 'resume'} onClick={() => void act('resume', () => saveComputer(agentId, { resume: true }), 'Resumed')}>{t('Resume now')}</Button></Banner>
+      )}
+      {pending.map((a) => (
+        <div className="bset-row" key={a.id} data-testid={`bc-action-${a.id}`}>
+          <div><strong>{a.title}</strong><span className="hint">{a.why}</span><span className="hint mono truncate">{a.command}</span>{a.tainted && <span className="hint">{t('It had read outside content (a watch event) before it asked.')}</span>}</div>
+          <div className="row gap bc-btns"><Button size="sm" variant="primary" loading={busy === a.id} onClick={() => void act(a.id, () => decide(a.id, 'approve'), 'Approved')}>{t('Approve')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => void act(a.id, () => decide(a.id, 'deny'), 'Denied')}>{t('Deny')}</Button></div>
+        </div>))}
     </section>
   )
 }

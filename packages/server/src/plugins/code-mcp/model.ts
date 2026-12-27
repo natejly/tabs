@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
 import { open, seal } from '../../secrets.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError } from '../../util.js'
@@ -145,7 +146,7 @@ export const REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/
 /** Test seam. The login shell's environment is read once a minute: `-l` so a variable set in the shell profile is seen as it would be in a terminal. */
 export const envSource = {
   login: (): Promise<Record<string, string>> => new Promise((ok) => {
-    if (process.platform === 'win32') return ok({})
+    if (process.platform === 'win32' || offline()) return ok({}) // a sealed server never runs the owner's shell
     execFile(process.env.SHELL || '/bin/sh', ['-lc', 'env -0'], { timeout: 4000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, TERM: 'dumb' } }, (e, out) => ok(e ? {} : Object.fromEntries(String(out).split('\0').flatMap((l) => { const i = l.indexOf('='); return i > 0 ? [[l.slice(0, i), l.slice(i + 1)] as [string, string]] : [] }))))
   }),
 }
@@ -214,10 +215,10 @@ export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefi
   else {
     const gw = sid !== undefined && gatewayOn(ctx) // Labs: the agent gets a loopback gateway URL, not the upstream URL and its secrets (gateway.ts)
     const headers = map(r.headers)
-    if (!r.oauth && r.signInNeeded) return { why: r.muted ? undefined : `${r.name} wants a sign-in first (Settings > Tools)` }
+    if (!r.oauth && r.signInNeeded) return { why: r.muted ? undefined : `${r.name} wants a sign-in first (Settings > Connections)` }
     if (r.oauth) {
       const why = needsOwner(r as never)
-      if (why) return { why: r.muted ? undefined : `${r.name} needs you to sign in again (Settings > Tools)` }
+      if (why) return { why: r.muted ? undefined : `${r.name} needs you to sign in again (Settings > Connections)` }
       const tok = gw ? undefined : liveToken(ctx, r.id) // through the gateway the token is fetched (and refreshed) per request, never put in the config
       if (!gw && !tok) return { why: r.muted ? undefined : `${r.name} was left out: its sign-in is being refreshed. Send a message to start it again` } // the 30 s background refresh runs ahead of expiry, so this is rare
       if (tok) headers.Authorization = `Bearer ${tok}`
@@ -241,7 +242,7 @@ export function sessionServers(ctx: Ctx, s: { id: string; repoId?: string; /** F
     const own = r.enabled && (!r.projects.length || (!!s.repoId && r.projects.includes(s.repoId)))
     const on = s.trusted === false ? sw[r.id] === true : sw[r.id] ?? own
     if (!on) { if (s.trusted === false && own && sw[r.id] === undefined && approved(r)) notes.push(`${r.name} was left out: this session was not started by you or has read outside content. Turn it on for this session in its Tools menu to give it the server.`); continue }
-    if (!approved(r)) { notes.push(`${r.name} was left out: approve it in Settings > Tools first`); continue }
+    if (!approved(r)) { notes.push(`${r.name} was left out: approve it in Settings > Connections first`); continue }
     const w = wireOf(ctx, r, get, s.id)
     if (w.wire) out[r.name] = w.wire
     else if (w.why) notes.push(w.why)

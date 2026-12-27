@@ -1,0 +1,20 @@
+[Unit]
+Description=Check that the Tabs server works, and tell the outside health check
+# health.sh ends with 10 or 11 when a restart can help. tabs-restart.service reads that number.
+OnFailure=tabs-restart.service
+
+[Service]
+Type=oneshot
+User=tabs
+Group=tabs
+EnvironmentFile=/etc/tabs/server.env
+EnvironmentFile=-/etc/tabs/host.env
+RuntimeDirectory=tabs-health
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/lib/tabs/health.sh
+TimeoutStartSec=50
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes

@@ -1,4 +1,4 @@
-import type { CommandsSetting, Device, DeviceKind, PairGrant, PermissionLevel, Settings } from '@boathouse/protocol'
+import type { BindStatus, CommandsSetting, Device, DeviceKind, PairBack, PairGrant, PermissionLevel, Settings } from '@boathouse/protocol'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 
@@ -11,29 +11,43 @@ export const grantLabel = (g: PairGrant | undefined): string | undefined => (g =
 export const pairedText = (host: string, grant: PairGrant | undefined, secrets: boolean | undefined): string =>
   `Paired. ${grant === 'owner' ? `Full control of ${host}` : `Limited access to ${host}`}${secrets ? ', and it can use saved secrets' : ''}. Restart Tabs to switch to it.`
 
+/** What came of setting up the other direction, and what to do about it. */
+export const backText = (name: string, back: PairBack | undefined): string => ({
+  both: `${name} and this computer can now use each other.`,
+  asked: `To finish, answer the question Tabs is showing on ${name}. Until then it works one way.`,
+  waiting: `${name} has not answered yet. Open Tabs there and it finishes by itself.`,
+  off: 'It works one way: other computers cannot use this one yet. Turn on "Let other computers use this server" below, then press Pair both ways.',
+  old: `It works one way: update Tabs on ${name}, then press Pair both ways.`,
+  limited: `${name} gave this computer limited access, so it works one way. Pair with an "Add a computer" code from there for both.`,
+  failed: 'The other direction did not work. Press Pair both ways to try again.',
+} satisfies Record<PairBack, string>)[back ?? 'failed']
+
 /** host[:port] of a URL, or the text as typed when it does not parse. */
 export const hostOf = (url: string): string => { try { return new URL(url).host } catch { return url } }
 
 /** The port of the server this app talks to ("" when the URL has none or does not parse). */
 export const portOf = (url: string | undefined): string => { try { return url ? new URL(url).port : '' } catch { return '' } }
 
-export interface PairGate { text: string; command?: string; action?: 'serve' | 'code'; /** Offer "Check again": the fix happens outside Tabs. */ recheck?: boolean }
+export interface PairGate { text: string; action?: 'open' | 'code'; /** Offer "Check again": the fix happens outside Tabs. */ recheck?: boolean }
 
-/** What the pairing screen says. The shell command is Dev-only; the main text never names a network tool. */
+/** Where a phone reaches this server: the address it already publishes over https, else its private-network listener. */
+export const phoneReach = (ts: { serveUrl?: string } | null, bind: BindStatus | null, port: string): string | undefined =>
+  ts?.serveUrl ?? (bind?.tailnetIp && bind.hosts.includes(bind.tailnetIp) ? `http://${bind.tailnetIp}${port ? `:${port}` : ''}` : undefined)
+
+/** What the pairing screen says. The main text never names a network tool. */
 export function pairGate(
-  ts: { installed: boolean; connected: boolean; funnel: boolean; serveUrl?: string } | null,
-  opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean; /** The real server port; without it the command asks for it instead of guessing. */ port?: string },
+  ts: { installed: boolean; connected: boolean; funnel: boolean } | null,
+  opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean; /** phoneReach's answer. */ at?: string },
 ): PairGate {
   if (opts.local === false) return { text: 'Pair a phone from the computer Tabs runs on.' }
   if (opts.checking) return { text: 'Checking…' }
   if (!opts.canCheck || !ts) return { text: 'Pairing is not available here.' }
-  if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this Mac first, then press Check again.' : 'Pairing needs a free private-network app on this Mac, and it is not installed yet. Install it, open it and sign in, then press Check again.', recheck: true }
+  if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this computer first, then press Check again.' : 'Pairing needs a free private-network app on this computer, and it is not installed yet. Install it, open it and sign in, then press Check again.', recheck: true }
   if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in, then press Check again.' : 'The private-network app is installed but not signed in. Open it, sign in, then press Check again.', recheck: true }
   if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Tabs only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
-  if (!ts.serveUrl) return {
-    text: opts.dev ? 'Tabs is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet. Press Turn on access to let your phone reach Tabs privately. Nothing is opened to the public internet.',
-    ...(opts.dev ? { command: `tailscale serve --bg ${opts.port || '<server port>'}` } : {}),
-    action: 'serve',
+  if (!opts.at) return {
+    text: 'Your phone cannot reach this computer yet. Turn on access to let your phone and your other computers reach Tabs privately. Nothing is opened to the public internet.',
+    action: 'open',
   }
   return { text: '', action: 'code' }
 }
@@ -59,9 +73,12 @@ export function commandsChoices(d: Pick<Device, 'label' | 'commands'>): { value:
   ]
 }
 export const levelLabel = (l: PermissionLevel): string => (l === 'ask' ? 'Ask every time' : l === 'always' ? 'Always allow' : 'Never')
-/** One line under the choice: what applies now, and when the computer's own ceiling lowered it. */
-export const commandsNote = (d: Pick<Device, 'label' | 'commands'>): string =>
-  d.commands ? `Commands on ${d.label} apply as: ${levelLabel(d.commands.level)}${d.commands.capped ? `, because ${d.label} has its own lower limit` : ''}.` : ''
+/** One line under the choice, when the choice does not already say it: what applies now, and when the computer's own ceiling lowered it. */
+export const commandsNote = (d: Pick<Device, 'label' | 'commands'>): string => {
+  const c = d.commands
+  if (!c || (c.setting === c.level && !c.capped)) return ''
+  return `Now: ${levelLabel(c.level)}${c.capped ? `, because ${d.label} has its own lower limit` : ''}.`
+}
 
 /** The "Run work on" select as one value: a machine id, or Cloud / Local / Auto. */
 export type RunOnValue = 'default' | 'auto' | 'cloud' | 'local' | `machine:${string}`

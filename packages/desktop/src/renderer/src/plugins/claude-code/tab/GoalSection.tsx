@@ -34,7 +34,9 @@ export function GoalSection({ goal, last, busy, onSet }: { goal?: CodeGoal; last
   ].filter(Boolean)
   return (
     <section className="dp-sec dp-goal" aria-labelledby="dp-h-goal" data-testid="dp-goal">
-      <div className="dp-head"><h3 id="dp-h-goal">{t('Goal')}</h3>{label && <span className="dp-goal-st" data-status={st} data-testid="dp-goal-status">{label}</span>}</div>
+      {!shown && edit === null
+        ? <div className="dp-head dp-goal-empty"><h3 id="dp-h-goal">{t('Goal')}</h3><span className="dp-goal-none" data-testid="dp-goal-none">{t('No goal')}</span><Button size="sm" variant="ghost" data-testid="dp-goal-set" disabled={busy} onClick={() => setEdit('')}>{t('Set goal')}</Button></div>
+        : <div className="dp-head"><h3 id="dp-h-goal">{t('Goal')}</h3>{label && <span className="dp-goal-st" data-status={st} data-testid="dp-goal-status">{label}</span>}</div>}
       {edit !== null ? (
         <div className="dp-goal-edit">
           <textarea ref={ta} className="textarea" rows={3} maxLength={1000} aria-label={t('Goal text')} placeholder={t('What done looks like, like: all tests pass')} value={edit} onChange={(e) => setEdit(e.target.value)}
@@ -46,17 +48,15 @@ export function GoalSection({ goal, last, busy, onSet }: { goal?: CodeGoal; last
         </div>
       ) : (
         <>
-          {shown ? <p className="dp-goal-text" data-testid="dp-goal-text" data-ended={goal ? undefined : true}>{shown.text}</p> : <p className="dp-empty dp-goal-none" data-testid="dp-goal-none">{t('No goal')}</p>}
+          {shown && <p className="dp-goal-text" data-testid="dp-goal-text" data-ended={goal ? undefined : true}>{shown.text}</p>}
           {shown && <p className="dp-note dp-goal-meta" data-testid="dp-goal-meta">{detail.join(' · ')}</p>}
           {shown?.reason && shown.native && <p className="dp-note dp-goal-meta" data-testid="dp-goal-reason">{t('Last check: {reason}', { reason: shown.reason })}</p>}
-          <div className="dp-goal-btns">
-            {goal
-              ? <>
-                <Button size="sm" variant="ghost" data-testid="dp-goal-edit" disabled={busy} onClick={() => setEdit(goal.text)}>{t('Edit')}</Button>
-                <Button size="sm" variant="ghost" data-testid="dp-goal-clear" disabled={busy} onClick={() => void onSet(null)}>{t('Clear')}</Button>
-              </>
-              : <Button size="sm" variant="ghost" data-testid="dp-goal-set" disabled={busy} onClick={() => setEdit('')}>{t('Set goal')}</Button>}
-          </div>
+          {goal ? (
+            <div className="dp-goal-btns">
+              <Button size="sm" variant="ghost" data-testid="dp-goal-edit" disabled={busy} onClick={() => setEdit(goal.text)}>{t('Edit')}</Button>
+              <Button size="sm" variant="ghost" data-testid="dp-goal-clear" disabled={busy} onClick={() => void onSet(null)}>{t('Clear')}</Button>
+            </div>
+          ) : shown && <div className="dp-goal-btns"><Button size="sm" variant="ghost" data-testid="dp-goal-set" disabled={busy} onClick={() => setEdit('')}>{t('Set goal')}</Button></div>}
         </>
       )}
     </section>

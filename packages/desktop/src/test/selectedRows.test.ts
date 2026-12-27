@@ -33,5 +33,7 @@ test('html.inactive: --sel-bg-inactive, --ctl-accent-off and the ring are define
   assert.match(st, /html\.inactive \{ --sel-bg: var\(--sel-bg-inactive\); --sel-fg: var\(--sel-fg-inactive\)/)
   assert.match(st, /--sel-bg-inactive: var\(--sys-unemphasized-selected-content-background\)/)
   assert.match(st, /html\.inactive :is\(:focus-visible[^{]*\{ outline-color: transparent/)
-  assert.match(css('liquid-sidebar.css'), /html\.glass \.rail-row\.active \{ background: var\(--sel-bg\); color: var\(--sel-fg\)/)
+  // The glass rail draws tiles, not rows, since LG-RAIL (b600eefb7): the selected one keeps its Bot tint while the window is key and goes grey when it is not.
+  const grey = rules('liquid-sidebar.css').find((r) => r.sel.startsWith('html.glass.inactive') && /^\s*background: var\(--sel-bg-inactive\);?\s*$/.test(r.body))
+  assert.deepEqual(grey?.sel.split(', '), ['bot', 'folder', 'site'].map((k) => `html.glass.inactive .rail-tile.rail-${k}.active:not([data-drop])`))
 })

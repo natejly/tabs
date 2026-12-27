@@ -1,3 +1,4 @@
+import { deprioritize } from '@boathouse/protocol/priority'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { killGroup } from '../codex-cli/cli.js'
 
@@ -20,6 +21,7 @@ export function startAgent(command: string, args: string[], cwd: string, env: Re
   const proc = spawn(command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const pid = proc.pid
   if (!pid) throw new Error(`Could not start ${command}`)
+  deprioritize(pid)
   const exited = new Promise<number | null>((r) => { proc.once('exit', (c) => r(c)); proc.once('error', () => r(null)) })
   const listeners: ((l: string) => void)[] = []
   let buf = ''

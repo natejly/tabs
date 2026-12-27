@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { termClipboardKey, termPassesToApp } from '../renderer/src/plugins/coding/termKeys'
+import { termClipboardKey, termNavKey, termPassesToApp } from '../renderer/src/plugins/coding/termKeys'
 
 const e = (o: Partial<Record<'key' | 'code' | 'type', string> & Record<'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey', boolean>>) => ({ type: 'keydown', key: '', code: '', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...o })
 
@@ -52,4 +52,14 @@ test('the close key and Mod+J keep leaving the terminal on both platforms; Mod+J
   assert.equal(termPassesToApp(e({ ctrlKey: true, key: 'c', code: 'KeyJ' }), false), false)
   assert.equal(termPassesToApp(e({ ctrlKey: true, altKey: true, key: 'j', code: 'KeyJ' }), false), false)
   assert.equal(termPassesToApp(e({ type: 'keyup', ctrlKey: true, key: 'j', code: 'KeyJ' }), false), false, 'keydown only, as before')
+})
+
+test('select all, jump to start and jump to latest: the platform keys, and nothing else is taken', () => {
+  const k = (key: string, o: Record<string, boolean>) => ({ key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, type: 'keydown', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o }) as never
+  assert.equal(termNavKey(k('A', { ctrlKey: true, shiftKey: true }), false), 'selectAll')
+  assert.equal(termNavKey(k('a', { metaKey: true }), true), 'selectAll')
+  assert.equal(termNavKey(k('Home', { ctrlKey: true, shiftKey: true }), false), 'start')
+  assert.equal(termNavKey(k('End', { metaKey: true, shiftKey: true }), true), 'latest')
+  assert.equal(termNavKey(k('a', { ctrlKey: true }), false), null) // the shell's own start of line
+  assert.equal(termNavKey(k('Home', { ctrlKey: true }), false), null)
 })

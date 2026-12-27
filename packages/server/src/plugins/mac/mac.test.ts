@@ -6,6 +6,7 @@ import { LEGACY_PLUGINS } from '../builtin.js'
 import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
+import { readRaw } from '../../tools/range.js'
 import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
 import { shExec, zshExec } from './exec.js'
 import { hostTools } from './tools.js'
@@ -150,7 +151,7 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.deepEqual(seen, ['m2'])
   assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
 
-  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Connections > Paired devices\./)
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Serving > Paired devices\./)
 
   const heard = collectNotices(ctx.hub)
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
@@ -207,6 +208,16 @@ test('mac: host_write_file reports the undo id, registers the inverse, and host_
   d.cleanup()
 })
 
+test('mac: host_write_file refuses text that still carries the reader\'s cut notice (a script wrote back what it read)', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const c = { ctx: d.ctx, t: { agent: d.ctx.agents.ensureMain() }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const read = readRaw('host_read_file', 'a line\n'.repeat(20_000), {})
+  await assert.rejects(tool('host_write_file').run({ path: '/x', content: read.replace('a line', 'one'), deviceId: 'm1' }, c), /cut copy.*host_edit_file/s)
+  assert.ok(!d.frames.some((f) => f.type === 'upload' || f.type === 'upload_chunk'), 'nothing was sent to the computer')
+  d.cleanup()
+})
+
 test('mac: host_undo_write is gated like host_write_file', () => {
   for (const k of ['surface', 'gateWhenTainted'] as const) assert.equal(tool('host_undo_write')[k], tool('host_write_file')[k])
 })
@@ -257,6 +268,9 @@ test('mac: host_read_file from/to return a lines header and the slice; no range 
   await tool('host_write_file').run({ path: '/r.txt', content: 'a\nb\nc\nd' }, c)
   assert.equal(await tool('host_read_file').run({ path: '/r.txt' }, c), 'a\nb\nc\nd')
   assert.equal(await tool('host_read_file').run({ path: '/r.txt', from: 2, to: 3 }, c), 'lines 2-3 of 4\nb\nc')
+  d.files.set('/long.txt', Buffer.from('a line\n'.repeat(20_000)))
+  await assert.rejects(tool('host_read_file').run({ path: '/long.txt', from: 1, to: 20_000 }, c), /lines 1-20000 of 20001 are 139999 characters.*from 1 to \d+/)
+  await assert.rejects(tool('host_write_file').run({ path: '/long.txt', content: await tool('host_read_file').run({ path: '/long.txt', from: 1, to: 9 }, c) }, c), /part of a file.*host_edit_file/s)
   d.cleanup()
 })
 

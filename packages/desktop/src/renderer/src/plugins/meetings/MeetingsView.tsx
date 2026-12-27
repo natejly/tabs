@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { BriefingsView } from '../briefings/BriefingsView'
 import type { AppRow, Meeting, MeetingSetup } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
@@ -32,7 +33,7 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
     <>
       <Sec title={t('Meetings')} actions={live ? <LiveStatus /> : <Button onClick={() => recorder.openDialog({ title: '' })} variant="primary">{t('Start meeting')}</Button>}>
         <ErrorBanner error={err} onRetry={load} />
-        {setup && !setup.transcriber.ready && (
+        {setup && !setup.transcriber.ready && !setup.transcriber.hint?.includes(SETTINGS_PATHS.meetings) && ( // "Install it in Settings > Connections > Meetings" is this page: Install is below
           <Banner kind="warn">{setup.transcriber.hint} <Button onClick={() => navigate('settings')} size="sm">{t('Open Settings')}</Button></Banner>
         )}
         {rows && rows.length === 0 && <p className="hint">{t('No meetings yet.')}</p>}

@@ -4,7 +4,7 @@ import type { Canvas, CanvasVersion } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
-import { applyOps, CANVAS_GUIDE, MAX_RENDER, restoreVersion, STATE_MAX, writeVersion } from './plugins/canvas/tools.js'
+import { applyOps, CANVAS_GUIDE, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -91,10 +91,12 @@ test('writeVersion is transactional: a failing version put rolls back the canvas
 }))
 
 test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
   const id = await mk(ctx, a)
   const ops = Array.from({ length: 51 }, () => ({ op: 'set_title', title: 'q' }))
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops }), /50/)
   await assert.rejects(call(ctx, a, 'canvas_read', { id: 'nope' }), /No such canvas/)
+  assert.throws(() => applyOps('a', 't', [{ op: 'replace_all', html: 'x'.repeat(MAX_RENDER + 1) }]), /too large/) // a page may hold inline pictures, so only a TSX body stays at MAX_HTML (checked in canvas_create and canvas_edit)
 }))
 
 test('history keeps 50 versions; restore makes a new version', () => withCtx(async ({ ctx, a }) => {
@@ -145,7 +147,7 @@ test('prompt carries the canvas guide for every Bot (part of Core), even with a 
 test('migration adds canvas to Bots with docs once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added
@@ -237,7 +239,7 @@ test('http: canvas state roundtrip, size cap, kept in Trash, cleared on purge', 
   assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: {} })
   assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: [1, 2] } }) })).status, 200)
   assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: { k: [1, 2] } })
-  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: 'x'.repeat(STATE_MAX + 1) } }) })).status, 413)
+  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: 'x'.repeat(70_000) } }) })).status, 413)
   assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: 'no' }) })).status, 400)
   assert.equal((await f('/api/canvases/nope/state')).status, 404)
   await f(`/api/canvases/${id}`, { method: 'DELETE' })
@@ -258,23 +260,36 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   assert.match(r.html, /url\(data:image\/png;base64,/)
   assert.ok(r.html.includes('https://e.com/y.png'))
   assert.equal(plain(r.html).includes(png.toString('base64')), false)
+  const large = `data:image/png;base64,${'A'.repeat(9 * 1_048_576)}` // a picture of several MB: one regex match over it overflows the stack
+  assert.equal(plain(`<img src="${large}"><p>a</p><img src="${large}"><img src="data:image/gif;base64,AAAA">`), '<img src="data:image/png;base64,..."><p>a</p><img src="data:image/png;base64,..."><img src="data:image/gif;base64,AAAA">')
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))
 
-test('html_render takes a page past the old 25 MiB cap, and a picture past the old 10 MiB one', () => withCtx(async ({ ctx, a }) => {
-  const OLD_PAGE = 25 * 1_048_576, OLD_PICTURE = 10 * 1_048_576
-  assert.ok(MAX_RENDER > OLD_PAGE)
-  const html = `<!doctype html><title>big</title><pre>${'x'.repeat(OLD_PAGE + 1_048_576)}</pre>` // 26 MiB, made here
-  const out = await call(ctx, a, 'html_render', { title: 'Big', html })
-  const id = /Published page (\S+) /.exec(out)![1]!
-  const cv = ctx.store<Canvas>('canvases').get(id)!
-  assert.equal(cv.format, 'html')
-  assert.equal(Buffer.byteLength(cv.html), Buffer.byteLength(html)) // stored whole, not cut
-  const pic = Buffer.alloc(OLD_PICTURE + 1024, 7)
-  const r = embedImages('<img src="big.png">', () => ({ mime: 'image/png', bytes: pic }))
-  assert.equal(r.embedded, 1)
-  assert.deepEqual(r.missing, [])
-  assert.ok(r.html.length > OLD_PICTURE)
-  // the one ceiling left is what the store holds: a picture that would push the page past it stays as written and is named
-  const tight = embedImages('<img src="big.png">', () => ({ mime: 'image/png', bytes: pic }), 1_048_576)
-  assert.deepEqual([tight.embedded, tight.missing], [0, ['big.png']])
-}))
+test('embedImages reads every way markup names a picture, and leaves what is not a name alone', () => {
+  const D = 'data:image/png;base64,cGlj'
+  const run = (html: string) => { const r = embedImages(html, (p) => (/^(a|b|it's|a \(1\))\.png$/.test(p) ? { mime: 'image/png', bytes: Buffer.from('pic') } : undefined)); return [r.html, r.embedded, r.missing] }
+  for (const [html, out, n] of [
+    ['<img src=a.png>', `<img src=${D}>`, 1],
+    ['<IMG alt="x > y" SRC=a.png width=9>', `<IMG alt="x > y" SRC=${D} width=9>`, 1],
+    [`<img src="it's.png">`, `<img src="${D}">`, 1],
+    ['<img srcset="a.png 1x,b.png 2x" src="a.png">', `<img srcset="${D} 1x,${D} 2x" src="${D}">`, 3],
+    ["<source srcset='a.png, b.png 640w'>", `<source srcset='${D}, ${D} 640w'>`, 2],
+    ['<svg><image x="1" href="a.png"/><image xlink:href=\'b.png\'/><feImage href="a.png"/></svg>', `<svg><image x="1" href="${D}"/><image xlink:href='${D}'/><feImage href="${D}"/></svg>`, 3],
+    ['<video poster="a.png"></video>', `<video poster="${D}"></video>`, 1],
+    ['<img style="background:url(a.png)" data-src="b.png">', `<img style="background:url(${D})" data-src="${D}">`, 2],
+    ['<style>p{background:url( "a (1).png" )}i{background:url( b.png )}</style>', `<style>p{background:url( "${D}" )}i{background:url(${D})}</style>`, 2],
+    ['<script>pic.src = "a.png"</script>', `<script>pic.src = "${D}"</script>`, 1],
+  ] as const) assert.deepEqual(run(html), [out, n, []], html)
+  for (const html of ['<a href="a.png">open</a>', '<image href="#a"/>', '<img alt="the src=a.png one">', `<img srcset="${D} 2x" src=https://e.com/a.png>`, '<img src="">', `<script>x.innerHTML = '<img src="' + name + '">'</script>`]) assert.deepEqual(run(html), [html, 0, []], html)
+  const gone = '<img src=1.png><img srcset="2.png 2x, 3.png"><image href="4.png"/><video poster=5.png></video>'
+  assert.deepEqual(run(gone), [gone, 0, ['1.png', '2.png', '3.png', '4.png', '5.png']], 'each one is listed')
+})
+
+test('embedImages takes a hostile page in one go: text that only starts to name a picture, over and over', () => {
+  for (const part of ['url(', 'url("', "url('", 'url( ', 'src="', 'src= ', '<img ', '<img "', `<img "'`, '<img a="', '<img src=a ', '<img srcset="1 ']) for (const [open, close] of [['', ''], ['<img ', '>']]) {
+    const html = open + part.repeat(Math.floor(200_000 / part.length)) + close, from = process.cpuUsage()
+    embedImages(html, () => undefined)
+    const { user, system } = process.cpuUsage(from)
+    assert.ok(user + system < 1_000_000, `${open}${part} took ${Math.round((user + system) / 1000)} ms`) // about 20 ms, unless the time grows with the square of the length
+  }
+})

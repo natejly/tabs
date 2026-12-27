@@ -16,12 +16,13 @@ import { quoted } from '../../eventline.js'
 import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
-import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
+import { captureTurn, catchUpAll, hiddenSource, labelledSource, untrustedLabel, writtenSource } from './facts.js'
+import { IMPORT_TEXT_MAX, previewImport } from './importtext.js'
 import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
-const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
-- Two memories. Yours (default) is for your own work: tasks, lessons, project details. The shared owner memory ("What you know about the owner" block, read by every Bot) is for a lasting fact ABOUT THE OWNER (name, location, family, work, stable preferences): memory_note {text, scope: "owner"}, never task details or one-offs. It is accepted only in a chat with the owner before you read anything untrusted; otherwise note it as your own. memory_recall {query, scope: "owner"} searches only the shared memory.`
+const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Note (one line, max 280 bytes) what is new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall searches every memory when the block lacks the detail. Subagents have no memory tools.
+- Two memories. Yours (default) is for your own work: tasks, lessons, project details. The shared owner memory ("What you know about the owner" block, read by every Bot; scope: "owner") is for a lasting fact ABOUT THE OWNER (name, location, family, work, stable preferences), never task details or one-offs. It is accepted only in a chat with the owner before you read anything untrusted; otherwise note it as your own.`
 
 export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
 
@@ -55,7 +56,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
 const tools: ToolDef[] = [
   {
     name: 'memory_note',
-    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action. Never store passwords, keys, or card, bank or ID numbers.',
+    description: 'Record one permanent memory when you learn something new or worth keeping. Never store passwords, keys, or card, bank or ID numbers.',
     properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,
@@ -71,8 +72,8 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope) ?? 'bot'
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
       if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
-      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
-      const seen = seenAtCall(c), source = seen.sources[0] ?? (seen.tainted ? 'outside' : undefined)
+      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes.
+      const source = writtenSource(seenAtCall(c))
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
@@ -80,9 +81,9 @@ const tools: ToolDef[] = [
     name: 'memory_recall',
     readOnly: true,
     idempotent: true,
-    description: 'Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
-    describe: (ctx) => `Search every memory ever recorded (yours and the shared owner memory), ${searchHow(ctx).replace('and words', 'and by words')}. A regular expression is still accepted. Use it when your memory block does not have the detail.`,
-    properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
+    description: 'Search every memory ever recorded (yours and the shared owner memory).',
+    describe: (ctx) => `Search every memory ever recorded (yours and the shared owner memory), ${searchHow(ctx).replace('and words', 'and by words')}.`,
+    properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],
     parentOnly: true,
     summary: (i) => `Recall: ${i.query ?? i.regex}`,
@@ -110,6 +111,7 @@ const tools: ToolDef[] = [
 ]
 
 const line = z.object({ scope: z.enum(['bot', 'owner']), agentId: z.string(), text: z.string(), createdAt: z.number(), source: z.string().optional() })
+const IMPORT_MAX = 5_000_000
 
 /** Run a provider cleanup; a missing provider is logged, not thrown. */
 async function viaProvider<T>(ctx: Ctx, what: string, fallback: T, fn: (m: MemoryStore) => Promise<T>): Promise<T> {
@@ -234,9 +236,19 @@ const memory: PluginManifest = {
       const body = lines.map((l) => JSON.stringify({ scope: l.scope, agentId: l.agentId, text: l.text, createdAt: l.createdAt, ...(l.source ? { source: l.source } : {}) })).join('\n')
       return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
     })
+    // Text another assistant wrote, split into lines for the owner to tick. Nothing is stored here: the ticked lines go to POST /api/memories/import.
+    app.post('/api/memories/import/preview', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const { agentId, text, shared, from } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional(), from: z.number().int().min(0).optional() }).parse(await c.req.json())
+      const agent = ctx.agents.get(agentId)
+      if (!agent) throw new HttpError(404, 'No such Bot')
+      if (text.length > IMPORT_TEXT_MAX) throw new HttpError(413, `That is over ${IMPORT_TEXT_MAX.toLocaleString('en-US')} characters. Paste it in parts.`)
+      return c.json(await previewImport(ctx, agent, text, !!shared, from))
+    })
     app.post('/api/memories/import', async (c) => {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
+      if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
       const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim()
       const m = provider()
       // Every row is checked before anything is written: one bad line refuses the whole file, named by its line in the file.
@@ -253,8 +265,8 @@ const memory: PluginManifest = {
         rows.push({ ...r, at: n })
       })
       rows.sort((a, b) => a.createdAt - b.createdAt || a.at - b.at) // the log is ordered by index: import oldest first
-      // A clean line and an untrusted line with the same text are different memories: the key says which one it is.
-      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${untrustedLabel(source) ? 'untrusted' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
+      // The same text from the owner, from a labelled source and from a source prompts hide are different memories: the key says which one it is.
+      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${hiddenSource(source) ? 'hidden' : untrustedLabel(source) ? 'labelled' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
       const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text, l.source)))
       let imported = 0, skipped = 0
       for (const r of rows) {

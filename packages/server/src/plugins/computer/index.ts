@@ -14,10 +14,12 @@ import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
 import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
 import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
-import { effectiveSandbox } from './runtime.js'
+import { autoProvider, effectiveSandbox } from './runtime.js'
+import { rawCtx } from '../../rawctx.js'
 import { sandboxFor } from './sandbox.js'
-import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
-import { capsOf } from '../../providers/caps.js'
+import { buildImageSoon, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
+import { offAware, startComputer } from './gate.js'
+import { capsOf, providerCaps } from '../../providers/caps.js'
 import { computerTool, forgetInput, releaseHeldKeys } from './tool.js'
 import { forgetWindows, windowTool } from './windows.js'
 import { handoffTool } from './handoff.js'
@@ -63,12 +65,14 @@ const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 const usedBox = new WeakSet<TurnState>()
 const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
 
-const base = [...boxTools, deliverTool].map(marked)
+const base = [...boxTools, deliverTool].map(marked).map(offAware)
+const jobs = jobTools.map(guarded).map(offAware)
+const screen = [computerTool, windowTool].map(guarded).map(offAware)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
 /** Whether this turn's model gets the `computer` tool: it reads images and screenshots in tool results reach it. Both are capability data (Claude's rows are true; Cursor and grok are `imageResults: false` until a live round trip passes, so an owner vision flag alone cannot flip them). No model known means no screen. */
 function offersScreen(provider: string, model?: string): boolean {
-  const c = capsOf(model || `${provider}:`) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ)
+  const c = model ? capsOf(model) : providerCaps(provider) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ). Never `capsOf('<provider>:')`: an id it does not know reads as Claude
   return c.vision && c.imageResults
 }
 
@@ -79,9 +83,9 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, ...jobTools.map(guarded), guarded(computerTool), guarded(windowTool), handoffTool, desktopTool],
+  tools: [...base, ...jobs, ...screen, handoffTool, desktopTool],
   // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), so any model that can see images can drive it: Claude always, other models when their vision flag is on (see offersScreen). A model that cannot see keeps the shell tools, handoff and desktop, with the shell text that does not mention the screen.
-  forProvider: (provider, _ctx, _agent, _readOnly, model) => (offersScreen(provider, model) ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
+  forProvider: (provider, _ctx, _agent, _readOnly, model) => (offersScreen(provider, model) ? {} : { tools: [...base.map(shellWithoutComputer), ...jobs, handoffTool, desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
@@ -105,17 +109,16 @@ const computer: PluginManifest = {
         return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: `The browser runs in the Bot's computer. ${SETUP}` }
       } },
   ],
-  // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
+  // Nothing is started at launch: no runtime, image or box (gate.ts). The provider pick below only looks for programs on PATH.
   start: (ctx) => {
     // The wait is in memory and gone after a restart; its card would stay active (and polled) forever.
     for (const r of ctx.db.prepare("SELECT entry_id FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')='computer.handoff' AND json_extract(data,'$.body.state')='active'").all() as { entry_id: string }[]) ctx.tx.update(r.entry_id, { state: 'done' })
     diskFiles(ctx).ambient = (ref) => (ref.shared ? undefined : exposed(ctx, ref.id)[0]) // files the box writes with no turn running carry what it has been exposed to
     if (underTest()) return () => {}
-    const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
-    t.unref()
+    const pick = autoProvider([{ id: 'apple-container', label: '', installed: onMac() && containerInstalled(), running: false }, { id: 'docker', label: '', installed: dockerInstalled(), running: false }], ctx.settings.get().capabilities.sandbox)
+    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }, 'owner')
     // Quit: idle boxes stop (a running VM keeps eating memory after Tabs is gone), then a runtime this server started. Busy boxes stay.
     return async () => {
-      clearTimeout(t)
       try { await ctx.slots.get('sandbox', {}).stopIdle?.() } catch { /* best effort: no runtime, or not ready */ }
       await stopStartedRuntime().catch(() => {})
     }
@@ -187,7 +190,7 @@ const computer: PluginManifest = {
     app.post('/api/agents/:id/box/stop', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
-  guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
+  guide: "Your files folder is also ~/files (/home/box/files) in your computer, so shell and code see what the file tools see, except crew files. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make there are invisible to the owner until you call deliver. When you finish something they asked for, deliver it; don't just say where it is.",
   /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
   async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
     const id = t.agent.id

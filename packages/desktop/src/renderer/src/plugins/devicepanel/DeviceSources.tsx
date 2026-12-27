@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { forPlatform } from '../../../../shared/platformWords'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { Sec } from '../../pages/common'
+import { SettingRow } from '../../pages/settingRow'
 import { schemaPatch } from '../SchemaSettings'
 import { askConfirm, Banner, Button, Checkbox, Dialog, Field, Select, Switch, type SelectOption } from '../../ui'
 import { t } from '../../../../shared/i18n'
@@ -25,7 +27,7 @@ function AddDialog({ st, onClose, onAdded }: { st: State; onClose(): void; onAdd
   const [url, setUrl] = useState(''), [token, setToken] = useState(''), [helpers, setHelpers] = useState(true)
   const [sess, setSess] = useState(String(st.defaults.sessionMinutes)), [idle, setIdle] = useState(String(st.defaults.idleMinutes)), [max, setMax] = useState(String(st.defaults.maxSessions))
   const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false)
-  const kinds: SelectOption[] = [{ value: 'ssh', label: KIND_LABEL.ssh! }, { value: 'cloud', label: KIND_LABEL.cloud! }, ...(st.pools ? [{ value: 'pool', label: `${KIND_LABEL.pool} (Labs)` }] : [])]
+  const kinds: SelectOption[] = [{ value: 'ssh', label: KIND_LABEL.ssh! }, { value: 'cloud', label: KIND_LABEL.cloud! }, ...(st.pools ? [{ value: 'pool', label: KIND_LABEL.pool! }] : [])]
   const caps = kind !== 'ssh'
   const bad = !name.trim() || (kind === 'ssh' ? !host.trim() : !url.trim()) || (caps && !(num(sess) >= 1 && num(sess) <= 115 && num(idle) >= 1 && num(idle) <= 115 && num(max) >= 1 && num(max) <= 10))
   const add = () => {
@@ -49,7 +51,7 @@ function AddDialog({ st, onClose, onAdded }: { st: State; onClose(): void; onAdd
           </div>
           <Checkbox checked={helpers} onChange={setHelpers} label={t('Install helpers on first listing (idb, through Homebrew)')} />
         </> : <>
-          <p className="hint">{t('{v0} Not tried against a real account yet.', { v0: kind === 'cloud' ? 'A cloud simulator service. Sessions end at the caps below.' : 'A pool of devices, including enrolled phones. Devices are leased until the caps below.' })}</p>
+          <p className="hint">{kind === 'cloud' ? t('A cloud simulator service. Sessions end at the caps below.') : t('A pool of devices, including enrolled phones. Devices are leased until the caps below.')}</p>
           <Field label={t('Service address')}>{(id) => <input id={id} value={url} placeholder={t('https://')} onChange={(e) => setUrl(e.target.value)} />}</Field>
           <Field label={t('Access token')}>{(id) => <input id={id} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />}</Field>
           <div className="row gap-3">
@@ -64,7 +66,7 @@ function AddDialog({ st, onClose, onAdded }: { st: State; onClose(): void; onAdd
   )
 }
 
-/** Settings > Connections: where devices run. Off until Remote device sources is switched on. */
+/** Settings > Serving > More: where devices run. Off until Remote device sources is switched on. */
 export function DeviceSources() {
   const { settings, patchSettings } = useApp()
   const use = settings.plugins?.devicepanel?.useDevices === true
@@ -79,9 +81,12 @@ export function DeviceSources() {
   const remote = settings.plugins?.devicepanel?.remoteSources === true
   return (
     <Sec title={t('Device sources')} setting="devices.sources" actions={use && remote ? <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add source')}</Button> : undefined}>
-      <Field label={t('Remote device sources')}>{() => <Switch checked={remote} label={t('Remote device sources')} showLabel onChange={(v) => void patchSettings(schemaPatch('devicepanel', 'remoteSources', v))} />}</Field>
-      <Field label={t('Device pools (Labs)')}>{() => <Switch checked={settings.plugins?.devicepanel?.poolsLabs === true} label={t('Device pools (Labs)')} showLabel onChange={(v) => void patchSettings(schemaPatch('devicepanel', 'poolsLabs', v))} />}</Field>
-      <span className="hint desc">{t('Choose where the Simulator panel and a Bot\'s device tools run devices: another Mac over SSH, a cloud simulator service, or a device pool. Needs Use devices. Off: only simulators on this Mac. Not yet tried against a real host or account.')}</span>
+      <SettingRow label={t('Remote device sources')} desc={t('Run simulators on other computers.')}>
+        <Switch checked={remote} label={t('Remote device sources')} onChange={(v) => void patchSettings(schemaPatch('devicepanel', 'remoteSources', v))} />
+      </SettingRow>
+      <SettingRow label={t('Device pools')} desc={t('Lease devices, including enrolled phones, from a pool service.')}>
+        <Switch checked={settings.plugins?.devicepanel?.poolsLabs === true} label={t('Device pools')} onChange={(v) => void patchSettings(schemaPatch('devicepanel', 'poolsLabs', v))} />
+      </SettingRow>
       {!use && <span className="hint">{t('Turn on Use devices in the Simulator plugin settings first.')}</span>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {use && st && <ul className="plain">
@@ -91,7 +96,7 @@ export function DeviceSources() {
             <li key={s.id} className="row gap-3">
               <div className="grow stack">
                 <span className="item-title">{s.name}</span>
-                <span className="hint">{KIND_LABEL[s.kind]}{s.host ? ` · ${s.user ? `${s.user}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : ''}{s.apiUrl ? ` · ${s.apiUrl}` : ''}{s.kind === 'cloud' || s.kind === 'pool' ? ` · ${s.sessionMinutes} min session, ${s.idleMinutes} min idle, ${s.maxSessions} at once` : ''}</span>
+                <span className="hint">{forPlatform(KIND_LABEL[s.kind] ?? '')}{s.host ? ` · ${s.user ? `${s.user}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : ''}{s.apiUrl ? ` · ${s.apiUrl}` : ''}{s.kind === 'cloud' || s.kind === 'pool' ? ` · ${s.sessionMinutes} min session, ${s.idleMinutes} min idle, ${s.maxSessions} at once` : ''}</span>
                 {i?.checks?.map((c) => <span key={c.name} className={`hint${c.ok ? '' : ' error'}`}>{c.ok ? t('OK') : t('Problem')}: {c.name} ({c.detail})</span>)}
                 {i?.versions && <span className="hint">{Object.keys(i.versions).length ? Object.entries(i.versions).map(([k, v]) => `${k} ${v}`).join(' · ') : t('No device tools reported a version')}</span>}
               </div>

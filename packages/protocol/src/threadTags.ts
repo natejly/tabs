@@ -1,4 +1,4 @@
-/** Free-text thread tags (thread.tag.set): up to 64 characters each, set on coding sessions and Bot threads. */
+/** Free-text thread tags: up to 64 characters each, set on coding sessions and Bot threads. */
 export const MAX_THREAD_TAG = 64
 export const MAX_THREAD_TAGS = 16
 

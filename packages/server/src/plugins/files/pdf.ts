@@ -4,7 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { diskFiles } from './disk.js'
+import { diskFiles, MAX_TEXT, unread } from './disk.js'
 import { baseName, cleanRel, dirName, readFileSafe, resolveIn } from './paths.js'
 import { card, find, refOf, taint } from './tools.js'
 import { storeDelivered } from './deliver.js'
@@ -30,7 +30,7 @@ const findPlantuml = (): string | undefined => {
 }
 
 const CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
-const TIMEOUT = 60_000, IMG_MAX = 256 * 1_048_576, SVG_MAX = 5_000_000
+const TIMEOUT = 60_000, IMG_MAX = 2_000_000, SVG_MAX = 5_000_000
 const IMG_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
 const DATA_IMG = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
 
@@ -175,6 +175,7 @@ export const tool: ToolDef = {
     taint(c, f.source)
     const rel = f.path ?? f.name, ext = /\.(md|markdown|html?)$/i.exec(rel)?.[1]?.toLowerCase()
     if (!ext || f.blobId || f.kind === 'other' || f.kind === 'image') throw new Error('export_pdf reads .md, .markdown, .html and .htm files')
+    if (unread(f)) throw new Error(`${rel} is too long to export (over ${MAX_TEXT / 1_048_576} MB of text)`)
     const out = cleanRel(typeof i.out === 'string' && i.out.trim() ? i.out.replace(/^@crew\//, '') : rel.replace(/\.[^./]+$/, '.pdf'))
     if (!/\.pdf$/i.test(out)) throw new Error('"out" must end in .pdf')
     const browser = findBrowser()

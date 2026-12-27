@@ -1,8 +1,9 @@
 import fs from 'node:fs'
+import { inspectTarget } from '../files/inspectroutes.js'
 import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import type { Principal } from '@boathouse/protocol'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
@@ -17,7 +18,7 @@ import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile, remoteReadRange } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
-import { readProjectFile } from './projectfile.js'
+import { actionsOf } from './projectfile.js'
 import { liveActions, runProjectAction, stopAction } from './projectactions.js'
 import { ensureFolder } from './wtsafe.js'
 import { claudeUnder, foregroundCommand, procEnv, type Proc } from './procs.js'
@@ -29,7 +30,7 @@ import { MAX_INDEX } from './searchindex.js'
 import { rankMatches } from './filesearch.js'
 import { hostFolderRoutes } from './hostfolders.js'
 import { cancelGrep, moreGrep, startGrep } from './grepjob.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, streamRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
@@ -87,7 +88,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
     const repo = repoOf(ctx, s.repoId)
-    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
+    return c.json({ actions: repo ? actionsOf(repo) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
   })
   app.post(`${base}/actions/:aid/run`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -97,7 +98,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const s = wt(c.req.param('id'))
     if (s.remote) throw new HttpError(409, 'Project actions run on the server, not on another computer')
     const repo = repoOf(ctx, s.repoId)
-    const hit = repo ? readProjectFile(repo.path).find((x) => x.id === c.req.param('aid')) : undefined
+    const hit = repo ? actionsOf(repo).find((x) => x.id === c.req.param('aid')) : undefined
     if (!hit) throw new HttpError(404, 'No such action in the project file')
     if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
     ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
@@ -150,17 +151,30 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
-    const r = refuse(() => streamRaw(confine(s.cwd), c.req.query('path') ?? ''))
-    return c.body(r.body, 200, { 'content-type': r.mime, 'content-length': String(r.size), 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   // The tree's Download: any file the tree may read (same containment), always as an attachment and never rendered.
   app.get(`${base}/file/download`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Downloads work only on the computer the session runs on')
-    const r = refuse(() => streamRaw(confine(s.cwd), c.req.query('path') ?? '', true))
-    return c.body(r.body, 200, { 'content-type': 'application/octet-stream', 'content-length': String(r.size), 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? '', true))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
+  // A ZIP in the worktree, listed and read an entry at a time by the Library's archive reader (size, entry count and entry size capped there). Owner only. POST only carries a password.
+  const zip = async (c: Context, body: Record<string, unknown>) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id')!, true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'A ZIP opens only on the computer the session runs on')
+    const file = c.req.param('file')!
+    if (!/\.zip$/i.test(file)) throw new HttpError(400, 'Not a ZIP file')
+    const r = refuse(() => readRaw(confine(s.cwd), file, true))
+    const q = (k: string) => (body[k] === undefined ? (k === 'password' ? undefined : c.req.query(k)) : String(body[k])) // a password in a URL lands in logs: only the body carries one
+    return c.json(await inspectTarget({ name: file, bytes: r.bytes }, q, `code/${s.id}/${file}`))
+  }
+  app.get(`${base}/zip/:file/inspect`, (c) => zip(c, {}))
+  app.post(`${base}/zip/:file/inspect`, async (c) => zip(c, ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>))
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Save.safeParse(await c.req.json().catch(() => ({})))

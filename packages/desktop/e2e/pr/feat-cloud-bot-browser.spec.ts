@@ -99,7 +99,7 @@ test('relay choice: a second computer is listed by name and can be chosen for Bo
     await expect.poll(async () => (await api('GET', '/api/boathouse-browser/devices')).devices.map((d: { name: string }) => d.name), { timeout: 10_000 }).toContain('E2E Laptop')
     expect((await api('GET', '/api/boathouse-browser/devices')).devices.length).toBeGreaterThanOrEqual(2) // the app and the laptop: neither replaced the other
     await page.reload(); await page.locator('.rail').waitFor()
-    await openSettingsPage(page, 'general')
+    await openSettingsPage(page, 'Browser')
     await page.getByRole('tab', { name: 'Browser' }).first().click().catch(() => {})
     const pick = page.getByTestId('bot-tabs-on')
     await expect(pick).toBeVisible({ timeout: 15_000 })

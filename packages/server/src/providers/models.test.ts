@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, providerOf, splitModel, tierModel } from './models.js'
+import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, providerOf, splitModel, tierModel, newestOfFamily } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -27,6 +27,7 @@ test('describeModel hides non-chat models and labels known ones', () => {
   assert.deepEqual(describeModel('openai', 'gpt-6.1-sol'), { id: 'openai:gpt-6.1-sol', label: 'GPT-6.1 Sol', contextWindow: 1_050_000, group: 'latest', price: '$2 / $10 per 1M' })
   assert.equal(describeModel('openai', 'gpt-5-mini')?.group, 'older')
   assert.equal(describeModel('anthropic', 'claude-sonnet-5-5')?.label, 'Claude Sonnet 5.5')
+  assert.deepEqual(['claude-opus-5-6', 'claude-fable-5-2', 'claude-haiku-4-5-20251001', 'claude-opus-5'].map((id) => describeModel('claude-cli', id)?.label), ['Claude Opus 5.6', 'Claude Fable 5.2', 'Claude Haiku 4.5', 'Claude Opus 5'])
   assert.deepEqual(describeModel('fireworks', 'accounts/fireworks/models/llama-v3p3-70b', 131072), { id: 'fireworks:accounts/fireworks/models/llama-v3p3-70b', label: 'llama-v3p3-70b', contextWindow: 131072 })
 })
 
@@ -75,4 +76,13 @@ test('splitModel keeps cursor: and grok: (an unknown prefix means the Claude pla
 test('Claude plan ids are priced (the table was unreachable behind a provider name splitModel never returns)', () => {
   assert.ok(priceOf('claude-cli:claude-sonnet-5-5')!.in > 0)
   assert.ok(estimateUsd('claude-cli:claude-opus-5-5', t) > 0)
+})
+
+test('newestOfFamily: one current model per Claude family, whatever the order; an id without a version is never old', () => {
+  const ids = ['claude-opus-5-5', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-opus-5', 'claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-next']
+  assert.deepEqual(ids.filter((id) => newestOfFamily(id, ids)), ['claude-fable-5-2', 'claude-opus-5-6', 'claude-haiku-5-5', 'claude-next'])
+})
+
+test('Claude 5.6 list prices', () => {
+  assert.deepEqual(['claude-opus-5-6', 'claude-sonnet-5-6'].map((id) => { const p = priceOf(`claude-cli:${id}`)!; return [p.in, p.out, p.in * p.cr] }), [[4, 20, 0.2], [2, 10, 0.1]])
 })
