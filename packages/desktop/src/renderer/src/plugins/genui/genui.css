@@ -41,7 +41,8 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-heavy { padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--warn-soft); color: var(--warn); font-size: var(--t-13); }
 
 /* chat card + panel */
-.gu-card-chat { display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; padding: var(--s-2) var(--s-3); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.gu-card-chat { display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; padding: var(--frame-pad); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.gu-card-chat:not(:fullscreen) .gu-card { padding: var(--frame-pad) var(--s-3); border-radius: calc(var(--radius-lg) - var(--frame-pad)); } /* a card inside the chat frame: one thin inset, not two stacked ones, and corners that follow the frame's (the panel and full screen keep the roomier card) */
 .gu-card-head { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-13); color: var(--text-2); min-width: 0; }
 .gu-card-body { min-width: 0; } /* the whole widget shows: the transcript scrolls, never the card */
 .gu-card-chat:fullscreen { overflow: auto; border: 0; border-radius: 0; padding: var(--s-6); }

@@ -10,7 +10,7 @@ import { AUTONOMY, PROTECTED_DEFAULT } from './policy.js'
 import { remoteInfoOf } from './remote.js'
 import { reconcile, sandboxAvailable, stopAll } from './procs.js'
 import { botComputerRoutes } from './routes.js'
-import { actionsOf, computersOf, dropDollarLimit, logOf, settingsOf } from './state.js'
+import { actionsOf, computersOf, copySettings, dropDollarLimit, logOf, settingsOf } from './state.js'
 import { botComputerTools } from './tools.js'
 
 const GUIDE = `Your own computer: a private folder on an always-on machine (your HOME). Clone repositories into repos/ with ws_clone, work on branches named bot/<topic>, run and test with ws_run. Stay inside your folder. Anything that leaves it (pushing to main, sending a message, deleting elsewhere, spending money, using the owner's accounts, opening a PR) is queued for the owner and waits as long as it takes; keep working on something else. End unattended work with computer_note.`
@@ -56,6 +56,7 @@ const botcomputer: PluginManifest = {
     for (const c of ['botcomputer', 'botactions', 'botlog', 'botprocs'] as const) ctx.store(c).delByAgent(id)
     try { fs.rmSync(botRoot(ctx, id), { recursive: true, force: true }) } catch (e) { log.warn('botcomputer', `[botcomputer] remove ${id}: ${errMsg(e)}`) }
   },
+  onAgentCopy: (ctx, from, to) => copySettings(ctx, from.id, to.id),
   onAgentCreate: (ctx, agent) => { try { ensureHome(ctx, agent.id, agent.name) } catch { /* made on first use */ } },
   jobs: [{
     id: 'botcomputer-tick', every: 5 * 60_000,

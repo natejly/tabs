@@ -39,7 +39,7 @@ function StatusChip({ s }: { s: StatusView }) {
   )
 }
 
-/** The card's ⋯ menu: mute this pair, pause the sender's Bot messages. */
+/** The card's ⋯ menu: mute this pair, or keep the sender to itself (the switch in its settings). */
 function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?: BotExchange }) {
   const { mutedPairs, setMutedPairs } = useApp()
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
@@ -58,7 +58,7 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
       {at && (
         <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={[
           { label: muted ? `Unmute ${names}` : `Mute ${names}`, icon: 'ban', onSelect: () => run(api.muteExchangePair(from, to, !muted).then((r) => setMutedPairs(r.muted))) },
-          { label: sender.pauseBotMessages ? `Resume ${sender.name}'s Bot messages` : `Pause ${sender.name}'s Bot messages`, icon: 'stop', onSelect: () => run(api.updateAgent(sender.id, { pauseBotMessages: !sender.pauseBotMessages })) },
+          { label: sender.pauseBotMessages ? t('Let {name} message Bots and change shared memory', { name: sender.name }) : t('Stop {name} messaging Bots and changing shared memory', { name: sender.name }), icon: 'stop', onSelect: () => run(api.updateAgent(sender.id, { pauseBotMessages: !sender.pauseBotMessages })) },
         ]} />
       )}
       {err && <span className="error-text" role="alert">{err}</span>}
