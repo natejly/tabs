@@ -30,7 +30,7 @@ export interface BotFileView {
   cleaned?: boolean
 }
 /** What a Bot has that its file does not hold. */
-export interface BotFileLeftOut { apps: string[]; routines: string[]; photo: boolean; limits: boolean }
+export interface BotFileLeftOut { apps: string[]; routines: string[]; /** Names of `BotFileView` fields whose value a file cannot hold; `instructions` = the end of them was cut. */ settings: string[]; photo: boolean; limits: boolean }
 export interface BotFileExport {
   filename: string
   text: string

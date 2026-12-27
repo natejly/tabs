@@ -1,5 +1,5 @@
 // Duplicate a Bot, save its setup to a file, make a new Bot from a file. The owner's own device only.
-import { BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, type Agent, type AgentInput, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor } from '@boathouse/protocol'
+import { autonomyPatch, BOT_FILE_MAX, chatStepPatch, DEFAULT_PROACTIVITY, mateFor, MATE_COLORS, stepOfAutonomy, SURFACES, type Agent, type AgentInput, type Autonomy, type BotCopyInfo, type BotFileExport, type BotFileView, type MateColor, type Mode, type Surface } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { proactivityOf } from '../../agents.js'
@@ -37,14 +37,14 @@ function make(ctx: Ctx, input: AgentInput, fill: (id: string) => void): Agent {
 
 // ---- duplicate ----
 
-/** A webhook needs an address of its own, and a routine another plugin feeds is that plugin's to make. */
-const copyable = (r: Stored): boolean => r.trigger.kind !== 'webhook' && !r.feed && r.state !== 'done' && !(r.trigger.kind === 'once' && r.trigger.at <= Date.now())
+/** A webhook needs an address of its own, and a routine another plugin feeds or keeps a record of is that plugin's to make. */
+const copyable = (ctx: Ctx, r: Stored): boolean => r.trigger.kind !== 'webhook' && !r.feed && !ctx.plugins.ownsRoutine(r.id) && r.state !== 'done' && !(r.trigger.kind === 'once' && r.trigger.at <= Date.now())
 
 function copyInfo(ctx: Ctx, a: Agent): BotCopyInfo {
   const rs = ctx.scheduler.list(a.id).filter((r) => !r.internal && r.state !== 'done'), hb = proactivityOf(a).heartbeat
   return {
-    routines: rs.filter(copyable).map((r) => ({ id: r.id, name: r.name, trigger: r.trigger, paused: r.state !== 'active' })),
-    skipped: rs.filter((r) => !copyable(r)).map((r) => r.name),
+    routines: rs.filter((r) => copyable(ctx, r)).map((r) => ({ id: r.id, name: r.name, trigger: r.trigger, paused: r.state !== 'active' })),
+    skipped: rs.filter((r) => !copyable(ctx, r)).map((r) => r.name),
     ...(hb.enabled ? { heartbeatMinutes: hb.everyMinutes } : {}),
   }
 }
@@ -58,26 +58,43 @@ function look(ctx: Ctx, a: Agent): AgentInput['avatar'] {
   return { glyph: 'none', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' }, ...a.avatar, mate: { shape: mate.shape, color } }
 }
 
-/** The Bot asks first by its own setting (not only in the chat open now). */
-const asksFirst = (a: Agent): boolean => a.autonomyBase === 'careful' || (a.autonomyBase !== 'high' && (a.autoBase ?? a.autoMode) === false)
+const STRICT: Mode[] = ['always-allow', 'auto-review', 'needs-approval', 'blocked']
+const holds = (a: Mode, b: Mode): boolean => STRICT.indexOf(a) >= STRICT.indexOf(b)
+
+/**
+ * What the copy is held to: the Bot's own level (Bot settings, not a mode picked for one chat) and surface modes, wherever they hold it at least as much as
+ * the settings every Bot follows. What only loosens those stays behind: Always allow, Act on its own, Skip permissions, a looser level or mode.
+ */
+function limitsOf(ctx: Ctx, a: Agent): { level?: Autonomy; modes: NonNullable<AgentInput['approvalModes']> } {
+  const g = ctx.settings.get()
+  const own = a.autonomyBase !== 'high' && (a.autoBase ?? a.autoMode) === false ? 'careful' : a.autonomyBase // no reviewer = Ask first
+  let level: Autonomy | undefined
+  if (own && own !== 'high') { // a level replaces every general setting at once, so it is kept only when none of them is stricter; Ask first is as strict as both
+    const p = autonomyPatch(own)
+    const all = SURFACES.every((s) => g.approvalModes[s] === 'blocked' || holds(p.approvalModes[s], g.approvalModes[s])) && (g.assistant.decide || !p.assistant.decide) && (g.autoReview.isEnabled || !p.autoReview.isEnabled)
+    level = all ? own : 'careful'
+  }
+  const base = level ? autonomyPatch(level).approvalModes : g.approvalModes
+  const modes = (Object.entries(a.approvalModes ?? {}) as [Surface, Mode][]).filter(([s, m]) => m === 'blocked' || m === 'needs-approval' || (m === 'auto-review' && holds(m, base[s])))
+  return { ...(level ? { level } : {}), modes: Object.fromEntries(modes) }
+}
 
 function duplicate(ctx: Ctx, a: Agent, o: { name: string; routines: string[]; heartbeat: boolean }, by: ReturnType<typeof actorOf>): Agent {
-  const mine = ctx.scheduler.list(a.id).filter((r) => !r.internal && copyable(r))
+  const mine = ctx.scheduler.list(a.id).filter((r) => !r.internal && copyable(ctx, r))
   const picked = [...new Set(o.routines)].map((id) => mine.find((r) => r.id === id) ?? (() => { throw new HttpError(400, 'That routine cannot be copied') })())
   for (const r of picked) if (r.state === 'active') checkTrigger(ctx, r.trigger, r.timezone)
   const p = structuredClone(proactivityOf(a))
   p.heartbeat.enabled &&= o.heartbeat
-  // Limits come along; what the owner allowed (Always allow, Act on its own, Skip permissions, looser modes) does not.
-  const limits = Object.fromEntries(Object.entries(a.approvalModes ?? {}).filter(([, m]) => m === 'blocked' || m === 'needs-approval')) as AgentInput['approvalModes']
+  const limits = limitsOf(ctx, a)
   return make(ctx, {
     name: o.name, emoji: a.emoji, color: a.color, instructions: a.instructions, model: a.model, proactivity: p,
     ...(a.blade ? { blade: a.blade } : {}), ...(a.badge ? { badge: a.badge } : {}), ...(a.role ? { role: a.role, roleBy: a.roleBy ?? 'auto' } : {}), avatar: look(ctx, a), avatarBy: 'owner',
     plugins: (a.plugins ?? ctx.plugins.idsFor(a)).filter((id) => ctx.plugins.get(id)), skills: (a.skills ?? []).filter((s) => ctx.skills.has(s)),
     ...(a.ambition ? { ambition: a.ambition } : {}), ...(a.codeRunsOn ? { codeRunsOn: a.codeRunsOn } : {}), ...(a.codingEngine ? { codingEngine: a.codingEngine } : {}), ...(a.codingModel ? { codingModel: a.codingModel } : {}),
-    ...(a.agentBox ? { agentBox: a.agentBox } : {}), ...(a.runOn ? { runOn: a.runOn } : {}), ...(a.capabilities ? { capabilities: a.capabilities } : {}), approvalModes: limits,
+    ...(a.agentBox ? { agentBox: a.agentBox } : {}), ...(a.runOn ? { runOn: a.runOn } : {}), ...(a.capabilities ? { capabilities: a.capabilities } : {}), approvalModes: limits.modes,
   }, (id) => {
     const k = rawCtx(ctx)
-    k.agents.update(id, { ...(a.context ? { context: a.context } : {}), ...(a.pauseBotMessages ? { pauseBotMessages: true } : {}), ...(asksFirst(a) ? ASK_FIRST : {}) })
+    k.agents.update(id, { ...(a.context ? { context: a.context } : {}), ...(a.pauseBotMessages ? { pauseBotMessages: true } : {}), ...(limits.level ? { ...chatStepPatch(stepOfAutonomy(limits.level)), lasting: true } : {}) })
     k.agents.switchedOff(id, a.pluginsOff ?? [])
     k.plugins.agentCopied(a, k.agents.get(id)!)
     for (const r of picked) {

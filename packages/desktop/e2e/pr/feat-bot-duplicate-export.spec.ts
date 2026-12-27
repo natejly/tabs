@@ -37,6 +37,7 @@ const source = async (env: Env, name: string) => {
 
 test('Duplicate: the right-click menu makes a copy, and only the picked routine comes along', async ({ page, env }) => {
   const bot = await source(env, 'Harbor')
+  await call(env, 'PATCH', `/api/agents/${bot.id}`, { autonomy: 'balanced', autoMode: true, lasting: true }) // Bot settings > Permission mode: Auto (review, then act)
   await reload(page)
   await menu(page, bot.id, 'Duplicate…')
   const d = page.getByRole('dialog', { name: 'Duplicate Harbor' })
@@ -53,6 +54,7 @@ test('Duplicate: the right-click menu makes a copy, and only the picked routine 
   await expect(page.getByTestId('chat-identity').filter({ hasText: 'Harbor copy' })).toBeVisible()
   expect(copy.instructions).toContain('Watch the harbor.')
   expect(copy.proactivity.heartbeat.enabled).toBe(false)
+  expect(copy.autonomyBase, 'the copy is reviewed like the first Bot').toBe('balanced')
   expect((await routinesOf(env, copy.id)).map((r) => r.name)).toEqual(['Morning tides'])
   await menu(page, bot.id, 'Duplicate…')
   await expect(page.getByRole('dialog', { name: 'Duplicate Harbor' }).getByLabel('Name'), 'the next copy gets a free name').toHaveValue('Harbor copy 2')
@@ -104,6 +106,19 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   expect(made.proactivity.heartbeat.enabled).toBe(false)
   expect(made.autonomyBase ?? made.autonomy).toBe('careful')
   expect(await routinesOf(env, made.id)).toEqual([])
+})
+
+test('Export: a value a file cannot hold is named, and the rest can still be saved', async ({ page, env }) => {
+  const bot = await call(env, 'POST', '/api/agents', { name: 'Shipwright', instructions: 'Build.', codingEngine: 'claude-code', codingModel: 'vertex/claude-opus@20260101' })
+  await call(env, 'POST', '/api/routines', { agentId: bot.id, name: 'Every tide', prompt: 'Look', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+  await reload(page)
+  await menu(page, bot.id, 'Export to a file…')
+  const x = page.getByRole('dialog', { name: 'Export Shipwright' })
+  await expect(x.getByText('Not in the file')).toBeVisible()
+  await expect(x.getByRole('listitem').filter({ hasText: /^Coding model$/ })).toBeVisible()
+  await expect(x.getByText(/Every tide/)).toBeVisible()
+  await expect(x.getByRole('button', { name: 'Save file' })).toBeEnabled()
+  await shot(page, 'export-left-out')
 })
 
 test('Import: a file that asks for more than a setup is refused in words, and another one can be picked', async ({ page, env }) => {

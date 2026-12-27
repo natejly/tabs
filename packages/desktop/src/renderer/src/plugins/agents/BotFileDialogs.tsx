@@ -81,7 +81,7 @@ function Duplicate({ agent }: { agent: Agent }) {
             {info.routines.map((r) => <Checkbox key={r.id} checked={routines.has(r.id)} onChange={(on) => setRoutines((s) => toggled(s, r.id, on))} label={[r.name, triggerChip(r), ...(r.paused ? [t('Paused')] : [])].join(' · ')} />)}
           </fieldset>
         )}
-        {info && info.skipped.length > 0 && <p className="hint">{t('These routines stay with {name} only: {routines}. A webhook has its own address, and some routines are made by an app.', { name: agent.name, routines: names(info.skipped) })}</p>}
+        {info && info.skipped.length > 0 && <p className="hint">{t('These routines stay with {name} only: {routines}. A webhook has its own address, and some routines belong to something only this Bot has, such as a canvas it keeps updated.', { name: agent.name, routines: names(info.skipped) })}</p>}
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>
     </Modal>
@@ -129,6 +129,12 @@ function saveFile(f: BotFileExport): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+/** A setting whose value a file cannot hold, by its field in the file. */
+const setting = (k: string): string => {
+  if (k === 'instructions') return t('The end of the instructions, which are too long for a file')
+  return ({ role: t('Role'), model: t('Model'), codingModel: t('Coding model') } as Record<string, string>)[k] ?? k
+}
+
 function Export({ agent }: { agent: Agent }) {
   const [file, setFile] = useState<BotFileExport | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -136,7 +142,8 @@ function Export({ agent }: { agent: Agent }) {
   useEffect(load, [agent.id])
   const left = file && [
     ...(file.leftOut.apps.length ? [t('Apps added on this computer: {apps}', { apps: names(file.leftOut.apps) })] : []),
-    ...(file.leftOut.routines.length ? [t('Routines that are not a plain schedule: {routines}', { routines: names(file.leftOut.routines) })] : []),
+    ...(file.leftOut.routines.length ? [t('Routines a file cannot hold: {routines}', { routines: names(file.leftOut.routines) })] : []),
+    ...file.leftOut.settings.map(setting),
     ...(file.leftOut.photo ? [t('The photo')] : []),
     ...(file.leftOut.limits ? [t('The limits you set on its tools')] : []),
   ]

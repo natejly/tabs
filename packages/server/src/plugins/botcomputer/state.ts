@@ -26,6 +26,12 @@ export const computersOf = (ctx: Ctx) => ctx.store<BotComputer>('botcomputer')
 export const DEFAULTS = (agentId: string): BotComputer => ({ id: agentId, agentId, autonomy: 'report', dailyMinutes: 120, quotaMb: DEFAULT_QUOTA_MB, extraProtected: [], cloneSources: [], dailySummary: false, lastDigestAt: 0, updatedAt: 0 })
 export const settingsOf = (ctx: Ctx, agentId: string): BotComputer => ({ ...DEFAULTS(agentId), ...(computersOf(ctx).get(agentId) ?? {}) })
 export const saveSettings = (ctx: Ctx, s: BotComputer): BotComputer => computersOf(ctx).put({ ...s, updatedAt: Date.now() })
+/** A duplicated Bot gets the owner's limits, host and daily summary. Its autonomy and the outside folders it may clone were allowed to the first Bot only. */
+export function copySettings(ctx: Ctx, from: string, to: string): void {
+  if (!computersOf(ctx).get(from)) return // the defaults
+  const { hostId, dailyMinutes, quotaMb, extraProtected, dailySummary } = settingsOf(ctx, from)
+  saveSettings(ctx, { ...DEFAULTS(to), ...(hostId ? { hostId } : {}), dailyMinutes, quotaMb, extraProtected, dailySummary })
+}
 /** Boot: the daily dollar limit was removed. Drop it from old records, and let a Bot it had paused go on. */
 export function dropDollarLimit(ctx: Ctx): void {
   for (const { dailyUsd, paused, ...s } of computersOf(ctx).list() as (BotComputer & { dailyUsd?: number })[]) {

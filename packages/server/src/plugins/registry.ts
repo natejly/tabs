@@ -224,6 +224,8 @@ export class Plugins {
   }
   /** Run `onAgentCopy` for a duplicated Bot. A throw is the caller's: it must undo the copy. */
   agentCopied(from: Agent, to: Agent): void { for (const p of this.list()) p.onAgentCopy?.(this.ctx, from, to) }
+  /** Some plugin's record is what this routine is for (see `ownsRoutine`). */
+  ownsRoutine(routineId: string): boolean { return this.list().some((p) => p.ownsRoutine?.(this.ctx, routineId)) }
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))

@@ -265,6 +265,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
+  /** This routine belongs to a record of yours (the canvas it refreshes, the goal it checks) and means nothing without it: it is never copied to another Bot or written into a Bot file. */
+  ownsRoutine?(ctx: Ctx, routineId: string): boolean
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
   onOnboardingComplete?(ctx: Ctx): void | Promise<void>
   /** The owner created a Bot (API or an accepted suggestion; not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */

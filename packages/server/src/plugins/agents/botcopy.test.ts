@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mateFor, type Agent, type BotCopyInfo, type BotFileExport, type BotFileView } from '@boathouse/protocol'
+import { autonomyPatch, AUTONOMY_LEVELS, chatStepPatch, mateFor, PERMISSION_STEPS, SURFACES, type Agent, type AgentInput, type BotCopyInfo, type BotFileExport, type BotFileView, type Mode, type Surface } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
+import { saveSettings, settingsOf } from '../botcomputer/state.js'
 import { overrideOf, setOverride } from '../boathouse-browser/prefs.js'
+import { setRefresh } from '../canvas/live.js'
 import { prefs, prefsOf } from '../google/accounts.js'
+import { outcomeTools } from '../routines/outcomes.js'
 import type { PluginManifest } from '../types.js'
 import type { Stored } from '../routines/triggers.js'
 import { readBotFile } from './botfile.js'
 import { isMuted, setMuted } from './exchange.js'
+import { createWatch } from '../watches/engine.js'
 
 const acme: PluginManifest = { id: 'mcp:acme', name: 'Acme server', icon: 'mcp', version: '1.0.0', description: 'A connected server', tools: [{ name: 'mcp_acme_go', description: 'x', input_schema: { type: 'object', properties: {} }, run: async () => '' } as never], hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' } as never }
 
@@ -87,6 +91,85 @@ test('duplicate: a Bot that asks first, or is not allowed to message, stays that
   assert.equal(ctx.agents.list().filter((x) => x.isMain).length, 1)
 }))
 
+const lasting = (id: 'ask' | 'review' | 'act'): AgentInput => ({ ...chatStepPatch(id), lasting: true })
+const STRICT: Mode[] = ['always-allow', 'auto-review', 'needs-approval', 'blocked']
+/** What the gate goes by for a surface: auto-review without a reviewer is a card. */
+const held = (ctx: S['ctx'], a: Agent, s: Surface): number => { const m = ctx.settings.modeFor(a, s); return STRICT.indexOf(m === 'auto-review' && !ctx.settings.reviewFor(a) ? 'needs-approval' : m) }
+
+test('duplicate: a Bot set to "Auto (review, then act)" keeps the review when every other Bot acts on its own', run(async ({ ctx, call }) => {
+  ctx.settings.put({ autonomy: 'high', autonomyOverride: false }, 'owner')
+  const dup = async (id: string) => (await call<Agent>('POST', `/api/botfile/${id}/duplicate`, { name: 'Copy', routines: [], heartbeat: false })).body
+  const a = ctx.agents.create({ name: 'Reviewed' })
+  ctx.agents.update(a.id, lasting('review'))
+  const b = await dup(a.id)
+  assert.deepEqual([b.autonomy, b.autonomyBase, b.autoMode], ['balanced', 'balanced', true])
+  assert.deepEqual((['host_shell', 'browser', 'writes', 'outbound'] as const).map((s) => ctx.settings.modeFor(b, s)), ['needs-approval', 'needs-approval', 'auto-review', 'auto-review'])
+  assert.equal(ctx.agents.resetModes(b.id).autonomy, 'balanced') // the copy's own value, not a pick for its first chat
+  // one surface set to be reviewed
+  const c = await dup(ctx.agents.create({ name: 'Tools', approvalModes: { host_shell: 'auto-review', outbound: 'auto-review', browser: 'always-allow' } }).id)
+  assert.deepEqual(c.approvalModes, { host_shell: 'auto-review', outbound: 'auto-review' })
+  assert.equal(c.autonomyBase, undefined)
+  // the same two settings are a permission, not a limit, once every other Bot asks first
+  ctx.settings.put({ autonomy: 'careful' }, 'owner')
+  const d = await dup(ctx.agents.list().find((x) => x.name === 'Tools')!.id)
+  assert.deepEqual(d.approvalModes, {})
+  assert.equal(ctx.settings.modeFor(await dup(a.id), 'writes'), 'needs-approval')
+}))
+
+test('duplicate: never looser than the first Bot or than a new Bot, whatever either is set to', run(async ({ ctx, call }) => {
+  const own: Partial<Record<Surface, Mode>>[] = [{}, { host_shell: 'auto-review', writes: 'needs-approval', browser: 'always-allow' }, { outbound: 'blocked', subagent: 'auto-review' }]
+  const globals = [...AUTONOMY_LEVELS.map((autonomy) => ({ ...autonomyPatch(autonomy), autonomyOverride: false })),
+    // a mix set by hand: looser than Auto in one place, stricter in another
+    { ...autonomyPatch('balanced'), approvalModes: { ...autonomyPatch('balanced').approvalModes, host_shell: 'always-allow' as const, subagent: 'needs-approval' as const, browser: 'blocked' as const }, autonomyOverride: true },
+    { ...autonomyPatch('high'), assistant: { decide: false }, autonomyOverride: true }, { ...autonomyPatch('high'), autoReview: { isEnabled: false }, autonomyOverride: true }]
+  for (const g of globals) {
+    ctx.settings.put(g as never, 'owner')
+    const fresh = ctx.agents.create({ name: 'Fresh' })
+    for (const step of [undefined, ...PERMISSION_STEPS.map((p) => p.id)]) for (const approvalModes of own) {
+      const a = ctx.agents.create({ name: 'A', approvalModes })
+      if (step) ctx.agents.update(a.id, lasting(step))
+      const r = await call<Agent>('POST', `/api/botfile/${a.id}/duplicate`, { name: 'B', routines: [], heartbeat: false })
+      assert.equal(r.status, 201)
+      const b = ctx.agents.get(r.body.id)!, src = ctx.agents.get(a.id)!
+      const at = JSON.stringify({ g: g.autonomy, over: g.autonomyOverride, step, approvalModes })
+      for (const s of SURFACES) for (const than of [src, fresh]) assert.ok(held(ctx, b, s) >= held(ctx, than, s), `${s} is looser than ${than.name}: ${at}`)
+      for (const than of [src, fresh]) assert.ok(!ctx.settings.decideFor(b) || ctx.settings.decideFor(than), `decides more than ${than.name}: ${at}`)
+      ctx.agents.remove(a.id); ctx.agents.remove(b.id)
+    }
+  }
+}))
+
+test("duplicate: the limits and the host of the Bot's computer come along; what it may do there does not", run(async ({ ctx, call }) => {
+  const a = ctx.agents.create({ name: 'Builder' }), dup = async (id: string) => settingsOf(ctx, (await call<Agent>('POST', `/api/botfile/${id}/duplicate`, { name: 'Copy', routines: [], heartbeat: false })).body.id)
+  assert.equal((await call('PUT', `/api/botcomputer/${a.id}/settings`, { autonomy: 'full', dailyMinutes: 10, quotaMb: 100, extraProtected: ['staging'], cloneSources: ['/srv/repo'], dailySummary: true })).status, 200)
+  saveSettings(ctx, { ...settingsOf(ctx, a.id), hostId: 'studio', paused: { reason: 'minutes', day: '2026-01-01', at: 1 }, lastDigestAt: 5 })
+  const b = await dup(a.id)
+  assert.deepEqual([b.dailyMinutes, b.quotaMb, b.extraProtected, b.hostId, b.dailySummary], [10, 100, ['staging'], 'studio', true])
+  assert.deepEqual([b.autonomy, b.cloneSources, b.paused, b.lastDigestAt], ['report', [], undefined, 0])
+  assert.deepEqual([b.id, b.agentId].map((x) => x === a.id), [false, false])
+  const plain = await dup(ctx.agents.create({ name: 'Plain' }).id)
+  assert.deepEqual([plain.dailyMinutes, plain.updatedAt], [120, 0]) // nothing was set, so nothing is stored
+}))
+
+test("a routine that is part of something else the Bot has (a canvas, an outcome, a watch) is neither copied nor exported, and is named", run(async ({ ctx, call }) => {
+  const a = ctx.agents.create({ name: 'Sales' })
+  ctx.store('canvases').put({ id: 'cv1', agentId: a.id, title: 'Sales', html: '', version: 1, createdAt: 1, updatedAt: 1 } as never)
+  const canvas = setRefresh(ctx, 'cv1', '0 9 * * *').routineId
+  await outcomeTools.find((t) => t.name === 'outcome_set')!.run({ goal: 'Site up', check: 'curl it' }, { ctx, t: { agent: a, tAgentId: a.id }, turn: {} } as never)
+  const watch = createWatch(ctx, { agentId: a.id, by: 'owner', name: 'Standup', kind: 'schedule', config: { cron: '0 10 * * *', prompt: 'Look' } } as never).routineId!
+  cron(ctx, a.id, 'Morning')
+  const all = ctx.scheduler.list(a.id), outcome = all.find((r) => r.name.startsWith('Outcome: '))!.id
+  const names = ['Outcome: Site up', 'Refresh Sales', 'Watch: Standup']
+  const info = (await call<BotCopyInfo>('GET', `/api/botfile/${a.id}/copy`)).body
+  assert.deepEqual(info.routines.map((r) => r.name), ['Morning'])
+  assert.deepEqual(info.skipped.sort(), names)
+  for (const id of [canvas, outcome, watch]) assert.equal((await call('POST', `/api/botfile/${a.id}/duplicate`, { name: 'X', routines: [id], heartbeat: false })).status, 400)
+  const out = (await call<BotFileExport>('GET', `/api/botfile/${a.id}/export`)).body
+  assert.deepEqual(out.view.routines.map((r) => r.name), ['Morning'])
+  assert.deepEqual(out.leftOut.routines.sort(), names)
+  assert.ok(!out.text.includes('cv1') && !out.text.includes(outcome))
+}))
+
 test('duplicate: only the ticked routines are copied, paused ones stay paused, and webhooks or fed routines are named as left behind', run(async ({ ctx, call, bots }) => {
   const a = rich(ctx)
   const on = cron(ctx, a.id, 'Morning', { promptBy: 'owner' }), paused = cron(ctx, a.id, 'Evening', { state: 'paused' }), left = cron(ctx, a.id, 'Unticked')
@@ -127,12 +210,43 @@ test('export: the setup only. Secrets are replaced, home paths shortened, and wh
   for (const no of [key, 'hunter2', '/home/someone', 'data:image', 'chat-only words', 'sealed-value', 'curl x', 'send_email', 'always-allow', 'skipPermissions', a.id, a.currentSessionId, 'mcp:acme', 'recentTurns']) assert.ok(!text.includes(no), `the file holds ${no}`)
   assert.equal(hidden, true)
   assert.match(view.instructions, /Notes are in ~\/notes/)
-  assert.deepEqual(leftOut, { apps: ['Acme server'], routines: ['Hook', 'Gate'], photo: true, limits: true })
+  assert.deepEqual(leftOut, { apps: ['Acme server'], routines: ['Hook', 'Gate'], settings: [], photo: true, limits: true })
   const f = JSON.parse(text)
   assert.deepEqual(Object.keys(f), ['tabsBot', 'bot', 'apps', 'skills', 'routines'])
   assert.deepEqual(f.apps, ['google', 'mac'])
   assert.deepEqual(f.routines.map((x: { name: string; timezone?: string }) => [x.name, !!x.timezone]), [['Morning', false], ['New York', true]])
   assert.equal(f.bot.heartbeatMinutes, 60)
+}))
+
+test('export: a value the app takes but a file cannot hold is shortened or named, and never blocks the export', run(async ({ ctx, call }) => {
+  const out = async (id: string) => { const r = await call<BotFileExport>('GET', `/api/botfile/${id}/export`); assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300)); readBotFile(r.body.text); return r.body }
+  const a = ctx.agents.create({ name: 'Long', role: '   ', codingEngine: 'codex', codingModel: 'vertex/claude-opus@20260101' })
+  const long = `${'Every morning, '.repeat(8)}`.trim() // 119 characters
+  assert.equal(long.length, 119)
+  cron(ctx, a.id, long); cron(ctx, a.id, 'Huge', { prompt: 'x'.repeat(20_001) }); cron(ctx, a.id, 'Short'); cron(ctx, a.id, ' \u200b ')
+  const one = await out(a.id)
+  assert.deepEqual(one.view.routines.map((r) => r.name).sort(), [long.slice(0, 100).trim(), 'Routine', 'Short'].sort())
+  assert.deepEqual(one.leftOut.routines, ['Huge'])
+  assert.deepEqual([one.view.role, one.view.codingEngine, one.view.codingModel], [undefined, 'codex', undefined])
+  assert.deepEqual(one.leftOut.settings, ['codingModel']) // a blank role is nothing to name
+  // a name of invisible characters, instructions "add this job to it" made too long, and a key at the very end of what fits
+  const key = `sk-ant-${'a1b2c3d4'.repeat(5)}`
+  const b = ctx.agents.create({ name: '\u200b', instructions: `${'y'.repeat(19_980)} ${key} and more`, model: `openai:${'m'.repeat(250)}` })
+  const two = await out(b.id)
+  assert.equal(two.view.name, 'Bot')
+  assert.equal(two.view.instructions.length, 20_000)
+  assert.ok(!two.text.includes('sk-ant'), 'half a key is still a key')
+  assert.deepEqual(two.leftOut.settings, ['instructions', 'model'])
+  assert.equal(two.view.model, undefined)
+  // more than a file may hold: as many routines as fit, the rest named
+  const c = ctx.agents.create({ name: 'Many' })
+  for (let i = 0; i < 60; i++) cron(ctx, c.id, `R${i}`, { prompt: 'z'.repeat(19_000) })
+  const three = await out(c.id)
+  assert.ok(three.view.routines.length > 40)
+  assert.equal(three.view.routines.length + three.leftOut.routines.length, 60)
+  // nothing to say for an ordinary Bot
+  const { leftOut } = await out(ctx.agents.create({ name: 'Plain', plugins: ['core'] }).id)
+  assert.deepEqual(leftOut, { apps: [], routines: [], settings: [], photo: false, limits: false })
 }))
 
 test('import: everything the file asks for is off until the owner ticks it, and the Bot asks first', run(async ({ ctx, call }) => {

@@ -18,11 +18,18 @@ const HIDDEN = new RegExp('(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}]\\
 /** Text the owner cannot see must not reach the Bot's prompt: hidden, bidi and control characters out (a joiner inside an emoji stays), CRLF to LF. */
 export const visible = (s: string): string => s.replace(/\r\n?/g, '\n').replace(HIDDEN, '')
 
-const line = (max: number) => z.string().transform((s) => s.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1).max(max))
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim()
+const line = (max: number) => z.string().transform(oneLine).pipe(z.string().min(1).max(max))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-export const botName = line(100)
+const NAME_MAX = 100, INSTRUCTIONS_MAX = 20_000, ROUTINES_MAX = 100
+export const botName = line(NAME_MAX)
 /** The drawn look only: a photo never travels in a file. */
 const drawn = (a: unknown) => { const c = cleanAvatar(a); if (c) delete c.photo; return c ?? undefined }
+
+const routine = z.object({
+  name: line(NAME_MAX), prompt: z.string().trim().min(1).max(20_000).optional(), reminder: line(500).optional(),
+  cron: line(100), timezone: line(100).optional(), until: z.boolean().optional(),
+}).strict().refine((r) => !!r.prompt !== !!r.reminder, 'needs either a prompt or a reminder')
 
 /** Strict at every level: an unknown key (`skipPermissions`, `allowTools`, a webhook, a command) refuses the file instead of being dropped unseen. */
 const schema = z.object({
@@ -30,7 +37,7 @@ const schema = z.object({
   bot: z.object({
     name: botName,
     role: line(ROLE_MAX).optional(),
-    instructions: z.string().max(20_000),
+    instructions: z.string().max(INSTRUCTIONS_MAX),
     color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
     blade: z.enum(BLADE_PATTERNS).optional(),
     badge: z.enum(BADGE_CHOICES).optional(),
@@ -45,11 +52,8 @@ const schema = z.object({
     digestTime: hhmm.nullable().optional(),
   }).strict(),
   apps: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)).max(200).default([]),
-  skills: z.array(z.string().max(64).regex(SKILL_NAME)).max(200).default([]),
-  routines: z.array(z.object({
-    name: line(100), prompt: z.string().trim().min(1).max(20_000).optional(), reminder: line(500).optional(),
-    cron: line(100), timezone: line(100).optional(), until: z.boolean().optional(),
-  }).strict().refine((r) => !!r.prompt !== !!r.reminder, 'needs either a prompt or a reminder')).max(100).default([]),
+  skills: z.array(z.string().max(64).regex(SKILL_NAME)).max(1000).default([]),
+  routines: z.array(routine).max(ROUTINES_MAX).default([]),
 }).strict()
 export type BotFile = z.infer<typeof schema>
 
@@ -76,13 +80,21 @@ export function readBotFile(text: string): { file: BotFile; cleaned: boolean } {
 /** An app or tool with its own switch per Bot that gives the Bot something to call. Core tools and the hidden plumbing are the same for every Bot, so a file has no say in them. */
 export const isChoice = (m: PluginManifest | undefined): m is PluginManifest => !!m && m.id !== CORE_PLUGIN && !m.partOfCore && !m.alwaysOn && (!isHidden(m) || !!m.listed) && m.tools.length + (m.serverTools?.length ?? 0) > 0
 
-/** A routine a file can hold: a schedule and words. A coding target, a gate command, a webhook or an app event belongs to this install. */
-const portable = (r: Stored): boolean => r.trigger.kind === 'cron' && r.state !== 'done' && !r.code && !r.gate && !r.feed && !r.isolated && !r.internal
+/** A routine a file can hold: a schedule and words. A coding target, a gate command, a webhook, an app event or another plugin's record belongs to this install. */
+const portable = (ctx: Ctx, r: Stored): boolean => r.trigger.kind === 'cron' && r.state !== 'done' && !r.code && !r.gate && !r.feed && !r.isolated && !r.internal && !ctx.plugins.ownsRoutine(r.id)
 
-/** The Bot's setup, with every saved secret, secret-looking value and home path replaced. */
+/** Cut to what the reader takes. Only after the scrub: a key cut in half is not recognised. */
+const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800-\udbff]$/, '')
+const title = (s: string, or: string): string => cut(oneLine(s), NAME_MAX).trim() || or
+
+/**
+ * The Bot's setup, with every saved secret, secret-looking value and home path replaced. The app takes values the strict reader above does not (a Bot's own tool can give
+ * a routine any name): those are shortened or named in `leftOut`, so an export never fails on one.
+ */
 export function writeBotFile(ctx: Ctx, a: Agent): { text: string; leftOut: BotFileLeftOut; hidden: boolean } {
   let hidden = false
-  const scrub = (s: string): string => {
+  const scrub = (raw: string): string => {
+    const s = visible(raw)
     const vaulted = ctx.vault?.scrubAll?.(s) ?? s
     const out = redact(vaulted)
     if (vaulted !== s || redactSecrets(vaulted) !== vaulted || out.includes(HIDDEN_ID) !== vaulted.includes(HIDDEN_ID)) hidden = true // a home path turned into ~ is not worth a warning
@@ -93,31 +105,46 @@ export function writeBotFile(ctx: Ctx, a: Agent): { text: string; leftOut: BotFi
   const apps = (a.plugins ?? []).map((id) => ctx.plugins.get(id)).filter(isChoice)
   const tz = ctx.settings.timezone()
   const { photo, ...look } = a.avatar ?? {}
-  const file = {
-    tabsBot: VERSION,
-    bot: {
-      name: a.name, ...(a.role ? { role: a.role } : {}), instructions: a.instructions,
-      ...(/^#[0-9a-f]{6}$/i.test(a.color) ? { color: a.color } : {}), ...(a.blade ? { blade: a.blade } : {}), ...(a.badge ? { badge: a.badge } : {}),
-      ...(Object.keys(look).length ? { avatar: look } : {}),
-      ...(a.model ? { model: normModel(a.model) } : {}), ...(a.ambition ? { ambition: a.ambition } : {}),
-      ...(a.codingEngine ? { codingEngine: a.codingEngine } : {}), ...(a.codingModel ? { codingModel: a.codingModel } : {}), ...(a.codeRunsOn ? { codeRunsOn: a.codeRunsOn } : {}),
-      ...(p.heartbeat.enabled ? { heartbeatMinutes: p.heartbeat.everyMinutes } : {}), activeHours: p.activeHours, digestTime: p.digestTime,
-    },
-    apps: apps.filter((m) => ctx.plugins.isBuiltin(m.id)).map((m) => m.id),
-    skills: (a.skills ?? []).filter((s) => ctx.skills.has(s)),
-    routines: routines.filter(portable).map((r) => ({
+  const settings: string[] = []
+  const said = redactDeep({
+    name: a.name, ...(a.role ? { role: a.role } : {}), instructions: a.instructions,
+    ...(/^#[0-9a-f]{6}$/i.test(a.color) ? { color: a.color } : {}), ...(a.blade ? { blade: a.blade } : {}), ...(a.badge ? { badge: a.badge } : {}),
+    ...(Object.keys(look).length ? { avatar: look } : {}),
+    ...(a.model ? { model: normModel(a.model) } : {}), ...(a.ambition ? { ambition: a.ambition } : {}),
+    ...(a.codingEngine ? { codingEngine: a.codingEngine } : {}), ...(a.codingModel ? { codingModel: a.codingModel } : {}), ...(a.codeRunsOn ? { codeRunsOn: a.codeRunsOn } : {}),
+    ...(p.heartbeat.enabled ? { heartbeatMinutes: p.heartbeat.everyMinutes } : {}), activeHours: p.activeHours, digestTime: p.digestTime,
+  }, scrub)
+  if (said.instructions.length > INSTRUCTIONS_MAX) settings.push('instructions')
+  const reads = schema.shape.bot.shape as Record<string, z.ZodTypeAny>
+  const bot = Object.fromEntries(Object.entries({ ...said, name: title(said.name, 'Bot'), instructions: cut(said.instructions, INSTRUCTIONS_MAX) }).filter(([k, v]) => {
+    if (v === undefined || (k === 'role' && !oneLine(v as string))) return false
+    return reads[k]!.safeParse(v).success || (settings.push(k), false)
+  }))
+  const kept: { name: string; out: z.input<typeof routine> }[] = [], left: string[] = []
+  for (const r of routines) {
+    const out = redactDeep({
       name: r.name, ...(r.reminder ? { reminder: r.reminder } : { prompt: r.prompt }), cron: r.cron,
       ...(r.timezone !== tz ? { timezone: r.timezone } : {}), ...(r.until ? { until: true } : {}), // the reader's own timezone unless this one was chosen
-    })),
+    }, scrub)
+    out.name = title(out.name, 'Routine')
+    if (kept.length < ROUTINES_MAX && portable(ctx, r) && routine.safeParse(out).success) kept.push({ name: r.name, out })
+    else left.push(r.name)
   }
-  const text = `${JSON.stringify(redactDeep(file, scrub), null, 2)}\n`
+  const write = () => `${JSON.stringify({
+    tabsBot: VERSION, bot,
+    apps: apps.filter((m) => ctx.plugins.isBuiltin(m.id)).map((m) => m.id),
+    skills: (a.skills ?? []).filter((s) => ctx.skills.has(s)),
+    routines: kept.map((k) => k.out),
+  }, null, 2)}\n`
+  let text = write()
+  for (; text.length > BOT_FILE_MAX && kept.length; text = write()) left.push(kept.pop()!.name)
   return {
     text, hidden,
     leftOut: {
       apps: apps.filter((m) => !ctx.plugins.isBuiltin(m.id)).map((m) => m.name),
-      routines: routines.filter((r) => !portable(r)).map((r) => r.name),
+      routines: left, settings,
       photo: !!photo,
-      limits: Object.values(a.approvalModes ?? {}).some((m) => m === 'blocked' || m === 'needs-approval'),
+      limits: Object.values(a.approvalModes ?? {}).some((m) => m !== 'always-allow'),
     },
   }
 }
