@@ -14,10 +14,11 @@ export function useWidth(el: React.RefObject<HTMLElement | null>): number | null
   const [w, setW] = useState<number | null>(null)
   const on = useRef<{ n: HTMLElement; ro: ResizeObserver } | null>(null)
   useEffect(() => {
-    const n = el.current; if (n === (on.current?.n ?? null)) return
+    const n = el.current
+    if (n === (on.current?.n ?? null)) { if (n) setW(n.clientWidth); return } // back from hidden: right in the first frame, before the observer says so
     on.current?.ro.disconnect(); on.current = null
     if (!n || typeof ResizeObserver === 'undefined') return
-    const read = () => setW(n.clientWidth), ro = new ResizeObserver(read) // the same measure both times: two would take turns, and each turn is a render
+    const read = () => setW(n.clientWidth), ro = new ResizeObserver(read) // the same measure everywhere: two would take turns, and each turn is a render
     ro.observe(n); on.current = { n, ro }; read()
   })
   useEffect(() => () => { on.current?.ro.disconnect(); on.current = null }, [])
