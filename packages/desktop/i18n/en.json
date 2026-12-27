@@ -634,6 +634,7 @@
   "Bots need a model to reply.": "Bots need a model to reply.",
   "Bots need a model too": "Bots need a model too",
   "Bots read the checked calendars. Unchecked ones are ignored.": "Bots read the checked calendars. Unchecked ones are ignored.",
+  "Bots run {model} until you update Claude Code.": "Bots run {model} until you update Claude Code.",
   "Bots that may use it": "Bots that may use it",
   "Bots use it too": "Bots use it too",
   "Bots use these without seeing them. Turn Vault on in a Bot's settings, under Apps.": "Bots use these without seeing them. Turn Vault on in a Bot's settings, under Apps.",
