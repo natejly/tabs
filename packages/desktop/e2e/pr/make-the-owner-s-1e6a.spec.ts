@@ -17,7 +17,7 @@ const freePort = () => new Promise<number>((res) => { const s = createServer().l
 const painted = (page: Page) => page.evaluate(() => { const r = document.documentElement; return { base: r.dataset.theme, id: r.dataset.themeId, col: r.style.getPropertyValue('--col-w') } })
 
 async function newInstall(run: (o: { page: Page; app: ElectronApplication; settings(): Promise<Record<string, unknown>> }) => Promise<void>) {
-  const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-new-'))
+  const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-new-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
   const port = await freePort(), url = `http://localhost:${port}`
   const env = { PORT: String(port), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
