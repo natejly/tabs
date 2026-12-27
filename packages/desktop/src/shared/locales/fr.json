@@ -2939,7 +2939,6 @@
  "Run without sandbox on this Mac": "Exécuter sans bac à sable sur ce Mac",
  "Run work on": "Exécuter le travail sur",
  "Running": "En cours",
- "Running agents": "Agents en cours",
  "Running in a terminal": "En cours dans un terminal",
  "Running now": "En cours maintenant",
  "Running…": "En cours…",
@@ -4419,7 +4418,6 @@
   "many": "{n} qui ressemblent à des secrets sont exclus",
   "other": "{n} qui ressemblent à des secrets sont exclus"
  },
- "{n} {v1} running": "{n} {v1} en cours",
  "{n}h": "{n} h",
  "{n}h ago": "il y a {n} h",
  "{n}m": "{n} min",

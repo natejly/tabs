@@ -1,0 +1,42 @@
+/* "Waiting on 8 subagents, 1 command and 2 monitors", above a message box (BackgroundWork.tsx). Each host sets where it sits; the row is one line of a fixed height so a host can keep that room free and nothing moves when it comes and goes. */
+.bgwork { flex: none; box-sizing: border-box; min-width: 0; container-type: inline-size; }
+.bgwork.off { position: absolute; clip-path: inset(50%); } /* only the silent status is left (and the keyboard's place, once): no gap of a flex host is spent on it, and no focus ring on nothing */
+.bgwork-row { display: flex; align-items: center; gap: var(--s-2); height: var(--bgwork-h, var(--s-6)); min-width: 0; padding: 0 var(--s-1); font-size: var(--t-12); line-height: var(--lh-12); color: var(--text-2); white-space: nowrap; }
+.bgwork-row .spinner { border-top-color: var(--text-2); }
+.bgwork-what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bgwork-now { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+.bgwork-now.failed, .bgwork-bad { color: var(--bad); }
+.bgwork-now.failed { flex-basis: auto; }
+.bgwork-row > .ui-btn.sm { flex: none; height: var(--ctl-h-small); padding: 0 var(--s-1); }
+.bgwork-row > .ui-btn.bgwork-more { margin-left: auto; color: var(--text); }
+.bgwork-row > .ui-btn.bgwork-stop { color: var(--text-3); }
+.bgwork-row > .ui-btn.bgwork-stop:hover:not(:disabled) { color: var(--text); }
+:is(.bgwork-row, .bgwork-item) > .ui-btn.ghost[aria-disabled='true']:is(.bgwork-stop, .bgwork-act) { color: var(--text-3); cursor: default; background: none; }
+/* a sliver of the description says nothing; a failure is worth more than the count */
+@container (max-width: 420px) {
+  .bgwork-now:not(.failed) { display: none; }
+  .bgwork-row:has(.failed) .bgwork-what { display: none; }
+}
+
+/* A Bot chat keeps 24px free between the last line and the floating message box; the row fills exactly that. While it is there the transcript is cut off above it instead of fading out through it. */
+.composer-wrap > .bgwork { --bgwork-h: 20px; margin-bottom: calc(-1 * var(--s-1)); }
+.chat:has(.bgwork-row) { --gutter-taken: 23px; }
+.chat:has(.composer-wrap):has(.bgwork-row)::after { background: var(--bg); }
+
+/* Details: as wide as the row it opens from (Popover's sameWidth sets the minimum). */
+.bgwork-list { box-sizing: border-box; width: 0; overflow: auto; }
+.bgwork-list ul { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.bgwork-item { display: flex; align-items: center; gap: var(--s-2); height: var(--row-h-small); min-width: 0; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); white-space: nowrap; }
+.bgwork-item > svg { flex: none; }
+.bgwork-item > .bgwork-name { flex: 1 1 0; min-width: 0; color: var(--text); text-align: left; }
+.bgwork-item > .ui-btn.sm { flex: none; height: var(--ctl-h-small); padding: 0 var(--s-1); color: var(--text-2); }
+.bgwork-item > .ui-btn.sm.icon { width: var(--ctl-h-small); padding: 0; }
+.bgwork-item > .ui-btn.sm.bgwork-name { flex: 1 1 0; min-width: 0; justify-content: flex-start; margin-left: calc(-1 * var(--s-1)); color: var(--text); }
+.bgwork-item > .ui-btn.bgwork-name .ui-btn-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bgwork-note { flex: 0 1 auto; min-width: 0; }
+.bgwork-time { flex: none; min-width: var(--s-6); text-align: right; }
+.bgwork-log { margin: var(--s-1) 0 var(--s-2); padding: var(--s-2); max-height: 160px; overflow: auto; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font: var(--t-11) / var(--lh-11) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (max-width: 420px) {
+  .bgwork-note { display: none; }
+  .bgwork-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the icon says it; a screen reader still needs the word */
+}

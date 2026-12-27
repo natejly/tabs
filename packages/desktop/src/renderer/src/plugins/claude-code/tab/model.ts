@@ -60,7 +60,7 @@ export type Row =
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
   /** An MCP App view the session's server linked to a call. */
   | { kind: 'mcpapp'; seq: number; ref: string; title: string }
-  /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
+  /** A background task or subagent that failed or was stopped: one line, the long detail behind an expander. `running` marks one still going while the log is read; buildRows drops those (the row above the message box has them). */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
   /** A system divider: context compacted, a fresh session after /clear, a handoff. */
@@ -247,10 +247,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string; /** The own
     }
   }
   if (seenStatus && !busy && !o.paused) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
-  const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
-  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }
-  if (seenStatus && !busy) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // a task of a session that stopped is not running
+  for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // what still runs is the row above the message box (backgroundItems.ts), not a transcript line
   // A plan an engine did not wait on is answered once the owner has written after it.
   rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows
