@@ -13,10 +13,10 @@ import { stage } from '../boathouse-browser/upload.js'
 import { fileBytes } from '../librarybackup/engine.js'
 import { expire, serial, sweep } from './attach.js'
 import { adoptDelivered, storeDelivered } from './deliver.js'
-import { diskFiles, FileStore, KEEP_VERSIONS, WAIT_DAYS } from './disk.js'
+import { diskFiles, FileStore, KEEP_VERSIONS, TRASH_DAYS, WAIT_DAYS } from './disk.js'
 import { libraryBytes } from './export.js'
 import { filesDir, indexFile, type OwnerRef } from './paths.js'
-import { createFile, deleteFile, files, inlinedFiles, transferFile, versions, writeFile } from './tools.js'
+import { createFile, deleteFile, files, inlinedFiles, takeOwnerEdits, transferFile, versions, writeFile } from './tools.js'
 
 // A file too big to read whole must never turn into an empty one: not in the Library, not on disk, not in a copy.
 
@@ -1033,4 +1033,45 @@ test('versions: the originals of a file that went to the Trash because an upload
   const r = await post(app, `/api/files/${back.id}/restore`, { version: up.version })
   assert.equal(r.status, 200, await r.clone().text())
   assert.ok((await bytesAt(app, back.id)).equals(csvOf('1')))
+}))
+
+test('an upload whose name the Bot gave to a file too big to store: the Bot is not told that the owner edited it', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const abs = path.join(dir, 'report.pdf'), up = await upload(app, a, 'report.pdf', hello())
+  takeOwnerEdits(ctx, a)
+  for (const [what, act] of [['written', () => sparse(abs)], ['written again', () => sparse(abs, READ_LIMIT + 9)], ['removed', () => fs.rmSync(abs)]] as const) {
+    act(); diskFiles(ctx).reconcile(ref, { author: 'bot' })
+    assert.equal(takeOwnerEdits(ctx, a), undefined, what)
+  }
+  assert.equal(files(ctx).get(up.id)!.blobId, up.blobId)
+  const note = createFile(ctx, a, 'note.md', 'x', 'agent')
+  quiet(path.join(dir, 'note.md'), Buffer.from('changed by hand')); diskFiles(ctx).reconcile(ref)
+  assert.match(takeOwnerEdits(ctx, a)!, new RegExp(`The owner edited ${note.path}`), 'a real edit still is')
+}))
+
+test('versions: the originals stay with a file that moves to another Bot, and with one that was removed in its folder', () => withCtx(async ({ ctx, a, ref, dir, app }) => {
+  const b = ctx.agents.create({ name: 'Second' }).id, there: OwnerRef = { id: b, shared: false }, root = ctx.cfg.dataRoot
+  diskFiles(ctx).ensure(there)
+  const memo = await savedTwice(ctx, app, a)
+  transferFile(ctx, memo.id, there); sweep(ctx)
+  assert.ok(readBlob(root, memo.first), 'moved')
+  const r = await post(app, `/api/files/${memo.id}/restore`, { version: memo.version })
+  assert.equal(r.status, 200, await r.clone().text())
+  const abs = path.join(dir, 'data.csv'), up = await upload(app, a, 'data.csv', csvOf('1'))
+  sparse(abs); diskFiles(ctx).reconcile(ref)
+  quiet(abs, Buffer.from('a,b\n1,2\n')); diskFiles(ctx).reconcile(ref)
+  fs.rmSync(abs); diskFiles(ctx).reconcile(ref); sweep(ctx)
+  assert.equal(diskFiles(ctx).trash(ref).length, 1)
+  assert.ok(readBlob(root, up.blobId!), 'removed in its folder: in the Trash with its versions')
+}))
+
+test('Trash: a file whose Trash folder was removed lets go of its originals when its time is up, not before and not while the files folder is away', () => withCtx(async ({ ctx, a, dir, app }) => {
+  const root = ctx.cfg.dataRoot, memo = await savedTwice(ctx, app, a), later = Date.now() + (TRASH_DAYS + 1) * 86_400_000
+  assert.ok(deleteFile(ctx, memo.id))
+  fs.rmSync(path.join(dir, '.trash'), { recursive: true })
+  const kept = (now: number): boolean => { diskFiles(ctx).sweepTrash(now); sweep(ctx); return !!readBlob(root, memo.first) }
+  assert.equal(kept(Date.now()), true)
+  fs.renameSync(dir, `${dir}-away`)
+  assert.equal(kept(later), true)
+  fs.renameSync(`${dir}-away`, dir)
+  assert.equal(kept(later), false)
 }))

@@ -83,7 +83,7 @@ const plugin: PluginManifest = {
         if (c.type === 'edited') {
           const f = files(ctx).get(c.id)
           const last = f && versions(ctx).list(f.id).at(-1)
-          if (f && last?.author === 'owner') noteOwnerEdit(ctx, f) // an edit in the default app, after the watcher lands
+          if (f && last?.author === 'owner' && last.label !== 'original') noteOwnerEdit(ctx, f) // an edit in the default app, after the watcher lands. Not an upload that was only kept because a file too big to store took its name
         }
       }
     }

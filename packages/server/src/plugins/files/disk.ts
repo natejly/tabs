@@ -674,10 +674,16 @@ export class FileStore {
     if (o.trashRecs.delete(tid)) o.save()
     return had
   }
-  /** Drop trash older than TRASH_DAYS in every owner; returns how many items went. */
+  /** Drop trash older than TRASH_DAYS in every owner; returns how many items went. A record whose folder is gone is not listed, but it still holds on to its originals: it goes at the same age. */
   sweepTrash(now = Date.now()): number {
     let n = 0
-    for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
+    for (const o of this.all()) {
+      for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
+      if (!fs.existsSync(o.files)) continue // away, not empty
+      const old = [...o.trashRecs].filter(([tid, r]) => now >= r.deletedAt + TRASH_DAYS * DAY && !fs.existsSync(path.join(o.trashDir, tid)))
+      for (const [tid] of old) o.trashRecs.delete(tid)
+      if (old.length) o.save()
+    }
     return n
   }
   /**
