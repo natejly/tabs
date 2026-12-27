@@ -413,7 +413,7 @@ export class Triggers {
   }
 
   // ---- plugin events ----
-  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started, queued, or kept until the plan resets) and which ones refused it. With `dedupe` the caller offers it again to those. */
+  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started, queued, or kept until the plan resets) and which ones refused it. With `dedupe` the caller offers it again to those, so one without `room` refuses it. */
   fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string, routineId: string) => boolean, dedupe?: string[], /** The caller tracks this event with `eventState` and keeps it itself when it is refused. */ kept?: { ref: string; group: string }): { started: number; routineIds: string[]; refused: string[] } {
     const m = this.ctx.plugins.get(pluginId)
     const n = { started: 0, routineIds: [] as string[], refused: [] as string[] }
@@ -424,7 +424,7 @@ export class Triggers {
       if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId, r.id)) || needsOf(this.ctx, r)) continue
       const seen = this.delivered.get(r.id) ?? new Set<string>()
       if (dedupe?.length && dedupe.every((d) => seen.has(d))) continue // A5: this routine already got this mail; only the routines that dropped it retry
-      if (dedupe && !kept && this.full(r.id)) { n.refused.push(r.id); continue }
+      if (dedupe && !kept && !this.room(r.id)) { n.refused.push(r.id); continue }
       const text = asText(payload)
       if (this.admit(r.id, { label: pluginId, text, ...(kept ? { refs: [kept.ref], group: kept.group } : {}) }) || (!kept && this.waiting(r.id).some((e) => e.label === pluginId && e.text === text))) {
         n.started++
@@ -442,12 +442,14 @@ export class Triggers {
   }
   /** No room for one more that waits: it would push out one that still has to run. */
   private full = (id: string): boolean => this.waiting(id).length >= HELD_MAX
+  /** Would an event given now be kept until its run? Not when too many wait, or when the runs of this hour are used up. */
+  private room = (id: string): boolean => !this.full(id) && !this.spent(id)
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
     return {
       fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string, routineId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe),
-      /** Would this routine keep one more event from `fire` now? False = it would be refused (too many wait) or dropped (it ran too often in the last hour), so a plugin that can wait with it does. */
-      room: (routineId: string): boolean => !this.full(routineId) && this.recent(routineId, this.now()).length < MAX_RUNS_PER_HOUR,
+      /** Would this routine take one more event from `fire` now? False = too many wait, or it ran too often in the last hour, so there is no need to fetch one for it. */
+      room: this.room,
       /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
       routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
       /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. `ref`: the plugin's own name for it, new for each start, for `willRun` and `eventsNow`. */
@@ -529,7 +531,7 @@ export class Triggers {
     }
     const refsOf = (): string[] => [payload, ...more].flatMap((p) => p?.refs ?? [])
     if (this.blocked(r, agent, more.length ? { ...payload!, refs: refsOf() } : payload, stay)) return false
-    if (!busy && !r.code && payload?.asked && this.recent(r.id, this.now()).length >= MAX_RUNS_PER_HOUR) { // `execute` refuses it
+    if (!busy && !r.code && payload?.asked && this.spent(r.id)) { // `execute` refuses it
       payload = { ...payload, refs: payload.refs?.filter((x) => !stay.includes(x)) }
       more = []
     }
@@ -700,7 +702,7 @@ export class Triggers {
   private next(id: string, now = this.now()): void {
     const had = this.pending.get(id), r = this.ready(id)
     if (!had?.length || this.running.has(id)) return
-    const full = this.recent(id, now).length >= MAX_RUNS_PER_HOUR // the tick asks again
+    const full = this.spent(id, now) // the tick asks again
     if (!r) { // paused, or Stop all: an event waits for that to end, a missed time slot does not
       const q = had.filter((p) => p), i = q.findIndex((p) => p?.asked)
       this.pending.set(id, q)
@@ -710,7 +712,7 @@ export class Triggers {
     if (full) return
     this.look(r, had.flatMap((p) => (p?.asked ? [] : p?.refs ?? [])), now, () => {
       const q = this.pending.get(id) ?? []
-      if (!this.ready(id) || this.running.has(id)) return
+      if (!this.ready(id) || this.running.has(id) || this.spent(id)) return // changed during the look: the tick asks again
       const over = r.reminder ? [] : q.filter((p) => p?.until !== undefined && p.until <= now)
       const rest = q.filter((p) => !over.includes(p))
       this.pending.set(id, rest)
@@ -724,6 +726,8 @@ export class Triggers {
 
   /** When this routine started in the last hour. */
   private recent = (id: string, now: number): number[] => (this.starts.get(id) ?? []).filter((x) => now - x < 3_600_000)
+  /** Has it had all its runs of the last hour? */
+  private spent = (id: string, now = this.now()): boolean => this.recent(id, now).length >= MAX_RUNS_PER_HOUR
 
   private async execute(r: Stored, agent: Agent, payload?: Payload, attempt = 0): Promise<void> {
     const { ctx } = this
@@ -731,6 +735,8 @@ export class Triggers {
     const recent = this.recent(r.id, t)
     this.starts.set(r.id, recent)
     if (recent.length >= MAX_RUNS_PER_HOUR) {
+      // A retry: it was taken and had a run, so it is no flood. The tick starts it once there is room.
+      if (payload?.loose && attempt) return void this.pending.set(r.id, [payload, ...(this.pending.get(r.id) ?? [])])
       ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason: 'rate_limited' })
       ctx.scheduler.put({ ...(ctx.scheduler.get(r.id) as Stored), lastResult: { at: t, outcome: 'rejected', text: 'Rate limited' } })
       this.logSkip(r, 'Skipped: rate limited')

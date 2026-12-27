@@ -109,19 +109,20 @@ test('start: stop function clears the timer; google composes both starts', () =>
   } finally { t.cleanup() }
 })
 
-test('poller: the position does not move past mail whose event was dropped, and is retried next poll (A13)', async () => {
+test('poller: mail whose event was dropped is kept for its routine, and is retried next poll (A13)', async () => {
   const t = setup(Array.from({ length: 5 }, () => [text('q')]))
   try {
-    t.watch()
+    const r = t.watch()
     await pollGmail(t.ctx)
     history = { historyId: '120', history: [msg('a', 'Mom <mom@example.com>', 'Hello')] }
     t.ctx.settings.setHalted(true) // every event is dropped while halted
     assert.equal(await pollGmail(t.ctx), 1)
-    assert.equal(cursors(t.ctx).get('main')!.historyId, '100')
+    assert.deepEqual(cursors(t.ctx).get('main'), { id: 'main', historyId: '120', behind: { [r.id]: ['a'] } })
     t.ctx.settings.setHalted(false)
     assert.equal(await pollGmail(t.ctx), 1)
-    assert.equal(cursors(t.ctx).get('main')!.historyId, '120')
+    assert.deepEqual(cursors(t.ctx).get('main'), { id: 'main', historyId: '120' })
     await waitFor(() => t.ctx.scheduler.list()[0]!.lastResult !== null)
+    assert.match(JSON.stringify(t.claude.calls[0]!.messages), /Hello/)
   } finally { t.cleanup() }
 })
 

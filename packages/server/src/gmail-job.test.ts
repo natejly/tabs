@@ -7,7 +7,8 @@ import { prefs } from './plugins/google/accounts.js'
 import { cursors, gmailJob, MAX_PER_POLL, pollGmail, POLL_MS } from './plugins/google/gmail-trigger.js'
 import { startJobs } from './plugins/jobs.js'
 import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
-import { MAX_RUNS_PER_HOUR, Triggers } from './plugins/routines/triggers.js'
+import { listRuns } from './plugins/routines/runs.js'
+import { MAX_RUNS_PER_HOUR, PENDING_MAX, Triggers } from './plugins/routines/triggers.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 
 const real = net.fetch
@@ -79,12 +80,12 @@ test('an aborted signal stops before polling the next account (no fetch, no curs
 
 const MIN = 60_000, HOUR = 60, DAY = 24 * HOUR // the last two in minutes, as `minute` counts
 type Mail = { id: string; labels?: string[]; account?: string }
-/** A mailbox per account and a clock the test moves. `until(model)`: how long that model's plan is out. `told`: per routine, the mail each of its runs was told of. */
+/** A mailbox per account and a clock the test moves. `until(model)`: how long that model's plan is out. `told`: per routine, the mail each of its runs was told of. `box.read` is called as a mail is fetched. */
 const inbox = (until: (model: string) => number) => {
   const m = makeCtx(Object.assign(new FakeClaude([]), { limitedUntil: until })), { ctx } = m
   const T0 = Math.floor(Date.now() / MIN) * MIN
   const mail: Mail[] = []
-  const box = { expired: -1, fails: 0 }
+  const box = { expired: -1, fails: 0, read: (_id: string): void => {} }
   net.fetch = async (input, init) => {
     const u = new URL(String(input)), json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     const account = new Headers(init?.headers).get('authorization')!.replace('Bearer tok-', '')
@@ -95,6 +96,7 @@ const inbox = (until: (model: string) => number) => {
       return json({ historyId: String(mail.length), history: mail.slice(from).filter((x) => (x.account ?? 'main') === account).map((x) => ({ messagesAdded: [{ message: { id: x.id, labelIds: x.labels ?? ['INBOX'] } }] })) })
     }
     const id = u.pathname.split('/').at(-1)!
+    box.read(id)
     return json({ id, threadId: id, labelIds: mail.find((x) => x.id === id)!.labels ?? ['INBOX'], snippet: `The text of ${id}. `.repeat(20), payload: { headers: [{ name: 'From', value: `Sam <${id}@example.com>` }, { name: 'Subject', value: `Subject ${id}` }] } })
   }
   const main = ctx.agents.ensureMain().id
@@ -111,10 +113,10 @@ const inbox = (until: (model: string) => number) => {
   }) as never
   const routine = (name = 'Mail', key?: string, agentId = main) => ctx.scheduler.create(agentId, { name, prompt: 'answer it', trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail', ...(key ? { key } : {}) } })
   const idle = () => waitFor(() => ctx.scheduler.list().every((r) => !ctx.triggers.busy(r.id)))
-  const minute = async (k: number) => {
+  const minute = async (k: number, signal = new AbortController().signal) => {
     ctx.triggers.now = () => T0 + k * MIN
     ctx.triggers.tickOnce()
-    await gmailJob.run(ctx, new AbortController().signal)
+    await gmailJob.run(ctx, signal)
     await idle()
   }
   const minutes = async (from: number, n: number) => { for (let i = 0; i < n; i++) await minute(from + i) }
@@ -210,7 +212,7 @@ test('a routine that can take no more mail during the outage holds back no other
       assert.deepEqual(sorted(t.told.Important), [...upTo(41, 21), 'm47']) // what it catches up on is its own mail only
     } finally { t.cleanup() }
   })
-  await tt.test('its place expires at Google: it goes on from now, and the others lose nothing', async () => {
+  for (const expired of [HELD_MAX, 25]) await tt.test(`Google forgets the position ${expired === 25 ? 'of the account' : 'where it had to stop'}: it still gets all of its mail, and the others lose nothing`, async () => {
     let until = 0
     const t = inbox((model) => (/haiku/.test(model) ? 0 : until))
     try {
@@ -220,11 +222,13 @@ test('a routine that can take no more mail during the outage holds back no other
       await t.minute(0)
       until = Date.now() + DAY * MIN
       await t.arrive(1, 1, 25)
-      t.box.expired = HELD_MAX
+      t.box.expired = expired
       until = 0
-      await t.minutes(reset, 5)
-      await t.arrive(reset + 5, 26, 1)
-      assert.deepEqual(sorted(t.told.Limited), [...upTo(HELD_MAX), 'm26'])
+      await t.minute(reset)
+      if (expired === 25) t.box.expired = -1 // a new position, from now
+      await t.minutes(reset + 1, 5)
+      await t.arrive(reset + 6, 26, 1)
+      assert.deepEqual(sorted(t.told.Limited), upTo(26))
       assert.deepEqual(sorted(t.told.Free), upTo(26))
     } finally { t.cleanup() }
   })
@@ -247,6 +251,205 @@ test('a long outage: mail beyond the hourly limit of runs waits for the next hou
     await t.minutes(reset + HOUR, 15)
     assert.deepEqual(sorted(t.told.Mail), upTo(count))
   } finally { t.cleanup() }
+})
+
+test('more mail than the hourly limit of runs, with no outage: what is over it waits for room, it is not dropped', async (tt) => {
+  const routineRows = (t: ReturnType<typeof inbox>, id: string) => listRuns(t.ctx, id).filter((x) => x.status === 'skipped').map((x) => x.summary)
+  await tt.test('one mail a minute', async () => {
+    const t = inbox(() => 0)
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      for (let k = 1; k <= 45; k++) { t.mail.push({ id: `m${k}` }); await t.minute(k) }
+      assert.deepEqual(t.told.Mail, upTo(MAX_RUNS_PER_HOUR).map((id) => [id]))
+      await t.minutes(46, 25)
+      assert.deepEqual(sorted(t.told.Mail), upTo(45))
+      assert.deepEqual([routineRows(t, r.id), holdOf(t.ctx, r.id), t.ctx.inbox.list()], [[], undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the last run of the hour fails on the network: its retry waits for room', async () => {
+    const t = inbox(() => 0)
+    try {
+      t.ctx.triggers.retryMs = 1
+      const r = t.routine()
+      await t.minute(0)
+      for (let k = 1; k <= MAX_RUNS_PER_HOUR; k++) {
+        if (k === MAX_RUNS_PER_HOUR) t.box.fails = 1
+        t.mail.push({ id: `m${k}` })
+        await t.minute(k)
+      }
+      const last = `m${MAX_RUNS_PER_HOUR}`
+      assert.equal(t.told.Mail!.length, MAX_RUNS_PER_HOUR)
+      assert.equal(holdOf(t.ctx, r.id)!.events.length, 1)
+      await t.minutes(MAX_RUNS_PER_HOUR + 1, 32)
+      assert.deepEqual(t.told.Mail!.slice(MAX_RUNS_PER_HOUR - 1), [[last], [last]])
+      assert.deepEqual([routineRows(t, r.id), holdOf(t.ctx, r.id), t.ctx.inbox.list()], [[], undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the last run of the hour starts while mail in the queue is looked up again', async () => {
+    const t = inbox(() => 0), { ctx } = t, google = ctx.plugins.get('google')!, was = google.eventsNow
+    let end!: () => void, looked!: () => void
+    const long = new Promise<void>((res) => { end = res }), look = new Promise<void>((res) => { looked = res })
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      let k = 1
+      for (; k <= MAX_RUNS_PER_HOUR - 2; k++) { t.mail.push({ id: `m${k}` }); await t.minute(k) }
+      const run = ctx.loop.runIsolated
+      ctx.loop.runIsolated = (async (o: never) => { ctx.loop.runIsolated = run; await long; return run(o) }) as never
+      t.mail.push({ id: `m${k}` })
+      const busy = t.minute(k++)
+      await waitFor(() => ctx.triggers.busy(r.id))
+      t.mail.push({ id: `m${k}` })
+      await gmailJob.run(ctx, new AbortController().signal) // queued behind it
+      let asked = 0
+      google.eventsNow = async () => { asked++; await look; return {} }
+      end()
+      await busy
+      await waitFor(() => asked === 1)
+      t.mail.push({ id: `m${++k}` })
+      await t.minute(k)
+      assert.equal(t.told.Mail!.length, MAX_RUNS_PER_HOUR)
+      looked()
+      await t.minutes(k + 1, 35)
+      assert.deepEqual(sorted(t.told.Mail), upTo(k))
+      assert.deepEqual([routineRows(t, r.id), holdOf(ctx, r.id)], [[], undefined])
+    } finally { end(); looked(); google.eventsNow = was; t.cleanup() }
+  })
+})
+
+test('a routine that could not take its mail is refused again while it catches up: nothing counts as told', async (tt) => {
+  await tt.test('its Bot has no computer time left', async () => {
+    const t = inbox(() => 0)
+    try {
+      t.routine()
+      await t.minute(0)
+      t.ctx.usage.pause(t.main)
+      const k = await t.arrive(1, 1, 45)
+      assert.deepEqual(t.told, {})
+      t.ctx.usage.clearPauses()
+      await t.minutes(k, 6)
+      assert.deepEqual(t.told.Mail, [upTo(10), upTo(20, 11), upTo(30, 21), upTo(40, 31), upTo(45, 41)])
+    } finally { t.cleanup() }
+  })
+  await tt.test('its queue is full behind a long run', async () => {
+    const t = inbox(() => 0), { ctx } = t, run = ctx.loop.runIsolated
+    let end!: () => void
+    const long = new Promise<void>((res) => { end = res })
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      ctx.loop.runIsolated = (async (o: never) => { ctx.loop.runIsolated = run; await long; return run(o) }) as never
+      for (let i = 1; i <= 28; i++) { t.mail.push({ id: `m${i}` }); await gmailJob.run(ctx, new AbortController().signal) }
+      assert.equal(holdOf(ctx, r.id)!.events.length, 1 + PENDING_MAX)
+      end()
+      await t.idle()
+      await t.minutes(1, 6)
+      assert.deepEqual(sorted(t.told.Mail), upTo(28))
+    } finally { end(); t.cleanup() }
+  })
+})
+
+test('a pause keeps the mail a routine still had to catch up on; what comes during the pause is not for it', async (tt) => {
+  for (const alone of [true, false]) await tt.test(`the owner pauses it during the outage${alone ? '' : ', and another routine keeps that account polled'}`, async () => {
+    let until = 0
+    const t = inbox((model) => (/haiku/.test(model) ? 0 : until)), { ctx } = t
+    try {
+      const r = t.routine()
+      if (!alone) t.routine('Free', undefined, ctx.agents.create({ name: 'Other', plugins: ['core', 'google'], model: 'claude-haiku-4-5' }).id)
+      await t.minute(0)
+      until = Date.now() + DAY * MIN
+      let k = await t.arrive(1, 1, 45)
+      for (const from of [46, 49]) { // twice
+        ctx.scheduler.update(r.id, { paused: true })
+        k = await t.arrive(k, from, 2)
+        ctx.scheduler.update(r.id, { paused: false })
+        await t.minute(k++)
+        k = await t.arrive(k, from + 2, 1)
+      }
+      until = 0
+      await t.minutes(reset, 10)
+      assert.deepEqual(sorted(t.told.Mail), [...upTo(45), 'm48', 'm51'])
+      if (!alone) assert.deepEqual(sorted(t.told.Free), upTo(51))
+      assert.deepEqual(cursors(ctx).get('main'), { id: 'main', historyId: '51' })
+    } finally { t.cleanup() }
+  })
+  await tt.test('errors pause it while it catches up, and "Run now" turns it back on', async () => {
+    let until = 0
+    const t = inbox(() => until), { ctx } = t, run = ctx.loop.runIsolated
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      until = Date.now() + DAY * MIN
+      await t.arrive(1, 1, 100)
+      until = 0
+      ctx.loop.runIsolated = (async () => { throw new Error('the tool broke') }) as never
+      await t.minutes(reset, 12)
+      assert.equal(ctx.scheduler.get(r.id)!.state, 'paused')
+      const left = cursors(ctx).get('main')!.behind![r.id]!
+      assert.ok(left.length > 0 && left.at(-1) === 'm100')
+      ctx.loop.runIsolated = run
+      await ctx.inbox.act(`routine-fail:${r.id}:failed`, 'run', { owner: true })
+      await t.idle()
+      await t.minutes(reset + 12, 12)
+      assert.equal(ctx.scheduler.get(r.id)!.state, 'active')
+      assert.deepEqual(sorted(t.told.Mail).slice(-left.length), left)
+      assert.equal(new Set(t.told.Mail!.flat()).size, t.told.Mail!.flat().length)
+    } finally { t.cleanup() }
+  })
+  await tt.test('one that is deleted, or no longer waits for this account, leaves nothing behind', async () => {
+    const t = inbox(() => 0), { ctx } = t
+    try {
+      t.connect('work')
+      const gone = t.routine('Gone'), moved = t.routine('Moved')
+      await t.minute(0)
+      ctx.usage.pause(t.main)
+      await t.arrive(1, 1, 2)
+      for (const r of [gone, moved]) ctx.scheduler.update(r.id, { paused: true })
+      await t.minute(10)
+      assert.deepEqual(cursors(ctx).get('main'), { id: 'main', behind: { [gone.id]: ['m1', 'm2'], [moved.id]: ['m1', 'm2'] } })
+      ctx.scheduler.remove(gone.id)
+      ctx.scheduler.update(moved.id, { trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail', key: '@work' } })
+      await t.minute(11)
+      assert.deepEqual(cursors(ctx).list(), [])
+    } finally { t.cleanup() }
+  })
+})
+
+test('Stop all while a poll reads mail: that mail is told once the routine is back on', async (tt) => {
+  // `signal`: the job is aborted and the routine still on, as when the app closes.
+  for (const how of ['Stop all', 'signal'] as const) for (const late of [false, true]) await tt.test(`${late ? 'catching up' : 'new mail'} (${how})`, async () => {
+    let until = 0
+    const t = inbox(() => until), { ctx } = t, count = late ? 45 : 3
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      if (late) {
+        until = Date.now() + DAY * MIN
+        await t.arrive(1, 1, count)
+        until = 0
+      } else t.mail.push(...upTo(count).map((id) => ({ id })))
+      const ac = new AbortController(), at = late ? 'm25' : 'm2'
+      let stopped = false
+      t.box.read = (id) => {
+        if (id !== at || stopped) return
+        stopped = true
+        if (how === 'signal') return ac.abort()
+        ctx.settings.setHalted(true)
+        ctx.scheduler.update(r.id, { paused: true, pausedBy: 'halt' })
+      }
+      let k = reset
+      while (!stopped) await t.minute(k++, ac.signal)
+      assert.ok(!t.told.Mail?.flat().includes(at))
+      if (how === 'Stop all') {
+        ctx.settings.setHalted(false)
+        await t.minutes(k, 2) // the app asks which routines to turn back on
+        ctx.scheduler.update(r.id, { paused: false })
+      }
+      await t.minutes(k + 2, 8)
+      assert.deepEqual(sorted(t.told.Mail), upTo(count))
+    } finally { t.cleanup() }
+  })
 })
 
 test('mail that waited is not told once its account is taken from the Bot: a card has it, and "Run now" is the owner\'s yes', async (tt) => {
