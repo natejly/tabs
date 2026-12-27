@@ -1,6 +1,5 @@
-import { expect, stubApi, test } from '../fixtures'
-import type { Locator } from '@playwright/test'
-import { openStagePanel } from '../stage'
+import { expect, expectInside, stubApi, test } from '../fixtures'
+import { PANEL } from '../stage'
 
 // Stopping a background command in a Bot's computer: the row stays until the computer confirms, and says so while it waits.
 // /api/tasks is stubbed (no container runs here); the real stop is covered by server/src/jobs.test.ts. STOP_SHOTS=<dir> saves screenshots.
@@ -13,35 +12,39 @@ test('a job being stopped reads Stopping until its computer confirms, and says w
     if (method === 'POST') { stops++; return { json: { cancelled: true } } }
     return { json: [{ id: 'job1', agentId, kind: 'shell', title: 'npm run dev', status: 'running', where: 'box', pid: 4242, startedAt: now - 90_000, ...state }] }
   })
-  const open = async (s: typeof state, panel: 'Details' | 'Computer'): Promise<Locator> => {
+  const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png` }) }
+  const card = page.locator(PANEL).getByRole('region', { name: 'Details', exact: true }).locator('.session-card').filter({ hasText: 'npm run dev' })
+  const row = page.locator(PANEL).getByRole('region', { name: 'Computer', exact: true }).locator('.pane-tile').filter({ hasText: 'npm run dev' })
+  const cancel = row.getByRole('button', { name: 'Cancel' })
+  /** Loads the app with the job in state `s`, reads its card in Details, then opens the Computer panel from it. */
+  const open = async (s: typeof state, word: string | null) => {
     state = s
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.locator(`.rail [data-id="${agentId}"]`).click()
-    return (await openStagePanel(page, panel)).locator('.session-card, .pane-tile').filter({ hasText: 'npm run dev' })
+    if (!(await card.isVisible())) await page.keyboard.press('ControlOrMeta+Shift+i')
+    if (word) await expect(card).toContainText(word)
+    await expect(card.getByRole('img', { name: 'Running' })).toHaveCount(word ? 0 : 1)
+    await shot(`details-${word ?? 'Running'}`)
+    await card.click()
+    await expect(row).toContainText(word ?? 'Running')
+    await row.scrollIntoViewIfNeeded()
+    await shot(`computer-${word ?? 'Running'}`)
+    await expectInside(cancel, row, 'the button is inside the card, not cut off')
   }
-  const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png` }) }
 
-  const card = await open({ stoppingAt: now }, 'Details')
-  await expect(card).toContainText('Stopping')
-  await expect(card.getByRole('img', { name: 'Running' })).toHaveCount(0)
-  await shot('details')
-
-  const row = await open({}, 'Computer'), cancel = row.getByRole('button', { name: 'Cancel' })
-  await expect(row).toContainText('Running')
+  await open({}, null)
   await cancel.click()
   await expect.poll(() => stops).toBe(1)
 
-  await open({ stoppingAt: now }, 'Computer')
-  await expect(row).toContainText('Stopping')
+  await open({ stoppingAt: now }, 'Stopping')
   await expect(cancel).toHaveAttribute('aria-busy', 'true')
   await cancel.click({ force: true })
-  await shot('stopping')
 
-  await open({ stoppingAt: now, stopFailedAt: now }, 'Computer')
+  await open({ stoppingAt: now, stopFailedAt: now }, 'May still be running')
   expect(stops, 'a stop under way is not asked for again').toBe(1)
-  await expect(row).toContainText('May still be running')
-  await shot('stuck')
+  await row.hover()
+  await expect(row.getByText('May still be running')).toBeVisible()
   await cancel.click()
   await expect.poll(() => stops).toBe(2)
 })
