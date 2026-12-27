@@ -63,7 +63,7 @@ Built against the current server (#1289-#1294). Compile-checked and Kit-tested o
 Also fixed: the Settings list test now includes the Backends page (#1294).
 
 Gaps:
-- Machine rename (`PUT /api/devices/:id/name`) and per-machine "Commands on" are in the Kit API but have no screen.
+- Per-machine "Commands on" is in the Kit API but has no screen. (Rename is in Settings > Devices, on a phone with full control.)
 - Quick compose takes photos only; documents need the chat composer. There is no "new chat" API: a chat is a Bot.
 - Session detail is status plus terminal; no transcript, diff or per-call approval card view (approve those through Needs you). Sessions on another machine have no terminal and no git views (server answers 409).
 - Missions: no plan editor or step review UI on the phone; use the crew chat cards.
