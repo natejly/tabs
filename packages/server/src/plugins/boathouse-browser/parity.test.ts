@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FILE_NOTE } from '../computer/pagemap.js'
 import { controlFor, ownerInput, take } from './control.js'
 import { filesDir } from '../files/paths.js'
 import { createFile } from '../files/tools.js'
@@ -168,6 +169,20 @@ test('upload never reads the home folder: a real file in each protected place, n
   createFile(ctx, bot, 'Library/Cookies/token.txt', 'library text', 'owner')
   assert.match(await act({ action: 'upload', ...ref, text: 'Library/Cookies/token.txt' }), /^Put "token.txt"/)
   assert.equal(readFileSync(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files[0], 'utf8'), 'library text')
+})
+
+test('what the screen tells a Bot about a file field works here: upload takes the name it gives, not the one it warns about, and a sent file once it is copied', async () => {
+  const { c, ctx, act } = setup()
+  const library = filesDir(ctx.cfg.dataRoot, { id: bot, shared: false }), sent = join(library, '.attachments/a1/sent.pdf')
+  const [, right, wrong] = /path inside ~\/files, like (\S+) \(not (\S+)\)/.exec(FILE_NOTE)!
+  mkdirSync(dirname(sent), { recursive: true })
+  for (const f of [join(library, right), sent]) writeFileSync(f, '%PDF-1.4') // as the shell on the Bot's computer leaves them: on disk, no tool call
+  assert.match(await act({ action: 'upload', ...ref, text: right }), /^Put "resume.pdf"/)
+  await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: wrong }), /absolute path/)
+  await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: '.attachments/a1/sent.pdf' }), /start with a dot/)
+  assert.match(FILE_NOTE, /~\/files\/\.attachments: copy it into ~\/files first/)
+  copyFileSync(sent, join(library, 'sent.pdf'))
+  assert.match(await act({ action: 'upload', ...ref, text: 'sent.pdf' }), /^Put "sent.pdf"/)
 })
 
 test('upload is refused on an owner tab, before any card, and no other action of the five works there either', async () => {

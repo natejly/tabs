@@ -400,6 +400,7 @@ test('a page with a file field: every look says where files go in, and those wor
   assert.match(await tool.run({ action: 'done', evidence: 'Apply' }, s.c) as string, /^Confirmed/)
   for (const t of [FILE_NOTE, tool.description]) assert.match(t, /boathouse_browser and (use )?its upload action/)
   assert.match(tool.description, /Save as and Save as PDF do not work there, so use the page's own download/)
+  assert.match(tool.description, /A PDF you filled in or drew on there cannot be saved with your changes: change the file from box_shell/)
 })
 
 test('a page with a file field and nothing to number: the browser window is still listed, as on any page without a map', async () => {

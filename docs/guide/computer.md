@@ -10,7 +10,7 @@ A computer starts only when you say so: write something like "start the VM" or "
 2. Turn computers on for the Bot (**Settings > Connections**, or the Bot's **Computer** tab in Bot settings) and start it. The image is built once, in the app or with `pnpm box:build`.
 3. Open **Computer** on the New tab, or type `/screen`, to watch. **Take over** gives you the mouse and keyboard and pauses the Bot.
 
-The browser on that screen opens no file windows, also while you have control. You cannot attach a file there, and **Save page as** and **Save as PDF** do nothing. A page's own download button still works and saves to `/tmp/downloads` on the Bot's computer. To put a file into a page, ask the Bot in its chat: it uploads one of its own files through its browser tab and asks you first.
+The browser on that screen opens no file windows, also while you have control. You cannot attach a file there, and **Save page as** and **Save as PDF** do nothing. A page's own download button still works and saves to `/tmp/downloads` on the Bot's computer. The exception is a PDF you filled in or drew on in the browser: the download menu's **With your changes** does nothing, and **Without your changes** saves the original. To put a file into a page, ask the Bot in its chat: it uploads one of its own files through its browser tab and asks you first.
 
 To hand a Bot a whole task on its screen, turn on **Settings > Labs > Screen agent** and type `/screenagent` and the task in its chat. Every click and key still goes through the Bot's approvals.
 

@@ -52,7 +52,7 @@ export interface FrameCapture {
   hostBackendId?: number
 }
 /** Follows the map of a page with a file field: clicking one opens nothing (the managed policy in docker.ts), so say where files go in. */
-export const FILE_NOTE = 'This page has a file field. No file dialog opens in this browser: to attach a file, put it in ~/files, open the page with boathouse_browser and use its upload action.'
+export const FILE_NOTE = 'This page has a file field. No file dialog opens in this browser: to attach a file, open the page with boathouse_browser and use its upload action, naming the file by its path inside ~/files, like resume.pdf (not ~/files/resume.pdf). A file the owner sent is in ~/files/.attachments: copy it into ~/files first.'
 export interface MappedEl { n: number; role: string; name: string; bbox: [number, number, number, number] }
 
 const S = (strings: string[], i: number | undefined): string => (i === undefined || i < 0 || !Number.isInteger(i) || i >= strings.length ? '' : strings[i] ?? '')
