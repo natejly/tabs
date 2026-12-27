@@ -2762,7 +2762,7 @@
   "On at {address}.": "On at {address}.",
   "On each Bot › {tab}": "On each Bot › {tab}",
   "On for the whole app": "On for the whole app",
-  "On the other computer, open Settings > Serving > Add a computer. Paste its link here, or type its address and code.": "On the other computer, open Settings > Serving > Add a computer. Paste its link here, or type its address and code.",
+  "On the other computer, open Settings > Serving, turn on Let other computers use this server, then press Add a computer. Paste its link here, or type its address and code.": "On the other computer, open Settings > Serving, turn on Let other computers use this server, then press Add a computer. Paste its link here, or type its address and code.",
   "On this Mac": "On this Mac",
   "On this Mac, {v0}": "On this Mac, {v0}",
   "On this computer": "On this computer",

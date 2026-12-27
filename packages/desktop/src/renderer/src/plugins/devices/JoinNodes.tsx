@@ -42,6 +42,7 @@ export function AddPhoneDialog({ onClose, children }: { onClose(): void; childre
   }, [bundle, paired])
   const now = useNow(1000, !!bundle?.link)
   const left = bundle?.link ? Math.max(0, Math.ceil((bundle.expiresAt - now) / 1000)) : 0
+  const instead = children && <div><Button size="sm" onClick={() => setTyping(true)}>{t('Enter a code instead')}</Button></div>
   const footer = paired
     ? <><Button disabled={busy} loading={busy} onClick={mint}>{t('Add another phone')}</Button><Button variant="primary" onClick={onClose}>{t('Done')}</Button></>
     : bundle?.link ? <><Button variant="ghost" onClick={onClose}>{t('Close')}</Button><Button variant={left > 0 || typing ? 'secondary' : 'primary'} disabled={busy} loading={busy} onClick={mint}>{typing ? t('Show the QR code') : t('New code')}</Button></>
@@ -55,11 +56,16 @@ export function AddPhoneDialog({ onClose, children }: { onClose(): void; childre
           {bundle?.link && !typing && (left > 0 ? (
             <>
               <p className="hint">{t('In the Tabs app on your phone, choose Scan the QR code. Tailscale has to be on there too.')}</p>
-              {qr && <img src={qr.src} width={qr.size} height={qr.size} alt={t('Join QR code')} />}
-              <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for your phone…')}</div>
-              <span className="hint tnum">{t('Works once · expires in {v0}', { v0: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}</span>
+              <div className="row gap-4 wrap">
+                {qr && <img src={qr.src} width={qr.size} height={qr.size} alt={t('Join QR code')} />}
+                <div className="stack gap">
+                  <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for your phone…')}</div>
+                  <span className="hint tnum">{t('Works once · expires in {v0}', { v0: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}</span>
+                  {instead}
+                </div>
+              </div>
             </>
-          ) : <Banner kind="warn">{t('This code expired before a phone used it. Get a new code.')}</Banner>)}
+          ) : <><Banner kind="warn">{t('This code expired before a phone used it. Get a new code.')}</Banner>{instead}</>)}
           {bundle?.link && !typing && (
             <ul className="plain">
               {bundle.included.map((n) => <li key={n.url}><span className="badge ok">{t('Included')}</span> {n.name} <span className="hint mono">{hostOf(n.url)}</span></li>)}
@@ -67,7 +73,7 @@ export function AddPhoneDialog({ onClose, children }: { onClose(): void; childre
             </ul>
           )}
           {children && (bundle?.link
-            ? typing ? children(mint, true) : <div><Button size="sm" variant="ghost" onClick={() => setTyping(true)}>{t('Enter a code instead')}</Button></div>
+            ? typing && children(mint, true)
             : (bundle || err) && children(mint, false))}
         </>}
       </div>

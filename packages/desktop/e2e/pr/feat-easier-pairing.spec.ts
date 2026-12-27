@@ -72,7 +72,7 @@ test('Add a phone: the QR code on screen scans, pairs a phone, and the dialog sa
   await expect(dlg.getByRole('img', { name: 'Join QR code' })).toBeVisible()
   const next = codeIn((await scan(dlg))!)
   expect(next.code).not.toBe(node.code)
-  await dlg.getByRole('button', { name: 'Close' }).click()
+  await dlg.getByRole('button', { name: 'Close' }).last().click()
 })
 
 test('Add a phone: a code to type takes the QR code\'s place, because it ends it', async ({ page, env }) => {
@@ -82,6 +82,7 @@ test('Add a phone: a code to type takes the QR code\'s place, because it ends it
   const dlg = await addPhone(page)
   await expect(dlg.getByRole('img', { name: 'Join QR code' })).toBeVisible()
   const scanned = codeIn((await scan(dlg))!)
+  await expect(dlg.getByRole('button', { name: 'Enter a code instead' })).toBeInViewport({ ratio: 1 }) // not below the fold of a 600px window
   await dlg.getByRole('button', { name: 'Enter a code instead' }).click()
   const code = dlg.getByText(/^\d{6}$/)
   await expect(code).toBeVisible() // no second button to press
@@ -115,6 +116,7 @@ test('Pair another computer: one box takes the link, the terminal command or an 
   await expect(code).toHaveCount(0) // the link has its own
   await dlg.getByRole('button', { name: 'Join', exact: true }).click()
   await expect(dlg.getByText('Joined')).toBeVisible()
+  await expect(dlg.getByRole('button', { name: 'Join', exact: true })).toBeDisabled() // its code is used up
   expect(await calls(env.app, 'desktop:joinNodes')).toEqual(['boathouse://join?v=1&n=abc'])
   await page.screenshot({ path: shotPath('easier-pairing', `${size.width}-${theme}-joined.png`) })
   await dlg.getByRole('button', { name: 'Pair both ways with studio' }).click()

@@ -255,7 +255,8 @@ export function PairWithHome({ at = '' }: { at?: string }) {
   const [joined, setJoined] = useState<JoinResult[] | null>(null)
   const codeRef = useRef<HTMLInputElement>(null)
   const given = pairInput(url), link = 'link' in given ? given.link : null
-  const ready = !!url.trim() && (!!link || code.length === 6 || code.length === 8)
+  const done = msg?.kind === 'ok' || !!joined?.some((r) => r.ok) // the code is used up: pressing again could only fail
+  const ready = !done && !!url.trim() && (!!link || code.length === 6 || code.length === 8)
   const take = (v: string) => {
     const g = pairInput(v)
     setMsg(null); setJoined(null)
@@ -279,9 +280,9 @@ export function PairWithHome({ at = '' }: { at?: string }) {
   const error = msg?.kind === 'error' ? msg.text : undefined
   return (
     <div className="stack gap">
-      <p className="hint">{t('On the other computer, open Settings > Serving > Add a computer. Paste its link here, or type its address and code.')}</p>
+      <p className="hint">{t('On the other computer, open Settings > Serving, turn on Let other computers use this server, then press Add a computer. Paste its link here, or type its address and code.')}</p>
       <Field label={t('Its address or link')} error={link ? error : undefined}>{(id) => <input id={id} value={url} placeholder={t('http://100.x.y.z:4000 or https://…')} autoComplete="off" spellCheck={false} onKeyDown={enter} onChange={(e) => take(e.target.value)} />}</Field>
-      {!link && <Field label={t('Pairing code')} error={error}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" autoComplete="off" placeholder="12345678" onKeyDown={enter} onChange={(e) => setCode(codeDigits(e.target.value))} />}</Field>}
+      {!link && <Field label={t('Pairing code')} error={error}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" autoComplete="off" placeholder="12345678" onKeyDown={enter} onChange={(e) => { setMsg(null); setCode(codeDigits(e.target.value)) }} />}</Field>}
       {msg?.kind === 'ok' && <span className="hint" role="status">{msg.text}</span>}
       {joined && <JoinResults results={joined} {...(window.desktop.pairBack ? { onBack: pairBackAndTell } : {})} />}
       <div className="row gap end">
