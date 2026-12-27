@@ -1,0 +1,5 @@
+.botfile { gap: var(--s-4); }
+.botfile p { margin: 0; }
+.botfile-text { max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
+.botfile fieldset { gap: var(--s-2); }
+.botfile fieldset .append-preview { margin-left: var(--s-6); }

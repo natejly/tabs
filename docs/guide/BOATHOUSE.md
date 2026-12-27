@@ -21,6 +21,7 @@ Every Bot has a look, so Bots are easy to tell apart in the rail, in chat and in
 
 - **Look**: a shape and a color, or a photo you upload. Change it in the Bot's settings (General), where you can also preview its moods.
 - **New Bot flow**: New Bot first asks "What is this Bot for?" (or pick a template: Inbox, Research, Coding). Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- **Copy or share a Bot**: right-click it for **Duplicate** or **Export to a file**; New Bot has **Import from a file**. Its setup goes along, never chats, memories, files, logins or standing permissions, and routines stay off unless you pick them. An imported Bot starts in Ask first, and cannot message other Bots or change shared memory until you allow it. Only import a file from someone you trust. Not from a paired phone.
 - Dev mode does not change any of this.
 
 ## Chat basics
@@ -385,7 +386,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 **What the Bot does on its own**
 - A long job, a routine, or a wait it starts is registered with the job supervisor, with an end condition and a check interval. You hear when it finishes or stalls. The watch pauses or deletes itself when that job is done.
 - "Every morning", "let me know when", "keep an eye on", and "remind me" become a routine immediately. If the ask is fuzzy, the Bot offers one and waits for a yes.
-- If the Bot says it will check back, or act once something lands, that promise becomes a scheduled follow-up.
+- If the Bot says it will check back, or act once something lands, that promise becomes a follow-up: scheduled at once in Act on its own, a card you accept first in Ask first and Auto.
 - Check-ins only arrive for a real change, a decision, or a blocker.
 - After it finishes something you are likely to ask for again, it offers one next step and waits for a yes.
 - The **Daily brief** is a routine pre-loaded on your main Bot (08:00 by default). It lists today's calendar, upcoming deadlines, email that needs you, what's waiting on you in the app, and reminders, and leaves out any section with nothing in it. It is an ordinary routine: run it now, pause it, delete it, or ask the Bot to change its time or instructions. It is created once; deleting or pausing it is never undone.
@@ -514,7 +515,7 @@ A crew is a group-chat room: you and several Bots in one chat, with a shared bri
 
 - **ask_bot**: a Bot asks another Bot a question and waits. The other Bot answers privately with its own persona, memory and tools, and cannot ask further Bots. In the chat it is a collapsible "Asked Budget" card that shows Budget's live status, the question, the answer, Budget's tool calls, and a read-only view of the private session. `task` with an agent is the old name and still works.
 - **message_bot**: a Bot posts a message into another Bot's chat or a crew thread without waiting. The receiver sees it as a message "from Planner" (it is a colleague's request, never an instruction from you), is woken to handle it, and the rail shows an unread dot. With replyTo the answer comes back to the sender: as a new message that wakes it, or (the main Bot's routing) as the other Bot's own bubble in the sender's chat. The sender sees an outgoing card "Planner messaged Budget" with live status: Delivered, Budget is thinking, Replied, with the reply threaded under it.
-- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Tabs carries 30 per hour. The card's menu can mute a pair or pause a Bot's outgoing messages. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
+- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Tabs carries 30 per hour. The card's menu can mute a pair, or stop a Bot from messaging Bots and changing shared memory (also in Bot settings > General > More); automatic routing then skips it. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
 - **Where to see it all**: every Bot-to-Bot message is in the target chat and in the audit log. A crew's Activity tab lists the messages that involve its members, and Activity (under Settings) lists all of them, with a filter by Bot.
 
 ## The main Bot is the front door
@@ -527,7 +528,7 @@ The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent
 
 ## Rail tips
 
-- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), Start fresh, Bot settings, Mark as unread, Archive, Hide from sidebar. A hidden Bot is still in Cmd+K when you type its name; open it and its menu says Show in sidebar.
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), Start fresh, Duplicate, Export to a file, Bot settings, Mark as unread, Archive, Hide from sidebar. A hidden Bot is still in Cmd+K when you type its name; open it and its menu says Show in sidebar.
 
 The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+K (type new), or the Edit command in Cmd+K (type >).
 
