@@ -269,6 +269,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   onOnboardingComplete?(ctx: Ctx): void | Promise<void>
   /** The owner created a Bot (API or an accepted suggestion; not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
   onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
+  /**
+   * The owner duplicated `from` as `to`: carry over this plugin's own settings for that Bot (which accounts it may use, where it runs). Never a login, a grant, a chat or a memory.
+   * Runs before `to` can do anything. Sync; a throw undoes the copy, so a limit that could not be carried over never leaves the new Bot looser than the old one.
+   */
+  onAgentCopy?(ctx: Ctx, from: Agent, to: Agent): void
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */

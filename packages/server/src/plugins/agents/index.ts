@@ -7,6 +7,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
+import { botCopyRoutes } from './botcopy.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, patchExchange, pruneExchanges, setMuted } from './exchange.js'
 import { rawCtx } from '../../rawctx.js'
@@ -71,6 +72,7 @@ const agents: PluginManifest = {
   },
   routes: (app, ctx) => {
     botidRoutes(app, ctx)
+    botCopyRoutes(app, ctx)
     // Background tasks (the `task` tool's workers).
     app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
     app.get('/api/tasks/:id/log', (c) => {
@@ -110,6 +112,7 @@ const agents: PluginManifest = {
     if (!cancelAllTyped(req)) return undefined
     return cancelNotice(stopAllWorkers(ctx, agent.id))
   },
+  onAgentCopy: (ctx, from, to) => { for (const m of mutedPairs(ctx)) if (m.from === from.id) setMuted(ctx, to.id, m.to, true) }, // whom the owner stopped it from messaging
   start: watchIdentity,
   booted: backfillIdentity,
   outbound: [],

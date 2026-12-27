@@ -91,6 +91,7 @@ const boathouseBrowser: PluginManifest = {
     if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
     return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
   },
+  onAgentCopy: (ctx, from, to) => setOverride(ctx, to.id, overrideOf(ctx, from.id) ?? null), // where its browser runs; never its logins
   onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id); dropBotPrefs(ctx, id); dropAllPasswords(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
