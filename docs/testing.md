@@ -9,7 +9,7 @@ The full end-to-end suite is slow, so it no longer runs per PR.
 2. Add or update unit tests next to the code you changed (`foo.ts` -> `foo.test.ts`, or desktop's `src/test/foo*.test.ts`).
 3. Run `pnpm typecheck && pnpm test:scoped`.
 
-`pnpm test:scoped` (`scripts/test-scoped.mjs`) diffs against the merge base with `origin/build` (override with `SCOPED_BASE`), runs only the unit test files that changed or match a changed source file's name, then builds the desktop app and runs your `e2e/pr/` spec if it exists. `--dry-run` lists what it would run; `--no-e2e` skips Playwright.
+`pnpm test:scoped` (`scripts/test-scoped.mjs`) diffs against the merge base with `origin/build` (override with `SCOPED_BASE`), runs only the unit test files that changed or match a changed source file's name (a change to server code also runs the tests that hold a rule for all of it: `rawctx`, `routeclass` and the plugin `contract`), then builds the desktop app and runs your `e2e/pr/` spec if it exists. `--dry-run` lists what it would run; `--no-e2e` skips Playwright.
 
 Do not run `pnpm e2e` or `pnpm test:full` on a PR.
 
