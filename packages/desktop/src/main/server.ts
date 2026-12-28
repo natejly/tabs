@@ -8,8 +8,8 @@ import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from '.
 import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
-import { join } from 'node:path'
-import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir, startRoot } from './paths'
+import { dirname, join } from 'node:path'
+import { dataFile, dataRoot, forkPackaged, launchSpec, serverLog, startRoot } from './paths'
 import { sealedSpawn } from './spawnGuard'
 import { KEEPS_EXITING } from './windowLifecycleLogic'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
@@ -130,8 +130,8 @@ async function waitForOther(env: Record<string, string>): Promise<void> {
 function supervise(env: Record<string, string>): void {
   const started = Date.now()
   // Settled now: this start may be the one that opens another data folder, and what `dataRoot` says changes under it.
-  const opens = startRoot(), logFile = join(logsDir(opens), 'server.log')
-  const pidFiles = [...new Set([pidFile(), join(opens, 'server.pid')])] // both: it stays on the first when it cannot open the other
+  const opens = startRoot(), logFile = serverLog(opens), logs = dirname(logFile)
+  const pidFiles = [...new Set([dataRoot(), opens, dirname(logs)])].map((d) => join(d, 'server.pid')) // all of them: it stays on an earlier one when it cannot open the one it was to
   // The server runs for days and holds server.log open: cap it while it runs, not only at spawn.
   const cap = setInterval(() => rotateLogInPlace(logFile), 60_000)
   cap.unref()
@@ -148,7 +148,7 @@ function supervise(env: Record<string, string>): void {
   }
   let child: { kill(): unknown; pid?: number }
   if (app.isPackaged) {
-    const c = forkPackaged('server', [], env, logsDir(opens))
+    const c = forkPackaged('server', [], env, logs)
     c.on('exit', (code) => onExit(code, null))
     child = c
   } else {

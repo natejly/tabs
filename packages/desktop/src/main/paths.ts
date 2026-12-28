@@ -1,6 +1,6 @@
 import { holdsData, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot } from '@tabs/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
-import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
+import { closeSync, createWriteStream, mkdirSync, openSync, type WriteStream } from 'node:fs'
 import { redactLines, rotateLog } from './logic'
 import { join, resolve } from 'node:path'
 
@@ -23,6 +23,24 @@ export function logsDir(root = dataRoot()): string {
   const d = join(root, 'logs')
   mkdirSync(d, { recursive: true, mode: 0o700 })
   return d
+}
+
+/**
+ * The log of a server that is going to open `opens`: in that folder, or in the first earlier one that can be written to. A server that cannot write to its folder opens the earlier data instead,
+ * so what comes before it must not fail on that folder either. Throws when none of them will do, as for a data folder nothing was chosen in place of.
+ */
+export function serverLog(opens = startRoot()): string {
+  const root = dataRoot(), own = lastingRoot(root)
+  const earlier = isHomeFolder(own) ? [root, ...(readFolderChoice().before ?? []).filter(holdsData), own] : []
+  let first: unknown
+  for (const d of new Set([opens, ...earlier])) {
+    try {
+      const file = join(logsDir(d), 'server.log')
+      closeSync(openSync(file, 'a', 0o600))
+      return file
+    } catch (e) { first ??= e }
+  }
+  throw first
 }
 
 /** app path is packages/desktop in dev and in the built (unpackaged) app. */

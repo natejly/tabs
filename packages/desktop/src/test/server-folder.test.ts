@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -162,11 +162,13 @@ test('when the background service takes the folder after a crash, the app uses t
   assert.equal(serverExits().length, 1, 'only the crash itself is reported')
 })
 
+/** The folder the server that answers has open. */
+const used = async () => ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { dataRootId: string }).dataRootId
+const quit = async () => { desktop!.stopSpawnedServer(); await desktop!.serverGone(); assert.equal(await answers(port), false, 'gone means gone: the next launch cannot attach to it') }
+
 test('the app uses the folder its new server opened, also after that server crashes, and the earlier one when it could not be opened', { timeout: 150_000 }, async () => {
   const own = root = join(home, '.boathouse'), other = join(home, 'Restored')
-  const used = async () => ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { dataRootId: string }).dataRootId
   const ask = () => writeFileSync(join(home, FOLDER_FILE), JSON.stringify({ next: { root: other, seq: 0 } }))
-  const quit = async () => { desktop!.stopSpawnedServer(); await desktop!.serverGone(); assert.equal(await answers(port), false, 'gone means gone: the next launch cannot attach to it') }
   delete process.env.TABS_DATA_ROOT // as an installed app runs
   try {
     await (await openApp()).ensureServer()
@@ -195,4 +197,30 @@ test('the app uses the folder its new server opened, also after that server cras
     assert.match(readFolderChoice(home).failed!.why, /damaged/)
     await quit()
   } finally { for (const f of [other, join(home, FOLDER_FILE)]) rmSync(f, { recursive: true, force: true }) }
+})
+
+test('a folder that has become read-only does not keep the app from starting, whether it was only asked for or already in use', { timeout: 150_000, skip: process.getuid?.() === 0 && 'root can write to a read-only folder' }, async () => {
+  const own = root = join(home, '.boathouse'), other = join(home, 'Restored')
+  const readOnly = (on: boolean) => { for (const f of [other, ...readdirSync(other, { recursive: true, encoding: 'utf8' }).map((x) => join(other, x))]) chmodSync(f, !on ? 0o700 : statSync(f).isDirectory() ? 0o500 : 0o400) }
+  const log = () => readFileSync(join(own, 'logs/server.log'), 'utf8')
+  delete process.env.TABS_DATA_ROOT
+  try {
+    await (await openApp()).ensureServer()
+    await quit()
+    cpSync(own, other, { recursive: true, filter: (f) => !/server\.(lock|pid)|\/logs$/.test(f) }) // as a restore leaves it
+    for (const choice of [{ next: { root: other, seq: 0 } }, { root: other, before: [own] }]) {
+      if ('root' in choice) { mkdirSync(join(other, 'logs')); writeFileSync(join(other, 'logs/server.log'), '') } // it had its log there until now
+      writeFileSync(join(home, FOLDER_FILE), JSON.stringify(choice))
+      rmSync(join(own, 'logs/server.log'), { force: true })
+      readOnly(true)
+      await (await openApp()).ensureServer()
+      assert.equal(await used(), dataRootId(own))
+      const now = readFolderChoice(home)
+      assert.deepEqual([now.root, now.next, now.failed?.root], [undefined, undefined, other], 'the page says which folder it was')
+      assert.match(log(), /could not open the data folder .*Restored/, 'and the log of that start is with the data that is open')
+      assert.equal(started(), note().pid, 'so is the note of its process')
+      await quit()
+      readOnly(false)
+    }
+  } finally { if (existsSync(other)) readOnly(false); for (const f of [other, join(home, FOLDER_FILE)]) rmSync(f, { recursive: true, force: true }) }
 })
