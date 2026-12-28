@@ -215,8 +215,8 @@ Response frames:
 
 ## 4. Renderer (`packages/desktop/src/renderer`, electron-vite dev port 5173)
 
-Gets server URL + token from `window.desktop.getServerConnection()` (desktop only; no browser mode). One SSE connection per open view. Dark theme by default (Tabs-like: near-black background,
-white text, subtle borders), light theme supported via tokens.
+Gets server URL + token from `window.desktop.getServerConnection()` (desktop only; no browser mode). One SSE connection per open view. Orchid Dark by default (`DEFAULT_SETTINGS`), other dark and
+light themes supported via tokens.
 
 Screens (left sidebar + main + optional right pane):
 - Sidebar: app name, "New Bot", list of Bots and group chats with status dots (idle/thinking/working/waiting),

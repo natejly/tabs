@@ -68,6 +68,12 @@
 /* Live displacement (stripMotion.previewShift): the neighbours slide aside, so the drop line is not drawn. */
 .bs[data-live-drag] .bs-tab { transition: transform var(--dur-snap, 160ms) var(--ease-out, ease-out); }
 .bs[data-live-drag] .bs-tab[data-drop] { box-shadow: none; }
+/* A group's name and the ends of its band slide too, so the slot opens inside the band for a tab that joins and outside it for one that does not. */
+.bs[data-live-drag] .bs-ghw { transform: translateX(var(--slide-l, 0px)); transition: transform var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.bs[data-live-drag] .bs-ug::before, .bs[data-live-drag] .bs-ug::after { left: var(--slide-l, 0px); right: calc(-1 * var(--slide-r, 0px)); transition: left var(--dur-snap, 160ms) var(--ease-out, ease-out), right var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+/* ...and while a whole group is dragged by its name: a line in the gap it lands in (BrowserStrip.tsx groupOver). It lies on the strip, not in its scroller, whose cut edges fade. */
+.bs { position: relative; }
+.bs-line { position: absolute; z-index: 3; bottom: 9px; width: 2px; height: 24px; margin-left: -1px; border-radius: var(--r-tick); background: var(--accent, currentColor); pointer-events: none; }
 
 /* The Bot's own browser: a group after yours that never scrolls off. Yours compress (then scroll) first; the group only gives up a little, never below its chips' minimum. */
 .bs-bot { flex: 0 8 auto; display: flex; align-items: flex-end; min-width: 0; }
