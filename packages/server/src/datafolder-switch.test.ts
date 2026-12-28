@@ -165,6 +165,27 @@ test('a data folder set in a .env file is used as it is, whatever folder was cho
   } finally { c.kill('SIGTERM'); await exit }
 })
 
+test('a server that is on hold (TABS_HOLD_FILE) after it opened another folder answers, and settles on that folder only once the hold is over', { timeout: 120_000 }, async () => {
+  const home = fs.realpathSync(folder()), other = path.join(home, 'Restored'), own = path.join(home, '.boathouse'), hold = path.join(home, 'hold')
+  for (const d of [own, other]) fs.mkdirSync(d)
+  const first = await freePort(), a = boot(other, first, undefined, { HOME: home }) // makes a database there
+  await waitUntil(() => answers(first), 30_000, 'the first server')
+  a.child.kill('SIGTERM')
+  await a.exit
+  fs.writeFileSync(path.join(home, FOLDER_FILE), JSON.stringify({ next: { root: other, seq: 0 } }))
+  fs.writeFileSync(hold, '')
+  const port = await freePort(), b = boot(own, port, undefined, { HOME: home, TABS_HOLD_FILE: hold }), at = `http://127.0.0.1:${port}`
+  try {
+    await waitUntil(async () => (await answers(port)) && ((await (await fetch(`${at}/ready`)).json()) as { state: string }).state === 'hold', 30_000, 'the hold')
+    const c = readFolderChoice(home)
+    assert.deepEqual([c.root, c.next?.root, c.trying], [undefined, other, true], 'it can still fail, and then the next start opens the earlier folder')
+    fs.rmSync(hold)
+    await waitUntil(() => readFolderChoice(home).root === other, 30_000, 'the switch to be settled')
+    assert.equal(readFolderChoice(home).next, undefined)
+    assert.equal(((await (await fetch(`${at}/health`)).json()) as { dataRootId: string }).dataRootId, dataRootId(other))
+  } finally { b.child.kill('SIGTERM'); await b.exit }
+})
+
 test('a switch that fails, or is cut off halfway, ends on the current data and says why', { skip, timeout: 240_000 }, async () => {
   const s = new Server(fs.realpathSync(folder()))
   const all = ['before the backup', 'after the backup']

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { FOLDER_FILE, holdsData, homeDataRoot, isHomeFolder, lastingRoot, readFolderChoice, resolveDataRoot, type FolderChoice } from '@tabs/protocol/dataroot'
+import { openRules } from './config.js'
 import type { Ctx } from './ctx.js'
 import { lockDataRoot, type DataLock } from './datalock.js'
 import { damageIn, MIGRATIONS, openDb, seqMark, skipAhead, type DB } from './db.js'
@@ -121,14 +122,14 @@ export interface FolderStart {
 }
 export interface StartOptions extends Where { /** Opens the folder's database and closes it again, or throws. `seen`: the newest stream position clients may hold from other data. */ open?: (root: string, seen?: number) => void; /** How long to wait for a chosen folder that is not there: right after a login its drive may still be connecting. */ waitMs?: number }
 
-const openOnce = (root: string, seen?: number): void => {
-  const db = openDb(root, checkDeclarations(BUILTIN))
+const openOnce = (root: string, seen: number | undefined, env: NodeJS.ProcessEnv): void => {
+  const db = openDb(root, checkDeclarations(BUILTIN), undefined, openRules(env))
   try { if (seen !== undefined) skipAhead(db, seen) } finally { db.close() }
 }
 
 /** Which folder this start uses, locked. Undefined when none was ever chosen, or the owner names one with TABS_DATA_ROOT: then nothing here applies. */
 export async function startFolder(port: number, o: StartOptions = {}): Promise<FolderStart | undefined> {
-  const { env, home } = at(o), open = o.open ?? openOnce
+  const { env, home } = at(o), open = o.open ?? ((root: string, seen?: number) => openOnce(root, seen, env)), rules = openRules(env)
   if (!isHomeFolder(lastingRoot(homeDataRoot(env, home), home), home)) return undefined
   let c = readFolderChoice(home), kept = c // `kept`: as saved. What takes the place of a folder that cannot be opened is saved once it is open itself
   if (!c.root && !c.next) return undefined
@@ -142,8 +143,9 @@ export async function startFolder(port: number, o: StartOptions = {}): Promise<F
     return { root, why: reason(e), at: Date.now() }
   }
   const tried: { root: string; e: unknown }[] = []
-  /** The folder in use cannot be opened: the one used before it takes its place. */
+  /** The folder in use cannot be opened: the one used before it takes its place. Not on a server that is set to stop when its data is missing or damaged. */
   const back = (from: string, e: unknown): FolderChoice => {
+    if (rules.required || rules.stopOnDamage) throw holdsData(from) ? e : new Error(`Tabs did not start: its data folder is ${from}, but ${GONE}`)
     tried.push({ root: from, e })
     const last = sorry(from, e), failed = tried.length > 1 ? c.failed : last, roots = tried.map((x) => x.root) // the owner reads about the one that was in use
     const to = [...without(c.before, ...roots), own].find((d) => !roots.some((x) => same(x, d)) && holdsData(d))

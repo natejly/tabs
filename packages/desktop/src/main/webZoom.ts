@@ -6,8 +6,12 @@ import { levelPercent, percentLevel, stepPercent, zoomedLevel } from '../shared/
 
 /** Page zoom of an owner's Browser tab: Chrome's steps, one level per site (kept in web-zoom.json, across restarts), the Settings default for the rest, Ctrl/⌘ + wheel, and the percent the address bar shows. A Bot's tab zooms but is never saved. */
 const file = (): string => dataFile('web-zoom.json')
-let saved: Record<string, number> | null = null
-const levels = (): Record<string, number> => (saved ??= readJsonObject<Record<string, number>>(file()) as Record<string, number>)
+let saved: { file: string; levels: Record<string, number> } | null = null // read once per data folder: which one is in use can still change while the server starts
+function levels(): Record<string, number> {
+  const f = file()
+  if (saved?.file !== f) saved = { file: f, levels: readJsonObject<Record<string, number>>(f) as Record<string, number> }
+  return saved.levels
+}
 let writeTimer: ReturnType<typeof setTimeout> | null = null
 const flush = (): void => { writeTimer = null; try { writeFileAtomic(file(), JSON.stringify(levels())) } catch { /* the level just is not kept */ } }
 

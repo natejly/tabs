@@ -44,6 +44,8 @@ function setting<T>(env: NodeJS.ProcessEnv, name: string, valid: string, read: (
 }
 const word = <W extends string>(env: NodeJS.ProcessEnv, name: string, w: W): W | undefined => setting(env, name, w, (v) => (v === w ? w : undefined))
 const onOff = (env: NodeJS.ProcessEnv, name: string): boolean | undefined => setting(env, name, '1 for on or 0 for off', (v) => (v === '1' ? true : v === '0' ? false : undefined))
+/** How a database may be opened: `openDb`'s rules, needed before the rest of the settings when another data folder was chosen (datafolder.ts). */
+export const openRules = (env: NodeJS.ProcessEnv = process.env): { required?: boolean; stopOnDamage: boolean } => ({ required: onOff(env, 'TABS_REQUIRE_DATA'), stopOnDamage: word(env, 'TABS_DB_CORRUPT', 'stop') === 'stop' })
 const TIMER_MAX = 2 ** 31 - 1 // a longer setTimeout fires at once
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: string): Config {

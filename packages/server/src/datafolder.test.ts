@@ -189,6 +189,26 @@ describe('when it cannot be opened, the data used before is', () => {
       assert.equal(owner(h.own), 'current')
     }
   })
+  test('a server that is set to stop on missing or damaged data stops, with every file as it was, and does not open the earlier data', async () => {
+    const h = home(), stop = { env: { TABS_REQUIRE_DATA: '1', TABS_DB_CORRUPT: 'stop' } }, db = path.join(h.other, 'server.db')
+    await use(h, h.other)
+    fs.mkdirSync(path.join(h.other, 'backups'), { recursive: true })
+    fs.copyFileSync(db, path.join(h.other, 'backups', 'server-2026-12-20T10-00-00-000Z.db')) // without the setting this copy would be put in place
+    fs.writeFileSync(db, 'junk '.repeat(4000))
+    const was = [print(h.other), print(h.own), readFolderChoice(h.home)]
+    await assert.rejects(h.start(stop), /^Error: Tabs did not start: its database is damaged .*TABS_DB_CORRUPT=stop/)
+    assert.deepEqual([print(h.other), print(h.own), readFolderChoice(h.home)], was)
+    fs.renameSync(h.other, `${h.other} moved`)
+    await assert.rejects(h.start(stop), /^Error: Tabs did not start: its data folder is .*Restored, but there is no Tabs data in it now\. If it is on another drive, that drive may not be connected\.$/)
+    fs.renameSync(`${h.other} moved`, h.other)
+    await assert.rejects(h.start({ env: { TABS_DB_CORRUPT: 'stpo' } }), /TABS_DB_CORRUPT cannot be "stpo"/, 'a setting with a typo is not taken for a folder that cannot be opened')
+    assert.deepEqual(readFolderChoice(h.home), was[2])
+
+    fs.copyFileSync(path.join(h.other, 'backups', 'server-2026-12-20T10-00-00-000Z.db'), db)
+    const s = (await h.start(stop))!
+    assert.equal(s.root, h.other)
+    s.lock.release()
+  })
   test('a drive that connects a moment later is waited for', async () => {
     const h = home()
     await use(h, h.other)

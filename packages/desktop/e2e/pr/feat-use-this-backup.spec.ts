@@ -183,6 +183,8 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
   }
   const copy = (page: Page) => page.evaluate(() => localStorage.getItem('boathouse.chatCache'))
   const lock = (root: string) => existsSync(join(root, 'server.lock.json'))
+  const profiles = (page: Page) => page.evaluate(async () => (await window.desktop.webProfiles!.list()).list.map((p) => p.name))
+  const cookies = (id: string) => app!.evaluate(async ({ session }, p) => (await session.fromPartition(p).cookies.get({})).map((c) => `${c.name}=${c.value}`), `persist:boathouse-web-p-${id}`)
   try {
     const a = await open()
     await a.call('POST', '/api/onboarding/complete')
@@ -196,6 +198,14 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     await a.call('PUT', '/api/apps/backup', { enabled: true, mode: 'passphrase', intervalHours: 24, keep: 14, targets: {}, passphrase: 'a long passphrase' })
     expect((await a.call('POST', '/api/apps/backup/run', {})).lastRuns.local.status).toBe('ok')
     await tell('after the backup')
+    // A browser profile the backup does not know, signed in to a site: its cookies are in the app's own folder, which both data share.
+    const work = await a.page.evaluate(async () => { const r = await window.desktop.webProfiles!.add('Work'); return r.ok ? r.id! : '' })
+    await app!.evaluate(async ({ session }, p) => {
+      const { cookies: jar } = session.fromPartition(p)
+      await jar.set({ url: 'https://example.com', name: 'login', value: 'signed-in', expirationDate: Date.now() / 1000 + 86_400 })
+      await jar.flushStore()
+    }, `persist:boathouse-web-p-${work}`)
+    expect(await cookies(work)).toEqual(['login=signed-in'])
     await a.page.reload()
     await a.page.locator('.rail').waitFor()
     await seen(a.page, ['before the backup', 'after the backup'], [])
@@ -213,6 +223,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     const b = await open()
     expect(await said(b.call, bot)).toEqual(['before the backup'])
     expect([lock(dest), lock(own)]).toEqual([true, false])
+    expect(await profiles(b.page)).toEqual([])
     expect(await copy(b.page) ?? '', 'the app left its copy of the chats behind').not.toContain('after the backup')
     await seen(b.page, ['before the backup'], ['after the backup'])
     // The copy is still there when the server was switched on its own (a service, `tabs serve`), or the app was not started again from that page.
@@ -234,6 +245,10 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     expect(await said(c.call, bot)).toEqual(['before the backup', 'after the backup'])
     await seen(c.page, ['before the backup', 'after the backup'], ['on the backup'])
     expect(JSON.parse(readFileSync(join(dir, '.boathouse-folder.json'), 'utf8'))).toEqual({ before: [dest] })
+    expect(await profiles(c.page)).toEqual(['Work'])
+    expect(await cookies(work), 'still signed in').toEqual(['login=signed-in'])
+    await openSettingsPage(c.page, 'Browser')
+    await expect(c.page.getByTestId(`profile-${work}`), 'the page asked while the server was still starting on the backup').toBeVisible()
   } finally {
     await app?.close().catch(() => {})
     for (const r of [own, dest]) await expect.poll(() => lock(r), { timeout: 15_000 }).toBe(false).catch(() => {})

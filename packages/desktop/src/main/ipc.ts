@@ -414,7 +414,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
-  registerWebProfiles(handle)
+  registerWebProfiles(handle, ready)
   registerPasskeys(handle, getWindow)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
