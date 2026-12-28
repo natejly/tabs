@@ -251,13 +251,15 @@ test('message_bot lands in the target Bot\'s Main chat, queued behind its run, e
   const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
   const B1 = s.ctx.agents.get(b.id)!.currentSessionId
   assert.equal(mainThread(s.ctx, s.ctx.agents.get(b.id)!)!.id, B1) // the first thread is Main and carries the flag
-  s.cast.say(b.id, { text: 'owner answer', delay: 300 }, { text: 'colleague answer' }).say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'sent' })
+  let finish = (): void => {}
+  s.cast.say(b.id, { text: 'owner answer', until: new Promise<void>((r) => { finish = r }) }, { text: 'colleague answer' }).say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'sent' })
   await s.owner(b.id, 'long job') // Main is running
   await waitFor(() => s.ctx.loop.chatLoad(b.id).running.includes(B1))
   await s.owner(a.id, 'tell Ben')
   await waitFor(() => fromOf(inThread(s, b.id, B1), 'Ann').length === 1)
   assert.ok(s.ctx.loop.chatLoad(b.id).queued.includes(B1) || s.ctx.loop.chatLoad(b.id).running.includes(B1))
   assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 1, 'no second turn started while Main was running')
+  finish()
   await s.idleAll()
   assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 2)
 }))
