@@ -1,0 +1,29 @@
+/* Liquid Glass: the cards in a chat and in a coding session. Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials).
+   The material is .g-card (ui/glass.css); this file has what each card changes on top of it. */
+
+/* ---- permission card: approval-fidelity.css doubles its selectors, so these do too. The amber tint and edge take over from the 3px bar. ---- */
+html.glass:root:root:root .approval.approval.g-card:not(.resolved) {
+  padding: var(--s-4); border: 0; border-radius: var(--gr-bubble); background: var(--glass-card-sheen), var(--g-card);
+  box-shadow: 0 0 0 var(--hairline) var(--g-card-line, var(--glass-keyline)), var(--glass-shadow);
+}
+@media (max-height: 700px) { html.glass:root:root:root .ct-ask .approval.approval.g-card:not(.resolved) { padding: var(--s-3); } } /* as the plan and question beside it */
+html.glass .g-card .approval-preview-text, html.glass .g-card .approval-detail { border-radius: var(--gr-3); }
+html.glass .g-card .approval-actions.approval-actions { border-top-color: transparent; padding-top: var(--s-1); } /* no rule: the key hints stand where it was */
+
+/* ---- buttons: capsules, as in the message box. The main one stays flat: a sheen on it lowers its label's contrast. ---- */
+html.glass .g-card .ui-btn.primary, html.glass .g-card .ui-btn.secondary, html.glass .g-card .ui-btn.danger, html.glass .g-card .approval-actions .ui-btn.ui-btn { border-radius: var(--gr-full); }
+html.glass .g-card .ui-btn.sm.primary, html.glass .g-card .ui-btn.sm.secondary, html.glass .g-card .ui-btn.sm.danger { padding-inline: var(--s-3); }
+html.glass .g-card .ui-btn.ui-btn.ui-btn.secondary:not(:disabled) { background-color: var(--material-control); background-image: var(--glass-sheen); border-color: var(--glass-sep); }
+html.glass .g-card .ui-btn.ui-btn.ui-btn.secondary:hover:not(:disabled) { background-color: var(--hv-fill); }
+html.glass .g-card .approval-more > summary { border-radius: var(--gr-full); }
+
+/* ---- the card the keys answer shows its focus on its edge (its border is gone) ---- */
+html.glass:root:root:root .ct-ask .approval.approval.g-card:focus-visible, html.glass .ct-ask .ct-askroot.g-card:focus { box-shadow: 0 0 0 2px var(--info), var(--glass-shadow); }
+html.glass.hi-contrast .g-card.waits { --g-card-line: var(--needs, var(--warn)); }
+
+/* ---- the rest: the same corners need a little more room at the sides ---- */
+html.glass .wg-card.g-card { padding: var(--s-3) var(--s-4); }
+html.glass .botcard.g-card { padding: var(--s-3) var(--s-4); }
+html.glass .g-card input.wg-other:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']) { border-radius: var(--gr-full); } /* the :not() chain of the field rule in styles.css, or that wins */
+/* Rows are painted apart (content-visibility), which clipped a card's edge and shadow at the row's box. */
+html.glass .entry-row:has(.g-card) { overflow-clip-margin: 24px; }

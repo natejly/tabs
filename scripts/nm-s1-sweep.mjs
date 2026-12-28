@@ -19,7 +19,7 @@ export const TITLE_RE = /title|head|\bh[1-6]\b|strong|(^|[\s.>+~,])b\b|name|labe
 /** Decorative marks (dots, waves, grips, pseudo-element fills, hit areas) and image fades: an opacity there dims a shape, not text or a control (G-08 allowlist). */
 export const DECORATIVE_OPACITY_RE = /::?(before|after)|\bdots?\b|-dot\b|\.dot\b|-dots\b|wave|grip|caret|\.cm-bar|-hit\b|selectedCell|stage-divider|web-load|env-|envBadge|thread-state|typing-bubble|talk-dots|img|image|fade|avatar|crewmate/i
 const FIELD_RE = /\b(input|textarea|select)\b|\[contenteditable|ProseMirror|-input\b|\.input\b|\.fr-ta\b|-edit\b|\.cr-add|-fxin\b|-raw-src|term-prompt/i
-const CONTAINER_RE = /^(\.lp|\.wf|\.stage-item|\.pick-layer|\.xl-view|\.xl-frame|\.xl-printed|\.office-docx|\.office-pptx|\.thread-list|\.ip-pm|\.bt-stage|\.ct-askroot|\.cc-lb|\.ui-dialog-bare|\.fv-md|\.fv-mdwrap > \.fv-md|\.ab\[data-open\]|\.ct-rail)(?![\w-])/
+const CONTAINER_RE = /^(\.lp|\.wf|\.stage-item|\.pick-layer|\.xl-view|\.xl-frame|\.xl-printed|\.office-docx|\.office-pptx|\.thread-list|\.ip-pm|\.bt-stage|\.ct-askroot|\.cc-lb|\.ui-dialog-bare|\.fv-md|\.fv-mdwrap > \.fv-md|\.ab\[data-open\])(?![\w-])/
 /** True when `outline: none|0` may stay on this selector list: the rule is itself a :focus replacement, a text field inside a bordered container, or a scroll/key container that takes programmatic focus and shows its state itself. */
 export function keepsOutlineNone(sel) {
   return /:focus/.test(sel) || sel.split(',').map((s) => s.trim()).every((s) => FIELD_RE.test(s) || CONTAINER_RE.test(s))

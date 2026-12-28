@@ -14,12 +14,15 @@ const PENDING_H = 277, RESOLVED_H = 24
 
 /** Reads Dev mode and the Bots from the app; the view itself takes them as props so it renders (and tests) without the provider. */
 export function ApprovalCard({ approval, agentId, fullPreview }: { approval: Extract<EntryBody, { kind: 'approval' }>; agentId?: string; fullPreview?: boolean }) {
-  const { devMode, agents } = useApp()
+  const { devMode, agents, setEditor } = useApp()
   const [on, setOn] = useState(widgetsReady())
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
   const inline = useInlineAsks()
   // A tab in front already shows this ask with its buttons: the chat keeps one quiet line, not a second copy (the first answer wins either way).
   if (!fullPreview && approval.status === 'pending' && inline.has(approval.approvalId)) return <p className="approval-elsewhere" role="status" data-testid="approval-elsewhere">{t('Waiting for your answer in the open session tab: {v0}', { v0: (approval.title || '').split('\n')[0] })}</p>
+  const bot = agents.find((a) => a.id === agentId && a.kind === 'bot')
+  // An ask that opens its own tab (a coding session's) is decided by that tab's permissions, not the Bot's.
+  const onPermissions = bot && !fullPreview && !approval.open ? () => setEditor({ agent: bot, tab: 'permissions' }) : undefined
   if (!on) return <ApprovalPlaceholder resolved={approval.status !== 'pending'} />
-  return <ApprovalCardView key={approval.approvalId} approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} fullPreview={fullPreview} />
+  return <ApprovalCardView key={approval.approvalId} approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} fullPreview={fullPreview} onPermissions={onPermissions} />
 }

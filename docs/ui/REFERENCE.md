@@ -8,7 +8,7 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 - Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (`--font` is `system-ui`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (`--label` to `--label-4`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
 - Controls (buttons, inputs, selects, segmented) are 24 pt tall (`--ctl-h-medium`; 20 small in dense chrome, 16 mini) with radius 6 (`--r-control`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
-- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (`--radius-panel` is `--window-r` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
+- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel runs to the window's right and bottom edge, where the window rounds it; only its corners beside the sidebar are round (`--radius-panel`, `--window-r` minus the 8 px gap). Full radius only for chips, toggles, avatars, status dots.
 - Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (90 percent of the accent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
 - No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press (only icon-only buttons and Send also shrink a little; see docs/motion.md).
 - Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
@@ -175,7 +175,7 @@ Motion tokens live in `motion.css` (it loads after `styles.css`, so the values a
 
 ## Materials (Liquid Glass)
 
-Liquid Glass is an Appearance setting (`liquidGlass`, on by default) with a Glass opacity slider (`glassOpacity`, 40 to 100, default 80, shown only while the switch is on). It is one class on `<html>` (`html.glass`) plus `--glass-p`. Every glass rule lives in `ui/glass.css` or a `liquid-*.css` file and every selector starts with `html.glass`, so with the switch off nothing changes. Glass is the navigation and control layer. Content (messages, cards, code, documents, web pages, settings rows) stays solid.
+Liquid Glass is an Appearance setting (`liquidGlass`, on by default) with a Glass opacity slider (`glassOpacity`, 40 to 100, default 80, shown only while the switch is on). It is one class on `<html>` (`html.glass`) plus `--glass-p`. Every glass rule lives in `ui/glass.css` or a `liquid-*.css` file and every selector starts with `html.glass`, so with the switch off nothing changes. Glass is the navigation and control layer. The cards in a chat (a permission, a question, a plan, a widget) take its edge and sheen over an opaque fill, with no blur. Other content (messages, code, documents, web pages, settings rows and cards) stays solid.
 
 Fills are alphas at opacity 80 and scale with `--glass-k` (`--glass-p` / 80). The sidebar tint sits over the window's backdrop: native vibrancy on macOS, acrylic on Windows 11 22H2 and later, a plain see-through window on Linux (`backdropFor` in `main/frame.ts`).
 
@@ -224,6 +224,7 @@ Sizes: `--g-h-field` 36, `--g-h-bar` 35, `--g-round-lg` 35, `--g-round` 30, `--g
 | `.g-round` (`.lg`, `.bar`, `.accent`) | icon buttons | full | 30 (35, 32) |
 | `.g-bar` | floating header or toolbar | full | 35 |
 | `.g-panel` | floating tile | 14 | auto |
+| `.g-card` (`.waits`) | a card in a chat or a coding session; `.waits` tints one that needs an answer | 18 | auto |
 | `.g-surface` (`.xl`, `.toast`) | menus, popovers, palette, dialogs, toasts | 14 (20) | auto |
 | `.g-edge` (`.top`, `.bottom`) | blurred scroll-edge strip over a transcript | none | auto |
 | `.g-rim`, `.g-sheen` | rim or sheen on a custom shape | inherit | n/a |
@@ -240,7 +241,7 @@ At most 3 CSS blur layers on screen (native vibrancy does not count), none anima
 | `.g-edge.bottom` in the open chat | a chat is open |
 | one `.g-surface` | a menu, popover, palette or dialog is open |
 
-Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), quick entry (native vibrancy window), the plan dock. `design-tokens.test.ts` fails on a fourth blur surface.
+Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), cards (opaque fill), quick entry (native vibrancy window), the plan dock. `design-tokens.test.ts` fails on a fourth blur surface.
 
 ### Chat (Liquid Glass on)
 
@@ -576,13 +577,13 @@ On/off switch for a setting: 32 by 20 track in a 32 by 24 hit area. `label` is t
 
 ### `RadioGroup`
 
-Pick-one list: a radio group over native radios, so Tab lands on the chosen option and the arrow keys move and choose. Each row is 32px with a 24px hit area.
+Pick-one list: a radio group over native radios, so Tab lands on the chosen option and the arrow keys move and choose. Each row is 32px with a 24px hit area; `desc` adds a line under the label for a choice that needs explaining.
 
 | Prop | Type | Notes |
 |---|---|---|
 | `label` | `string` |  |
 | `value` | `T` |  |
-| `options` | `{ value: T; label: ReactNode; disabled?: boolean }[] \| readonly T[]` |  |
+| `options` | `{ value: T; label: ReactNode; desc?: ReactNode; disabled?: boolean }[] \| readonly T[]` |  |
 | `onChange` | `(v: T) => void` |  |
 | `disabled?` | `boolean` |  |
 | `className?` | `string` |  |

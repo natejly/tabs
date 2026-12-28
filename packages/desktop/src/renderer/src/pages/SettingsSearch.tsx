@@ -17,8 +17,8 @@ const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions
 export const PAGE_LABELS: Record<SettingsPage, string> = SETTINGS_PAGE_LABELS
 /** Where a row lives, for the results list: a page, or "On each Bot › <tab>". */
 export const whereOf = (x: SettingsEntry): string => x.section.startsWith('bot/') ? t('On each Bot › {tab}', { tab: t(BOT_TAB_LABEL[x.section.slice(4)] ?? 'Settings') }) : t(PAGE_LABELS[x.section as SettingsPage] ?? x.section)
-/** The Bot editor tab a `bot/<tab>` section opens. Model and Permissions are parts of the General tab. */
-export const botTabOfSection = (section: string): BotTab => { const t = section.slice(4); return t === 'model' || t === 'permissions' ? 'general' : (t as BotTab) }
+/** The Bot editor tab a `bot/<tab>` section opens. */
+export const botTabOfSection = (section: string): BotTab => section.slice(4) as BotTab
 
 /** Settings search: a combobox over every row, found by name, keyword or an old name; picking one opens the page (or the Bot) it lives on. */
 export function SettingsSearch() {
@@ -53,7 +53,7 @@ export function SettingsSearch() {
     if (x.section.startsWith('bot/')) {
       const bots = agents.filter((a) => a.kind === 'bot')
       const bot = (selected?.kind === 'bot' ? selected : undefined) ?? bots.find((a) => a.isMain) ?? bots[0]
-      if (bot) setEditor({ agent: bot, tab: botTabOfSection(x.section), more: x.section === 'bot/model' || x.section === 'bot/permissions' })
+      if (bot) setEditor({ agent: bot, tab: botTabOfSection(x.section) })
       return
     }
     if (x.section === 'connections') { openAppNext(connectionApp(x.id)); emit('apps:open') } // open the app the row is drawn on, or close an open one

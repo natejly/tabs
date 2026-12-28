@@ -32,7 +32,7 @@ test('composer: one mode chip replaces the Plan button; the cycle key is not Shi
 })
 
 test('Bot editor: permission mode offers the chat menu choices, saved as the Bot\'s own value', () => {
-  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission mode'\)\}>/)
+  assert.match(editor, /<fieldset data-setting="autonomy.skip-permissions">/)
   assert.match(editor, /LEVEL_ITEMS\.map/)
   assert.match(editor, /modePatch\(next\), lasting: true/)
 })

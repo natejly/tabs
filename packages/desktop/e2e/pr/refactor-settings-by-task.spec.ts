@@ -138,12 +138,10 @@ test('Models: connect, then the defaults, then local models; per-Bot model is on
   const bot = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((x) => x.name === 'Bot 01')!
   await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ model: own }) })
   await page.reload(); await page.locator('.rail').waitFor()
-  await openBotEditor(page, bot.id, 'General')
+  await openBotEditor(page, bot.id, 'Model')
   const editor = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
-  await editor.getByText('More', { exact: true }).click() // closed for an existing Bot; click waits for the editor (a count() check raced it)
   await expect(editor.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue(own)
   await editor.getByRole('combobox', { name: 'Model', exact: true }).selectOption('')
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; model?: string }[]).find((x) => x.id === bot.id)?.model ?? '').toBe('')
 })
 
@@ -206,10 +204,10 @@ test('Safety: Stop all, What Bots can do; Commands on this computer and Your rul
   await page.reload()
   await page.locator('.rail').waitFor()
   // Turning it off happens in the Bot editor.
-  await openBotEditor(page, env.throwaway, 'General')
-  await page.getByTestId('bot-settings').getByLabel('Permission mode').selectOption('ask') // Ask first clears skipPermissions
+  await openBotEditor(page, env.throwaway, 'Permissions')
+  await page.getByTestId('bot-settings').getByRole('radio', { name: 'Ask first', exact: true }).click() // Ask first clears skipPermissions
   await page.keyboard.press('Escape')
-  await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the select saves through the API a beat later' }).toBe(false)
+  await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the pick saves through the API a beat later' }).toBe(false)
 })
 
 test('plain mode shows your own controls: no appearance extras, usage by Bot, helper text', async ({ page }) => {

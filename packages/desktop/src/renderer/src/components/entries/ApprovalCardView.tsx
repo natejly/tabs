@@ -247,7 +247,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 }
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview, onPermissions }: { /** Opens the Bot's permissions, for an owner who would rather not be asked this again. */ onPermissions?: () => void; approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation && { ...approval.presentation, summary: plainAct(approval.presentation.summary ?? '', approval.command ?? approval.detail) }
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
@@ -418,7 +418,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const line = resolved ? resolvedLine(approval, status, botName) : ''
   return (
     <div
-      ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ' g-card waits'}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
       {resolved && (
@@ -504,6 +504,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
               {approval.chatScope && !Object.keys(edits).length && (
                 <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} aria-description={chatScopeHint(approval)} variant="ghost">{t(APPROVAL_CHAT_LABEL)}</Button> /* the sentence is the tooltip: the footer stays three buttons */
               )}
+              {onPermissions && !touchid && <Button variant="ghost" onClick={onPermissions}>{t('Change permissions')}</Button>}
             </>
           )}
           {hasMore && (

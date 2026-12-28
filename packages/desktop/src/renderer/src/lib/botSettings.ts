@@ -1,13 +1,13 @@
 import type { BotTab } from './nav'
 
 /** A request to open a Bot's settings: they are the lower half of its Details tab, so the opener leaves the tab and where to land here. */
-export type SettingsAim = { tab?: BotTab; more?: boolean; n: number }
+export type SettingsAim = { tab?: BotTab; n: number }
 
 let pending: (SettingsAim & { botId: string }) | null = null
 let seq = 0
 const subs = new Set<() => void>()
 
-export function aimSettings(botId: string, o: { tab?: BotTab; more?: boolean } = {}): void {
+export function aimSettings(botId: string, o: { tab?: BotTab } = {}): void {
   pending = { botId, ...o, n: ++seq }
   subs.forEach((f) => f())
 }
@@ -24,7 +24,8 @@ export function landOn(el: HTMLElement, panel: HTMLElement): () => void {
   let was = '', raf = 0
   const tick = () => {
     const now = `${el.offsetTop} ${panel.scrollHeight}`
-    if (now !== was) { was = now; el.scrollIntoView({ block: 'start' }) } // only when something moved: a panel that has settled is left alone
+    // Only when something moved: a panel that has settled is left alone. Not scrollIntoView: while the panel slides in, that scrolls the whole window sideways too.
+    if (now !== was) { was = now; panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top }
     if (performance.now() < end) raf = requestAnimationFrame(tick)
     else stop()
   }

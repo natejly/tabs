@@ -10,9 +10,12 @@ body { font-size: var(--t-13); line-height: var(--lh-13); } /* the 13 pt body (N
 
 /* ---------- three surfaces: frame, inset page panel, cards ---------- */
 .app { position: relative; background: var(--glass-rail-bg); }
+/* The panel's gap to the sidebar and its corners. With no sidebar beside it the panel fills the window. */
+html { --panel-l: var(--s-2); --panel-r: var(--radius-panel) 0 0 var(--radius-panel); }
+html:is([data-rail-hidden], [data-rail-sheet]) { --panel-l: 0px; --panel-r: 0; }
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: -1px var(--s-2) var(--s-2); /* the toolbar is drawn 1px up into the strip (Chrome's kTabstripToolbarOverlap; the active tab covers that pixel) */ border-radius: var(--radius-panel); /* the window row is above it */
+  margin: -1px 0 0 var(--panel-l); /* the toolbar is drawn 1px up into the strip (Chrome's kTabstripToolbarOverlap; the active tab covers that pixel) */ border-radius: var(--panel-r); /* flush with the window's right and bottom edge: the window itself rounds those corners */
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
@@ -118,7 +121,7 @@ html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full scree
 html:not([data-mac]) { --rail-btn-x: 22px; } /* no lights: the 32px toggle is centred over the 76px rail's tiles */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { --row-end: var(--s-2); /* what the row keeps clear at its right: the panel's margin, or the system's window buttons */ flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--row-end) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
+.window-row { --row-end: var(--s-2); /* what the row keeps clear at its right: a small gap, or the system's window buttons */ flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--row-end) 0 calc(var(--rail-live-w) + var(--panel-l)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }

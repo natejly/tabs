@@ -60,7 +60,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
     if (o) { e.preventDefault(); pick(o.id) }
   }
   return (
-    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label={t('Question from the agent')} tabIndex={-1} onKeyDown={onKey}>
+    <section className="ct-question ct-askroot g-card waits" data-testid="ct-question" aria-label={t('Question from the agent')} tabIndex={-1} onKeyDown={onKey}>
       <header className="ct-plan-head">{asks ? folded ? <strong className="truncate">{visible(x.question)}</strong> : <div className="ct-q-title"><PlainMarkdown text={visible(x.question)} /></div> : <strong>{visible(q.title)}</strong>}{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
       {!folded && <><div key={x.id} className="ct-q">
         {!asks && <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>}

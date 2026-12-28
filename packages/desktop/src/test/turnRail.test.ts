@@ -3,7 +3,6 @@ import test from 'node:test'
 import type { CodeEvent } from '@tabs/protocol'
 import { boundaries, buildRows, dividerOf } from '../renderer/src/plugins/claude-code/tab/model'
 import { limitUntil } from '../renderer/src/plugins/claude-code/status'
-import { activeMark, markAt, turnMarks } from '../renderer/src/plugins/claude-code/tab/turnMarks'
 
 let n = 1000
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
@@ -38,20 +37,6 @@ test('a failed compaction replaces the pending row', () => {
 test('the usage-limit note is a row, not hidden status chatter', () => {
   assert.equal(buildRows([note('Usage limit reached. Retry after 9:00')], {}).filter((r) => r.kind === 'divider').length, 1)
   assert.equal(buildRows([note('Usage limit lifted: continuing')], {}).length, 0)
-})
-
-test('turn marks pair each owner message with the start of its reply', () => {
-  const rows = buildRows([ev({ kind: 'note', text: 'Owner: first', from: 'owner' }), ev({ kind: 'text', text: 'reply one' }), ev({ kind: 'text', text: 'more' }), ev({ kind: 'note', text: 'Owner: second', from: 'owner' })], {})
-  const m = turnMarks(rows)
-  assert.deepEqual(m.map((x) => [x.prompt, x.reply]), [['first', 'reply one'], ['second', '']])
-})
-
-test('rail maths', () => {
-  assert.equal(markAt(4, 0), 0)
-  assert.equal(markAt(4, 0.99), 3)
-  assert.equal(markAt(4, 5), 3)
-  assert.equal(activeMark([-500, -20, 3, 200]), 2)
-  assert.equal(activeMark([30, 200]), 0)
 })
 
 test('a restart is a divider: Resume shows only when the session did not go on, and it ends the background work launched before it', () => {

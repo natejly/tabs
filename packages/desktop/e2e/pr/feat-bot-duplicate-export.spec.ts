@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { call } from '../chatfix'
 import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { openBotTab } from '../settingsNav'
 import { shotPath } from '../shot'
 
 // Duplicate a Bot, save its setup to a file, make a Bot from a file: the owner sees what comes along, and nothing runs or is allowed that was not picked.
@@ -111,7 +112,7 @@ test('Export then import: the file shows what it holds, has no key in it, and ma
   // what the dialog points at: off for this Bot, and the owner can turn it on
   await menu(page, made.id, 'Bot settings')
   const settings = page.getByTestId('bot-settings')
-  await settings.locator('summary', { hasText: 'More' }).click()
+  await openBotTab(settings, 'Permissions')
   const others = settings.getByRole('switch', { name: 'Message other Bots and change shared memory' })
   await expect(others).not.toBeChecked()
   await expect(settings.getByText('the main Bot does not route your messages to it automatically')).toBeVisible()

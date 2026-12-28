@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSessions, setLayout } from '../stage'
 
-// The Bot chat has no tick rail (the coding session keeps its turn rail), and a rounded corner never touches another: where the chat and the Stage meet their facing corners are square.
+// Neither the Bot chat nor a coding session has a tick rail, and only the pane beside the sidebar has round corners: a rounded corner never touches another, and the window rounds its own.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
 async function boot(page: Page, env: { throwaway: string }) {
@@ -35,7 +35,7 @@ async function boot(page: Page, env: { throwaway: string }) {
 }
 const radii = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => { const s = getComputedStyle(e); return { tl: s.borderTopLeftRadius, tr: s.borderTopRightRadius, bl: s.borderBottomLeftRadius, br: s.borderBottomRightRadius } })
 
-test('no tick rail in the Bot chat; the coding session has one; facing corners are square', async ({ page, env }, info) => {
+test('no tick rail in the Bot chat or the coding session; only the corners beside the sidebar are round', async ({ page, env }, info) => {
   await boot(page, env)
   await expect(page.locator('.qrail')).toHaveCount(0)
 
@@ -45,21 +45,16 @@ test('no tick rail in the Bot chat; the coding session has one; facing corners a
   await panel.locator('[data-session="s1"]').click()
   const tab = page.getByTestId('code-session').filter({ visible: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Did step 4', { timeout: 15_000 })
-  await expect(tab.getByTestId('ct-rail')).toBeVisible()
-  await expect(tab.getByTestId('ct-rail-mark')).toHaveCount(4)
-  await expect(tab.locator('.ct-rail-mark.on')).toHaveCount(1)
-  await tab.getByTestId('ct-rail-mark').nth(1).click()
-  await expect(tab.locator('.ct-rail-mark').nth(1)).toHaveClass(/\bon\b/)
-  await page.mouse.move(5, 5)
+  await expect(tab.locator('[data-testid="ct-rail"], .ct-rail-mark')).toHaveCount(0)
+  await expect(tab.getByTestId('ct-prev-turn'), 'the way to step between turns').toBeAttached()
   await expect(page.locator('.qrail')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('coding.png') })
 
   if (info.project.name.startsWith('large')) { // a small window floats the chat over the Stage: no two panes meet
     const side = await page.locator('.chat-stage').getAttribute('data-side')
     const chat = await radii(page, '.cs-chat:not(.strip)'), stage = await radii(page, '.chat-stage .stage')
-    const [cFace, sFace] = side === 'left' ? [[chat.tl, chat.bl], [stage.tr, stage.br]] : [[chat.tr, chat.br], [stage.tl, stage.bl]]
-    expect([...cFace, ...sFace]).toEqual(['0px', '0px', '0px', '0px'])
-    const [cOuter, sOuter] = side === 'left' ? [[chat.tr, chat.br], [stage.tl, stage.bl]] : [[chat.tl, chat.bl], [stage.tr, stage.br]]
-    for (const r of [...cOuter, ...sOuter]) expect(parseFloat(r)).toBeGreaterThan(0)
+    const [first, last] = side === 'left' ? [stage, chat] : [chat, stage]
+    expect([first.tr, first.br, last.tl, last.bl, last.tr, last.br]).toEqual(['0px', '0px', '0px', '0px', '0px', '0px'])
+    for (const r of [first.tl, first.bl]) expect(parseFloat(r)).toBeGreaterThan(0)
   }
 })

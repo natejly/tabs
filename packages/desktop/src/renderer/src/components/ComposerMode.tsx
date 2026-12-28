@@ -5,8 +5,8 @@ import { Button } from '../ui/Button'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { t } from '../../../shared/i18n'
 
-/** The mode menu: the three levels, Plan first and Skip permissions. The chip and the simple message box's + menu show the same rows. */
-export function modeItems(mode: Mode, plan: boolean, mac: boolean, onMode: (m: Mode) => void, onPlan: (on: boolean) => void): MenuEntry[] {
+/** The mode menu: the three levels, Plan first and Skip permissions. */
+function modeItems(mode: Mode, plan: boolean, mac: boolean, onMode: (m: Mode) => void, onPlan: (on: boolean) => void): MenuEntry[] {
   return [
     ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => onMode(l.id) })),
     { label: t('Plan first'), desc: PLAN_DESC, shortcut: `${mac ? '⌘⇧' : 'Ctrl+Shift+'}P`, checked: plan, onSelect: () => onPlan(!plan) },
