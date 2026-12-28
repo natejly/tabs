@@ -324,7 +324,8 @@ public extension TabsAPI {
         (try await call("GET", "/api/claude-code/start-engines", query: ["machineId": machineId], as: CodeEnginesRes.self)).engines
     }
     func codeStart(_ r: CodeStartReq) async throws -> CodeStartRes { try await call("POST", "/api/claude-code/sessions", body: r) }
-    func codeSessions() async throws -> [CodeSessionRow] { try await call("GET", "/api/claude-code/sessions") }
+    /// Light rows: an owner-paired phone that does not ask gets whole records, like an older linked server.
+    func codeSessions() async throws -> [CodeSessionRow] { try await call("GET", "/api/claude-code/sessions", query: ["light": "1"]) }
     func codeSend(_ id: String, text: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/send", body: CodeSendBody(text: text)) }
     func codeStop(_ id: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/stop") }
     func codeInterrupt(_ id: String) async throws { let _: JSONValue = try await call("POST", "/api/claude-code/sessions/\(id)/interrupt") }

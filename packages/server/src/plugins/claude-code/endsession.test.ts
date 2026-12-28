@@ -187,7 +187,7 @@ t('a session on another computer\'s server is ended there: the request goes to i
   const srv = http.createServer((req, res) => {
     hits.push(`${req.method} ${req.url} ${req.headers.authorization}`)
     res.setHeader('content-type', 'application/json')
-    if (req.url === '/api/claude-code/sessions') return void res.end(JSON.stringify([{ id: 'peer-1', agentId: 'pa', repoId: 'r', cwd: '/w', title: 'Linux work', prompt: 'p', state: 'idle', live: true, files: [], origin: 'user' } satisfies Partial<CodeSession>]))
+    if (req.url === '/api/claude-code/sessions?light=1') return void res.end(JSON.stringify([{ id: 'peer-1', agentId: 'pa', repoId: 'r', cwd: '/w', title: 'Linux work', prompt: 'p', state: 'idle', live: true, files: [], origin: 'user' } satisfies Partial<CodeSession>]))
     if (req.url === '/api/claude-code/sessions/peer-1/stop' && req.method === 'POST') return void res.end('{"ok":true}')
     res.statusCode = 404; res.end('{}')
   })
