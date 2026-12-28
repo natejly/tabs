@@ -34,7 +34,7 @@ export async function resolveCommand(cmd: string, env: Record<string, string> = 
   if (hit) return hit
   const sh = process.env.SHELL || '/bin/sh'
   return new Promise((res) => {
-    execFile(sh, ['-ilc', `command -v ${cmd}`], { timeout: 3000, encoding: 'utf8' }, (_e, out) => {
+    execFile(sh, ['-ilc', `command -v ${cmd}`], { timeout: 3000, killSignal: 'SIGKILL', encoding: 'utf8' }, (_e, out) => { // an interactive shell ignores SIGTERM: one stuck in its profile would never be answered for
       const p = String(out ?? '').trim().split('\n').pop() ?? ''
       res(isAbsolute(p) && executable(p) ? p : undefined)
     })
